@@ -17,6 +17,44 @@ const post = (path: string, body: object, jar: Jar) =>
 const errorOf = async (answer: Response) => ((await answer.json()) as ErrorBody).error;
 const status = (jar: Jar) => fx.request("/api/auth/two-factor/status", { headers: jar.header });
 
+// The session's insert is held, so what happens to the account falls between the password check and the session.
+const HOLD = `CREATE TABLE public.session_gate ();
+  GRANT SELECT ON public.session_gate TO PUBLIC;
+  CREATE FUNCTION public.hold_session() RETURNS trigger LANGUAGE plpgsql AS
+  $$ BEGIN LOCK TABLE public.session_gate IN ACCESS SHARE MODE; RETURN NEW; END $$;
+  CREATE TRIGGER hold_session BEFORE INSERT ON auth.session FOR EACH ROW EXECUTE FUNCTION public.hold_session();`;
+const WAITING = "SELECT 1 FROM pg_locks WHERE relation = 'public.session_gate'::regclass AND NOT granted";
+const OPEN = `DROP TRIGGER hold_session ON auth.session; DROP FUNCTION public.hold_session();
+  DROP TABLE public.session_gate`;
+
+// With no mail an address nobody confirmed still signs in, so its take-over by a company can fall in the middle.
+describe("a sign-in under way while the account changes", () => {
+  it.each([
+    ["is taken over", "SELECT app.account_handover($1, NULL, 'mail', 'req-race', NULL)"],
+    ["gets another password", "UPDATE auth.account SET password = 'another-hash' WHERE user_id = $1"],
+  ])("makes no session when the account %s", async (name, change) => {
+    const email = `race-${name.replaceAll(" ", "-")}@example.test`;
+    await fx.request("/api/auth/sign-up/email", { body: { name: "Test", email, password: PASSWORD } });
+    const answer = await fx.admin(async (client) => {
+      const user = await client.query('SELECT id FROM auth."user" WHERE email = $1', [email]);
+      const bare = fx.appNoMail();
+      await client.query(HOLD);
+      // The change commits as the gate opens.
+      await client.query("BEGIN; LOCK TABLE public.session_gate IN ACCESS EXCLUSIVE MODE");
+      const sent = fx.request("/api/auth/sign-in/email", { body: { email, password: PASSWORD } }, bare);
+      await expect.poll(async () => (await client.query(WAITING)).rowCount, { timeout: 10_000 }).toBe(1);
+      await client.query(change, [user.rows[0].id]);
+      await client.query("COMMIT");
+      const got = await sent;
+      await client.query(OPEN);
+      return got;
+    });
+    expect(answer.status).toBe(401);
+    expect((await errorOf(answer)).code).toBe("invalid_credentials");
+    expect(await fx.sessionCount(email)).toBe(0);
+  });
+});
+
 describe("the two-factor status", () => {
   it("answers off with no count for a person without a second factor", async () => {
     const jar = new Jar(await fx.signedIn("status-off-1@example.test"));

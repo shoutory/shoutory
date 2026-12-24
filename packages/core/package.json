@@ -41,6 +41,10 @@
       "source": "./src/comments/anchor.ts",
       "default": "./dist/comments/anchor.js"
     },
+    "./audit/access": {
+      "source": "./src/audit/access.ts",
+      "default": "./dist/audit/access.js"
+    },
     "./audit/actions": {
       "source": "./src/audit/actions.ts",
       "default": "./dist/audit/actions.js"

@@ -16,6 +16,8 @@ export type SsoFailure = "unverified" | "no_access" | "provider_refused" | "expi
 export interface SsoCell {
   /** The provider of the organization that owns the verified domain of the address; set by the start. */
   providerId: string | undefined;
+  /** Who the audit row of an account taken over names; set by the way back. */
+  caller: { readonly requestId: string; readonly ipHmac: Buffer } | undefined;
   /** The `iss` the provider put on its authorization response, if any. */
   responseIssuer: string | undefined;
   /** The refresh token the provider issued with the code, if any; sealed after the session exists. */
@@ -29,6 +31,7 @@ const cells = new AsyncLocalStorage<SsoCell>();
 
 export const newSsoCell = (providerId?: string, responseIssuer?: string): SsoCell => ({
   providerId,
+  caller: undefined,
   responseIssuer,
   refreshToken: undefined,
   decision: undefined,

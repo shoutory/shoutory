@@ -8,7 +8,8 @@ const WORKSPACE = "00000000-0000-7000-8000-000000000001";
 describe("job payloads", () => {
   it.each<[JobQueue, unknown, boolean]>([
     ["ensure_partitions", {}, true],
-    ["purge_expired", { class: "outbox" }, true],
+    ["purge_expired", {}, true],
+    ["purge_expired", { class: "outbox" }, false],
     ["ensure_partitions", { role: "owner" }, false],
     ["ensure_partitions", { workspaceId: WORKSPACE }, false],
     ["media_gc", {}, true],
@@ -34,9 +35,9 @@ describe("job payloads", () => {
     ["channel_check", { workspaceId: WORKSPACE }, false],
     ["credential_refresh", {}, true],
     ["credential_refresh", { workspaceId: WORKSPACE }, false],
-    ["purge_expired", { class: "outbox", role: "owner" }, false],
-    ["purge_expired", { class: "outbox", workspaceId: WORKSPACE }, false],
-    ["purge_expired", { class: "outbox", scope: { workspaceIds: [WORKSPACE] } }, false],
+    ["purge_expired", { role: "owner" }, false],
+    ["purge_expired", { workspaceId: WORKSPACE }, false],
+    ["purge_expired", { scope: { workspaceIds: [WORKSPACE] } }, false],
   ])("on %s %j: accepted is %s, a role or scope field is refused", (queue, payload, accepted) => {
     if (accepted) {
       expect(parseJobPayload(queue, payload)).toEqual(payload);

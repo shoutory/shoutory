@@ -736,40 +736,124 @@ describe("the idempotency key table", () => {
   });
 });
 
-describe("autosave retention", () => {
-  const purge = async () =>
-    Number(
-      (await db.pool("worker").query("SELECT removed FROM app.purge_expired('app.post_versions_autosave')"))
-        .rows[0]?.removed,
-    );
+const purgeAutosaves = async () =>
+  Number(
+    (await db.pool("worker").query("SELECT removed FROM app.purge_expired('app.post_versions_autosave')"))
+      .rows[0]?.removed,
+  );
 
-  // Versions 2-56 are autosaves and 57 is a save; 2, 10 and 57 are 40 days old. The newest 50 autosaves are 7-56.
-  it("removes autosaves older than 30 days or beyond the newest 50, never a named version or another kind", async () => {
-    const made = await createPost([variant(CH1)], "retained");
-    const planted = await rows(
-      `INSERT INTO app.post_versions (workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by,
-         created_at)
-       SELECT $1, $2::uuid, n, CASE WHEN n = 57 THEN 'save' ELSE 'autosave' END, '{}'::jsonb,
-         sha256(convert_to($2::text || n, 'UTF8')), $3,
-         CASE WHEN n IN (2, 10, 57) THEN now() - interval '40 days' ELSE now() END
-       FROM generate_series(2, 57) AS n RETURNING id, version_no`,
-      [WA, made.post, U.editor],
-    );
-    const id = (n: number) => planted.find((row) => row.version_no === n)?.id as string;
-    const target = (await variantsOf(made.post))[0]?.id as string;
-    await rows(
-      "UPDATE app.post_variants SET schedule_state = 'scheduled', due_at = $2, frozen_version_id = $3 WHERE id = $1",
-      [target, DUE, id(3)],
-    );
-    await plantOperation(WA, target, CH1, "pending", {
-      frozen_version_id: id(4),
+// Versions 2 to `last`, autosaves but for `saves`, `aged` of them 40 days old; the newest is the current one.
+async function plantVersions(post: string, last: number, aged: number[] = [], saves: number[] = []) {
+  const planted = await rows(
+    `INSERT INTO app.post_versions (workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by,
+       created_at)
+     SELECT $1, $2::uuid, n, CASE WHEN n = ANY($6::int[]) THEN 'save' ELSE 'autosave' END, '{}'::jsonb,
+       sha256(convert_to($2::text || n, 'UTF8')), $3,
+       CASE WHEN n = ANY($5::int[]) THEN now() - interval '40 days' ELSE now() END
+     FROM generate_series(2, $4::int) AS n RETURNING id, version_no`,
+    [WA, post, U.editor, last, aged, saves],
+  );
+  const id = (n: number) => planted.find((row) => row.version_no === n)?.id as string;
+  await rows("UPDATE app.posts SET current_version_id = $2 WHERE id = $1", [post, id(last)]);
+  return id;
+}
+
+// A row of another table that names a version, written past the foreign keys that are not what is tested here.
+const referencing = (sql: string, params: unknown[]) =>
+  admin(async (client) => {
+    await client.query("SET session_replication_role = replica");
+    await client.query(sql, params);
+  });
+const commentOn = (post: string, version: string) =>
+  referencing(
+    `INSERT INTO app.content_comments (workspace_id, post_id, version_id, author_kind, author_id, body)
+     VALUES ($1, $2, $3, 'member', $4, 'kept')`,
+    [WA, post, version, U.editor],
+  );
+const shareItem = (post: string, version: string) =>
+  referencing(
+    "INSERT INTO app.share_link_items (workspace_id, link_id, post_id, version_id) VALUES ($1, $2, $3, $4)",
+    [WA, randomUUID(), post, version],
+  );
+const reviewItem = (post: string, version: string) =>
+  referencing(
+    `INSERT INTO app.client_review_items (workspace_id, grant_id, post_id, version_id, expires_at)
+     VALUES ($1, $2, $3, $4, now() + interval '1 day')`,
+    [WA, randomUUID(), post, version],
+  );
+const evergreenItem = (post: string, version: string) =>
+  referencing(
+    `INSERT INTO app.evergreen_items (workspace_id, pool_id, post_id, source_version_id, last_used_at)
+     VALUES ($1, $2, $3, $4, now())`,
+    [WA, randomUUID(), post, version],
+  );
+const asked = (post: string, version: string) =>
+  referencing(
+    `INSERT INTO app.approval_requests (workspace_id, post_id, version_id, kind, policy_version, step_plan, state,
+       variant_fingerprints, requested_by)
+     VALUES ($1, $2, $3, 'publish', 1, '[]'::jsonb, 'withdrawn', '{}'::jsonb, $4)`,
+    [WA, post, version, U.editor],
+  );
+async function freezeOn(post: string, version: string): Promise<string> {
+  const target = (await variantsOf(post))[0]?.id as string;
+  await rows(
+    "UPDATE app.post_variants SET schedule_state = 'scheduled', due_at = $2, frozen_version_id = $3 WHERE id = $1",
+    [target, DUE, version],
+  );
+  return target;
+}
+const versionNumbers = async (post: string) => (await versionsOf(post)).map((row) => row.version_no);
+const numbersWithout = (last: number, gone: number[]) =>
+  Array.from({ length: last }, (_, i) => i + 1).filter((n) => !gone.includes(n));
+const autosaveOver = (post: string, expected: string) =>
+  commit(EDITOR, write("post_autosave", post, expected, [variant(CH1, { text: "newest" })], `a-${post}`));
+
+describe("autosave retention", () => {
+  it("the 51st autosave removes the oldest one", async () => {
+    const made = await createPost([variant(CH1)], "fifty");
+    const id = await plantVersions(made.post, 51);
+    expect(await autosaveOver(made.post, id(51))).toMatchObject([{ outcome: "ok" }]);
+    expect(await versionNumbers(made.post)).toEqual(numbersWithout(52, [2]));
+  });
+
+  // 2-59 are autosaves before the write; 2-8 are named elsewhere, and the newest 50 after it are 11-60.
+  it("keeps a frozen, sent or commented version and one that was shared, asked about or recycled", async () => {
+    const made = await createPost([variant(CH1)], "kept");
+    const id = await plantVersions(made.post, 59);
+    const target = await freezeOn(made.post, id(2));
+    await plantOperation(WA, target, CH1, "cancelled", {
+      frozen_version_id: id(3),
       frozen_snapshot_hash: digest("frozen"),
     });
-    await rows("UPDATE app.posts SET current_version_id = $2 WHERE id = $1", [made.post, id(5)]);
-    expect(await purge()).toBe(3);
-    expect(await purge()).toBe(0);
-    const kept = Array.from({ length: 57 }, (_, i) => i + 1).filter((n) => ![2, 6, 10].includes(n));
-    expect((await versionsOf(made.post)).map((row) => row.version_no)).toEqual(kept);
+    await commentOn(made.post, id(4));
+    await shareItem(made.post, id(5));
+    await reviewItem(made.post, id(6));
+    await evergreenItem(made.post, id(7));
+    await asked(made.post, id(8));
+    expect(await autosaveOver(made.post, id(59))).toMatchObject([{ outcome: "ok" }]);
+    expect(await versionNumbers(made.post)).toEqual(numbersWithout(60, [9, 10]));
+  });
+
+  it("a save removes no autosave", async () => {
+    const made = await createPost([variant(CH1)], "saved");
+    const id = await plantVersions(made.post, 56);
+    await commit(EDITOR, write("post_save", made.post, id(56), [variant(CH1)], "named"));
+    expect(await versionNumbers(made.post)).toEqual(numbersWithout(57, []));
+  });
+
+  it("removes autosaves older than 30 days, however many there are, never another kind or a named one", async () => {
+    const made = await createPost([variant(CH1)], "retained");
+    // 57 is the current version: old like the others, and named by the post alone. 15 is an old save nothing names.
+    const id = await plantVersions(made.post, 57, [2, 3, 4, 10, 11, 12, 13, 14, 15, 57], [15]);
+    await freezeOn(made.post, id(3));
+    await commentOn(made.post, id(4));
+    await shareItem(made.post, id(10));
+    await reviewItem(made.post, id(11));
+    await evergreenItem(made.post, id(12));
+    await asked(made.post, id(13));
+    expect(await purgeAutosaves()).toBe(2);
+    expect(await purgeAutosaves()).toBe(0);
+    expect(await versionNumbers(made.post)).toEqual(numbersWithout(57, [2, 14]));
   });
 });
 

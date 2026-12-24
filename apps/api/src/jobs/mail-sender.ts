@@ -9,6 +9,7 @@ import { emailLinkAad } from "../mail/enqueue.js";
 import { LOGO_CID, mailHtml } from "../mail/html.js";
 import { type MailTemplate, mailLocale, TEMPLATES } from "../mail/templates.js";
 import { unsubscribeToken } from "../routes/unsubscribe.js";
+import { STOP_WAIT_MS } from "../shutdown.js";
 import { intervalLoop } from "./outbox-relay.js";
 
 export interface MailSenderOptions {
@@ -62,7 +63,6 @@ interface Claimed {
 const DEFAULT_BATCH = 10;
 const DEFAULT_INTERVAL_MS = 1_000;
 const DEFAULT_SEND_TIMEOUT_MS = 60_000;
-const DEFAULT_STOP_TIMEOUT_MS = 10_000;
 const CONNECT_TIMEOUT_MS = 10_000;
 const SOCKET_TIMEOUT_MS = 30_000;
 // The lease `email_outbox_claim` gives a row: five minutes.
@@ -330,7 +330,7 @@ export function createMailSender(options: MailSenderOptions): MailSender {
     return sent;
   }
 
-  const { intervalMs = DEFAULT_INTERVAL_MS, stopTimeoutMs = DEFAULT_STOP_TIMEOUT_MS } = options;
+  const { intervalMs = DEFAULT_INTERVAL_MS, stopTimeoutMs = STOP_WAIT_MS } = options;
   const loop = intervalLoop("mail sender", tick, logger, intervalMs, stopTimeoutMs);
   return {
     tick,

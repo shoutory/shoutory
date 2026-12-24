@@ -17,6 +17,10 @@
       "source": "./src/context/with-scope.ts",
       "default": "./dist/context/with-scope.js"
     },
+    "./context/pepper": {
+      "source": "./src/context/pepper.ts",
+      "default": "./dist/context/pepper.js"
+    },
     "./locks": {
       "source": "./src/locks.ts",
       "default": "./dist/locks.js"

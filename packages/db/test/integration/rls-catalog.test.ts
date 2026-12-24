@@ -431,7 +431,7 @@ const DEFINERS: Definer[] = [
   },
   {
     name: "invitation_create",
-    args: "workspace_id uuid, email text, role_key text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea",
+    args: "workspace_id uuid, email text, role_key text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea, link_shown boolean",
     callers: ["shoutory_app"],
   },
   {
@@ -455,7 +455,12 @@ const DEFINERS: Definer[] = [
   { name: "role_by_key", args: "ws uuid, role_key text", callers: [], helper: true },
   {
     name: "organization_invitation_create",
-    args: "organization_id uuid, email text, org_role text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea",
+    args: "organization_id uuid, email text, org_role text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea, link_shown boolean",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "organization_invitation_reissue",
+    args: "organization_id uuid, invitation_id uuid, token_digest bytea, request_id text, ip_hmac bytea",
     callers: ["shoutory_app"],
   },
   {
@@ -465,7 +470,7 @@ const DEFINERS: Definer[] = [
   },
   {
     name: "organization_invitation_accept",
-    args: "token_digest bytea, request_id text, ip_hmac bytea",
+    args: "token_digest bytea, request_id text, ip_hmac bytea, unconfirmed_ok boolean",
     callers: ["shoutory_app"],
   },
   {
@@ -505,7 +510,7 @@ const DEFINERS: Definer[] = [
   { name: "workspace_owner_guard", args: "", callers: [] },
   {
     name: "invitation_accept",
-    args: "token_digest bytea, request_id text, ip_hmac bytea",
+    args: "token_digest bytea, request_id text, ip_hmac bytea, unconfirmed_ok boolean",
     callers: ["shoutory_app"],
   },
   {
@@ -526,6 +531,8 @@ const DEFINERS: Definer[] = [
   { name: "signup_gate", args: "email text", callers: ["shoutory_auth"] },
   { name: "signup_open", args: "", callers: ["shoutory_auth", "shoutory_app"] },
   { name: "instance_settings_read", args: "", callers: ["shoutory_app"] },
+  { name: "job_note_write", args: "p_key text, p_value jsonb", callers: ["shoutory_worker"] },
+  { name: "job_note_read", args: "p_key text", callers: ["shoutory_worker"] },
   {
     name: "social_provider_set",
     args: "p_provider text, p_client_id text, p_secret jsonb, request_id text, ip_hmac bytea",
@@ -634,6 +641,86 @@ const DEFINERS: Definer[] = [
     callers: ["shoutory_worker"],
   },
   { name: "worker_heartbeat", args: "worker_id text, role text", callers: ["shoutory_worker"] },
+  { name: "restore_workspaces", args: "", callers: ["shoutory_worker"] },
+  { name: "restore_hold", args: "p_ws uuid", callers: ["shoutory_worker"] },
+  { name: "restore_feeds", args: "", callers: ["shoutory_worker"] },
+  { name: "restore_confirm", args: "p_ws uuid", callers: ["shoutory_app"] },
+  { name: "restore_went_out", args: "p_ws uuid, p_post uuid, p_variant uuid", callers: ["shoutory_app"] },
+  { name: "restore_drop_unsent", args: "p_types text[]", callers: ["shoutory_worker"] },
+  { name: "restore_revoke_access", args: "", callers: ["shoutory_worker"] },
+  {
+    name: "restore_digest",
+    args: "p_ws uuid, p_member uuid, p_start timestamp with time zone, p_end timestamp with time zone",
+    callers: ["shoutory_worker"],
+  },
+  { name: "access_entry_read", args: "p_id uuid", callers: ["shoutory_worker"] },
+  {
+    name: "restore_access_known",
+    args: "p_ids uuid[], p_since timestamp with time zone",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "restore_access",
+    args: "p_entry uuid, p_action text, p_org uuid, p_ws uuid, p_kind text, p_target text, p_user uuid, p_data jsonb",
+    callers: ["shoutory_worker"],
+  },
+  { name: "restore_access_leave", args: "p_ws uuid, p_user uuid", callers: [], helper: true },
+  {
+    name: "restore_access_member",
+    args: "p_action text, p_ws uuid, p_target text, p_user uuid, p_data jsonb",
+    callers: [],
+    helper: true,
+  },
+  { name: "restore_access_org_leave", args: "p_org uuid, p_user uuid", callers: [], helper: true },
+  {
+    name: "restore_access_organization",
+    args: "p_action text, p_org uuid, p_target text, p_user uuid, p_data jsonb",
+    callers: [],
+    helper: true,
+  },
+  {
+    name: "restore_access_deletion",
+    args: "p_action text, p_org uuid, p_ws uuid, p_data jsonb",
+    callers: [],
+    helper: true,
+  },
+  {
+    name: "restore_access_key",
+    args: "p_action text, p_ws uuid, p_target text, p_user uuid, p_data jsonb",
+    callers: [],
+    helper: true,
+  },
+  {
+    name: "restore_access_app",
+    args: "p_action text, p_target text, p_data jsonb",
+    callers: [],
+    helper: true,
+  },
+  {
+    name: "restore_access_account",
+    args: "p_action text, p_user uuid, p_data jsonb",
+    callers: [],
+    helper: true,
+  },
+  { name: "restore_access_handover", args: "p_user uuid", callers: [], helper: true },
+  { name: "restore_access_suspend", args: "p_user uuid", callers: [], helper: true },
+  {
+    name: "restore_access_resource",
+    args: "p_action text, p_ws uuid, p_target text, p_data jsonb",
+    callers: [],
+    helper: true,
+  },
+  { name: "restore_access_channel", args: "p_ws uuid, p_channel uuid", callers: [], helper: true },
+  { name: "restore_access_webhook", args: "p_action text, p_ws uuid, p_id uuid", callers: [], helper: true },
+  { name: "auth_way_changed", args: "", callers: [] },
+  { name: "api_key_rehash", args: "p_public_id text, p_old bytea, p_new bytea", callers: ["shoutory_app"] },
+  { name: "pepper_versions_held", args: "", callers: ["shoutory_worker"] },
+  { name: "bot_claim_older", args: "p_ws uuid, p_digests bytea[]", callers: ["shoutory_app"] },
+  { name: "restore_state_read", args: "", callers: ["shoutory_app", "shoutory_worker"] },
+  { name: "restore_mark_raise", args: "", callers: ["shoutory_worker"] },
+  { name: "restore_mark_stored", args: "", callers: ["shoutory_worker"] },
+  { name: "restore_begin", args: "", callers: ["shoutory_worker"] },
+  { name: "restore_finish", args: "p_mark bigint", callers: ["shoutory_worker"] },
   { name: "zone_recompute_candidates", args: "p_after uuid, p_limit integer", callers: ["shoutory_worker"] },
   {
     name: "zone_recompute_apply",
@@ -1066,7 +1153,7 @@ const DEFINERS: Definer[] = [
   },
   {
     name: "sso_domain_mark_verified",
-    args: "organization_id uuid, domain_id uuid, request_id text, ip_hmac bytea",
+    args: "organization_id uuid, domain_id uuid, request_id text, ip_hmac bytea, pepper_version text",
     callers: ["shoutory_app"],
   },
   {
@@ -1123,12 +1210,24 @@ const DEFINERS: Definer[] = [
     args: "p_user uuid, p_digest text, p_keep_session uuid, p_request_id text, p_ip_hmac bytea",
     callers: ["shoutory_auth"],
   },
+  { name: "session_hold", args: "p_session uuid", callers: ["shoutory_app"] },
+  {
+    name: "account_handover",
+    args: "p_user uuid, p_password_hash text, p_method text, p_request_id text, p_ip_hmac bytea",
+    callers: [],
+  },
+  {
+    name: "choose_password_confirm",
+    args: "p_user uuid, p_digest text, p_password_hash text, p_request_id text, p_ip_hmac bytea",
+    callers: ["shoutory_auth"],
+  },
+  { name: "invitation_peek", args: "p_kind text, p_digest bytea", callers: ["shoutory_auth"] },
   { name: "sso_discover", args: "domain text", callers: ["shoutory_auth"] },
   { name: "sso_provider_for_domain", args: "domain text", callers: ["shoutory_auth"] },
   { name: "sso_provider_open", args: "provider_id uuid", callers: ["shoutory_auth"] },
   {
     name: "sso_identity_decide",
-    args: "provider_id uuid, sub text, email text",
+    args: "provider_id uuid, sub text, email text, request_id text, ip_hmac bytea",
     callers: ["shoutory_auth"],
   },
   { name: "sso_identity_bind", args: "provider_id uuid, user_id uuid, sub text", callers: ["shoutory_auth"] },
@@ -1150,7 +1249,11 @@ const DEFINERS: Definer[] = [
   },
   { name: "sso_last_break_glass", args: "user_id uuid", callers: ["shoutory_auth"] },
   { name: "sso_domain_reverify_due", args: "lim integer, older interval", callers: ["shoutory_worker"] },
-  { name: "sso_domain_reverify_ok", args: "organization_id uuid, domain text", callers: ["shoutory_worker"] },
+  {
+    name: "sso_domain_reverify_ok",
+    args: "organization_id uuid, domain text, pepper_version text",
+    callers: ["shoutory_worker"],
+  },
   {
     name: "sso_domain_reverify_fail",
     args: "organization_id uuid, domain text, request_id text",
@@ -1217,7 +1320,7 @@ const DEFINERS: Definer[] = [
   { name: "purge_expired", args: "class text", callers: ["shoutory_worker"] },
   { name: "outbox_lag", args: "", callers: ["shoutory_app"] },
   { name: "worker_status", args: "", callers: ["shoutory_app"] },
-  { name: "job_lag", args: "", callers: ["shoutory_app"] },
+  { name: "job_lag", args: "p_leave_out text[]", callers: ["shoutory_app"] },
   {
     name: "channel_disable",
     args: "workspace_id uuid, channel_id uuid, request_id text, ip_hmac bytea",
@@ -1362,7 +1465,11 @@ const DEFINERS: Definer[] = [
     callers: [],
   },
   { name: "approval_step_candidates", args: "p_ws uuid, p_step jsonb", callers: [] },
-  { name: "approval_barred", args: "p_ws uuid, p_post uuid, p_second uuid, p_agent boolean", callers: [] },
+  {
+    name: "approval_barred",
+    args: "p_ws uuid, p_post uuid, p_second uuid, p_agent boolean, p_asker boolean",
+    callers: [],
+  },
   {
     name: "approval_no_eligible",
     args: "p_ws uuid, p_plan jsonb, p_post uuid, p_second uuid, p_request uuid",
@@ -1375,14 +1482,20 @@ const DEFINERS: Definer[] = [
   { name: "approval_scope_rows", args: "p_ws uuid, p_post uuid, p_version uuid, p_step jsonb", callers: [] },
   {
     name: "issue_portal_grant",
-    args: "p_ws uuid, p_contact uuid, p_scope text, p_items jsonb, p_token_hash bytea, p_expires timestamp with time zone",
+    args: "p_ws uuid, p_contact uuid, p_scope text, p_items jsonb, p_token_hash bytea, p_expires timestamp with time zone, p_handed boolean",
+    callers: ["shoutory_app"],
+  },
+  { name: "portal_maker_ok", args: "p_ws uuid, p_user uuid", callers: ["shoutory_app"] },
+  {
+    name: "portal_handed_links_set",
+    args: "p_ws uuid, p_enabled boolean, p_request_id text, p_ip_hmac bytea",
     callers: ["shoutory_app"],
   },
   { name: "revoke_portal_grant", args: "p_ws uuid, p_grant uuid", callers: ["shoutory_app"] },
   { name: "portal_context", args: "p_device bytea", callers: ["shoutory_app"] },
   {
     name: "portal_swap_grant",
-    args: "p_ws uuid, p_contact uuid, p_scope text, p_items jsonb, p_token_hash bytea, p_expires timestamp with time zone, p_by uuid, p_replace uuid",
+    args: "p_ws uuid, p_contact uuid, p_scope text, p_items jsonb, p_token_hash bytea, p_expires timestamp with time zone, p_by uuid, p_replace uuid, p_handed boolean",
     callers: [],
   },
   {
@@ -1631,6 +1744,7 @@ const DEFINERS: Definer[] = [
   { name: "notifications_notify", args: "", callers: [], helper: true },
   { name: "user_locale_set", args: "p_user_id uuid, p_locale text", callers: ["shoutory_auth"] },
   { name: "user_locale_of", args: "p_user_id uuid", callers: ["shoutory_auth"] },
+  { name: "account_joined_by_link", args: "p_user_id uuid", callers: ["shoutory_auth"] },
   { name: "notice_candidates", args: "p_limit integer", callers: ["shoutory_worker"] },
   { name: "notice_people", args: "workspace_id uuid, kind text, subject_id uuid", callers: [] },
   {
@@ -1954,7 +2068,7 @@ const DEFINERS: Definer[] = [
   },
   {
     name: "resume_target_parts",
-    args: "p_ws uuid, p_post uuid, p_channel uuid",
+    args: "p_ws uuid, p_post uuid, p_channel uuid, p_variant uuid",
     callers: ["shoutory_app"],
   },
   { name: "ledger_state_counts", args: "", callers: ["shoutory_app"] },
@@ -2005,6 +2119,7 @@ const DEFINERS: Definer[] = [
     callers: [],
     helper: true,
   },
+  { name: "post_version_named", args: "p_ws uuid, p_post uuid, p_version uuid", callers: [], helper: true },
   {
     name: "post_write_version",
     args: "workspace_id uuid, post_id uuid, expected_version uuid, snapshot jsonb, snapshot_hash bytea, kind text",
@@ -2118,22 +2233,24 @@ const DEFINERS: Definer[] = [
   },
   {
     name: "purge_workspace_rows",
-    args: "p_workspace uuid, p_now timestamp with time zone, p_ledger boolean, p_probe boolean",
+    args: "p_workspace uuid, p_now timestamp with time zone, p_ledger boolean, p_probe boolean, p_limit integer",
     callers: [],
   },
+  { name: "purge_end_operations", args: "p_workspace uuid, p_limit integer", callers: [], helper: true },
+  { name: "purge_delete_batch", args: "p_workspace uuid, p_limit integer", callers: [], helper: true },
   {
     name: "purge_probe",
-    args: "p_kind text, p_subject uuid, p_now timestamp with time zone",
+    args: "p_kind text, p_subject uuid, p_now timestamp with time zone, p_limit integer",
     callers: ["shoutory_worker"],
   },
   {
     name: "purge_workspace",
-    args: "p_workspace uuid, p_now timestamp with time zone",
+    args: "p_workspace uuid, p_now timestamp with time zone, p_limit integer",
     callers: ["shoutory_worker"],
   },
   {
     name: "purge_organization",
-    args: "p_organization uuid, p_now timestamp with time zone",
+    args: "p_organization uuid, p_now timestamp with time zone, p_limit integer",
     callers: ["shoutory_worker"],
   },
   { name: "instance_admin_enter", args: "fname text", callers: [] },
@@ -2165,6 +2282,7 @@ const DEFINERS: Definer[] = [
     args: "p_now timestamp with time zone, p_limit integer",
     callers: ["shoutory_worker"],
   },
+  { name: "purge_overdue_count", args: "p_since timestamp with time zone", callers: ["shoutory_app"] },
   { name: "erasure_ledger_read", args: "p_ledger uuid", callers: ["shoutory_worker"] },
   { name: "erasure_ledger_mark_written", args: "p_ledger uuid", callers: ["shoutory_worker"] },
   {
@@ -2176,6 +2294,11 @@ const DEFINERS: Definer[] = [
   { name: "user_suspended", args: "p_user uuid", callers: ["shoutory_auth"] },
   { name: "user_sign_in_note", args: "p_user uuid", callers: ["shoutory_auth"] },
   { name: "instance_user_list", args: "p_after uuid, p_limit integer", callers: ["shoutory_app"] },
+  {
+    name: "password_link_create",
+    args: "p_user uuid, p_digest text, p_request_id text, p_ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
   {
     name: "instance_user_suspend",
     args: "p_user uuid, p_suspended boolean, p_request_id text, p_ip_hmac bytea",

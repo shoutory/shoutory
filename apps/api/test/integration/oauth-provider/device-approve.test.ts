@@ -17,6 +17,7 @@ import {
   startCode,
 } from "../../support/device-world.js";
 import { bearer, form, type OAuthWorld, raw, startOAuthWorld, type User } from "../../support/oauth-world.js";
+import { sendAsSessionsEnd } from "../../support/session-ends.js";
 import { recordStatements } from "../../support/statements.js";
 import { addWorkspaceMember, signedUser } from "../../support/tenancy.js";
 
@@ -227,6 +228,18 @@ describe("an approval", () => {
     expect(await policiesOf(who)).toEqual([
       { mode: "bounded", daily_post_cap: 3, allowed_kinds: ["create_draft", "schedule"] },
     ]);
+  });
+
+  it("leaves neither grant nor policy when the session ends while it is under way", async () => {
+    const who = await person();
+    const code = await startCode(w);
+    expect((await lookup(w, who, code.userCode)).status).toBe(200);
+    const answer = await sendAsSessionsEnd(w.fx, who.id, async () => {
+      const got = await approveCode(w, who, code.userCode, [w.wsA]);
+      return new Response(null, { status: got.status });
+    });
+    expect(answer.status).toBe(401);
+    expect([await grantsOf(who), await policiesOf(who)]).toEqual([[], []]);
   });
 
   it("leaves neither grant nor policy when the library's approval fails", async () => {

@@ -151,8 +151,9 @@ describe("the lifetime of the organization that made the session", () => {
   });
 });
 
-const sweep = (fetchWith: typeof fetch = sim.fetch, now: () => number = Date.now) =>
+const sweep = (fetchWith: typeof fetch = sim.fetch, now: () => number = Date.now, closing?: AbortSignal) =>
   sweepSsoSessions({
+    ...(closing === undefined ? {} : { closing }),
     pool: fx.db.pool("worker"),
     authPool: fx.db.pool("auth"),
     keys,
@@ -232,6 +233,24 @@ describe("the sweep of provider sessions", () => {
     };
     const result = await sweep(slow, () => clock);
     expect(result.checked).toBe(40);
+  });
+});
+
+describe("a sweep that is stopped", () => {
+  it("on a stop asks the provider about no further session", async () => {
+    for (const refresh of ["refresh-stop-a", "refresh-stop-b"]) await companySession({ refresh });
+    const closing = new AbortController();
+    let asked = 0;
+    const stopping: typeof fetch = async (input, init) => {
+      const token = new URLSearchParams(String(init?.body ?? "")).get("refresh_token") ?? "";
+      if (token.startsWith("refresh-stop-")) {
+        asked += 1;
+        closing.abort();
+      }
+      return sim.fetch(input, init);
+    };
+    await sweep(stopping, Date.now, closing.signal);
+    expect(asked).toBe(1);
   });
 });
 

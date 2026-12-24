@@ -28,6 +28,8 @@ export type MailInput = z.input<typeof mailSchema>;
 export interface MailDeps {
   readonly keys: KeyProvider;
   readonly pepper: SealedSecret;
+  /** Peppers changed away from: a link or a record made with one is still accepted. */
+  readonly previousPeppers?: readonly SealedSecret[] | undefined;
 }
 
 export const emailLinkAad = (id: string, workspaceId: string | null, generation: number): Aad => ({

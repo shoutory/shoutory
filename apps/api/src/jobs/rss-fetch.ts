@@ -27,6 +27,7 @@ export interface FeedJobDeps {
   readonly manifestDigests: Readonly<Record<string, string>>;
   /** What the items of a feed with a queue are checked against. */
   readonly providers: FeedProviders;
+  readonly closing?: AbortSignal | undefined;
 }
 
 interface Claimed extends QueueFacts {
@@ -179,7 +180,8 @@ export async function fetchDueFeeds(deps: FeedJobDeps): Promise<{ feeds: number 
     async (tx) => (await tx.query<Claimed>(CLAIM, [CLAIM_LIMIT])).rows,
   );
   const failures: unknown[] = [];
-  for (let start = 0; start < due.length; start += CONCURRENCY) {
+  // A claimed feed a stop leaves unread is read on a later run.
+  for (let start = 0; start < due.length && !deps.closing?.aborted; start += CONCURRENCY) {
     await Promise.all(
       due.slice(start, start + CONCURRENCY).map(async (row) => {
         try {

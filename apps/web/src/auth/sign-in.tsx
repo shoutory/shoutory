@@ -20,12 +20,18 @@ const answer = z.union([
 ]);
 const sent = z.object({ status: z.boolean() });
 
-function ResendLink({ email }: { email: string }) {
+// Only this page puts the button for a new link under the message.
+const AskBelow = () => (
+  <Trans id="auth.copy.unverified.below">Your address is not confirmed yet. Ask for a link below.</Trans>
+);
+
+// The password that was just typed goes along: it tells the server this is the account's owner.
+function ResendLink({ email, password }: { email: string; password: string }) {
   const [resent, setResent] = useState(false);
   const resend = useAction(async () => {
     await request(sent, "/api/auth/send-verification-email", {
       method: "POST",
-      body: { email },
+      body: { email, ...(password === "" ? {} : { password }) },
       envelope: false,
     });
     setResent(true);
@@ -105,8 +111,9 @@ export function SignInPage() {
 
   const signIn = useAction(
     async () => followReturn(navigate, await credentialsStep(email, password, returnTo)),
-    // An unavailable server never saw the password: it stays, and Retry sends it again.
-    (error) => error.state !== "maintenance" && setPassword(""),
+    // An unavailable server never saw the password: it stays, and Retry sends it again. It stays for an unconfirmed
+    // address too, for the link to be sent again.
+    (error) => error.state !== "maintenance" && error.code !== "email_not_verified" && setPassword(""),
   );
 
   const failure = signIn.failure;
@@ -143,6 +150,7 @@ export function SignInPage() {
             void signIn.run();
           }}
           {...authCopy("sign-in", failure)}
+          {...(failure.code === "email_not_verified" ? { meaning: <AskBelow /> } : {})}
         />
       ) : null}
       <Button data-testid="sign-in-by-link" onPress={() => setByLink(true)}>
@@ -150,7 +158,7 @@ export function SignInPage() {
       </Button>
       <SsoEntry email={email} returnTo={returnTo} actions={company} otherBusy={signIn.pending} />
       <SocialButtons returnTo={returnTo} />
-      {failure?.code === "email_not_verified" ? <ResendLink email={email} /> : null}
+      {failure?.code === "email_not_verified" ? <ResendLink email={email} password={password} /> : null}
       {failure?.code === "password_reset_required" ? (
         <Link to="/forgot" className="text-link underline">
           <Trans id="auth.sign_in.reset">Reset your password</Trans>

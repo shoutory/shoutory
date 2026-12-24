@@ -225,6 +225,12 @@ describe("a move that does not go through", () => {
     expect(document.body.textContent).toContain("Another post took that slot");
   });
 
+  it("says a restore holds one of the posts", async () => {
+    await open({ arrange: () => refusal("conflict", 409, { reason: "held_by_restore", post_id: "p2" }) });
+    await choose("p2", "up");
+    expect(document.body.textContent).toContain("A restore holds one of these posts");
+  });
+
   it("reads the list again and says so when the queue changed", async () => {
     let reads = 0;
     await open({

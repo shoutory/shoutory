@@ -121,7 +121,13 @@ describe("after a successful sign-in", () => {
 
 describe("the sign-in failures", () => {
   it.each([
-    ["an unverified email", "email_not_verified", 403, /Confirm your email/, "Send the link again"],
+    [
+      "an unverified email",
+      "email_not_verified",
+      403,
+      /Confirm your email.*Your address is not confirmed yet\. Ask for a link below\./,
+      "Send the link again",
+    ],
     ["a breached password", "password_reset_required", 403, /new password/, "Reset your password"],
     ["too many attempts", "too_many_requests", 429, /few minutes/, null],
     ["an unavailable server", "service_unavailable", 503, /not reachable/, "Retry"],
@@ -145,12 +151,12 @@ describe("the sign-in failures", () => {
     ]);
   });
 
-  it("the resend sends the email to the verification route and says so", async () => {
+  it("the resend sends the email and the typed password to the verification route and says so", async () => {
     const { host, stub } = await submit("/sign-in", { signIn: () => refusal("email_not_verified", 403) });
     click(byText(host, "button", "Send the link again"));
     await settle();
     const [, init] = stub.mock.calls.find(([path]) => path.includes("send-verification-email")) ?? [];
-    expect(JSON.parse(String(init?.body))).toEqual({ email: "person@example.test" });
+    expect(JSON.parse(String(init?.body))).toEqual({ email: "person@example.test", password: PASSWORD });
     expect(host.textContent).toContain("We sent the link again");
   });
 });

@@ -13,13 +13,15 @@ export const organizationParams = z.strictObject({
   organization_id: z.uuid().transform((id) => id.toLowerCase()),
 });
 
-const PAGE_MAX = 50;
-export const pageLimit = z
-  .string()
-  .regex(/^\d{1,3}$/)
-  .transform(Number)
-  .pipe(z.number().int().min(1).max(PAGE_MAX))
-  .default(PAGE_MAX);
+/** A page size of 1 to `max`, and `max` when none is asked for. */
+export const pageLimitUpTo = (max: number) =>
+  z
+    .string()
+    .regex(/^\d{1,3}$/)
+    .transform(Number)
+    .pipe(z.number().int().min(1).max(max))
+    .default(max);
+export const pageLimit = pageLimitUpTo(50);
 
 const MAX_CURSOR = 400;
 

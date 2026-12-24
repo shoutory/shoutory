@@ -1,8 +1,10 @@
 import { drizzle } from "drizzle-orm/node-postgres";
-import { Pool, type PoolClient } from "pg";
+import { type ClientBase, Pool, type PoolClient } from "pg";
 
 export type AppPool = Pool;
 export type AppPoolClient = PoolClient;
+/** A connection as the pool first makes it, before anyone holds it. */
+export type AppConnection = ClientBase;
 
 export const createAuthDb = (pool: AppPool) => drizzle(pool);
 export type AuthDb = ReturnType<typeof createAuthDb>;
@@ -27,12 +29,15 @@ export function createAppPool(
   onError: (error: Error) => void,
   max = MAX_CONNECTIONS,
   name?: string,
+  // Run on each new connection before it is handed out; a rejection ends the connection and fails the request for it.
+  onConnect?: (client: AppConnection) => Promise<void>,
 ): AppPool {
   const pool = new Pool({
     connectionString: url,
     max,
     // The name shows in pg_stat_activity, so an operator can tell which process holds a connection.
     ...(name === undefined ? {} : { application_name: name }),
+    ...(onConnect === undefined ? {} : { onConnect }),
     connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
     idleTimeoutMillis: IDLE_TIMEOUT_MS,
     options: SESSION_OPTIONS,

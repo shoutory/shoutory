@@ -127,7 +127,8 @@ const manifestShape = z.strictObject({
     edit: leaseSeconds.optional(),
     delete: leaseSeconds.optional(),
   }),
-  callTimeoutSeconds: z.int().positive().max(3_600),
+  // A stopping worker waits 105 seconds, so a call that changes something has to end before that.
+  callTimeoutSeconds: z.int().positive().max(100),
   // A media upload is a larger call than the others; the wait for a provider to finish processing a medium is bounded.
   uploadTimeoutSeconds: z.int().positive().max(3_600).optional(),
   maxProcessingSeconds: z.int().positive().max(86_400).optional(),

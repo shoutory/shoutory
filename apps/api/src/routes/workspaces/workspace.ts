@@ -225,7 +225,7 @@ export function registerWorkspaces(app: App, auth: Pick<AuthService, "ipHmac" | 
       const rows = await inUserTx(async (tx) => {
         const found = await tx.query<{ id: string }>(
           `SELECT workspace_id AS id, organization_id, name, slug, role_key AS role, role_name, permissions,
-                  archived_at, avatar, organization_type, needs_approval
+                  archived_at, avatar, organization_type, needs_approval, restore_hold_at
              FROM app.my_workspaces($1, $2)`,
           [query.limit, query.cursor ?? null],
         );

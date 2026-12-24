@@ -21,7 +21,7 @@ import type { AppPool } from "@shoutory/db/pool";
 import type { Context, MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import type { ResolvedKey } from "../auth/api-key.js";
+import type { KeyDigests, ResolvedKey } from "../auth/api-key.js";
 import {
   type BearerResolver,
   challengesOf,
@@ -82,12 +82,16 @@ export interface RouteAuth {
   readonly resolveSession: SessionResolver;
   /** The bytes a key's secret is stored and compared as. */
   readonly keyDigest: (secret: string) => Buffer;
+  /** The same under each previous pepper, for a key made before a pepper change. */
+  readonly olderKeyDigests?: (secret: string) => readonly Buffer[];
   /** Refuses with `step_up_required` unless the session proved its identity again in the last ten minutes. */
   readonly requireStepUp: (session: AuthSession) => Promise<void>;
   /** Takes one token of the address's portal read allowance, and refuses with 429 when it is spent. */
   readonly spendPortalRead: (address: string) => Promise<void>;
   /** The address and principal buckets of the public API; only a publicApi route spends from it. */
   readonly limiter: RateLimiter;
+  /** Whether this server sends mail: only then is a key or token of an unconfirmed person refused. */
+  readonly mailConfigured: boolean;
 }
 
 // A workspace access without a permission lets any member in. The handler never sees a workspace id that did not come
@@ -275,6 +279,10 @@ interface RouteState {
   readonly cursors: CursorCodec | undefined;
   readonly now: () => number;
 }
+const keyDigestsOf =
+  (auth: RouteAuth): KeyDigests =>
+  (secret) => [auth.keyDigest(secret), ...(auth.olderKeyDigests?.(secret) ?? [])];
+
 const states = new WeakMap<App, RouteState>();
 
 // A request the MCP endpoint makes of a route of this server on behalf of a credential it already resolved. The mark is
@@ -318,8 +326,8 @@ export function initRoutes(
     logger,
     routes: [],
     requestLog: createRequestLog(pool, logger),
-    resolveKey: createBearerResolver(pool, auth.keyDigest, publicOrigin),
-    door: createDoorResolver(pool, auth.keyDigest, publicOrigin, "api"),
+    resolveKey: createBearerResolver(pool, keyDigestsOf(auth), publicOrigin, auth.mailConfigured),
+    door: createDoorResolver(pool, keyDigestsOf(auth), publicOrigin, "api", auth.mailConfigured),
     cursors,
   });
 }
@@ -1133,7 +1141,13 @@ export function defineEndpoint(
     pool: state.pool,
     logger: state.logger,
     digest: state.auth.keyDigest,
-    door: createDoorResolver(state.pool, state.auth.keyDigest, state.publicOrigin, "mcp"),
+    door: createDoorResolver(
+      state.pool,
+      keyDigestsOf(state.auth),
+      state.publicOrigin,
+      "mcp",
+      state.auth.mailConfigured,
+    ),
     spend: (c, key, creator) =>
       spendKey(c, state.auth.limiter, { keyId: key.keyId, creatorId: creator ? key.creatorId : null }),
     call: async (c, key, request) => {

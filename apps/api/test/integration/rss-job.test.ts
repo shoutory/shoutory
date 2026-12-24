@@ -218,6 +218,28 @@ describe("what the job cannot record", () => {
     },
   );
 
+  it("on a stop reads no feed past the group it is reading", async () => {
+    for (let n = 0; n < 6; n++) await addFeed(`https://job-stop-${n}.example.test/rss`);
+    const closing = new AbortController();
+    let read = 0;
+    const answer = reply(document());
+    await fetchDueFeeds({
+      pool: fx.db.pool("worker"),
+      logger: logger(),
+      getFeed: async () => {
+        read += 1;
+        closing.abort();
+        return answer();
+      },
+      now: () => new Date(),
+      manifestDigests: { fixture_oauth: "digest" },
+      providers: { fixture_oauth: { manifest } },
+      closing: closing.signal,
+    });
+    // Five feeds are read side by side; the sixth is left to a later run.
+    expect(read).toBe(5);
+  });
+
   it("a result that cannot be recorded ends as a failure of its own and logs the feed and the class only", async () => {
     const feed = await addFeed("https://job-record.example.test/rss");
     await run(reply(document()));

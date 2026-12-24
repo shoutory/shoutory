@@ -69,9 +69,9 @@ const REFUSALS: [string, Mutate, string][] = [
   ],
   ["a missing call timeout", (m) => delete m.callTimeoutSeconds, "callTimeoutSeconds"],
   [
-    "a call timeout above an hour",
+    "a call timeout above 100 seconds",
     (m) => {
-      m.callTimeoutSeconds = 3_601;
+      m.callTimeoutSeconds = 101;
     },
     "callTimeoutSeconds",
   ],

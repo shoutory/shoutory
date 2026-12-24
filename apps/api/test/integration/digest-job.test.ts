@@ -172,6 +172,25 @@ describe("a member behind a full page of members whose zone is not known", () =>
   }, 60_000);
 });
 
+describe("a digest run that is stopped", () => {
+  it("stops between two members, and the next run makes the second one's period", async () => {
+    // The first member's zone is not known, and the line the run logs about them is where the stop comes.
+    await digestWorkspace("UTC", { frequency: "daily", time: "08:00", zone: "Nowhere/Lost" });
+    const ws = await digestWorkspace("UTC", null);
+    const now = "2026-03-10T09:00:00Z";
+    const closing = new AbortController();
+    await runDigests({
+      pool: fx.db.pool("worker"),
+      logger: createLogger({ secrets: [], stream: { write: () => closing.abort() } }),
+      now: () => new Date(now),
+      closing: closing.signal,
+    });
+    expect([closing.signal.aborted, await runsOf(ws)]).toEqual([true, []]);
+    await tick(now);
+    expect(await runsOf(ws)).toHaveLength(1);
+  });
+});
+
 describe("who gets a digest at all", () => {
   it("makes none for a member the server admin suspended", async () => {
     const ws = await digestWorkspace("UTC", null);

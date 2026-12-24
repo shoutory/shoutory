@@ -16,7 +16,13 @@ export interface PurgeDeps {
   }) => void;
   /** Ends the workspace's provider tokens where the provider supports it; false while a revoke is still pending. */
   readonly revoke?: (workspaceId: string) => Promise<boolean>;
+  /** A stopping process takes no further subject. */
+  readonly closing?: AbortSignal | undefined;
+  /** True once the run has to stop: no further subject or batch is taken, and what is left stays due. */
+  readonly over?: (() => boolean) | undefined;
 }
+
+const stopping = (deps: PurgeDeps): boolean => deps.closing?.aborted === true || deps.over?.() === true;
 
 export type PurgeOutcome =
   | "purged"
@@ -41,16 +47,50 @@ interface Due {
   readonly subject_id: string;
 }
 
+// Every call of the database is one batch in a transaction of its own, repeated while it answers that more remains. A
+// stopping run takes no further batch: the subject stays due.
+async function inBatches<T>(
+  deps: PurgeDeps,
+  batch: () => Promise<T>,
+  more: (answer: T) => boolean,
+): Promise<T | undefined> {
+  let answer = await batch();
+  while (more(answer)) {
+    if (stopping(deps)) return undefined;
+    answer = await batch();
+  }
+  return answer;
+}
+
+type Probed = { workspace_id: string; outcome: string }[];
+
 // The wait for work that may have had an effect is the next scheduled run, never a held transaction: the probe ends the
 // effect-free operations and only reads the rest.
-async function probe(deps: PurgeDeps, due: Due): Promise<{ workspace_id: string; outcome: string }[]> {
-  const found = await withSystem(deps.pool, "purge", (tx) =>
-    tx.query<{ workspace_id: string; outcome: string }>(
-      "SELECT workspace_id, outcome FROM app.purge_probe($1, $2, $3)",
-      [due.kind, due.subject_id, deps.now],
-    ),
-  );
-  return found.rows;
+function probe(deps: PurgeDeps, due: Due): Promise<Probed | undefined> {
+  const batch = () =>
+    withSystem(deps.pool, "purge", async (tx) => {
+      const found = await tx.query<Probed[number]>(
+        "SELECT workspace_id, outcome FROM app.purge_probe($1, $2, $3)",
+        [due.kind, due.subject_id, deps.now],
+      );
+      return found.rows;
+    });
+  return inBatches(deps, batch, (rows) => rows.some((row) => row.outcome === "more"));
+}
+
+async function removeRows(deps: PurgeDeps, due: Due): Promise<PurgeOutcome> {
+  const batch = () =>
+    withSystem(deps.pool, "purge", async (tx) => {
+      const done = await tx.query<{ outcome: PurgeOutcome | "more" }>(
+        due.kind === "workspace"
+          ? "SELECT app.purge_workspace($1, $2) AS outcome"
+          : "SELECT app.purge_organization($1, $2) AS outcome",
+        [due.subject_id, deps.now],
+      );
+      return done.rows[0]?.outcome ?? "gone";
+    });
+  const outcome = await inBatches(deps, batch, (answer) => answer === "more");
+  return outcome === undefined || outcome === "more" ? "waiting" : outcome;
 }
 
 // Tokens are ended and objects are deleted before any row goes, and the salt goes last in the database call, so a run
@@ -67,20 +107,13 @@ async function readyWorkspaces(deps: PurgeDeps, ids: string[]): Promise<PurgeOut
 
 async function purgeOne(deps: PurgeDeps, due: Due): Promise<PurgeOutcome> {
   const probed = await probe(deps, due);
-  if (probed.length === 0) return due.kind === "organization" ? "not_due" : "gone";
+  if (probed === undefined) return "waiting";
+  // An organization with no workspace left has no row here: the call that removes it checks its date itself.
   if (probed.some((row) => row.outcome === "waiting")) return "waiting";
   const ready = probed.filter((row) => row.outcome === "ready").map((row) => row.workspace_id);
   const stopped = await readyWorkspaces(deps, ready);
   if (stopped !== undefined) return stopped;
-  const done = await withSystem(deps.pool, "purge", (tx) =>
-    tx.query<{ outcome: PurgeOutcome }>(
-      due.kind === "workspace"
-        ? "SELECT app.purge_workspace($1, $2) AS outcome"
-        : "SELECT app.purge_organization($1, $2) AS outcome",
-      [due.subject_id, deps.now],
-    ),
-  );
-  return done.rows[0]?.outcome ?? "gone";
+  return removeRows(deps, due);
 }
 
 // One subject that fails must not stop the ones after it: the failure is logged and counted, and the next run asks again.
@@ -115,6 +148,7 @@ export async function runPurges(deps: PurgeDeps): Promise<Record<PurgeOutcome, n
     failed: 0,
   };
   for (const one of due.rows) {
+    if (stopping(deps)) break;
     const outcome = await purgeOneSafely(deps, one);
     counts[outcome] += 1;
     if (outcome !== "purged")

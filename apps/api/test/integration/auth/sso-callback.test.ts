@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { leaks } from "../../support/canary.js";
 import { type Grant, OidcSim, SIM_CLIENT_ID, SIM_CLIENT_SECRET, SIM_ISSUER } from "../../support/oidc-sim.js";
-import { type Fixture, Jar, startFixture } from "./harness.js";
+import { type Fixture, Jar, PASSWORD, startFixture } from "./harness.js";
 import { sessionCookieOf } from "./social-fake.js";
 import { type Attempt, attempt, company, currentNumber, sessionsOf, where } from "./sso-support.js";
 
@@ -196,6 +196,35 @@ const orgMembers = (org: string) =>
         .rows[0].count,
     ),
   );
+
+describe("a company sign-in as a person whose address nobody confirmed", () => {
+  it("takes the account over: the password, the factor and the sessions end, the membership stays", async () => {
+    const co = await company(fx);
+    const email = `early-${currentNumber()}@${co.domain}`;
+    const signUp = { name: "Early", email, password: PASSWORD };
+    expect((await fx.request("/api/auth/sign-up/email", { body: signUp })).status).toBe(200);
+    await fx.admin(async (client) => {
+      const found = await client.query('SELECT id FROM auth."user" WHERE email = $1', [email]);
+      const id = found.rows[0].id;
+      await client.query(
+        "INSERT INTO auth.two_factor (secret, backup_codes, user_id) VALUES ('planted-factor', 'planted-codes', $1)",
+        [id],
+      );
+      await client.query('UPDATE auth."user" SET two_factor_enabled = true WHERE id = $1', [id]);
+      await client.query(
+        "INSERT INTO auth.session (expires_at, token, user_id) VALUES (now() + interval '1 day', $2, $1)",
+        [id, `early-session-${currentNumber()}`],
+      );
+    });
+    const { response } = await attempt(fx, sim, email, { grant: { sub: `sub-${currentNumber()}`, email } });
+    expect([where(response).path, Boolean(sessionCookieOf(response))]).toEqual(["/sso/done", true]);
+    expect(await fx.sessionCount(email)).toBe(1);
+    expect(
+      (await fx.request("/api/auth/sign-in/email", { body: { email, password: PASSWORD } })).status,
+    ).toBe(401);
+    expect(await memberRows(email, co.org)).toHaveLength(1);
+  });
+});
 
 describe("the exchange and the state of a company sign-in", () => {
   it("always uses PKCE S256, and the token request carries the verifier of that challenge", async () => {

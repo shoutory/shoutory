@@ -41,10 +41,13 @@ const MATRIX: Record<string, string[]> = {
   shoutory_owner: [...PRIVILEGES],
 };
 
-// The retention purge (purge_expired) and the third-party app delete delete from these tables, only as the definer.
+// The retention purge (purge_expired), the third-party app delete and the replay after a restore delete from these
+// tables, only as the definer.
 const DEFINER_DELETES = [
   "user",
   "session",
+  "account",
+  "two_factor",
   "verification",
   "oauth_client",
   "oauth_access_token",
@@ -162,7 +165,7 @@ describe("the auth grant check catches a planted grant", () => {
   it.each([
     ["GRANT SELECT ON auth.session TO shoutory_app", "shoutory_app SELECT on session"],
     ["GRANT SELECT ON auth.account TO shoutory_readonly", "shoutory_readonly SELECT on account"],
-    ["GRANT DELETE ON auth.account TO shoutory_definer", "shoutory_definer DELETE on account"],
+    ["GRANT DELETE ON auth.oauth_consent TO shoutory_definer", "shoutory_definer DELETE on oauth_consent"],
     ["GRANT UPDATE ON auth.verification TO shoutory_definer", "shoutory_definer UPDATE on verification"],
     ["GRANT TRUNCATE ON auth.two_factor TO shoutory_auth", "shoutory_auth TRUNCATE on two_factor"],
     ["ALTER TABLE auth.session OWNER TO shoutory_auth", "shoutory_auth owns auth.session"],

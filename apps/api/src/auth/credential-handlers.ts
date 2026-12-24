@@ -1,6 +1,7 @@
 import { Refusal } from "../errors/refusal.js";
 import { requireMail } from "../mail/configured.js";
 import type { AccountSecurityEvent } from "../mail/templates.js";
+import { mailChoosePassword } from "./choose-password.js";
 import { liveSessionCookie } from "./cookie.js";
 import { audit, type Ctx, forward, type Handler, pass, respond, sessionAfter, text } from "./forward.js";
 import { AUTH_BASE } from "./paths.js";
@@ -8,6 +9,7 @@ import type { AuthSession } from "./session-check.js";
 import { revokeOtherSessions, revokeSession } from "./sessions.js";
 import { announceBreakGlass, keepLastBreakGlass, refuseIfEnforced } from "./sso/enforcement.js";
 import { dropPending, findPending, type Pending, settle } from "./sso/settle.js";
+import { mailStep } from "./verification-mail.js";
 
 /**
  * Every check of the session holder's password spends a login bucket keyed by the user id and refunds it on success.
@@ -153,12 +155,19 @@ const changePassword = guarded(async (ctx) => {
   return remembered(ctx, answer, userId);
 });
 
-/** One answer for a known and an unknown email: both spend the same buckets and the library answers alike. */
+/** One answer for a known and an unknown email: both spend the same buckets and get the same words. */
 const requestReset: Handler = async (ctx) => {
   requireMail(ctx.auth);
-  await ctx.auth.throttle.spend("password_reset", text(ctx, "email").toLowerCase());
+  const email = text(ctx, "email").toLowerCase();
+  await ctx.auth.throttle.spend("password_reset", email);
   await ctx.auth.throttle.spendIp("password_reset", ctx.ip);
-  return pass(ctx);
+  const context = await ctx.auth.library.$context;
+  const found = await context.internalAdapter.findUserByEmail(email);
+  // A reset would leave whatever a stranger set up in an account nobody confirmed.
+  await mailStep(ctx, () =>
+    !found || found.user.emailVerified ? pass(ctx) : mailChoosePassword(ctx, found.user),
+  );
+  return respond(ctx.c, { status: true }, []);
 };
 
 const resetPassword: Handler = async (ctx) => {

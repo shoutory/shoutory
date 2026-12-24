@@ -36,6 +36,7 @@ describe("a page opened from a mailed link (security floor)", () => {
     ["verify", `/auth/verify#token=${TOKEN}`, "verify-email", "Confirm my email"],
     ["reset", `/auth/reset#token=${TOKEN}`, "reset-password", "Set new password"],
     ["link", `/auth/link#token=${TOKEN}`, "magic-link/confirm", "Sign in"],
+    ["choose", `/auth/choose-password#token=${TOKEN}`, "choose-password", "Set new password"],
   ])(
     "%s: no request on load, one POST on press, and the token is in no URL, title or link",
     async (_n, path, route, press) => {
@@ -46,7 +47,7 @@ describe("a page opened from a mailed link (security floor)", () => {
       expect(router.state.historyAction).toBe("REPLACE");
       expect(document.title).not.toContain(TOKEN);
       expect([...host.querySelectorAll("a")].every((link) => !link.href.includes(TOKEN))).toBe(true);
-      if (route === "reset-password") fill(host, "password", "correct horse battery 7");
+      if (route.endsWith("-password")) fill(host, "password", "correct horse battery 7");
       click(byText(host, "button", press));
       await settle();
       expect(callsTo(stub, route)).toHaveLength(1);
@@ -61,6 +62,7 @@ describe("a page opened from a mailed link (security floor)", () => {
     ["reset", "/auth/reset", "Set new password"],
     ["verify with an empty token", "/auth/verify#token=", "Confirm my email"],
     ["link", "/auth/link", "Sign in"],
+    ["choose", "/auth/choose-password", "Set new password"],
   ])("%s without a token shows the bad-link state and sends nothing", async (_name, path, press) => {
     const stub = stubApi();
     const { host } = await openApp(path);

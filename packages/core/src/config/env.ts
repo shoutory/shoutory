@@ -64,6 +64,8 @@ const schema = z.object({
   SHOUTORY_HMAC_PEPPER: strong("the pepper"),
   SHOUTORY_SESSION_SECRET: strong("the session secret"),
   SHOUTORY_SMTP_URL: text.refine(isUrl(["smtp:", "smtps:"]), "must be an smtp:// or smtps:// URL").optional(),
+  // Unset: the instance has no status address.
+  SHOUTORY_STATUS_TOKEN: strong("the status token").optional(),
 });
 
 // An instance may run with no mail server; one with half of the two settings is a mistake.
@@ -124,6 +126,16 @@ const egressCidrs = cidrList.refine(
 
 const RELEASE_CHANNELS = ["stable", "beta", "nightly"] as const;
 
+const portOf = (unset: string) =>
+  z
+    .string()
+    .regex(/^[0-9]{1,5}$/, "must be a port from 1 to 65535")
+    .default(unset)
+    .transform(Number)
+    .pipe(
+      z.number().min(1, "must be a port from 1 to 65535").max(MAX_PORT, "must be a port from 1 to 65535"),
+    );
+
 // The origin has no default: a default would let CSRF accept a wrong origin.
 const httpSchema = z
   .object({
@@ -132,14 +144,9 @@ const httpSchema = z
       .string()
       .refine(isOrigin, "must be an http or https origin with no path, query or userinfo")
       .optional(),
-    SHOUTORY_PORT: z
-      .string()
-      .regex(/^[0-9]{1,5}$/, "must be a port from 1 to 65535")
-      .default("3000")
-      .transform(Number)
-      .pipe(
-        z.number().min(1, "must be a port from 1 to 65535").max(MAX_PORT, "must be a port from 1 to 65535"),
-      ),
+    SHOUTORY_PORT: portOf("3000"),
+    // Where a process with the worker role alone answers /healthz and /readyz.
+    SHOUTORY_WORKER_HEALTH_PORT: portOf("3001"),
     SHOUTORY_TRUSTED_PROXIES: cidrList,
     SHOUTORY_EGRESS_ALLOW_CIDRS: egressCidrs,
     SHOUTORY_WEB_ROOT: z
@@ -171,8 +178,11 @@ export type ServerRole = z.infer<typeof httpSchema>["SHOUTORY_ROLE"];
 // A relative data directory would follow the working directory, so it is refused at start-up.
 const isAbsolutePath = (value: string) => posix.isAbsolute(value) || win32.isAbsolute(value);
 const driverSchema = z.object({ SHOUTORY_STORAGE_DRIVER: z.enum(["fs", "s3"]).default("fs") });
+const folder = z.string().refine(isAbsolutePath, "must be an absolute path");
 const fsSchema = z.object({
-  SHOUTORY_DATA_DIR: z.string().refine(isAbsolutePath, "must be an absolute path").default("/data"),
+  SHOUTORY_DATA_DIR: folder.default("/data"),
+  // A folder of its own: restoring a backup of the data folder must not take the restore ledger back with it.
+  SHOUTORY_LEDGER_DIR: folder.default("/ledger"),
 });
 
 // No userinfo: a secret never rides in a URL.
@@ -204,7 +214,7 @@ export const STORAGE_SECRET_VARIABLES: readonly string[] = [
 ];
 
 export type StorageConfig =
-  | { driver: "fs"; dataDir: string }
+  | { driver: "fs"; dataDir: string; ledgerDir: string }
   | {
       driver: "s3";
       endpoint: string;
@@ -224,7 +234,10 @@ function parseWith<S extends z.ZodType>(schema: S, env: Env): z.output<S> {
 
 export function parseStorageEnv(env: Env): StorageConfig {
   const { SHOUTORY_STORAGE_DRIVER: driver } = parseWith(driverSchema, env);
-  if (driver === "fs") return { driver, dataDir: parseWith(fsSchema, env).SHOUTORY_DATA_DIR };
+  if (driver === "fs") {
+    const fs = parseWith(fsSchema, env);
+    return { driver, dataDir: fs.SHOUTORY_DATA_DIR, ledgerDir: fs.SHOUTORY_LEDGER_DIR };
+  }
   const s3 = parseWith(s3Schema, env);
   return {
     driver,
@@ -331,8 +344,12 @@ export interface Config {
   keys: KeyProvider;
   auditKeys: AuditKeys;
   hmacPepper: SealedSecret;
+  /** Peppers changed away from: what was made with one is still recognised. */
+  previousPeppers: readonly SealedSecret[];
   sessionSecret: SealedSecret;
   smtpUrl: SealedSecret | undefined;
+  statusToken: SealedSecret | undefined;
+  workerHealthPort: number;
   mailFrom: string | undefined;
   mailMarketingFrom: string | undefined;
   mailDkimSelector: string | undefined;
@@ -393,18 +410,42 @@ function assertNoLibrarySwitches(env: Env): void {
     );
 }
 
+const previousSchema = z.object({
+  SHOUTORY_HMAC_PEPPER_PREVIOUS: z
+    .string()
+    .default("")
+    .transform((value) =>
+      value
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(strong("a previous pepper"))),
+});
+
+export function parsePreviousPeppers(env: Env): readonly SealedSecret[] {
+  const found = parseWith(previousSchema, env).SHOUTORY_HMAC_PEPPER_PREVIOUS;
+  return found.map((value) => new SealedSecret(value));
+}
+
 // One value in two places means one leak exposes both. The later variable in this order is named, never the value.
 function assertDistinctSecrets(env: Env): void {
   const keks = Object.keys(env)
     .filter((name) => name.startsWith("SHOUTORY_KEK_"))
     .sort();
   const seen = new Map<string, string>();
-  for (const name of ["SHOUTORY_HMAC_PEPPER", "SHOUTORY_SESSION_SECRET", ...keks]) {
+  const own = ["SHOUTORY_HMAC_PEPPER", "SHOUTORY_SESSION_SECRET", "SHOUTORY_STATUS_TOKEN"];
+  for (const name of [...own, ...keks]) {
     const value = env[name];
     if (!value) continue;
     const first = seen.get(value);
     if (first) throw new ConfigError(name, `${name} repeats the value of ${first}; every secret must differ`);
     seen.set(value, name);
+  }
+  for (const previous of parsePreviousPeppers(env)) {
+    const name = "SHOUTORY_HMAC_PEPPER_PREVIOUS";
+    const first = seen.get(previous.expose());
+    if (first) throw new ConfigError(name, `${name} repeats the value of ${first}; every secret must differ`);
   }
 }
 
@@ -445,8 +486,11 @@ export function parseEnvWithoutKeys(env: Env): Omit<Config, "keys"> {
     webRoot: http.data.SHOUTORY_WEB_ROOT,
     auditKeys: parseAuditKeysEnv(env),
     hmacPepper: secret("SHOUTORY_HMAC_PEPPER"),
+    previousPeppers: parsePreviousPeppers(env),
     sessionSecret: secret("SHOUTORY_SESSION_SECRET"),
     smtpUrl: value.SHOUTORY_SMTP_URL === undefined ? undefined : secret("SHOUTORY_SMTP_URL"),
+    statusToken: value.SHOUTORY_STATUS_TOKEN === undefined ? undefined : secret("SHOUTORY_STATUS_TOKEN"),
+    workerHealthPort: http.data.SHOUTORY_WORKER_HEALTH_PORT,
     mailFrom: http.data.SHOUTORY_MAIL_FROM,
     mailMarketingFrom: http.data.SHOUTORY_MAIL_MARKETING_FROM,
     mailDkimSelector: http.data.SHOUTORY_MAIL_DKIM_SELECTOR,

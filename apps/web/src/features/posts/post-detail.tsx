@@ -4,7 +4,7 @@ import { Link, useParams } from "react-router";
 import { readZone } from "../../account/prefs";
 import { ApiError, request } from "../../http/client";
 import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
-import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
+import { isUnknownWorkspace, useCan, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -40,6 +40,7 @@ import {
   HeldClientWords,
   HeldMediaWords,
   HeldQueueWords,
+  HeldRestoreWords,
   LocaleTag,
   OverBudgetWords,
   PostLink,
@@ -48,6 +49,7 @@ import {
   TargetMeaning,
   usePauseReason,
 } from "./post-words";
+import { RestoreAnswers } from "./restore-answers";
 
 interface Ready {
   status: "ready";
@@ -247,6 +249,7 @@ interface RowProps {
   variant: Detail["variants"][number] | undefined;
   named: Names;
   place: Place;
+  covered: boolean;
   onCommentSent: () => void;
 }
 
@@ -254,7 +257,7 @@ interface RowProps {
 const threadParts = (variant: RowProps["variant"]) =>
   1 + (variant?.parts.filter((part) => part.kind === "thread_reply").length ?? 0);
 
-function TargetRow({ target, variant, named, place, onCommentSent }: RowProps) {
+function TargetRow({ target, variant, named, place, covered, onCommentSent }: RowProps) {
   const row = useRef<HTMLLIElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const words = useRef<HTMLParagraphElement>(null);
@@ -297,12 +300,14 @@ function TargetRow({ target, variant, named, place, onCommentSent }: RowProps) {
       )}
       <Settings settings={target.settings} />
       {target.attempts === undefined ? null : <Attempts attempts={target.attempts} />}
+      <RestoreAnswers place={rowPlace} target={target} channel={named.channel} covered={covered} />
       <TargetActions place={rowPlace} target={target} named={named} parts={threadParts(variant)} />
     </li>
   );
 }
 
-const HOLD_WORDS: Readonly<Record<string, () => ReactNode>> = {
+const HOLD_WORDS: Readonly<Record<string, (props: { channel: string; resolves: boolean }) => ReactNode>> = {
+  held_restore: HeldRestoreWords,
   held_client: HeldClientWords,
   held_media: HeldMediaWords,
   held_queue_paused: HeldQueueWords,
@@ -310,11 +315,12 @@ const HOLD_WORDS: Readonly<Record<string, () => ReactNode>> = {
 };
 
 // Why a post waits, for the reasons the screen has words for.
-function HoldNote({ reason }: { reason: string | null }) {
+function HoldNote({ reason, channel }: { reason: string | null; channel: string }) {
+  const resolves = useCan(useParams().ws ?? "", "publish.resolve");
   const Words = reason === null ? undefined : HOLD_WORDS[reason];
   return Words === undefined ? null : (
     <p data-testid="target-hold" data-reason={reason} className="text-sm">
-      <Words />
+      <Words channel={channel} resolves={resolves} />
     </p>
   );
 }
@@ -343,7 +349,7 @@ function TargetSummary({ target, named }: { target: Target; named: Names }) {
           reason={facts.reason}
         />
       </p>
-      <HoldNote reason={target.hold_reason} />
+      <HoldNote reason={target.hold_reason} channel={named.channel} />
       {target.copy_failed ? <CopyFailedNote channel={named.channel} /> : null}
       <p className="text-sm text-text-muted">
         <TargetTimes target={target} />
@@ -456,6 +462,7 @@ function Loaded({ ws, ready, refresh }: { ws: string; ready: Ready; refresh: () 
             variant={detail.variants.find((one) => one.id === target.variant_id)}
             named={names(target.channel_id)}
             place={place}
+            covered={detail.approval_covers === true}
             onCommentSent={sentComment}
           />
         ))}

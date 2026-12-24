@@ -119,6 +119,7 @@ function itemOf(
     provider: providerFactsOf(manifest),
     requesters: row.requesters,
     onHold: row.hold_reason === "held_client",
+    restoreHeld: row.hold_reason === "held_restore",
     // The route takes a session only.
     person: true,
     now,

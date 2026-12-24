@@ -45,7 +45,8 @@ const WORKSPACE_ROWS = `
          o.type AS organization_type, r.role_name, r.permissions,
          EXISTS (SELECT 1 FROM app.workspace_members AS m
              WHERE m.workspace_id = w.id AND m.user_id = $1 AND m.needs_approval)
-           AND NOT app.admin_codes() <@ r.permissions AS needs_approval
+           AND NOT app.admin_codes() <@ r.permissions AS needs_approval,
+         w.restore_hold_at
     FROM (${ORACLE}) AS r
     JOIN app.workspaces AS w ON w.id = r.workspace_id
     JOIN app.organizations AS o ON o.id = w.organization_id

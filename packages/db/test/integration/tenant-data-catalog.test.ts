@@ -23,7 +23,34 @@ async function unregistered(
   });
 }
 
+// The tables a purge takes in its last call, in the order it takes them.
+const LAST_CALL = ["workspace_members", "roles", "workspace_key_salts", "workspaces"];
+
+// Tables that name each other, so that only one order can hold. A post goes first and its cascade takes its
+// versions; its recurrence rule is unset before any batch; and a removed recycled item only unsets the post's column.
+const NAMED_BACK = ["post_versions.posts", "posts.recurrence_rules", "posts.evergreen_items"];
+
+// The pairs a purge takes parent first: it goes by rank, then name, and its last call comes after all of them.
+const PARENT_FIRST = `
+  WITH purge AS (
+    SELECT table_name, row_number() OVER (
+      ORDER BY array_position($1::text[], table_name) NULLS FIRST, purge_rank, table_name) AS place
+    FROM app.tenant_data_catalog WHERE scope = 'workspace' AND purged),
+  fk AS (
+    SELECT child.relname AS child, parent.relname AS parent FROM pg_constraint AS f
+    JOIN pg_class AS child ON child.oid = f.conrelid AND child.relnamespace = 'app'::regnamespace
+    JOIN pg_class AS parent ON parent.oid = f.confrelid AND parent.relnamespace = 'app'::regnamespace
+    WHERE f.contype = 'f' AND f.conrelid <> f.confrelid)
+  SELECT DISTINCT fk.parent || ' goes before ' || fk.child AS pair FROM fk
+  JOIN purge AS c ON c.table_name = fk.child JOIN purge AS p ON p.table_name = fk.parent
+  WHERE c.place > p.place AND fk.child || '.' || fk.parent <> ALL ($2::text[]) ORDER BY pair`;
+
 describe("the tenant data catalog", () => {
+  // A parent taken first takes all the children of a batch with it, or is held by the ones that do not cascade.
+  it("orders a purge so that every child table goes before the table it names", async () => {
+    expect((await t.rows(PARENT_FIRST, [LAST_CALL, NAMED_BACK])).map((row) => row.pair)).toEqual([]);
+  });
+
   it("lists every table with a workspace or organization column, each purged, exported or exempt with a reason", async () => {
     expect(await unregistered(t.admin)).toEqual([]);
     const rows = await t.admin(readCatalog);

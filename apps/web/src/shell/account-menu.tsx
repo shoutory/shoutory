@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { Dialog, DialogTrigger, Popover } from "react-aria-components";
 import { Link, useNavigate, useRouteLoaderData } from "react-router";
 import { z } from "zod";
+import { forgetInvitations } from "../auth/invitation-token";
 import { forgetKeptWords } from "../features/composer/kept-words";
 import { ApiError, request } from "../http/client";
 import { SESSION_ROUTE_ID, type Session } from "../session/session";
@@ -41,6 +42,7 @@ function useSignOut() {
     if (signedOut) {
       forgetWorkspace();
       forgetKeptWords(session?.user.id);
+      forgetInvitations();
       await navigate("/sign-in");
     }
   }

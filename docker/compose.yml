@@ -58,9 +58,13 @@ services:
       - /tmp
     volumes:
       - shoutory-data:/data
+      # A volume of its own: restoring a backup of the data volume must not take this one back with it.
+      - shoutory-ledger:/ledger
     ports:
       - "127.0.0.1:3000:3000"
     restart: unless-stopped
+    # A stop waits for a post being sent, up to 110 seconds, before the process ends by itself.
+    stop_grace_period: 120s
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -98,16 +102,22 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT:
       OTEL_EXPORTER_OTLP_HEADERS:
       SHOUTORY_HMAC_PEPPER: ${SHOUTORY_HMAC_PEPPER:?set SHOUTORY_HMAC_PEPPER}
+      SHOUTORY_HMAC_PEPPER_PREVIOUS:
       SHOUTORY_SESSION_SECRET: ${SHOUTORY_SESSION_SECRET:?set SHOUTORY_SESSION_SECRET}
       SHOUTORY_DATABASE_URL_APP: ${SHOUTORY_DATABASE_URL_APP:?set SHOUTORY_DATABASE_URL_APP}
       SHOUTORY_DATABASE_URL_WORKER: ${SHOUTORY_DATABASE_URL_WORKER:?set SHOUTORY_DATABASE_URL_WORKER}
       SHOUTORY_DATABASE_URL_AUTH: ${SHOUTORY_DATABASE_URL_AUTH:?set SHOUTORY_DATABASE_URL_AUTH}
+      # With a token, GET /statusz names what is wrong with the installation; without one there is no such address.
+      SHOUTORY_STATUS_TOKEN:
+      SHOUTORY_WORKER_HEALTH_PORT:
+    # /readyz says whether this container can do its own work: the API answers it on port 3000, and a container with the
+    # worker role alone on its health port, which is published nowhere. /healthz on the same port only says it runs.
     healthcheck:
       test:
         - CMD
         - /nodejs/bin/node
         - -e
-        - "fetch('http://127.0.0.1:3000/readyz').then((answer) => process.exit(answer.ok ? 0 : 1), () => process.exit(1))"
+        - "const port = process.env.SHOUTORY_ROLE === 'worker' ? process.env.SHOUTORY_WORKER_HEALTH_PORT || 3001 : 3000; fetch('http://127.0.0.1:' + port + '/readyz').then((answer) => process.exit(answer.ok ? 0 : 1), () => process.exit(1))"
       interval: 10s
       timeout: 5s
       retries: 6
@@ -116,3 +126,4 @@ services:
 volumes:
   postgres-data:
   shoutory-data:
+  shoutory-ledger:

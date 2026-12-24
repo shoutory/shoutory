@@ -241,7 +241,8 @@ describe("admin storage check route", () => {
     const { data } = (await answer.json()) as { data: Record<string, unknown> };
     expect(data).toMatchObject({ driver: "fs", writable: true, readable: true, failure: null });
     expect(data.free_bytes).toBeGreaterThan(0);
-    expect(probes).toBe(before + 1);
+    // The object, and a second write of its key that a store which honours the condition refuses.
+    expect(probes).toBe(before + 2);
     expect(await auditCount()).toBe(rows);
   });
 });

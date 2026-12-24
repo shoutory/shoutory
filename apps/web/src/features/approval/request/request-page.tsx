@@ -96,6 +96,26 @@ function Steps({ view }: { view: RequestAnswer }) {
   );
 }
 
+type DecisionRow = RequestAnswer["decisions"][number];
+
+function Member({ name, former }: { name: string | null; former: boolean }) {
+  return former ? <Trans id="approval.former_member">former member</Trans> : <DirText>{name ?? ""}</DirText>;
+}
+
+// A client reads by the name their contact holds; one with no name is just "Client".
+function Decider({ row }: { row: DecisionRow }) {
+  if (!row.client) return <Member name={row.name} former={row.former_member} />;
+  return row.name === null ? <Trans id="activity.actor.client">Client</Trans> : <DirText>{row.name}</DirText>;
+}
+
+function HandedBy({ maker }: { maker: NonNullable<DecisionRow["handed_by"]> }) {
+  return (
+    <Trans id="approval.handed_by">
+      , handed over by <Member name={maker.name} former={maker.former_member} />
+    </Trans>
+  );
+}
+
 function Decisions({ view }: { view: RequestAnswer }) {
   const { t } = useLingui();
   if (view.decisions.length === 0) return null;
@@ -112,12 +132,16 @@ function Decisions({ view }: { view: RequestAnswer }) {
           key={`${row.decided_at}-${row.step_no}-${row.decision}-${row.name ?? ""}`}
           data-testid="approval-decision"
         >
-          {row.former_member ? (
-            <Trans id="approval.former_member">former member</Trans>
+          <Decider row={row} /> {words[row.decision]}
+          {row.handed_by ? (
+            <>
+              <HandedBy maker={row.handed_by} />
+              {" · "}
+            </>
           ) : (
-            <DirText>{row.name ?? ""}</DirText>
-          )}{" "}
-          {words[row.decision]} <LocalizedDateTime value={new Date(row.decided_at)} timeZone={readZone()} />
+            " "
+          )}
+          <LocalizedDateTime value={new Date(row.decided_at)} timeZone={readZone()} />
           {row.comment ? (
             <blockquote dir="auto" className="ms-3 border-s-2 border-border ps-3">
               {row.comment}

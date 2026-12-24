@@ -95,7 +95,11 @@ export const EVENT_CATALOG: readonly EventEntry[] = [
     "blocked_reconnect",
   ].map((state) => operation(state)),
   approval("requested", { subscribable: true, feeds: NOTIFY }),
-  approval("decided", { subscribable: true, feeds: NOTIFY }),
+  // A decision through a link a member copied also names that member.
+  row("approval.decided", "approval", [...APPROVAL_FIELDS, "handed_by"], {
+    subscribable: true,
+    feeds: NOTIFY,
+  }),
   ...[
     "undone",
     "admission_blocked",

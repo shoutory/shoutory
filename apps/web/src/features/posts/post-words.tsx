@@ -72,6 +72,8 @@ function waitingLabel({ word, provider, pauseReason }: LabelProps): ReactNode {
       return <Trans id="posts.target.pending">Waiting for its time</Trans>;
     case "on_hold":
       return <Trans id="posts.target.on_hold">On hold by the client</Trans>;
+    case "held_restore":
+      return <Trans id="posts.target.held_restore">Held after a restore</Trans>;
     case "awaiting_approval":
       return <Trans id="posts.target.awaiting_approval">Waiting for approval</Trans>;
     case "claimed":
@@ -300,7 +302,14 @@ function progressMeaning({ word, provider, dueAt, zone }: MeaningProps): ReactNo
   }
 }
 
-function attentionMeaning({ word, provider, channel, deadline, zone }: MeaningProps): ReactNode {
+function attentionMeaning({ word, provider, channel, deadline, zone, reason }: MeaningProps): ReactNode {
+  if (word === "needs_human" && reason === "restored") {
+    return (
+      <Trans id="posts.meaning.restored">
+        A backup was restored, so we cannot tell whether this was posted.
+      </Trans>
+    );
+  }
   switch (word) {
     case "blocked_reconnect":
       return deadline === null ? (
@@ -454,9 +463,18 @@ export function EvidenceWords({ line, provider }: { line: EvidenceLine; provider
   );
 }
 
-// The refusals that come from a client's hold.
+// The refusals that come from a hold.
 function holdWords(reason: string | undefined): { what: ReactNode; meaning: ReactNode } | undefined {
   switch (reason) {
+    case "held_by_restore":
+      return {
+        what: <Trans id="posts.refused.restore.what">This post is held after a restore</Trans>,
+        meaning: (
+          <Trans id="posts.refused.restore.meaning">
+            Check the channel, then say on the post page whether it was posted. Nothing was changed.
+          </Trans>
+        ),
+      };
     case "held_by_client":
       return {
         what: <Trans id="posts.refused.held.what">A client put this post on hold</Trans>,
@@ -737,6 +755,17 @@ export const HeldQueueWords = () => (
     Queue paused. This post stays Scheduled and will not publish until the queue is resumed.
   </Trans>
 );
+
+export const HeldRestoreWords = ({ channel, resolves }: { channel: string; resolves: boolean }) =>
+  !resolves ? (
+    <Trans id="posts.hold.restore_waiting">Held after a restore until an admin checks it.</Trans>
+  ) : channel === "" ? (
+    <Trans id="posts.hold.restore_unnamed">Held after a restore. Check the channel first.</Trans>
+  ) : (
+    <Trans id="posts.hold.restore">
+      Held after a restore. Check <DirText>{channel}</DirText> first.
+    </Trans>
+  );
 
 export const HeldClientWords = () => (
   <Trans id="posts.hold.client">

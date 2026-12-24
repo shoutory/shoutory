@@ -1,7 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 
 // A code path takes classes in the order listed here.
-const CLASS_IDS = { migrate: 1, channel: 2, maintenance: 3, instance_admins: 4 } as const;
+const CLASS_IDS = { migrate: 1, channel: 2, maintenance: 3, instance_admins: 4, restore: 5 } as const;
 export type LockClass = keyof typeof CLASS_IDS;
 
 export interface QueryOnly {
@@ -17,6 +17,13 @@ export function withAdvisoryLock<T>(
   lockClass: "migrate",
   run: (client: PoolClient) => Promise<T>,
 ): Promise<T>;
+// The restore class is instance-wide and held at session level for the whole command. It is not waited for: while
+// another holds it, `run` is not called and the answer is undefined.
+export function withAdvisoryLock<T>(
+  pool: Pool,
+  lockClass: "restore",
+  run: () => Promise<T>,
+): Promise<T | undefined>;
 // Transaction-scoped: `tx` must already be inside a transaction, which releases the lock.
 export function withAdvisoryLock<T>(
   tx: QueryOnly,
@@ -29,11 +36,11 @@ export function withAdvisoryLock<T>(
   lockClass: LockClass,
   run: (client: PoolClient) => Promise<T>,
   key = "",
-): Promise<T> {
+): Promise<T | undefined> {
   const id = CLASS_IDS[lockClass];
-  return lockClass === "migrate"
-    ? withSessionLock(db as Pool, id, key, run)
-    : withTransactionLock(db as QueryOnly, id, key, run as () => Promise<T>);
+  if (lockClass === "migrate" || lockClass === "restore")
+    return withSessionLock(db as Pool, { id, key, wait: lockClass === "migrate" }, run);
+  return withTransactionLock(db as QueryOnly, id, key, run as () => Promise<T>);
 }
 
 /**
@@ -67,21 +74,35 @@ export async function withHeldClient<T>(
   }
 }
 
+interface SessionLock {
+  readonly id: number;
+  readonly key: string;
+  readonly wait: boolean;
+}
+
+// Whether the lock was taken; a waited-for one is, or the call throws.
+async function takeSessionLock(client: PoolClient, { id, key, wait }: SessionLock): Promise<boolean> {
+  const call = wait ? "pg_advisory_lock($1, hashtext($2))" : "pg_try_advisory_lock($1, hashtext($2))";
+  const answer = await client.query<{ taken: unknown }>(`SELECT ${call} AS taken`, [id, key]);
+  return wait || answer.rows[0]?.taken === true;
+}
+
 // A connection in doubt (a failed lock or unlock call) is destroyed: closing the session frees any lock it holds.
 function withSessionLock<T>(
   pool: Pool,
-  id: number,
-  key: string,
+  lock: SessionLock,
   run: (client: PoolClient) => Promise<T>,
-): Promise<T> {
+): Promise<T | undefined> {
   return withHeldClient(pool, async (client, doom) => {
-    const unlock = () => client.query("SELECT pg_advisory_unlock($1, hashtext($2))", [id, key]);
+    const unlock = () => client.query("SELECT pg_advisory_unlock($1, hashtext($2))", [lock.id, lock.key]);
+    let taken: boolean;
     try {
-      await client.query("SELECT pg_advisory_lock($1, hashtext($2))", [id, key]);
+      taken = await takeSessionLock(client, lock);
     } catch (error) {
       doom();
       throw error;
     }
+    if (!taken) return undefined;
     let result: T;
     try {
       result = await run(client);

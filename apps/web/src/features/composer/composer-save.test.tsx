@@ -221,7 +221,7 @@ async function keepWordsAndClose() {
 }
 const keptWords = () => Object.values({ ...localStorage }).filter((value) => value.includes("Private words"));
 
-const INVITE = `/invite/invitetoken${"a".repeat(32)}`;
+const INVITE = `/invite#invitetoken${"a".repeat(32)}`;
 const another = () => refusal("forbidden", 403, { reason: "email_mismatch" });
 
 describe("the words kept on the device belong to the person who wrote them", () => {

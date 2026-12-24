@@ -43,17 +43,22 @@ interface SenderCheckInput {
   readonly organizationId: string;
   readonly address: string;
   readonly pepper: SealedSecret;
+  /** A record published before a pepper change still proves the domain. */
+  readonly previousPeppers?: readonly SealedSecret[] | undefined;
   readonly resolveTxt: (name: string) => Promise<string[]>;
   readonly dkimSelector: string | undefined;
 }
 
 // A name that fails to resolve is "unchecked", which is neither present nor missing.
 async function ownership(input: SenderCheckInput, challenge: SenderChallenge): Promise<SenderRecord> {
+  const older = (input.previousPeppers ?? []).map(
+    (pepper) => senderChallenge(pepper, input.organizationId, input.address).value,
+  );
   try {
     const found = await input.resolveTxt(challenge.name);
     return {
       kind: "ownership",
-      state: found.includes(challenge.value) ? "present" : "missing",
+      state: [challenge.value, ...older].some((value) => found.includes(value)) ? "present" : "missing",
       name: challenge.name,
     };
   } catch (error) {

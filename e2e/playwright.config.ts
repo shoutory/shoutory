@@ -65,6 +65,8 @@ const JOURNEY_TIMEOUT = 330_000;
 // and that run has no other.
 const RESTORE = "restore-drill.spec.ts";
 const RESTORE_RUN = process.env.SHOUTORY_E2E_RESTORE === "true";
+// An install that sends no mail: asking for the project is what starts its stack without one.
+const NO_MAIL = "no-mail-invite.spec.ts";
 // Each project sends its own client address (the stack's compose overlay trusts the Docker gateway to say so), so the
 // per-address limits of sign-up and sign-in count a project's people apart from every other project's.
 const from = (n: number) => ({ extraHTTPHeaders: { "x-forwarded-for": `198.51.100.${n}` } });
@@ -89,12 +91,16 @@ const LINUX = process.platform === "linux" || process.argv.includes("--list");
 const VISUAL_NAMES = LINUX ? VISUAL_PARTS.map((part) => part.name) : [];
 
 // A worker loads this file again with arguments of its own, so only the runner checks the command line.
-const selectsRestore = process.argv.some(
-  (word, at) => word === "--project=restore" || (word === "--project" && process.argv[at + 1] === "restore"),
-);
-if (RESTORE_RUN && !process.env.TEST_WORKER_INDEX && !selectsRestore) {
+const selects = (name: string) =>
+  process.argv.some(
+    (word, at) => word === `--project=${name}` || (word === "--project" && process.argv[at + 1] === name),
+  );
+if (RESTORE_RUN && !process.env.TEST_WORKER_INDEX && !selects("restore")) {
   throw new Error("SHOUTORY_E2E_RESTORE=true runs only the restore drill: add --project restore");
 }
+// The stack and the workers read it from the environment, which they take from the runner.
+if (selects("no-mail")) process.env.SHOUTORY_E2E_NO_MAIL = "true";
+const NO_MAIL_RUN = process.env.SHOUTORY_E2E_NO_MAIL === "true";
 
 // The first journey creates the founder with the admin link, since sign-up stays closed until there is an
 // administrator; every other spec runs after it, as that founder, one at a time because they share the stack.
@@ -108,6 +114,7 @@ const FULL = [
       UX,
       VISUAL,
       RESTORE,
+      NO_MAIL,
       SEED_SPEC,
       SCAN_SPEC,
       ...JOURNEYS_A,
@@ -217,6 +224,8 @@ const SHARDS = JSON.parse(readFileSync(new URL("./shards.json", import.meta.url)
   string,
   string[]
 >;
+const NO_MAIL_PROJECTS = [{ name: "no-mail", testMatch: NO_MAIL, use: from(19) }];
+
 function shardOf(projects: typeof FULL, shard: string | undefined): typeof FULL {
   if (!shard) return projects;
   const chosen = SHARDS[shard];
@@ -262,5 +271,7 @@ export default defineConfig({
   },
   projects: RESTORE_RUN
     ? [JOURNEY, { name: "restore", testMatch: RESTORE, dependencies: ["journey"] }]
-    : shardOf(FULL, process.env.SHOUTORY_E2E_SHARD),
+    : NO_MAIL_RUN
+      ? NO_MAIL_PROJECTS
+      : shardOf(FULL, process.env.SHOUTORY_E2E_SHARD),
 });

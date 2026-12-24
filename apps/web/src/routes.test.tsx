@@ -260,7 +260,7 @@ describe("the frame the pending page paints", () => {
     },
   );
 
-  it.each(["/invite/token-1", "/org-invite/token-1"])(
+  it.each(["/invite#token-1", "/org-invite#token-1"])(
     "%s shows the sign-in frame, a main landmark with no top bar or rail, and the status region inside it",
     async (path) => {
       const { host } = await waitForSession(path, 0);

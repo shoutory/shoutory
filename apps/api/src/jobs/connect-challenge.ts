@@ -18,6 +18,7 @@ export interface ChallengePollDeps {
   readonly resolveTxt?: AdapterContext["resolveTxt"];
   readonly now: () => Date;
   readonly logger: Logger;
+  readonly closing?: AbortSignal | undefined;
 }
 
 const PER_PASS = 50;
@@ -68,6 +69,7 @@ export async function runChallengePoll(deps: ChallengePollDeps): Promise<number>
   let read = 0;
   let databaseError: unknown;
   for (const row of rows) {
+    if (deps.closing?.aborted) break;
     const provider = Object.hasOwn(deps.providers, row.provider_id)
       ? deps.providers[row.provider_id]
       : undefined;

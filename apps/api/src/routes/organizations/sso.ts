@@ -4,7 +4,7 @@ import { EgressError } from "@shoutory/provider-sdk/egress/errors";
 import { checkUrl } from "@shoutory/provider-sdk/egress/policy";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
-import { challengeValue, domainVerified, foldDomain } from "../../auth/sso/domains.js";
+import { challengeValue, foldDomain, provingPepper } from "../../auth/sso/domains.js";
 import { SsoRefusal } from "../../auth/sso/refusal.js";
 import { Refusal } from "../../errors/refusal.js";
 import { type App, defineRoute } from "../define-route.js";
@@ -191,12 +191,16 @@ function registerDomains(app: App, auth: AuthService): void {
   });
 }
 
-async function checkDomain(auth: AuthService, organizationId: string, domain: string): Promise<boolean> {
+async function checkDomain(
+  auth: AuthService,
+  organizationId: string,
+  domain: string,
+): Promise<string | undefined> {
   const resolveTxt = auth.sso.resolveTxt;
   if (resolveTxt === undefined) throw new Refusal("service_unavailable", "domains cannot be checked here");
   try {
-    const token = challengeValue(auth.mail.pepper, organizationId, domain);
-    return await domainVerified({ domain, token, resolveTxt });
+    const peppers = [auth.mail.pepper, ...(auth.mail.previousPeppers ?? [])];
+    return await provingPepper({ organizationId, domain, peppers, resolveTxt });
   } catch (error) {
     if (error instanceof SsoRefusal) {
       throw new Refusal("unprocessable_content", "the domain check failed", {
@@ -224,13 +228,15 @@ function registerDomainCheck(app: App, auth: AuthService): void {
       const row = opened.rows[0];
       if (!row) throw new Refusal("not_found", "no such domain");
       if (row.verified) return { verified: true };
-      if (!(await checkDomain(auth, params.organization_id, row.domain))) return { verified: false };
+      const pepper = await checkDomain(auth, params.organization_id, row.domain);
+      if (pepper === undefined) return { verified: false };
       await inUserTx((tx) =>
-        tx.query("SELECT app.sso_domain_mark_verified($1, $2, $3, $4)", [
+        tx.query("SELECT app.sso_domain_mark_verified($1, $2, $3, $4, $5)", [
           params.organization_id,
           params.domain_id,
           c.get("requestId"),
           auth.ipHmac(clientAddress),
+          pepper,
         ]),
       );
       return { verified: true };

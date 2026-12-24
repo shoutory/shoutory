@@ -1,7 +1,9 @@
+import { randomBytes } from "node:crypto";
 import { flags } from "@shoutory/core/flags";
 import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
 import { z } from "zod";
+import { adminLinkDigest } from "../../auth/admin-link.js";
 import type { AuthService } from "../../auth/auth.js";
 import { SOCIAL_PROVIDERS, sealClientSecret, socialRedirectUri } from "../../auth/social-credentials.js";
 import { Refusal } from "../../errors/refusal.js";
@@ -17,6 +19,7 @@ const flagParams = z.strictObject({
 });
 const overrideBody = z.strictObject({ on: z.boolean().nullable() });
 const signupBody = z.strictObject({ value: z.boolean() });
+const userParams = z.strictObject({ user_id: z.uuid().transform((id) => id.toLowerCase()) });
 
 export const asAdmin = <T>(inUserTx: InUserTx, run: (tx: TenantTx) => Promise<T>): Promise<T> =>
   inUserTx(async (tx) => {
@@ -72,6 +75,33 @@ export async function asAdminWrite<T>(
   await asAdmin(inUserTx, async () => undefined);
   await auth.requireStepUp(c.get("session"));
   return asAdmin(inUserTx, run);
+}
+
+// For a lost password where no mail is set. The link is answered once and only its digest is kept.
+function registerPasswordLink(app: App, auth: AuthService): void {
+  defineRoute(app, {
+    method: "post",
+    path: "/api/v1/admin/users/{user_id}/password-link",
+    policy: "session",
+    access: "user",
+    status: 201,
+    params: userParams,
+    handler: ({ c, params, clientAddress, inUserTx }) =>
+      asAdminWrite(auth, c, inUserTx, async (tx) => {
+        if (auth.mailConfigured) {
+          throw new Refusal("conflict", "this server sends mail", { details: { reason: "mail_set_up" } });
+        }
+        // The first letter only tells the page which words to show; the server decides by what it stored.
+        const token = `p.${randomBytes(32).toString("base64url")}`;
+        await callDefiner(tx, "SELECT app.password_link_create($1, $2, $3, $4)", [
+          params.user_id,
+          adminLinkDigest(auth.mail.pepper, token),
+          c.get("requestId"),
+          auth.ipHmac(clientAddress),
+        ]);
+        return { link: `${auth.publicOrigin}/auth/admin#${token}` };
+      }),
+  });
 }
 
 function registerWrites(app: App, auth: AuthService): void {
@@ -183,4 +213,5 @@ export function registerAdmin(app: App, auth: AuthService): void {
   registerSocialProviders(app, auth);
   registerReads(app);
   registerWrites(app, auth);
+  registerPasswordLink(app, auth);
 }

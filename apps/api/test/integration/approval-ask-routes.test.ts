@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { argsFor, call, idemKey, keyFor, type McpWorld, startMcpWorld } from "../support/mcp-world.js";
 import { bearer, idem, postsPath, type User, variantOf } from "../support/public-posts-world.js";
-import { addWorkspaceMember, signedUser } from "../support/tenancy.js";
+import { addWorkspaceMember, seedChannel, signedUser } from "../support/tenancy.js";
 
 // Sending one post for approval over the public surfaces: the five ways a post is given a time, the cancel route and
 // what the post detail tells the composer.
@@ -343,5 +343,63 @@ describe("what the post detail tells the composer", () => {
     const listed = steps.flatMap((step) => step.names);
     expect(listed).toContain(approverName);
     expect(listed).not.toContain(adminName);
+  });
+});
+
+// The channels of a post, in the order given: the state of each, whether a restore holds it and whether the post's
+// open request covers it.
+async function targetsOf(post: string, channels: string[]) {
+  const found = await sql(
+    `SELECT v.channel_id, v.schedule_state AS state, v.restore_held_at IS NOT NULL AS held,
+       EXISTS (SELECT 1 FROM app.approval_requests AS r WHERE r.post_id = v.post_id AND r.state = 'open'
+         AND r.variant_fingerprints ? v.id::text) AS asked
+     FROM app.post_variants AS v WHERE v.post_id = $1`,
+    [post],
+  );
+  return channels.map((channel) => found.find((row) => row.channel_id === channel));
+}
+
+describe("asking for approval on a post with channels a restore holds", () => {
+  it("asks for the one channel named, leaves the other held, and asks for that one on its own later", async () => {
+    const second = await seedChannel(w.fx, w.ws, "connected", "ask-second", "fixture_oauth");
+    const channels = [w.channel, second];
+    const made = await web(w.editor, "POST", postsPath(w.ws), {
+      draft: { variants: channels.map((channel) => variantOf(channel)) },
+    });
+    const post = (await dataOf(made)).id as string;
+    await web(w.editor, "POST", postsPath(w.ws, `/${post}/schedule`), LATER);
+    // What a restore leaves on a post that may have gone out.
+    await sql("UPDATE app.post_variants SET restore_held_at = now() WHERE post_id = $1", [post]);
+    await sql(
+      "UPDATE app.workspace_members SET needs_approval = true WHERE workspace_id = $1 AND user_id = $2",
+      [w.ws, w.editor.id],
+    );
+    const ids = await sql("SELECT id, channel_id FROM app.post_variants WHERE post_id = $1", [post]);
+    const answerFor = (channel: string) =>
+      web(w.editor, "POST", postsPath(w.ws, `/${post}/schedule`), {
+        ...LATER,
+        ...ASK,
+        variant_ids: [ids.find((row) => row.channel_id === channel)?.id],
+        confirm_hold_release: true,
+      });
+
+    const first = await answerFor(w.channel);
+    expect([first.status, await reasonOf(first.clone())]).toEqual([200, undefined]);
+    expect(await targetsOf(post, channels)).toMatchObject([
+      { state: "needs_approval", held: false, asked: true },
+      { state: "scheduled", held: true, asked: false },
+    ]);
+
+    // The first was approved and has gone out.
+    await sql("UPDATE app.approval_requests SET state = 'approved' WHERE post_id = $1", [post]);
+    await sql(
+      "UPDATE app.post_variants SET schedule_state = 'settled', published_at = now() WHERE post_id = $1 AND channel_id = $2",
+      [post, w.channel],
+    );
+    expect((await answerFor(second)).status).toBe(200);
+    expect(await targetsOf(post, channels)).toMatchObject([
+      { state: "settled", held: false, asked: false },
+      { state: "needs_approval", held: false, asked: true },
+    ]);
   });
 });

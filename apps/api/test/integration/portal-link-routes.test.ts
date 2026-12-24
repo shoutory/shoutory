@@ -169,6 +169,22 @@ describe("throttles and the lockout notice", { timeout: 60_000 }, () => {
 });
 
 describe("a consumed or revoked link and its lock", { timeout: 60_000 }, () => {
+  it("with no mail a locked link queues no notice", async () => {
+    const world = await plant({ state: "consumed" });
+    const bare = fx.appNoMail();
+    for (let i = 0; i < 6; i++) {
+      const page = await loadPage(fx);
+      const headers = { cookie: page.cookie };
+      await fx.request(
+        OPEN,
+        { headers, body: { token: world.token, nonce: page.nonce, remember: false } },
+        bare,
+      );
+    }
+    await wait();
+    expect(await outboxFor(fx, world.email)).toEqual([]);
+  });
+
   it("a consumed link posted with its own device cookie answers opened, sets no cookie and charges no link token", async () => {
     const world = await plant({ state: "consumed" });
     for (let i = 0; i < 8; i++) {

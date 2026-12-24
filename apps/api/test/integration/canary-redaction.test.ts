@@ -146,8 +146,8 @@ describe("a planted canary never leaves the process", () => {
 });
 
 describe("an invitation link carried through sign-in", () => {
-  // The link rides in `return-to`; this value is not a registered secret, so only the URL redaction itself can keep
-  // it out of the request log.
+  // A link pasted whole into `return-to`, its token in the path: the value is not a registered secret, so only the URL
+  // redaction itself can keep it out of the request log.
   it("an invitation link in a return-to query is logged without its token", async () => {
     const { app, logged } = build();
     const token = "invitetoken-return-to-sample-0001-aaaaa";

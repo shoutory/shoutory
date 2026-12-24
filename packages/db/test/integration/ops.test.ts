@@ -258,7 +258,7 @@ describe("worker liveness and lag", () => {
   });
 
   it("the job lag is the age of the oldest due job, and says not installed before the library is", async () => {
-    const lag = async () => (await pool("app").query("SELECT * FROM app.job_lag()")).rows[0];
+    const lag = async () => (await pool("app").query("SELECT * FROM app.job_lag(ARRAY['upkeep'])")).rows[0];
     // The api's test setup installs the queue library into the template; this test starts without it.
     await admin((a) => a.query("DROP SCHEMA IF EXISTS pgboss CASCADE"));
     expect(await lag()).toEqual({ installed: false, lag_seconds: null });
@@ -270,7 +270,7 @@ describe("worker liveness and lag", () => {
       await a.query(
         `INSERT INTO pgboss.job VALUES ('q', 'created', now() - interval '50 seconds'),
            ('q', 'retry', now() - interval '20 seconds'), ('q', 'created', now() + interval '1 hour'),
-           ('q', 'active', now() - interval '500 seconds')`,
+           ('q', 'active', now() - interval '500 seconds'), ('upkeep', 'created', now() - interval '900 seconds')`,
       );
     });
     const found = await lag();

@@ -55,6 +55,17 @@ async function step(
   }
 }
 
+// A second write of the same key that must not replace it. A store that takes it anyway ignores the condition.
+async function wroteOver(driver: StorageDriver, key: string, probe: Buffer): Promise<boolean> {
+  try {
+    await driver.put(key, new Blob([new Uint8Array(probe)]).stream(), probe.length, { ifAbsent: true });
+    return true;
+  } catch (error) {
+    if (error instanceof StorageError && error.kind === "exists") return false;
+    throw error;
+  }
+}
+
 // After a failed probe a storage failure of the report is expected (the same bucket that would not take the probe), so
 // it adds nothing to the failure class.
 async function inspected(
@@ -69,6 +80,11 @@ async function inspected(
     throw error;
   }
 }
+
+const warningsOf = (info: StorageCheckInfo, ignored: boolean): StorageWarning[] => [
+  ...(info.warnings ?? []),
+  ...(ignored ? (["conditional_write_ignored"] as const) : []),
+];
 
 // After a lapse the probe object may be left behind: the driver's own call cannot be cancelled and nothing more is
 // attempted.
@@ -99,12 +115,16 @@ export async function checkStorage(
     });
     result.readable = result.failure === null;
   }
+  let ignored = false;
+  result.failure ??= await step("write_failed", signal, async () => {
+    ignored = await wroteOver(driver, key, probe);
+  });
   if (result.writable && result.failure !== "timeout") {
     result.failure ??= await step("delete_failed", signal, () => driver.delete(key));
   }
   const info = await inspected(driver, signal, result.failure !== null);
   result.free_bytes = info.freeBytes;
   // Advice about a store that failed its probe would only add noise to the failure.
-  if (result.failure === null) result.warnings = [...(info.warnings ?? [])];
+  if (result.failure === null) result.warnings = warningsOf(info, ignored);
   return result;
 }

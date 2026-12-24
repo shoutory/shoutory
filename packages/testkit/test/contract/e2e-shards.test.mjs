@@ -30,13 +30,13 @@ const IN_PARTS = {
 
 // What `playwright test --list` reports for one shard (none = the whole run). Listing loads the specs and reports them;
 // it never starts the global setup, and the dead Docker address makes a run that tried to start the stack fail here.
-function listed(shard, ci = false, config = "e2e/playwright.config.ts") {
+function listed(shard, ci = false, config = "e2e/playwright.config.ts", more = []) {
   const env = { ...process.env, DOCKER_HOST: "tcp://127.0.0.1:1" };
   env.SHOUTORY_E2E_SHARD = shard ?? "";
   if (shard === undefined) delete env.SHOUTORY_E2E_SHARD;
   if (ci) env.CI = "true";
   else delete env.CI;
-  const args = ["test", "--list", "--reporter=json", "--config", config];
+  const args = ["test", "--list", "--reporter=json", "--config", config, ...more];
   const run = spawnSync(process.execPath, [cli, ...args], {
     cwd: root,
     env,
@@ -176,7 +176,9 @@ test("every spec file is in exactly one project, the seed and the scan in their 
   const projectsOf = (file) =>
     [...new Set(listedTests.filter((one) => fileOf(one) === file).map(projectOf))].sort();
   // A new journey spec is named by no project until the config says where it runs.
-  for (const file of files.filter((name) => name !== "restore-drill.spec.ts")) {
+  // Each of these runs on a stack of its own, only when the run asks for it.
+  const apart = ["restore-drill.spec.ts", "no-mail-invite.spec.ts"];
+  for (const file of files.filter((name) => !apart.includes(name))) {
     const projects = projectsOf(file);
     if (IN_PARTS[file]) assert.deepEqual(projects, IN_PARTS[file], file);
     else assert.equal(projects.length, 1, `${file} is in ${projects.length} projects: ${projects}`);
@@ -188,6 +190,12 @@ test("every spec file is in exactly one project, the seed and the scan in their 
   for (const file of files.filter((name) => name.endsWith("-journey.spec.ts"))) {
     assert.ok(config.includes(`"${file}"`), `${file} is not named by the config`);
   }
+});
+
+test("the run with no mail holds its own journey and nothing else", () => {
+  const { run, report } = listed(undefined, false, undefined, ["--project", "no-mail"]);
+  assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+  assert.deepEqual([...new Set(identities(report).map(fileOf))], ["no-mail-invite.spec.ts"]);
 });
 
 // Every test a spec file holds, listed with no project and so no title filter.

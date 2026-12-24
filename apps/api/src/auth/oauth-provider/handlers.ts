@@ -1,5 +1,5 @@
 import { Refusal } from "../../errors/refusal.js";
-import { callDefiner } from "../../routes/definer-refusal.js";
+import { callDefiner, holdSession } from "../../routes/definer-refusal.js";
 import { type AuthService, CLIENT_IP_HEADER } from "../auth.js";
 import { authCookies } from "../cookie.js";
 import { answerCode, refusalFromAnswer } from "../error-map.js";
@@ -53,6 +53,8 @@ const toErrorPage = () =>
 const authorize: Handler = async (ctx) => {
   const query = checkedQuery(ctx);
   if (query === null) return toErrorPage();
+  // The library reads the cookie by itself, so a session that must end is ended here first.
+  const session = await ctx.auth.resolveSession(ctx.c.req.raw.headers);
   const answer = await asLibrary(
     ctx,
     new Request(`${ctx.auth.publicOrigin}${AUTH_BASE}/oauth2/authorize?${query}`, {
@@ -67,7 +69,9 @@ const authorize: Handler = async (ctx) => {
   if (location !== null) headers.set("location", ourPage(ctx, location));
   const type = answer.headers.get("content-type");
   if (type !== null) headers.set("content-type", type);
-  for (const cookie of authCookies(answer.headers)) headers.append("set-cookie", cookie);
+  // A refresh made by the read above is sent on; the library's own cookies come after it.
+  for (const cookie of [...(session?.cookies ?? []), ...authCookies(answer.headers)])
+    headers.append("set-cookie", cookie);
   return new Response(answer.status === 302 ? null : await answer.text(), { status: answer.status, headers });
 };
 
@@ -131,6 +135,7 @@ const consent: Handler = async (ctx) => {
   const scopes = grantedScopes(ctx, asked);
   const stale = await deleteStepUp(ctx, scopes);
   const url = await ctx.inUserTx(async (tx) => {
+    await holdSession(tx, ctx.c.get("session").id);
     await callDefiner(tx, "SELECT app.grant_workspace_consent($1, $2, $3, $4, $5)", [
       clientId,
       ids,

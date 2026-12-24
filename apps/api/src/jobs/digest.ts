@@ -6,7 +6,7 @@ import type { Logger } from "../logging/logger.js";
 const BATCH = 200;
 const RUN_MS = 10 * 60_000;
 
-interface Due {
+export interface Due {
   workspace_id: string;
   member_id: string;
   frequency: "daily" | "weekly";
@@ -20,6 +20,7 @@ interface Due {
 interface Deps {
   readonly pool: AppPool;
   readonly logger: Logger;
+  readonly closing?: AbortSignal | undefined;
 }
 
 async function claimIfDue({ pool, logger }: Deps, row: Due, instant: string): Promise<boolean> {
@@ -45,7 +46,8 @@ async function claimIfDue({ pool, logger }: Deps, row: Due, instant: string): Pr
   return claimed.rows[0]?.made === true;
 }
 
-const dueAfter = (pool: AppPool, instant: string, last: Due | undefined): Promise<Due[]> =>
+/** The members whose digest may be due by `instant`, a page after `last`. */
+export const digestsDue = (pool: AppPool, instant: string, last: Due | undefined): Promise<Due[]> =>
   withSystem(pool, "ledger", async (tx) => {
     const found = await tx.query<Due>(
       `SELECT workspace_id, member_id, frequency, local_time, zone, last_period_start, next_due::text AS next_due
@@ -65,10 +67,13 @@ export async function runDigests(deps: Deps & { readonly now?: () => Date }): Pr
   const until = Date.now() + RUN_MS;
   let last: Due | undefined;
   let made = 0;
-  while (Date.now() < until) {
-    const page = await dueAfter(pool, instant, last);
+  while (Date.now() < until && !deps.closing?.aborted) {
+    const page = await digestsDue(pool, instant, last);
     if (page.length === 0) break;
-    for (const row of page) if (await claimIfDue(deps, row, instant)) made += 1;
+    for (const row of page) {
+      if (deps.closing?.aborted) break;
+      if (await claimIfDue(deps, row, instant)) made += 1;
+    }
     last = page.at(-1);
   }
   if (made > 0) logger.info({ made }, "digests queued");

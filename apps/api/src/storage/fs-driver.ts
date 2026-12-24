@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream, type Dirent, type Stats } from "node:fs";
-import { link, lstat, mkdir, readdir, rename, rm, rmdir, stat, statfs, unlink } from "node:fs/promises";
+import { link, lstat, mkdir, open, readdir, rename, rm, rmdir, stat, statfs, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -84,11 +84,36 @@ async function guarded<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-export function createFsDriver(root: string): StorageDriver {
+// What a system that cannot open or sync a folder answers, as Windows does.
+const NO_FOLDER_SYNC = new Set(["EPERM", "EISDIR", "EACCES", "EINVAL"]);
+
+// A file's bytes are synced through a handle that can write, a folder's names through one that reads.
+async function sync(path: string, flags: "r" | "r+"): Promise<void> {
+  const handle = await open(path, flags);
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
+// The folders from the object's up to the root: each holds the name of what is below it.
+async function syncFolders(root: string, folders: string[]): Promise<void> {
+  for (let depth = folders.length; depth >= 0; depth--) {
+    try {
+      await sync(join(root, ...folders.slice(0, depth)), "r");
+    } catch (error) {
+      if (!NO_FOLDER_SYNC.has((error as NodeJS.ErrnoException).code ?? "")) throw error;
+    }
+  }
+}
+
+/** With `durable`, a write is done only once it would outlast a power cut. */
+export function createFsDriver(root: string, how: { durable?: boolean } = {}): StorageDriver {
   return {
     name: "fs",
     put: (key, body, maxBytes, options) =>
-      guarded(() => putFile(root, key, body, maxBytes, options?.ifAbsent)),
+      guarded(() => putFile(root, key, body, maxBytes, { ...options, ...how })),
     get: (key, range) => guarded(() => getFile(root, key, range)),
     head: (key) => guarded(() => headFile(root, key)),
     delete: (key) => guarded(() => deleteFile(root, key)),
@@ -110,7 +135,7 @@ async function putFile(
   key: string,
   body: ReadableStream<Uint8Array>,
   maxBytes: number,
-  ifAbsent: boolean | undefined,
+  { ifAbsent, durable }: { ifAbsent?: boolean | undefined; durable?: boolean | undefined },
 ): Promise<void> {
   const folders = storageKeySegments(key);
   const name = folders.pop() as string;
@@ -126,6 +151,7 @@ async function putFile(
   try {
     const source = Readable.fromWeb(body as NodeReadableStream<Uint8Array>);
     await pipeline(source, bounded(maxBytes), createWriteStream(temp, { flags: "wx" }));
+    if (durable) await sync(temp, "r+");
     if (ifAbsent) await link(temp, target);
     else await rename(temp, target);
   } catch (error) {
@@ -134,6 +160,7 @@ async function putFile(
   }
   // The object is stored; a temporary name that cannot be removed now is left for the sweeper and never fails the write.
   if (ifAbsent) await rm(temp, { force: true }).catch(() => undefined);
+  if (durable) await syncFolders(root, folders);
 }
 
 async function getFile(

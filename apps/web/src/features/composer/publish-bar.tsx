@@ -33,6 +33,7 @@ import { idsSchema, scheduledSchema } from "./publish-calls";
 import { PublishRefusal } from "./publish-refusal";
 import { QueueAdd } from "./queue-add";
 import { HoldPrompt, ResetPrompt } from "./reset-prompt";
+import { RestoreLeftOut } from "./restore-left-out";
 import { AskBox, Reviewers } from "./send-for-approval";
 
 const issueSchema = z.array(
@@ -68,11 +69,29 @@ export interface PublishProps {
 
 const keyOfTarget = (target: Target) => variantKey({ channelId: target.channel_id, locale: target.locale });
 
-function eligible(props: PublishProps, action: string): Target[] {
+const restoreHeld = (target: Target) => target.hold_reason === "held_restore";
+
+function chosen(props: PublishProps): Target[] {
   return props.selected.flatMap((key) => {
     const target = props.targets.find((one) => keyOfTarget(one) === key);
-    return target?.actions.includes(action) ? [target] : [];
+    return target ? [target] : [];
   });
+}
+
+// A target a restore holds may have been sent already, so it is never scheduled from here.
+function eligible(props: PublishProps, action: string): Target[] {
+  return chosen(props).filter((target) => target.actions.includes(action) && !restoreHeld(target));
+}
+
+// The channels with a held target that scheduling leaves alone.
+function leftOut(props: PublishProps): string[] {
+  return [
+    ...new Set(
+      chosen(props)
+        .filter(restoreHeld)
+        .map((target) => target.channel_id),
+    ),
+  ];
 }
 
 type Availability = { ids: string[]; reason: null } | { ids: []; reason: string };
@@ -429,7 +448,10 @@ function useTiming(props: PublishProps, call: Call) {
     setConfirms(NOTHING_CONFIRMED);
   });
   const confirmFor = (error: unknown) => {
-    const asked = error instanceof ApiError ? CONFIRMS[error.details?.reason ?? ""] : undefined;
+    if (!(error instanceof ApiError)) return;
+    // A restore's hold the page did not show cannot be confirmed from here: the targets are read again.
+    if (error.details?.reason === "held_by_restore") return props.onChanged();
+    const asked = CONFIRMS[error.details?.reason ?? ""];
     if (asked !== undefined) setConfirms((now) => ({ ...now, [asked]: true }));
   };
   return { confirms, setConfirms, confirmFor, when };
@@ -746,6 +768,16 @@ function Buttons({ actions, updating, covers }: { actions: Actions; updating: bo
   );
 }
 
+// What the server asked to have confirmed, each in its own words.
+function Prompts({ confirms, onCancel }: { confirms: Confirms; onCancel: () => void }) {
+  return (
+    <>
+      {confirms.reset ? <ResetPrompt onCancel={onCancel} /> : null}
+      {confirms.hold ? <HoldPrompt onCancel={onCancel} /> : null}
+    </>
+  );
+}
+
 export function PublishBar(props: PublishProps) {
   const navigate = useNavigate();
   const [sent, setSent] = useState<Sent>(null);
@@ -782,8 +814,8 @@ export function PublishBar(props: PublishProps) {
                 : null
             }
           />
-          {actions.confirms.reset ? <ResetPrompt onCancel={actions.cancelConfirm} /> : null}
-          {actions.confirms.hold ? <HoldPrompt onCancel={actions.cancelConfirm} /> : null}
+          <RestoreLeftOut channels={leftOut(props)} nameOf={props.nameOf} postPath={detail} />
+          <Prompts confirms={actions.confirms} onCancel={actions.cancelConfirm} />
           <SendOptions actions={actions} props={props} />
         </>
       ) : null}

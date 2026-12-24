@@ -4,6 +4,7 @@ import {
   callsTo,
   click,
   closeApp,
+  HANDED_URL,
   json,
   openApp,
   PORTAL_CONTACTS,
@@ -252,5 +253,160 @@ describe("the share links manager: links and access", () => {
     const { host } = await openApp(PATH);
     expect(callsTo(stub, "GET", BASE)).toHaveLength(0);
     expect(host.textContent).not.toContain("Add contact");
+  });
+});
+
+const on = () => json({ data: { enabled: true } });
+const noMail = () => json({ data: { open: true, admin: true, mail: false } });
+const toggle = (host: HTMLElement) => host.querySelector<HTMLInputElement>('input[role="switch"]');
+const LINK_FIELD = () => dialog()?.querySelector<HTMLInputElement>("input")?.value;
+
+describe("the share links manager: the switch for copied links", () => {
+  it.each([
+    ["an Admin", "admin", false],
+    ["an Owner", "owner", true],
+  ])("is offered to %s: %s %s", async (_name, role, offered) => {
+    stubApi({ workspaces: roleOf(role) });
+    const { host } = await openApp(PATH);
+    expect(toggle(host) !== null).toBe(offered);
+  });
+
+  it("turns on at once, and asks before it turns off", async () => {
+    let enabled = false;
+    const stub = stubApi({
+      workspaces: roleOf("owner"),
+      handedLinks: () => json({ data: { enabled } }),
+      setHandedLinks: () => {
+        enabled = !enabled;
+        return json({ data: { enabled } });
+      },
+    });
+    const { host } = await openApp(PATH);
+    const sent = () => callsTo(stub, "PUT", `${BASE}/handed-links`).map(([, init]) => String(init?.body));
+    click(toggle(host) as HTMLElement);
+    await settle();
+    expect(sent()).toEqual(['{"enabled":true}']);
+    click(toggle(host) as HTMLElement);
+    await settle();
+    expect(sent()).toHaveLength(1);
+    expect(dialog().textContent).toContain("Links copied by hand stop working at once.");
+    click(byText(dialog(), "button", "Stop and end them"));
+    await settle();
+    expect(sent()).toEqual(['{"enabled":true}', '{"enabled":false}']);
+  });
+});
+
+describe("the share links manager: copying a link", () => {
+  it.each([
+    ["off with mail", false, undefined, ["Send a link", "Resend"], ["Show a link", "Show a new link"]],
+    ["on with mail", true, undefined, ["Send a link", "Resend", "Show a link", "Show a new link"], []],
+    ["on with no mail", true, noMail, ["Show a link", "Show a new link"], ["Send a link", "Resend"]],
+    ["off with no mail", false, noMail, [], ["Send a link", "Resend", "Show a link", "Show a new link"]],
+  ])("offers the right buttons when it is %s", async (_name, enabled, signUpMode, there, gone) => {
+    stubApi({
+      workspaces: roleOf("admin"),
+      ...(enabled ? { handedLinks: on } : {}),
+      ...(signUpMode ? { signUpMode } : {}),
+    });
+    const { host } = await openApp(PATH);
+    const labels = [...host.querySelectorAll("button")].map((one) => one.textContent);
+    expect(there.filter((label) => !labels.includes(label))).toEqual([]);
+    expect(gone.filter((label) => labels.includes(label))).toEqual([]);
+    const named = host.textContent?.includes('An Owner can turn on "The team may copy approval links');
+    expect(named).toBe(!enabled && signUpMode === noMail);
+  });
+
+  it("makes a new link from a live review grant's row, for its contact", async () => {
+    const stub = stubApi({ workspaces: roleOf("admin"), handedLinks: on });
+    const { host } = await openApp(PATH);
+    click(byText(grantWith(host, "Not opened"), "button", "Show a new link"));
+    await settle();
+    click(byText(dialog(), "button", "Show the link"));
+    await settle();
+    const [call] = callsTo(stub, "POST", "/grants/handed");
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ contact_id: PORTAL_CONTACTS[0]?.id });
+  });
+
+  it.each([
+    ["a handed link", { handed: true }, "Handed over"],
+    ["a handed link whose maker lost the right", { handed: true, stopped: true }, "Stopped"],
+  ])("lists %s", async (_name, facts, words) => {
+    const grant = { ...PORTAL_GRANTS[1], ...facts };
+    stubApi({ workspaces: roleOf("admin"), handedLinks: on, portalGrants: pageOf([grant]) });
+    const { host } = await openApp(PATH);
+    const row = grantRows(host)[0]?.textContent ?? "";
+    expect(row).toContain(words);
+    expect(row).not.toContain("Not opened");
+  });
+});
+
+describe("the share links manager: the link shown once", () => {
+  it("says what follows before it makes anything, then shows the link once", async () => {
+    const stub = stubApi({ workspaces: roleOf("admin"), handedLinks: on });
+    const { host } = await openApp(PATH);
+    click(byText(host, "button", "Show a link"));
+    await settle();
+    expect(dialog().textContent).toContain("A link for Client One");
+    expect(dialog().textContent).toContain("Send it only to the client");
+    expect(callsTo(stub, "POST", "/grants/handed")).toHaveLength(0);
+    click(byText(dialog(), "button", "Show the link"));
+    await settle();
+    const [call] = callsTo(stub, "POST", "/grants/handed");
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ contact_id: PORTAL_CONTACTS[0]?.id });
+    expect(LINK_FIELD()).toBe(HANDED_URL);
+    expect(dialog().textContent).toContain("You see this link only once.");
+    click(byText(dialog(), "button", "Done"));
+    await settle();
+    expect(document.body.innerHTML).not.toContain("hhhhhhhhhh");
+  });
+});
+
+describe("the share links manager: a link that cannot be made", () => {
+  it.each([
+    ["copying was turned off", "handed_links_off", "Copying links is turned off", "An Owner can turn it on."],
+  ])("has words for a link refused because %s", async (_name, reason, what, meaning) => {
+    stubApi({
+      workspaces: roleOf("admin"),
+      handedLinks: on,
+      handGrant: () => refusal("conflict", 409, { reason }),
+    });
+    const { host } = await openApp(PATH);
+    click(byText(host, "button", "Show a link"));
+    await settle();
+    click(byText(dialog(), "button", "Show the link"));
+    await settle();
+    expect(dialog().textContent).toContain(what);
+    expect(dialog().textContent).toContain(meaning);
+  });
+});
+
+describe("the share links manager: a lost answer", () => {
+  it("says the link was already made when its answer was lost, and offers a new one under a new key", async () => {
+    let answers = 0;
+    const stub = stubApi({
+      workspaces: roleOf("admin"),
+      handedLinks: on,
+      handGrant: () => {
+        answers += 1;
+        if (answers === 1) return refusal("internal_error", 500);
+        if (answers === 2) return refusal("conflict", 409, { reason: "idempotency_key_consumed" });
+        return json({ data: { url: HANDED_URL } }, 201);
+      },
+    });
+    const { host } = await openApp(PATH);
+    click(byText(host, "button", "Show a link"));
+    await settle();
+    click(byText(dialog(), "button", "Show the link"));
+    await settle();
+    click(byText(dialog(), "button", "Show the link"));
+    await settle();
+    expect(dialog().textContent).toContain("The link was already made.");
+    click(byText(dialog(), "button", "Show a new link"));
+    await settle();
+    const keys = callsTo(stub, "POST", "/grants/handed").map(([, init]) =>
+      new Headers(init?.headers).get("idempotency-key"),
+    );
+    expect([keys[1] === keys[0], keys[2] === keys[0]]).toEqual([true, false]);
+    expect(LINK_FIELD()).toBe(HANDED_URL);
   });
 });

@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import { pepperDigest } from "@shoutory/core/crypto/digest";
-import { withHeldClient } from "@shoutory/db/locks";
 import { z } from "zod";
 import { Refusal } from "../errors/refusal.js";
 import { requireMail } from "../mail/configured.js";
@@ -8,34 +7,19 @@ import { enqueueMail, type MailInput } from "../mail/enqueue.js";
 import { mailLocale, requestLocale } from "../mail/templates.js";
 import { type Ctx, type Handler, respond, text } from "./forward.js";
 import { AUTH_BASE } from "./paths.js";
-import { rolledBack } from "./social-accounts.js";
 import { foldedAddress } from "./sso/domains.js";
+import { type AuthClient, inTransaction, onceMore } from "./transaction.js";
 
 const TOKEN_BYTES = 32;
 const PENDING_SECONDS = 60 * 60;
 
-type Client = Parameters<Parameters<typeof withHeldClient>[1]>[0];
 type Mail = Omit<MailInput, "workspaceId" | "vars">;
 
 const digestOf = (ctx: Ctx, token: string): string =>
   pepperDigest(ctx.auth.mail.pepper, "email_change", token);
 
-const queue = (ctx: Ctx, client: Client, mail: Mail): Promise<string> =>
+const queue = (ctx: Ctx, client: AuthClient, mail: Mail): Promise<string> =>
   enqueueMail(client, { workspaceId: null, vars: {}, ...mail }, ctx.auth.mail);
-
-async function inTransaction<T>(ctx: Ctx, work: (client: Client) => Promise<T>): Promise<T> {
-  return withHeldClient(ctx.auth.sso.pool, async (client, doom) => {
-    try {
-      await client.query("BEGIN");
-      const answer = await work(client);
-      await client.query("COMMIT");
-      return answer;
-    } catch (error) {
-      if (!(await rolledBack(client))) doom();
-      throw error;
-    }
-  });
-}
 
 // An account with no password has nothing to sign in with at the new address.
 async function requirePassword(ctx: Ctx, userId: string): Promise<void> {
@@ -76,7 +60,8 @@ export async function cancelPending(ctx: Ctx, userId: string): Promise<void> {
 }
 
 // One pending change for each account: the lock on the account makes a second request wait and then replace it.
-async function keepPending(ctx: Ctx, client: Client, { userId, sessionId, from, to }: Asking, token: string) {
+async function keepPending(ctx: Ctx, client: AuthClient, asking: Asking, token: string) {
+  const { userId, sessionId, from, to } = asking;
   const identifier = pendingOf(userId);
   await client.query('SELECT 1 FROM auth."user" WHERE id = $1 FOR UPDATE', [userId]);
   // A reset may have ended this session while the request waited for the lock; it cancels the request with it.
@@ -127,24 +112,12 @@ const requestChange: Handler = async (ctx) => {
 const unusable = () => new Refusal("link_unusable", "the link is unusable");
 const accountId = z.uuid();
 
-const deadlockLost = (error: unknown): boolean => (error as { code?: unknown } | null)?.code === "40P01";
-
-// The confirmation shares rows with writers that lock them in another order; the loser runs once more.
-async function onceMore<T>(work: () => Promise<T>): Promise<T> {
-  try {
-    return await work();
-  } catch (error) {
-    if (!deadlockLost(error)) throw error;
-    return work();
-  }
-}
-
 async function change(ctx: Ctx, userId: string, keep: string): Promise<boolean> {
   const locale = await ctx.auth.sso.pool.query<{ locale: string | null }>(
     "SELECT app.user_locale_of($1) AS locale",
     [userId],
   );
-  const confirm = async (client: Client) => {
+  const confirm = async (client: AuthClient) => {
     const done = await client.query<{ old_email: string }>(
       "SELECT old_email FROM app.email_change_confirm($1, $2, $3, $4, $5)",
       [userId, digestOf(ctx, text(ctx, "token")), keep, ctx.c.get("requestId"), ctx.auth.ipHmac(ctx.ip)],

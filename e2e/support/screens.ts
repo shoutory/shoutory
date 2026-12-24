@@ -68,6 +68,26 @@ const signedOut = (id: string, pattern: string, path = pattern): Screen => ({
   audience: "signed-out",
   open: visit(() => path),
 });
+// The invitation page asks what its link leads to before it shows anything, and a made-up token leads nowhere.
+const INVITED = {
+  invite: { name: "Sample workspace", role: "editor" },
+  "org-invite": { name: "Sample agency", role: "admin" },
+} as const;
+const fulfilPeek = (page: Page, path: keyof typeof INVITED) =>
+  page.route("**/api/auth/invite/peek", (route) =>
+    route.fulfill({
+      json: { data: { state: "live", email: "new.member@example.test", ...INVITED[path] } },
+    }),
+  );
+const invitationScreen = (path: keyof typeof INVITED): Screen => ({
+  ...signedOut(path, `/${path}`),
+  open: async (page, context) => {
+    await fulfilPeek(page, path);
+    await visit(() => `/${path}#${LINK_PART}`)(page, context);
+    await page.locator('a[href^="/sign-in"]').waitFor();
+  },
+});
+
 // The audit log is shown from fixed rows: the live ones carry times and request ids that change on every run.
 const AUDIT_ROWS = [
   {
@@ -780,7 +800,7 @@ async function fulfilNotices(page: Page, workspace: string): Promise<void> {
   ];
   await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
   await page.route(`**/api/v1/workspaces/${workspace}/notifications*`, (route) =>
-    route.fulfill(reply({ data: notices, meta: { next_cursor: null } })),
+    route.fulfill(reply({ data: notices, meta: { next_cursor: null, snapshot: "1:1:" } })),
   );
   // The bell asks for its count on a path of its own, which the pattern above does not cover: it says what the list shows.
   await page.route(`**/api/v1/workspaces/${workspace}/notifications/count`, (route) =>
@@ -1299,6 +1319,60 @@ const REQUEST_ANSWER = {
   ],
 };
 
+// The share links page once copying is on: one contact, a link handed over and one whose maker may no longer make
+// one. From fixed answers, since turning the switch on would change the workspace other specs read.
+const HANDED_CONTACT = "0190a000-0000-7000-8000-0000000000e1";
+const handedGrant = (n: number, stopped: boolean) => ({
+  id: `0190a000-0000-7000-8000-0000000000a${n}`,
+  portal_contact_id: HANDED_CONTACT,
+  contact_email: "client@example.test",
+  scope: "workspace_review_scope",
+  expires_at: "2099-12-01T10:00:00.000Z",
+  created_at: "2026-11-21T10:00:00.000Z",
+  revoked_at: null,
+  token_consumed_at: null,
+  handed: true,
+  stopped,
+});
+const HANDED_ANSWERS: Record<string, unknown> = {
+  "handed-links": { data: { enabled: true } },
+  contacts: {
+    data: [
+      { id: HANDED_CONTACT, email: "client@example.test", display_name: "Client One", status: "active" },
+    ],
+    meta: { next_cursor: null },
+  },
+  grants: { data: [handedGrant(1, false), handedGrant(2, true)], meta: { next_cursor: null } },
+  "grants/handed": { data: { url: `https://app.example.test/review#token=${LINK_PART}` } },
+};
+async function openHandedLinks(page: Page, context: Context): Promise<void> {
+  await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+  const base = `/api/v1/workspaces/${context.workspace}`;
+  await page.route(
+    (url) => url.pathname === `${base}/share-links`,
+    (route) => route.fulfill({ json: CLIENT_LINKS }),
+  );
+  await page.route(
+    (url) => url.pathname.startsWith(`${base}/portal/`),
+    (route) => {
+      const read = new URL(route.request().url()).pathname.split("/portal/")[1] ?? "";
+      return route.fulfill(reply(HANDED_ANSWERS[read]));
+    },
+  );
+  await visit((c) => `/w/${c.workspace}/settings/share-links`)(page, context);
+}
+
+const HANDED_DECISION = {
+  step_no: 1,
+  decision: "approve",
+  comment: null,
+  decided_at: "2026-12-01T10:00:00.000Z",
+  name: "Client One",
+  former_member: false,
+  client: true,
+  handed_by: { name: "Rana Haddad", former_member: false },
+};
+
 // The consent screen lists every workspace of the founder, and other specs seed those with random names. The list is
 // answered with two fixed ones built on the first real row, so the picture is the same every run.
 async function fixConsentWorkspaces(page: Page): Promise<void> {
@@ -1333,6 +1407,40 @@ async function shareInList(page: Page, workspace: string): Promise<void> {
     for (const row of body.data) if (row.id === workspace) row.organization_type = "agency";
     return route.fulfill({ response: answer, json: body });
   });
+}
+
+// A restored workspace and the posts that wait for its confirmation, from fixed answers: a held one, a missed one and
+// one with a name that mixes directions.
+async function fulfilRestored(page: Page, workspace: string): Promise<void> {
+  await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+  await page.route(/\/api\/v1\/workspaces\?/, async (route) => {
+    const answer = await route.fetch();
+    const body = (await answer.json()) as { data: { id: string; restore_hold_at: string | null }[] };
+    for (const row of body.data) if (row.id === workspace) row.restore_hold_at = "2026-12-01T08:00:00.000Z";
+    return route.fulfill({ response: answer, json: body });
+  });
+  const coming = (n: number, excerpt: string, change: object = {}) => ({
+    post_id: `0190a000-0000-7000-8000-0000000007e${n}`,
+    due_at: `2099-06-0${n}T09:00:00.000Z`,
+    held: false,
+    missed: false,
+    excerpt,
+    ...change,
+  });
+  const data = [
+    coming(1, "Launch day is here", { held: true }),
+    coming(2, "Next week we open the shop", { missed: true }),
+    coming(3, "عرض Promo for the launch"),
+  ];
+  const meta = {
+    next_cursor: null,
+    series: [{ id: "0190a000-0000-7000-8000-0000000007f1", name: "Weekly tips" }],
+    pools: [{ id: "0190a000-0000-7000-8000-0000000007f2", name: "Mornings" }],
+    feeds: [{ id: "0190a000-0000-7000-8000-0000000007f3", name: "https://example.com/feed.xml" }],
+  };
+  await page.route(`**/api/v1/workspaces/${workspace}/restore-hold?*`, (route) =>
+    route.fulfill(reply({ data, meta })),
+  );
 }
 
 export async function fulfilApprovalInbox(page: Page, workspace: string): Promise<void> {
@@ -1476,7 +1584,11 @@ export async function fulfilAllClients(page: Page, organization: string): Promis
   );
 }
 
-export async function fulfilApprovalRequest(page: Page, workspace: string): Promise<void> {
+export async function fulfilApprovalRequest(
+  page: Page,
+  workspace: string,
+  decisions: readonly object[] = [],
+): Promise<void> {
   const base = `/api/v1/workspaces/${workspace}`;
   await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
   await shareInList(page, workspace);
@@ -1485,7 +1597,7 @@ export async function fulfilApprovalRequest(page: Page, workspace: string): Prom
     (url) => url.pathname === `${base}/approval-requests/${ARQ(1)}`,
     (route) => {
       const until = new Date(Date.now() + 8 * 60_000).toISOString();
-      return route.fulfill(reply({ data: { ...REQUEST_ANSWER, undo_until: until } }));
+      return route.fulfill(reply({ data: { ...REQUEST_ANSWER, decisions, undo_until: until } }));
     },
   );
   await page.route(`**${base}/posts/${APPROVAL_POST}/comments*`, (route) =>
@@ -1999,9 +2111,12 @@ export const SCREENS: readonly Screen[] = [
   // As the mailed links, the printed one is read and not spent by opening it.
   signedOut("admin-link", "/auth/admin", `/auth/admin#${LINK_PART}`),
   signedOut("admin-link-dead", "/auth/admin"),
+  // The same page for a link that only sets one person's password.
+  signedOut("password-link", "/auth/admin", `/auth/admin#p.${LINK_PART}`),
   signedOut("forgot", "/forgot"),
   signedOut("verify", "/auth/verify", `/auth/verify#${LINK_PART}`),
   signedOut("reset", "/auth/reset", `/auth/reset#${LINK_PART}`),
+  signedOut("choose-password", "/auth/choose-password", `/auth/choose-password#token=${LINK_PART}`),
   signedOut("link", "/auth/link", `/auth/link#token=${LINK_PART}`),
   signedOut("link-dead", "/auth/link"),
   signedOut("email-change", "/auth/email-change", `/auth/email-change#token=${LINK_PART}`),
@@ -2079,8 +2194,23 @@ export const SCREENS: readonly Screen[] = [
   },
   signedOut("social-error", "/auth/social/error", "/auth/social/error?reason=not_linked"),
   signedOut("sso-error", "/sso/error", "/sso/error?reason=no_access"),
-  signedOut("invite", "/invite/:token", `/invite/${LINK_PART}`),
-  signedOut("org-invite", "/org-invite/:token", `/org-invite/${LINK_PART}`),
+  invitationScreen("invite"),
+  invitationScreen("org-invite"),
+  // The stack sends mail, so the answer of a server that sends none is planted: the form that makes the account.
+  {
+    id: "invite-join",
+    pattern: "/invite",
+    audience: "signed-out",
+    open: async (page, context) => {
+      await page.route(
+        (url) => url.pathname === "/api/v1/instance/signup",
+        (route) => route.fulfill({ json: { data: { open: false, admin: true, mail: false } } }),
+      );
+      await fulfilPeek(page, "invite");
+      await visit(() => `/invite#${LINK_PART}`)(page, context);
+      await page.getByTestId("invite-join").waitFor();
+    },
+  },
   signedOut("session-expired", "/session-expired"),
   signedOut("oauth-expired", "/oauth/expired"),
   signedOut("oauth-error", "/oauth/error"),
@@ -2218,6 +2348,22 @@ export const SCREENS: readonly Screen[] = [
           route.request().method() === "GET" ? route.fulfill({ json: CLIENT_LINKS }) : route.fallback(),
       );
       await visit((c) => `/w/${c.workspace}/settings/share-links`)(page, context);
+    },
+  },
+  {
+    id: "share-links-handed",
+    pattern: "/w/:ws/settings/share-links",
+    audience: "founder",
+    scrollRegions: ["client-links-scroll", "review-links-scroll"],
+    open: openHandedLinks,
+  },
+  {
+    id: "approval-request-handed",
+    pattern: "/w/:ws/approvals/:request",
+    audience: "founder",
+    open: async (page, context) => {
+      await fulfilApprovalRequest(page, context.workspace, [HANDED_DECISION]);
+      await visit((c) => `/w/${c.workspace}/approvals/${ARQ(1)}`)(page, context);
     },
   },
   {
@@ -2468,6 +2614,15 @@ export const SCREENS: readonly Screen[] = [
     },
   },
   {
+    id: "restore-hold",
+    pattern: "/w/:ws/restore-hold",
+    audience: "founder",
+    open: async (page, context) => {
+      await fulfilRestored(page, context.workspace);
+      await visit((c) => `/w/${c.workspace}/restore-hold`)(page, context);
+    },
+  },
+  {
     id: "notifications",
     pattern: "/w/:ws/notifications",
     audience: "founder",
@@ -2664,6 +2819,18 @@ export const SCREENS: readonly Screen[] = [
   founder("billing", "/o/:org/billing", (c) => `/o/${c.organization}/billing`),
   founder("org-data", "/o/:org/data", (c) => `/o/${c.organization}/data`),
   fixedAdminList("admin-users", "users-scroll", ADMIN_USERS),
+  // The stack sends mail, so the answer of a server that sends none is planted: each row offers a password link.
+  {
+    ...fixedAdminList("admin-users", "users-scroll", ADMIN_USERS),
+    id: "admin-users-no-mail",
+    open: async (page, context) => {
+      await page.route(
+        (url) => url.pathname === "/api/v1/instance/signup",
+        (route) => route.fulfill({ json: { data: { open: false, admin: true, mail: false } } }),
+      );
+      await fixedAdminList("admin-users", "users-scroll", ADMIN_USERS).open(page, context);
+    },
+  },
   fixedAdminList("admin-workspaces", "workspaces-scroll", ADMIN_WORKSPACES),
   founder("flags", "/admin/flags", () => "/admin/flags", ["flags-scroll"]),
   founder("queue", "/admin/queue", () => "/admin/queue", ["queue-scroll"]),
@@ -3093,6 +3260,28 @@ export const DIALOGS: readonly Dialog[] = [
       );
       await page.getByTestId("detail-disconnect").click();
       await page.getByRole("alertdialog").waitFor();
+    },
+  },
+  // What is said before a link is made and shown.
+  {
+    id: "share-links-handed-before",
+    screen: "share-links-handed",
+    titleId: "share_links.handed.title",
+    open: async (page) => {
+      await page.getByTestId("contact-show-link").click();
+      await dialog(page);
+    },
+  },
+  // The link after it was made: shown once, with the ways to send it.
+  {
+    id: "share-links-handed-shown",
+    screen: "share-links-handed",
+    titleId: "share_links.handed.title",
+    open: async (page) => {
+      await page.getByTestId("contact-show-link").click();
+      await page.getByTestId("handed-make").click();
+      await page.getByTestId("handed-link").waitFor();
+      await dialog(page);
     },
   },
   {

@@ -1,17 +1,32 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
-import { request, test } from "@playwright/test";
+import { test } from "@playwright/test";
 import { FOUNDER_STATE } from "./journey";
-import { APP_ORIGIN, composeInStack, STATE_DIR } from "./stack";
+import { composeInStack, STATE_DIR } from "./stack";
+
+type Step =
+  | "dump"
+  | "copyOut"
+  | "saveMedia"
+  | "saveLedger"
+  | "copyIn"
+  | "restore"
+  | "makeVolumes"
+  | "putMedia"
+  | "putLedger"
+  | "migrate"
+  | "replay"
+  | "secretsCheck";
 
 // The commands of the backup guide, word for word; a contract test keeps the guide and this file the same.
 const COMMANDS = JSON.parse(
   readFileSync(new URL("./restore-commands.json", import.meta.url), "utf8"),
-) as Record<"dump" | "copyOut" | "copyIn" | "restore" | "replay" | "secretsCheck", string>;
+) as Record<Step, string>;
 const DUMP_FILE = `${STATE_DIR}/shoutory.dump`;
-const POLL_MS = 500;
-const WAIT_MS = 60_000;
+const VOLUMES = ["postgres-data", "shoutory-data", "shoutory-ledger"] as const;
+// What the guide's two settings files hold.
+const SETTINGS = /^SHOUTORY_(KEK_|ACTIVE_KEY_ID$|SESSION_SECRET$|HMAC_PEPPER|DATABASE_|POSTGRES_PASSWORD$)/;
 const STEP_MS = 30_000;
 const FRESH_MARGIN_MS = 1_000;
 
@@ -75,43 +90,52 @@ export function databaseFacts(): DatabaseFacts {
   };
 }
 
-// A mail link sealed in the outbox and never sent is the only row `secrets check` can read.
-export async function plantUnsentLink(email: string): Promise<void> {
-  composeInStack(["stop", "mail"]);
-  // Node does not trust the run's test CA, so the call goes through the test runner's own client.
-  const client = await request.newContext({ ignoreHTTPSErrors: true });
-  try {
-    const answer = await client.post(`${APP_ORIGIN}/api/auth/request-password-reset`, {
-      headers: { origin: APP_ORIGIN, "X-Shoutory-Client": "web" },
-      data: { email },
-    });
-    if (!answer.ok()) throw new Error(`the password reset request answered ${answer.status()}`);
-  } finally {
-    await client.dispose();
-  }
-  const deadline = Date.now() + WAIT_MS;
-  while (Number(psql("SELECT count(*) FROM app.email_outbox WHERE link_ciphertext IS NOT NULL")) < 1) {
-    if (Date.now() > deadline) throw new Error("no sealed mail link reached the outbox");
-    await sleep(POLL_MS);
-  }
+function docker(args: readonly string[]): void {
+  const done = spawnSync("docker", args, { encoding: "utf8" });
+  if (done.status !== 0) throw new Error(`docker ${args.join(" ")} failed: ${done.stderr.trim()}`);
 }
 
-export function dumpAndLoseTheVolume(): void {
+// The guide's volume commands: `<project>` is the run's project, and the current folder is the run's state folder.
+function onVolume(command: string): void {
+  const word = (one: string) =>
+    one
+      .replace("<project>", project())
+      .replace(/^"\$\{PWD\}:/, `${STATE_DIR}:`)
+      .replace(/"$/, "");
+  docker(command.split(" ").slice(1).map(word));
+}
+
+export function takeBackup(): void {
   guide(COMMANDS.dump);
   guide(COMMANDS.copyOut);
-  composeInStack(["stop", "shoutory"]);
-  composeInStack(["rm", "--stop", "--force", "postgres"]);
-  const removed = spawnSync("docker", ["volume", "rm", `${project()}_postgres-data`], { encoding: "utf8" });
-  if (removed.status !== 0) throw new Error(`the database volume was not removed: ${removed.stderr.trim()}`);
+  onVolume(COMMANDS.saveMedia);
+  onVolume(COMMANDS.saveLedger);
 }
 
-export function restoreTheDump(): void {
+/**
+ * The machine is lost: the database, the media, the ledger and the settings. The settings come back from their copy
+ * with the function returned; the run keeps them in its environment, so no file of the checkout holds them.
+ */
+export function loseTheMachine(): () => void {
+  composeInStack(["rm", "--stop", "--force", "shoutory", "migrate", "postgres"]);
+  for (const volume of VOLUMES) docker(["volume", "rm", `${project()}_${volume}`]);
+  const kept = Object.entries(process.env).filter(([name]) => SETTINGS.test(name));
+  for (const [name] of kept) Reflect.deleteProperty(process.env, name);
+  return () => {
+    for (const [name, value] of kept) process.env[name] = value;
+  };
+}
+
+export function restoreTheBackup(): void {
   composeInStack(["up", "--detach", "--wait", "--wait-timeout", "300", "postgres"]);
   guide(COMMANDS.copyIn);
   guide(COMMANDS.restore);
-  // The ledger objects outside the dump name nothing the restored database holds here, so the replay has nothing to do.
+  guide(COMMANDS.makeVolumes);
+  onVolume(COMMANDS.putMedia);
+  onVolume(COMMANDS.putLedger);
+  guide(COMMANDS.migrate);
   const replayed = guide(COMMANDS.replay, true);
-  if (replayed.status !== 0) throw new Error(`the erasure replay failed: ${replayed.stderr.trim()}`);
+  if (replayed.status !== 0) throw new Error(`the restore command failed: ${replayed.stderr.trim()}`);
 }
 
 // A key ring without the saved id starts the same image with another active key and no `k1`, which compose cannot do
@@ -150,6 +174,8 @@ export async function waitForFreshCode(savedFile: string = FOUNDER_STATE): Promi
   while (Date.now() < fresh) await sleep(fresh - Date.now());
 }
 
+// The app alone, with what it depends on: the simulators keep running, or their control port would change and what was
+// sent to them would be forgotten.
 export function startApp(): void {
-  composeInStack(["up", "--detach", "--wait", "--wait-timeout", "300"]);
+  composeInStack(["up", "--detach", "--wait", "--wait-timeout", "300", "shoutory"]);
 }

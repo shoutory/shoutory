@@ -14,6 +14,7 @@ export interface PurgeRevokeDeps {
   readonly credentials: CredentialService;
   readonly providers: Readonly<Record<string, ChannelProvider>>;
   readonly logger: Logger;
+  readonly closing?: AbortSignal | undefined;
 }
 
 /**
@@ -31,6 +32,8 @@ export async function revokeWorkspaceTokens(deps: PurgeRevokeDeps, workspaceId: 
   );
   let settled = true;
   for (const row of pending.rows) {
+    // Stopped here the revoke is still pending, so the purge asks again on a later run.
+    if (deps.closing?.aborted) return false;
     const candidate: RevokeCandidate = { workspace_id: workspaceId, ...row };
     if (!(await claimRevoke(deps.pool, "purge", candidate))) continue;
     const provider = Object.hasOwn(deps.providers, row.provider_id)

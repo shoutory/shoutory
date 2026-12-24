@@ -78,6 +78,8 @@ const targetSchema = z.object({
   confirms: z.boolean().optional(),
   /** The target's post is waiting for its first read-back, whose event is still to be worked. */
   confirming: z.boolean().optional(),
+  /** A client's hold lies under a restore's: one press lifts both. */
+  client_held: z.boolean().optional(),
 });
 export type Target = z.infer<typeof targetSchema>;
 
@@ -97,6 +99,7 @@ const activityEntrySchema = z.object({
     "post.delete_requested",
     "post.held",
     "post.released",
+    "post.went_out",
     "approval.requested",
     "approval.decided",
     "approval.undone",
@@ -110,6 +113,7 @@ const activityEntrySchema = z.object({
     name: z.string().nullable(),
   }),
   decision: z.enum(["approve", "request_changes", "reject"]).optional(),
+  handed_by: z.object({ name: z.string().nullable() }).optional(),
 });
 export type ActivityEntry = z.infer<typeof activityEntrySchema>;
 
@@ -127,6 +131,8 @@ export const detailSchema = z.object({
   current_version_id: z.string(),
   /** This post holds the organization's first confirmed read-back. */
   first_confirmed: z.boolean().optional(),
+  /** A change would end an approval, or ask for one again. */
+  approval_covers: z.boolean().optional(),
   variants: z.array(
     z.object({
       id: z.string(),
@@ -270,6 +276,7 @@ export type WordKey =
   | "pending"
   | "awaiting_approval"
   | "on_hold"
+  | "held_restore"
   | "claimed"
   | "processing"
   | "dispatching"
@@ -368,6 +375,7 @@ function stateWord(facts: Facts, state: string): WordKey {
 export function wordOf(facts: Facts): WordKey {
   if (PRESENCE_WORDS.has(facts.presence)) return facts.presence as WordKey;
   const nothingOut = facts.state === null || facts.state === "cancelled";
+  if (facts.holdReason === "held_restore" && nothingOut) return "held_restore";
   if (facts.holdReason === "held_client" && nothingOut) return "on_hold";
   if (facts.state === null) {
     if (facts.scheduleState === "draft") return "draft";
@@ -406,6 +414,7 @@ const CLASS_OF_WORD: Partial<Record<WordKey, Class>> = {
   published_scheduled: "not_live",
   pending: "waiting",
   on_hold: "attention",
+  held_restore: "attention",
   awaiting_approval: "approval",
   draft: "draft",
   failed: "failed",

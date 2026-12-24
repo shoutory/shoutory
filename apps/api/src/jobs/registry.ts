@@ -1,41 +1,45 @@
 import { z } from "zod";
 
-// A job payload carries nothing that grants authority, so every schema is strict and a `role` or workspace field is refused.
-const retentionClass = z.string().regex(/^[a-z_.]{1,64}$/);
-
+// A job payload carries nothing that grants authority, so every schema is strict and a `role` or workspace field is
+// refused. A housekeeping queue is daily upkeep or a purge: its job may wait without the queue being behind.
 export const JOB_QUEUES = {
-  ensure_partitions: { payload: z.strictObject({}), cron: "17 2 * * *" },
-  purge_expired: { payload: z.strictObject({ class: retentionClass }), cron: "41 2 * * *" },
-  media_gc: { payload: z.strictObject({}), cron: "11 3 * * *" },
-  audit_head_close: { payload: z.strictObject({}), cron: "23 1 * * *" },
-  audit_export_sweep: { payload: z.strictObject({}), cron: "37 2 * * *" },
-  zone_recompute: { payload: z.strictObject({}), cron: "17 3 * * *" },
-  recurrence_expand: { payload: z.strictObject({}), cron: "* * * * *" },
-  evergreen_fill: { payload: z.strictObject({}), cron: "* * * * *" },
+  ensure_partitions: { payload: z.strictObject({}), cron: "17 2 * * *", housekeeping: true },
+  // One run goes over every retention class.
+  purge_expired: { payload: z.strictObject({}), cron: "41 2 * * *", housekeeping: true },
+  media_gc: { payload: z.strictObject({}), cron: "11 3 * * *", housekeeping: true },
+  audit_head_close: { payload: z.strictObject({}), cron: "23 1 * * *", housekeeping: true },
+  audit_export_sweep: { payload: z.strictObject({}), cron: "37 2 * * *", housekeeping: true },
+  zone_recompute: { payload: z.strictObject({}), cron: "17 3 * * *", housekeeping: true },
+  recurrence_expand: { payload: z.strictObject({}), cron: "* * * * *", housekeeping: false },
+  evergreen_fill: { payload: z.strictObject({}), cron: "* * * * *", housekeeping: false },
   // A commit whose event was lost and a fetch past its deadline are found within five minutes.
-  import_sweep: { payload: z.strictObject({}), cron: "*/5 * * * *" },
-  manifest_fingerprint_recheck: { payload: z.strictObject({}), cron: "*/10 * * * *" },
+  import_sweep: { payload: z.strictObject({}), cron: "*/5 * * * *", housekeeping: false },
+  manifest_fingerprint_recheck: { payload: z.strictObject({}), cron: "*/10 * * * *", housekeeping: false },
   // Scheduled only by a worker that was given the egress client the feeds are read with.
-  rss_fetch: { payload: z.strictObject({}), cron: "* * * * *" },
+  rss_fetch: { payload: z.strictObject({}), cron: "* * * * *", housekeeping: false },
   // Scheduled only for the filesystem driver.
-  sweep_upload_parts: { payload: z.strictObject({}), cron: "23 3 * * *" },
-  credential_refresh: { payload: z.strictObject({}), cron: "* * * * *" },
-  channel_check: { payload: z.strictObject({}), cron: "* * * * *" },
+  sweep_upload_parts: { payload: z.strictObject({}), cron: "23 3 * * *", housekeeping: true },
+  credential_refresh: { payload: z.strictObject({}), cron: "* * * * *", housekeeping: false },
+  channel_check: { payload: z.strictObject({}), cron: "* * * * *", housekeeping: false },
   // Domains of a company sign-in are looked at again after 30 days; the daily run takes those that are due.
-  sso_domain_reverify: { payload: z.strictObject({}), cron: "43 4 * * *" },
+  sso_domain_reverify: { payload: z.strictObject({}), cron: "43 4 * * *", housekeeping: true },
   // Each provider is asked every 15 minutes whether a person it signed in still has access.
-  sso_session_sweep: { payload: z.strictObject({}), cron: "*/15 * * * *" },
+  sso_session_sweep: { payload: z.strictObject({}), cron: "*/15 * * * *", housekeeping: false },
   // Each run polls every two seconds for under a minute, so a word typed into a chat is seen within seconds.
-  connect_challenge_poll: { payload: z.strictObject({}), cron: "* * * * *" },
+  connect_challenge_poll: { payload: z.strictObject({}), cron: "* * * * *", housekeeping: false },
   // The definer cuts each member's period itself, so a missed minute is caught up by the next run.
-  digest: { payload: z.strictObject({}), cron: "* * * * *" },
+  digest: { payload: z.strictObject({}), cron: "* * * * *", housekeeping: false },
   // Queued erasures are applied within a minute; the ledger rows that still have no object are written again.
-  erasure_apply: { payload: z.strictObject({}), cron: "* * * * *" },
+  erasure_apply: { payload: z.strictObject({}), cron: "* * * * *", housekeeping: false },
   // A workspace or organization whose 30 days ended is purged; one that waits for work in flight is asked for again.
-  purge: { payload: z.strictObject({}), cron: "27 * * * *" },
-  export_sweep: { payload: z.strictObject({}), cron: "47 2 * * *" },
+  purge: { payload: z.strictObject({}), cron: "27 * * * *", housekeeping: true },
+  export_sweep: { payload: z.strictObject({}), cron: "47 2 * * *", housekeeping: true },
 } as const;
 export type JobQueue = keyof typeof JOB_QUEUES;
+
+export const HOUSEKEEPING_QUEUES: readonly string[] = Object.entries(JOB_QUEUES)
+  .filter(([, queue]) => queue.housekeeping)
+  .map(([name]) => name);
 
 // At most one waiting wake-up and no retries: the ledger row is the truth.
 export const PROVIDER_QUEUE_OPTIONS = { retryLimit: 0, policy: "short" } as const;

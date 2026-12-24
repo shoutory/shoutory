@@ -403,14 +403,14 @@ describe("magic link: audit and secrets", () => {
 });
 
 describe("magic link: an unverified account", () => {
-  it("gets the verification mail, no sign-in link mail and no session", async () => {
+  it("gets the link to choose the password, no sign-in link mail and no session", async () => {
     const email = "magic-unverified-2@example.test";
     await fx.request("/api/auth/sign-up/email", { body: { name: "Test", email, password: PASSWORD } });
     const templates = async () => (await fx.mails(email)).map((mail) => mail.template);
     expect(await templates()).toEqual(["verify_email"]);
     const jar = new Jar();
     jar.add(await ask(email, jar));
-    expect(await templates()).toEqual(["verify_email", "verify_email"]);
+    expect(await templates()).toEqual(["choose_password", "verify_email"]);
     const [newest] = await fx.mails(email);
     const answer = await confirm(tokenOf(newest), jar);
     expect(answer.status).toBe(400);
@@ -422,14 +422,16 @@ describe("magic link: an unverified account", () => {
 describe("magic link: throttles, scopes and CSRF", () => {
   it("the 6th send per email, the 21st per address and the 11th guess per address are refused with Retry-After", async () => {
     const email = "magic-limit-1@example.test";
-    const byEmail: number[] = [];
-    for (let i = 0; i < 6; i++) byEmail.push((await ask(email)).status);
-    expect(byEmail).toEqual([200, 200, 200, 200, 200, 429]);
+    // Sent at once: each send takes the mail step's time, and the buckets count them the same in any order.
+    const byEmail = await Promise.all(Array.from({ length: 6 }, async () => (await ask(email)).status));
+    expect(byEmail.sort()).toEqual([200, 200, 200, 200, 200, 429]);
     const peer = "192.0.2.232";
-    const byIp: number[] = [];
-    for (let i = 0; i < 21; i++)
-      byIp.push((await ask(`magic-limit-ip-${i}@example.test`, new Jar(), peer)).status);
-    expect(byIp.slice(0, 20)).toEqual(Array(20).fill(200));
+    const byIp = await Promise.all(
+      Array.from({ length: 20 }, async (_, i) => {
+        return (await ask(`magic-limit-ip-${i}@example.test`, new Jar(), peer)).status;
+      }),
+    );
+    expect(byIp).toEqual(Array(20).fill(200));
     const refused = await ask("magic-limit-ip-21@example.test", new Jar(), peer);
     expect([refused.status, await codeOf(refused)]).toEqual([429, "too_many_requests"]);
     expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
@@ -559,7 +561,7 @@ describe("magic link: a failure after the link was consumed", () => {
 describe("magic link: the language of the mail follows the request", () => {
   it.each([
     ["a verified account's sign-in link", "magic-lang-1@example.test", "magic_link", true],
-    ["an unverified account's verification link", "magic-lang-2@example.test", "verify_email", false],
+    ["an unverified account's password link", "magic-lang-2@example.test", "choose_password", false],
     ["an unknown address's notice", "magic-lang-3@example.test", "magic_link_unknown_notice", undefined],
   ])("%s is written in Arabic when the request asks for it", async (_name, email, template, verified) => {
     if (verified) await fx.signedIn(email);

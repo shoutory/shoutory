@@ -8,8 +8,8 @@ services:
 
   # The app's own service with the worker role. It inherits the self-host settings and then repeats what the e2e file adds
   # to the app, because the worker makes the outbound provider calls: the test CA, the operator allowlist for the
-  # simulators' network, the sidecar resolver and the run's keys. It publishes no port and has no health check, which would
-  # look for the API, and it never restarts by itself, so a stopped worker stays stopped until the run starts it.
+  # simulators' network, the sidecar resolver and the run's keys. It publishes no port and has no health check, and it
+  # never restarts by itself, so a stopped worker stays stopped until the run starts it.
   worker:
     extends:
       # Paths are read from the project folder, the folder of the first `-f` file.

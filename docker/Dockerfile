@@ -20,7 +20,7 @@ RUN pnpm run build
 # the api and what it depends on; the build output stays where it is.
 RUN rm -rf node_modules apps/*/node_modules packages/*/node_modules packages/providers/*/node_modules \
   && pnpm install --frozen-lockfile --prod --filter @shoutory/api... \
-  && mkdir /data
+  && mkdir /data /ledger
 
 # ffprobe and ffmpeg, an LGPL-only build from pinned FFmpeg source that reads and writes local files only (the probe of an
 # uploaded video, and its stream copy without metadata). The toolchain comes from Debian's package index at build time and
@@ -44,7 +44,8 @@ RUN tar -xJf ffmpeg.tar.xz --strip-components=1 \
   && ldd /usr/local/bin/ffmpeg /usr/local/bin/ffprobe \
   && ! ldd /usr/local/bin/ffmpeg /usr/local/bin/ffprobe | grep -q "not found"
 
-# The files both images carry, one copy of the layout: the repository files the runtime needs, and the data folder.
+# The files both images carry, one copy of the layout: the repository files the runtime needs, and the two folders it
+# writes.
 FROM scratch AS app
 WORKDIR /app
 # The root package.json holds the version the admin screen shows (read from beside the build).
@@ -82,6 +83,7 @@ COPY --from=build /app/packages/providers/discord/package.json /app/packages/pro
 COPY --from=build /app/packages/providers/discord/dist /app/packages/providers/discord/dist
 COPY --from=build /app/packages/providers/discord/node_modules /app/packages/providers/discord/node_modules
 COPY --from=build /data /data
+COPY --from=build /ledger /ledger
 
 # The debug image, for support only (a release builds it with `--target debug`): the same files on the distroless
 # debug variant, which adds a busybox shell. Node 26.13.1 on Debian 13, the debug build of the same distroless source
@@ -94,6 +96,7 @@ COPY --from=ffmpeg /usr/local/bin/ffprobe /usr/local/bin/ffprobe
 COPY --from=ffmpeg /usr/local/bin/ffmpeg /usr/local/bin/ffmpeg
 COPY --from=app /app /app
 COPY --from=app --chown=nonroot:nonroot /data /data
+COPY --from=app --chown=nonroot:nonroot /ledger /ledger
 ENV TZ=UTC
 ENV SHOUTORY_RELEASE_CHANNEL=${SHOUTORY_RELEASE_CHANNEL}
 ENV SHOUTORY_WEB_ROOT=/app/apps/web/dist/client
@@ -102,6 +105,7 @@ ENV SHOUTORY_FFMPEG_PATH=/usr/local/bin/ffmpeg
 ENV NODE_ENV=production
 USER nonroot
 VOLUME /data
+VOLUME /ledger
 ENTRYPOINT ["/nodejs/bin/node", "--import", "/app/apps/api/dist/telemetry/preload.js", "/app/apps/api/dist/main.js"]
 
 # Distroless Node 26.13.1 on Debian 13, the nonroot variant, built from distroless source commit
@@ -114,6 +118,7 @@ COPY --from=ffmpeg /usr/local/bin/ffprobe /usr/local/bin/ffprobe
 COPY --from=ffmpeg /usr/local/bin/ffmpeg /usr/local/bin/ffmpeg
 COPY --from=app /app /app
 COPY --from=app --chown=nonroot:nonroot /data /data
+COPY --from=app --chown=nonroot:nonroot /ledger /ledger
 ENV TZ=UTC
 ENV SHOUTORY_RELEASE_CHANNEL=${SHOUTORY_RELEASE_CHANNEL}
 ENV SHOUTORY_WEB_ROOT=/app/apps/web/dist/client
@@ -122,4 +127,5 @@ ENV SHOUTORY_FFMPEG_PATH=/usr/local/bin/ffmpeg
 ENV NODE_ENV=production
 USER nonroot
 VOLUME /data
+VOLUME /ledger
 ENTRYPOINT ["/nodejs/bin/node", "--import", "/app/apps/api/dist/telemetry/preload.js", "/app/apps/api/dist/main.js"]

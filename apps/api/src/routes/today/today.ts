@@ -32,7 +32,7 @@ const row = z.object({
   excerpt: z.string(),
   at: z.date(),
   zone: z.string().nullable(),
-  hold_reason: z.enum(["held_client", "held_media", "held_queue_paused"]).nullable(),
+  hold_reason: z.enum(["held_restore", "held_client", "held_media", "held_queue_paused"]).nullable(),
 });
 
 export function registerToday(app: App, now: () => number): void {

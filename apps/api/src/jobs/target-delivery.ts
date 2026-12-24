@@ -5,8 +5,9 @@ import type { Logger } from "../logging/logger.js";
 import { appLink, type EventGroup, messageText } from "../notify/targets/kinds.js";
 import { openTarget } from "../notify/targets/secret.js";
 import { type Sent, sendToTarget, type TargetFetchFor } from "../notify/targets/send.js";
+import { STOP_WAIT_MS } from "../shutdown.js";
 import { inJob } from "./ledger/held.js";
-import { intervalLoop } from "./outbox-relay.js";
+import { intervalLoop, waitUpTo } from "./outbox-relay.js";
 
 export interface TargetDeliveryOptions {
   readonly pool: AppPool;
@@ -39,7 +40,6 @@ type Verdict = Sent | { readonly result: "unusable" } | { readonly result: "gone
 
 const DEFAULT_BATCH = 50;
 const DEFAULT_INTERVAL_MS = 1_000;
-const DEFAULT_STOP_TIMEOUT_MS = 10_000;
 // The lease `notification_delivery_claim` gives a row, and the longest one request may take.
 const LEASE_MS = 60_000;
 const SEND_MS = 10_000;
@@ -105,7 +105,7 @@ function enqueue(run: Running, row: Claimed, claimedAt: number): void {
 
 export function createTargetDelivery(options: TargetDeliveryOptions): TargetDelivery {
   const { pool, logger, batch = DEFAULT_BATCH, now = Date.now } = options;
-  const { intervalMs = DEFAULT_INTERVAL_MS, stopTimeoutMs = DEFAULT_STOP_TIMEOUT_MS } = options;
+  const { intervalMs = DEFAULT_INTERVAL_MS, stopTimeoutMs = STOP_WAIT_MS } = options;
   const run: Running = { options, chains: new Map(), stopped: false };
 
   async function tick(): Promise<number> {
@@ -123,11 +123,11 @@ export function createTargetDelivery(options: TargetDeliveryOptions): TargetDeli
     start: loop.start,
     async stop() {
       run.stopped = true;
-      await loop.stop();
-      await Promise.race([
-        Promise.allSettled([...run.chains.values()]),
-        new Promise((resolve) => setTimeout(resolve, stopTimeoutMs).unref()),
-      ]);
+      // One limit for the claim in hand and the sends it started.
+      await waitUpTo(
+        loop.stop().then(() => Promise.allSettled([...run.chains.values()])),
+        stopTimeoutMs,
+      );
     },
   };
 }

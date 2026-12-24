@@ -1,7 +1,7 @@
 import { isIP } from "node:net";
 import { domainToASCII } from "node:url";
 import type { SealedSecret } from "@shoutory/core/crypto";
-import { pepperDigest } from "@shoutory/core/crypto/digest";
+import { pepperDigest, pepperVersion } from "@shoutory/core/crypto/digest";
 import { EgressError } from "@shoutory/provider-sdk/egress/errors";
 import { SsoRefusal } from "./refusal.js";
 
@@ -43,8 +43,9 @@ export const challengeValue = (pepper: SealedSecret, organizationId: string, dom
   `shoutory-verification=${pepperDigest(pepper, "sso_domain", `${organizationId}:${domain}`)}`;
 
 /**
- * Whether the domain publishes the challenge value exactly, as one of the records on its challenge name. A name with
- * no record is not verified; a resolver answer over its cap is a failure of its own and never "not verified".
+ * Whether the domain publishes one of the accepted challenge values exactly, as one of the records on its challenge
+ * name. A name with no record is not verified; a resolver answer over its cap is a failure of its own and never "not
+ * verified".
  */
 export async function domainVerified(input: {
   readonly domain: string;
@@ -52,11 +53,35 @@ export async function domainVerified(input: {
   readonly resolveTxt: (name: string) => Promise<string[]>;
 }): Promise<boolean> {
   try {
-    return (await input.resolveTxt(challengeName(input.domain))).includes(input.token);
+    const records = await input.resolveTxt(challengeName(input.domain));
+    return records.includes(input.token);
   } catch (error) {
     if (!(error instanceof EgressError)) throw error;
     if (error.class === "size_exceeded") throw new SsoRefusal("too_large");
     // The resolver reads a missing name or record as an empty answer, so any failure left is a failed look.
     throw new SsoRefusal("lookup_failed");
   }
+}
+
+/**
+ * The name of the pepper whose challenge value the domain publishes, or undefined where it publishes none. A record
+ * published before a pepper change still proves the domain, so the peppers are asked in order, over one look-up.
+ */
+export async function provingPepper(input: {
+  readonly organizationId: string;
+  readonly domain: string;
+  /** The one in use first, then those used before. */
+  readonly peppers: readonly SealedSecret[];
+  readonly resolveTxt: (name: string) => Promise<string[]>;
+}): Promise<string | undefined> {
+  let answer: Promise<string[]> | undefined;
+  const resolveTxt = (name: string) => {
+    answer ??= input.resolveTxt(name);
+    return answer;
+  };
+  for (const pepper of input.peppers) {
+    const token = challengeValue(pepper, input.organizationId, input.domain);
+    if (await domainVerified({ domain: input.domain, token, resolveTxt })) return pepperVersion(pepper);
+  }
+  return undefined;
 }

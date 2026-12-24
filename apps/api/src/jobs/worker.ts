@@ -23,7 +23,9 @@ import type { FeedFetch } from "../feeds/read.js";
 import type { Logger } from "../logging/logger.js";
 import type { TargetFetchFor } from "../notify/targets/send.js";
 import type { ImportFetch } from "../routes/media/import.js";
+import { STOP_WAIT_MS } from "../shutdown.js";
 import type { WebhookEgress } from "../webhooks/address.js";
+import { accessLedgerHandler } from "./access-ledger.js";
 import { auditExportHandler, sweepAuditExports } from "./audit-export.js";
 import { type CloseDeps, closeAuditHeads } from "./audit-head-close.js";
 import { createBoss } from "./boss.js";
@@ -33,7 +35,7 @@ import { type ChallengePollDeps, runChallengePoll } from "./connect-challenge.js
 import { runDigests } from "./digest.js";
 import { ledgerHandler, runErasures, sweepLedger } from "./erasure.js";
 import { fillPools } from "./evergreen-fill.js";
-import { exportHandler, sweepExports } from "./export.js";
+import { exportHandler, runExportSweep } from "./export.js";
 import { importCommitHandler } from "./import/commit.js";
 import { importFetchHandler } from "./import/fetch.js";
 import { importValidateHandler } from "./import/validate.js";
@@ -41,7 +43,7 @@ import { refuseEgress } from "./ledger/held.js";
 import { subscribePublish } from "./ledger/subscribe.js";
 import { createLedgerTick } from "./ledger/tick.js";
 import { createMailSender, type MailSenderOptions } from "./mail-sender.js";
-import { ensurePartitions, purgeExpired, sweepImports, sweepUploadParts } from "./maintenance.js";
+import { ensurePartitions, sweepImports, sweepUploadParts } from "./maintenance.js";
 import { recheckManifests } from "./manifest-fingerprint-recheck.js";
 import { collectMedia } from "./media/gc.js";
 import { mediaFitHandler, type PipelineDeps } from "./media/pipeline.js";
@@ -52,8 +54,10 @@ import { createOutboxRelay, type IntervalLoop, type OutboxRelayOptions } from ".
 import { runPurgeJob } from "./purge.js";
 import { revokeWorkspaceTokens } from "./purge-revoke.js";
 import { expandRecurrences } from "./recurrence-expand.js";
-import { JOB_QUEUES, PROVIDER_QUEUE_OPTIONS, parseJobPayload, RETENTION_CLASSES } from "./registry.js";
+import { JOB_QUEUES, PROVIDER_QUEUE_OPTIONS, parseJobPayload } from "./registry.js";
+import { type RetentionDeps, runRetention } from "./retention.js";
 import { fetchDueFeeds } from "./rss-fetch.js";
+import { runOver } from "./run-over.js";
 import { sessionsRevokeHandler } from "./sessions-revoke.js";
 import { reverifyDomains } from "./sso-reverify.js";
 import { sweepSsoSessions } from "./sso-sweep.js";
@@ -69,6 +73,8 @@ export interface WorkerOptions {
   readonly authPool: AppPool;
   readonly logger: Logger;
   readonly role: "worker" | "all";
+  /** Where the ledger of erasures and of acts to replay is kept: not the storage a media backup restores. */
+  readonly ledger: StorageDriver;
   readonly media: Pick<PipelineDeps, "storage" | "scan" | "video" | "scratchDir"> & {
     // Set only for the filesystem driver: the nightly sweep of upload parts runs over it.
     readonly partsRoot?: string;
@@ -76,7 +82,10 @@ export interface WorkerOptions {
   readonly mail: Pick<
     MailSenderOptions,
     "keys" | "pepper" | "smtpUrl" | "from" | "marketingFrom" | "publicOrigin"
-  >;
+  > & {
+    /** Peppers this instance used before; what was made under one is still recognised. */
+    readonly previousPeppers?: readonly MailSenderOptions["pepper"][];
+  };
   /** Where the audit signing key is read from; absent, the daily close signs nothing. */
   readonly auditEnv?: NodeJS.ProcessEnv;
   readonly registry?: Registry;
@@ -112,7 +121,6 @@ export interface StartedWorker {
 const HEARTBEAT_MS = 30_000;
 const RELAY_INTERVAL_MS = 1_000;
 const POLL_SECONDS = 30;
-const STOP_TIMEOUT_MS = 10_000;
 // An upload can run for half an hour (a large video is copied twice at the storage's pace), so it has a relay of its
 // own that takes one row at a time and beats its claim; the general relay never waits behind it. A smaller copy of a
 // picture has another such lane: a post waits for it, so it never waits behind an upload.
@@ -182,36 +190,47 @@ async function scheduleAuditClose(boss: PgBoss, deps: Omit<CloseDeps, "now">): P
 
 interface LifecycleDeps {
   readonly pool: AppPool;
-  readonly storage: StorageDriver;
+  readonly media: WorkerOptions["media"];
+  readonly ledger: StorageDriver;
   readonly logger: Logger;
   readonly credentials: CredentialService;
   readonly providers: Readonly<Record<string, ChannelProvider>>;
+  readonly closing: AbortSignal;
 }
 
 // Erasures, purges and the sweep of expired exports: each queue is a wake-up, and the database rows are the truth.
 async function scheduleLifecycle(boss: PgBoss, deps: LifecycleDeps): Promise<void> {
-  const { pool, storage, logger, credentials, providers } = deps;
+  const { pool, ledger, logger, credentials, providers, closing } = deps;
+  const { storage } = deps.media;
   const revoke = (workspaceId: string) =>
-    revokeWorkspaceTokens({ pool, credentials, providers, logger }, workspaceId);
-  const runs: [keyof typeof JOB_QUEUES, () => Promise<unknown>][] = [
+    revokeWorkspaceTokens({ pool, credentials, providers, logger, closing }, workspaceId);
+  const runs: [keyof typeof JOB_QUEUES, (signal: AbortSignal) => Promise<unknown>][] = [
     [
       "erasure_apply",
       async () => {
         try {
           await runErasures({ pool, storage, now: new Date(), logger });
         } finally {
-          await sweepLedger({ pool, storage, now: new Date(), logger });
+          await sweepLedger({ pool, storage: ledger, now: new Date(), logger });
         }
       },
     ],
-    ["purge", () => runPurgeJob({ pool, storage, now: new Date(), logger, revoke })],
-    ["export_sweep", () => sweepExports({ pool, storage, now: new Date(), logger })],
+    [
+      "purge",
+      (signal) => {
+        const over = runOver(Date.now, signal);
+        return runPurgeJob({ pool, storage, now: new Date(), logger, revoke, closing, over });
+      },
+    ],
+    ["export_sweep", () => runExportSweep({ pool, storage, ledger, now: new Date(), logger })],
   ];
   for (const [queue, run] of runs) {
     await boss.work(queue, { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
       logged(logger, queue, async () => {
-        for (const job of jobs) parseJobPayload(queue, job.data);
-        await run();
+        for (const job of jobs) {
+          parseJobPayload(queue, job.data);
+          await run(job.signal);
+        }
       }),
     );
     await boss.schedule(queue, JOB_QUEUES[queue].cron, {}, { missed: "once" });
@@ -233,9 +252,9 @@ async function scheduleSweep(boss: PgBoss, logger: Logger, partsRoot: string | u
 
 async function scheduleFeeds(
   boss: PgBoss,
-  options: { pool: AppPool; logger: Logger; registry: Registry; getFeed: FeedFetch },
+  options: { pool: AppPool; logger: Logger; registry: Registry; getFeed: FeedFetch; closing: AbortSignal },
 ): Promise<void> {
-  const { pool, logger, registry, getFeed } = options;
+  const { pool, logger, registry, getFeed, closing } = options;
   await boss.work("rss_fetch", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
     logged(logger, "rss_fetch", async () => {
       for (const job of jobs) parseJobPayload("rss_fetch", job.data);
@@ -244,7 +263,8 @@ async function scheduleFeeds(
         registry.manifests.map((manifest) => [manifest.id, snapshotOf(manifest, now).settingsDigest]),
       );
       const providers = Object.fromEntries(registry.manifests.map((manifest) => [manifest.id, { manifest }]));
-      await fetchDueFeeds({ pool, logger, getFeed, now: () => new Date(), manifestDigests, providers });
+      const clock = () => new Date();
+      await fetchDueFeeds({ pool, logger, getFeed, now: clock, manifestDigests, providers, closing });
     }),
   );
   await boss.schedule("rss_fetch", JOB_QUEUES.rss_fetch.cron, {}, { missed: "once" });
@@ -279,16 +299,18 @@ async function scheduleSso(
     pool: AppPool;
     authPool: AppPool;
     logger: Logger;
-    mail: Pick<WorkerOptions["mail"], "keys" | "pepper">;
+    mail: Pick<WorkerOptions["mail"], "keys" | "pepper" | "previousPeppers">;
     sso: NonNullable<WorkerOptions["sso"]>;
+    closing: AbortSignal;
   },
 ): Promise<void> {
-  const { pool, authPool, logger, mail, sso } = options;
+  const { pool, authPool, logger, mail, sso, closing } = options;
   const { resolveTxt } = sso;
   await boss.work("sso_domain_reverify", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
     logged(logger, "sso_domain_reverify", async () => {
       for (const job of jobs) parseJobPayload("sso_domain_reverify", job.data);
-      await reverifyDomains({ pool, logger, pepper: mail.pepper, resolveTxt });
+      const { pepper, previousPeppers } = mail;
+      await reverifyDomains({ pool, logger, pepper, previousPeppers, resolveTxt });
     }),
   );
   await boss.schedule("sso_domain_reverify", JOB_QUEUES.sso_domain_reverify.cron, {}, { missed: "once" });
@@ -302,6 +324,7 @@ async function scheduleSso(
         keys: mail.keys,
         fetch: sso.fetch,
         now: Date.now,
+        closing,
         ...(sso.operator === undefined ? {} : { operator: sso.operator }),
       });
     }),
@@ -316,25 +339,22 @@ async function scheduleOptional(
     registry: Registry;
     feedFetch: WorkerOptions["feedFetch"] | undefined;
     sso: WorkerOptions["sso"] | undefined;
+    closing: AbortSignal;
   },
 ): Promise<void> {
-  const { pool, authPool, logger, registry, mail, feedFetch, sso } = options;
-  if (feedFetch) await scheduleFeeds(boss, { pool, logger, registry, getFeed: feedFetch });
-  if (sso) return scheduleSso(boss, { pool, authPool, logger, mail, sso });
+  const { pool, authPool, logger, registry, mail, feedFetch, sso, closing } = options;
+  if (feedFetch) await scheduleFeeds(boss, { pool, logger, registry, getFeed: feedFetch, closing });
+  if (sso) return scheduleSso(boss, { pool, authPool, logger, mail, sso, closing });
   await boss.unschedule("sso_domain_reverify");
   await boss.unschedule("sso_session_sweep");
 }
 
-async function scheduleRefresh(
-  boss: PgBoss,
-  pool: AppPool,
-  logger: Logger,
-  credentials: CredentialService,
-): Promise<void> {
+async function scheduleRefresh(boss: PgBoss, closing: AbortSignal, options: LoopOptions): Promise<void> {
+  const { pool, logger, credentials } = options;
   await boss.work("credential_refresh", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
     logged(logger, "credential_refresh", async () => {
       for (const job of jobs) parseJobPayload("credential_refresh", job.data);
-      await sweepCredentials({ pool, credentials, logger, limit: REFRESH_BATCH });
+      await sweepCredentials({ pool, credentials, logger, limit: REFRESH_BATCH, closing });
     }),
   );
   await boss.schedule("credential_refresh", JOB_QUEUES.credential_refresh.cron, {}, { missed: "once" });
@@ -368,14 +388,14 @@ type LoopOptions = Pick<ChallengePollDeps, "pool" | "keys" | "fetchFor" | "resol
 // The most channels one run of the check takes; the rest wait for the next minute.
 const CHECK_BATCH = 50;
 
-async function scheduleChecks(boss: PgBoss, options: LoopOptions): Promise<void> {
+async function scheduleChecks(boss: PgBoss, closing: AbortSignal, options: LoopOptions): Promise<void> {
   const { pool, logger, credentials, registry, adapters } = options;
   const checker = createHealthChecker({ credentials, now: () => new Date() });
   const providers = channelProvidersOf(registry, adapters);
   await boss.work("channel_check", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
     logged(logger, "channel_check", async () => {
       for (const job of jobs) parseJobPayload("channel_check", job.data);
-      await checkDueChannels({ pool, logger, checker, providers, limit: CHECK_BATCH });
+      await checkDueChannels({ pool, logger, checker, providers, limit: CHECK_BATCH, closing });
     }),
   );
   await boss.schedule("channel_check", JOB_QUEUES.channel_check.cron, {}, { missed: "once" });
@@ -383,8 +403,8 @@ async function scheduleChecks(boss: PgBoss, options: LoopOptions): Promise<void>
 
 // The jobs that run on a cron and loop inside their run.
 async function scheduleLoops(boss: PgBoss, closing: AbortSignal, options: LoopOptions): Promise<void> {
-  await scheduleRefresh(boss, options.pool, options.logger, options.credentials);
-  await scheduleChecks(boss, options);
+  await scheduleRefresh(boss, closing, options);
+  await scheduleChecks(boss, closing, options);
   await scheduleChallengePoll(boss, closing, options);
 }
 
@@ -394,7 +414,8 @@ async function scheduleChallengePoll(
   options: LoopOptions,
 ): Promise<void> {
   const { registry, adapters, credentials: _credentials, ...rest } = options;
-  const deps = { ...rest, providers: channelProvidersOf(registry, adapters), now: () => new Date() };
+  const providers = channelProvidersOf(registry, adapters);
+  const deps = { ...rest, providers, now: () => new Date(), closing };
   await boss.work("connect_challenge_poll", { pollingIntervalSeconds: CHALLENGE_FETCH_SECONDS }, (jobs) =>
     logged(deps.logger, "connect_challenge_poll", async () => {
       for (const job of jobs) parseJobPayload("connect_challenge_poll", job.data);
@@ -429,6 +450,7 @@ async function register(
   logger: Logger,
   media: WorkerOptions["media"],
   limits: ProviderLimits,
+  closing: AbortSignal,
 ): Promise<void> {
   const options = { pollingIntervalSeconds: POLL_SECONDS };
   await boss.work("media_gc", options, (jobs) =>
@@ -446,7 +468,7 @@ async function register(
   await boss.work("digest", options, (jobs) =>
     logged(logger, "digest", async () => {
       for (const job of jobs) parseJobPayload("digest", job.data);
-      await runDigests({ pool, logger });
+      await runDigests({ pool, logger, closing });
     }),
   );
   await boss.work("recurrence_expand", options, (jobs) =>
@@ -467,12 +489,7 @@ async function register(
       await ensurePartitions(pool);
     }),
   );
-  await boss.work("purge_expired", options, (jobs) =>
-    logged(logger, "purge_expired", async () => {
-      for (const job of jobs)
-        await purgeExpired(pool, parseJobPayload("purge_expired", job.data).class, logger, media.storage);
-    }),
-  );
+  await registerRetention(boss, { pool, logger, storage: media.storage }, closing);
   const missed = { missed: "once" } as const;
   await boss.schedule("ensure_partitions", JOB_QUEUES.ensure_partitions.cron, {}, missed);
   await boss.schedule("media_gc", JOB_QUEUES.media_gc.cron, {}, missed);
@@ -480,15 +497,29 @@ async function register(
   await boss.schedule("digest", JOB_QUEUES.digest.cron, {}, missed);
   await boss.schedule("recurrence_expand", JOB_QUEUES.recurrence_expand.cron, {}, missed);
   await boss.schedule("evergreen_fill", JOB_QUEUES.evergreen_fill.cron, {}, missed);
-  for (const name of RETENTION_CLASSES) {
-    await boss.schedule(
-      "purge_expired",
-      JOB_QUEUES.purge_expired.cron,
-      { class: name },
-      { ...missed, key: name },
-    );
-  }
   await scheduleSweep(boss, logger, media.partsRoot);
+}
+
+// One run goes over every retention class; a stopping process or an expired job starts no further one.
+async function registerRetention(
+  boss: PgBoss,
+  deps: Omit<RetentionDeps, "now" | "signal">,
+  closing: AbortSignal,
+): Promise<void> {
+  await boss.work("purge_expired", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
+    logged(deps.logger, "purge_expired", async () => {
+      for (const job of jobs) {
+        parseJobPayload("purge_expired", job.data);
+        const signal = AbortSignal.any([job.signal, closing]);
+        await runRetention({ ...deps, now: Date.now, signal });
+      }
+    }),
+  );
+  // An earlier version kept one schedule for each retention class.
+  for (const { key } of await boss.getSchedules("purge_expired")) {
+    if (key) await boss.unschedule("purge_expired", key);
+  }
+  await boss.schedule("purge_expired", JOB_QUEUES.purge_expired.cron, {}, { missed: "once" });
 }
 
 // The mail sender's key ring is the instance's, and it also opens the credentials of the channels a send is for; no
@@ -531,13 +562,14 @@ const deliveriesOf = (
 
 type RelayHandlerDeps = Pick<
   WorkerOptions,
-  "pool" | "logger" | "media" | "adapters" | "resolveTxt" | "importMedia"
+  "pool" | "logger" | "ledger" | "media" | "adapters" | "resolveTxt" | "importMedia"
 > & {
   readonly authPool: AppPool;
   readonly registry: Registry;
   readonly credentials: ReturnType<typeof createCredentialService>;
   readonly fetchFor: NonNullable<WorkerOptions["fetchFor"]>;
   readonly providers: Readonly<Record<string, ChannelProvider>>;
+  readonly pepper: WorkerOptions["mail"]["pepper"];
 };
 
 // A worker with no egress client for imports ends each row that has links with a fixed reason instead of fetching.
@@ -562,8 +594,8 @@ function importHandlers(
 }
 
 // One handler for each outbox type a worker acts on.
-function relayHandlers({ providers, importMedia, ...base }: RelayHandlerDeps) {
-  const { pool, logger, media, adapters = {}, credentials, registry, authPool, ...egress } = base;
+function relayHandlers({ providers, importMedia, pepper, ...base }: RelayHandlerDeps) {
+  const { pool, logger, ledger, media, adapters = {}, credentials, registry, authPool, ...egress } = base;
   const handlers = {
     ...importHandlers(base, providers, importMedia),
     ...notificationHandlers({ pool }),
@@ -572,7 +604,8 @@ function relayHandlers({ providers, importMedia, ...base }: RelayHandlerDeps) {
     "media.fit": mediaFitHandler({ pool, logger, ...media }),
     "audit.export_requested": auditExportHandler({ pool, storage: media.storage, logger }),
     "export.requested": exportHandler({ pool, storage: media.storage, logger }),
-    "erasure.ledger_written": ledgerHandler({ pool, storage: media.storage, logger }),
+    "erasure.ledger_written": ledgerHandler({ pool, storage: ledger, logger }),
+    "access.recorded": accessLedgerHandler({ pool, storage: ledger, pepper }),
     "operation.published": confirmationHandler({ pool, logger, registry, adapters, credentials, ...egress }),
   };
   return addWebhookFanout(handlers, webhookFanoutHandler({ pool, now: Date.now }));
@@ -586,6 +619,7 @@ export async function startWorker({
   authPool,
   logger,
   role,
+  ledger,
   media,
   mail,
   auditEnv = {},
@@ -614,11 +648,12 @@ export async function startWorker({
   const providers = channelProvidersOf(registry, adapters);
   const limits = providerLimits(registry.manifests);
   const credentials = createCredentialService({ ...egress, ...mailSecrets(mail), pool, logger, providers });
-  const relayDeps = { pool, authPool, logger, media, registry, adapters, credentials, providers };
-  const handlers = relayHandlers({ ...relayDeps, ...egress, importMedia });
+  const relayDeps = { pool, authPool, logger, ledger, media, registry, adapters, credentials, providers };
+  const { pepper } = mail;
+  const handlers = relayHandlers({ ...relayDeps, ...egress, importMedia, pepper });
   const relays = createRelays({ pool, handlers, logger, intervalMs: relayIntervalMs });
   const sends = { pool, boss, registry, logger, adapters, ...egress, credentials, storage: media.storage };
-  const ledger = createLedgerTick({
+  const tick = createLedgerTick({
     ...sends,
     ...(ledgerIntervalMs === undefined ? {} : { intervalMs: ledgerIntervalMs }),
   });
@@ -628,22 +663,23 @@ export async function startWorker({
     await boss.start();
     // Idempotent: a provider added without `shoutory migrate` must not stall admission on a queue that is missing.
     for (const name of registry.allQueueNames()) await boss.createQueue(name, PROVIDER_QUEUE_OPTIONS);
-    await register(boss, pool, logger, media, limits);
+    await register(boss, pool, logger, media, limits, closing.signal);
     await registerImportSweep(boss, pool, logger);
     await scheduleAuditClose(boss, { pool, logger, storage: media.storage, env: auditEnv });
     await scheduleManifestRecheck(boss, { pool, logger, registry });
-    await scheduleLifecycle(boss, { pool, logger, storage: media.storage, credentials, providers });
-    await scheduleOptional(boss, { pool, authPool, logger, registry, mail, feedFetch, sso });
+    const stops = { closing: closing.signal };
+    await scheduleLifecycle(boss, { pool, logger, ledger, media, credentials, providers, ...stops });
+    await scheduleOptional(boss, { pool, authPool, logger, registry, mail, feedFetch, sso, ...stops });
     await scheduleLoops(boss, closing.signal, { ...sends, keys: mail.keys });
     await subscribePublish({ ...sends, owner: `worker-${workerId}`, closing: closing.signal });
     await beat();
   } catch (error) {
     await boss
-      .stop({ graceful: false, timeout: STOP_TIMEOUT_MS })
+      .stop({ graceful: false })
       .catch((stopError: unknown) => logger.error({ err: stopError }, "job queue did not stop"));
     throw error;
   }
-  for (const loop of [relays, sender, ...deliveries, ledger]) loop?.start();
+  for (const loop of [relays, sender, ...deliveries, tick]) loop?.start();
   const timer = setInterval(() => {
     beat().catch((error: unknown) => logger.error({ err: error }, "worker heartbeat failed"));
   }, heartbeatMs);
@@ -652,10 +688,21 @@ export async function startWorker({
       clearInterval(timer);
       // A turn in flight hands its row back and no new one starts; the queue client waits for the turns when it stops.
       closing.abort();
-      // The tick stops first: it sends wake-ups through the queue client, which stops last.
-      await ledger.stop();
-      await Promise.all([relays.stop(), sender.stop(), ...deliveries.map((delivery) => delivery?.stop())]);
-      await boss.stop({ graceful: true, timeout: STOP_TIMEOUT_MS });
+      const queues = [...Object.keys(JOB_QUEUES), ...registry.allQueueNames()];
+      await finishWork(boss, queues, [tick, relays, sender, ...deliveries]);
     },
   };
+}
+
+// No job is fetched once this begins, and every wait shares one limit. The queue client stops last: the tick sends
+// its wake-ups through it.
+async function finishWork(
+  boss: PgBoss,
+  queues: readonly string[],
+  loops: readonly (Pick<IntervalLoop, "stop"> | undefined)[],
+): Promise<void> {
+  const until = Date.now() + STOP_WAIT_MS;
+  await Promise.all(queues.map((queue) => boss.offWork(queue, { wait: false })));
+  await Promise.all(loops.map((loop) => loop?.stop()));
+  await boss.stop({ graceful: true, timeout: until - Date.now() });
 }

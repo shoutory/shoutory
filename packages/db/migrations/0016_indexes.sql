@@ -168,6 +168,9 @@ CREATE INDEX operations_lease_idx ON app.operations USING btree (lease_expires_a
 CREATE INDEX operations_published_delete_idx ON app.operations USING btree (id) WHERE ((kind = 'delete'::text) AND (state = 'published'::text) AND (part_index > 0));
 
 CREATE INDEX operations_variant_idx ON app.operations USING btree (workspace_id, variant_id);
+-- Removing an operation asks whether another one names it: without these, each removed row reads all of them.
+CREATE INDEX operations_superseded_by_idx ON app.operations USING btree (workspace_id, superseded_by_operation_id) WHERE (superseded_by_operation_id IS NOT NULL);
+CREATE INDEX operations_supersedes_idx ON app.operations USING btree (workspace_id, supersedes_operation_id) WHERE (supersedes_operation_id IS NOT NULL);
 
 CREATE INDEX organization_branding_logo_idx ON app.organization_branding USING btree (logo_workspace_id, logo_media_id) WHERE (logo_media_id IS NOT NULL);
 
@@ -280,3 +283,36 @@ CREATE INDEX session_user_id_idx ON auth.session USING btree (user_id);
 CREATE INDEX two_factor_user_id_idx ON auth.two_factor USING btree (user_id);
 
 CREATE INDEX verification_identifier_idx ON auth.verification USING btree (identifier);
+
+-- One index for each retention class's scan filter. A partial one leaves out the rows the class always keeps, which
+-- would otherwise pile up in front of the ones it removes.
+CREATE INDEX admin_links_expires_idx ON app.admin_links USING btree (expires_at);
+CREATE INDEX agent_budget_counters_day_idx ON app.agent_budget_counters USING btree (day);
+CREATE INDEX api_keys_ended_idx ON app.api_keys USING btree (LEAST(revoked_at, expires_at));
+CREATE INDEX connect_challenges_expires_idx ON app.connect_challenges USING btree (expires_at);
+CREATE INDEX digest_runs_created_idx ON app.digest_runs USING btree (created_at);
+CREATE INDEX email_outbox_done_idx ON app.email_outbox USING btree (created_at) WHERE (state = ANY (ARRAY['sent'::text, 'failed'::text]));
+CREATE INDEX invitations_ended_idx ON app.invitations USING btree (LEAST(accepted_at, revoked_at, expires_at));
+CREATE INDEX media_upload_links_expires_idx ON app.media_upload_links USING btree (expires_at);
+CREATE INDEX media_uploads_ended_idx ON app.media_uploads USING btree (GREATEST(completed_at, expires_at));
+CREATE INDEX mention_cache_fetched_idx ON app.mention_cache USING btree (fetched_at);
+CREATE INDEX notification_deliveries_created_idx ON app.notification_deliveries USING btree (created_at);
+CREATE INDEX notifications_created_idx ON app.notifications USING btree (created_at);
+CREATE INDEX oauth_flows_expires_idx ON app.oauth_flows USING btree (expires_at);
+CREATE INDEX oauth_workspace_grants_revoked_idx ON app.oauth_workspace_grants USING btree (revoked_at) WHERE (revoked_at IS NOT NULL);
+CREATE INDEX operation_attempts_started_idx ON app.operation_attempts USING btree (started_at);
+CREATE INDEX organization_invitations_ended_idx ON app.organization_invitations USING btree (LEAST(accepted_at, revoked_at, expires_at));
+CREATE INDEX post_undo_expires_idx ON app.post_undo USING btree (expires_at);
+CREATE INDEX post_versions_autosave_created_idx ON app.post_versions USING btree (created_at) WHERE (kind = 'autosave'::text);
+CREATE INDEX posts_discarded_idx ON app.posts USING btree (deleted_at) WHERE (deleted_at IS NOT NULL);
+CREATE INDEX provider_instance_apps_created_idx ON app.provider_instance_apps USING btree (created_at);
+CREATE INDEX provider_quota_ledger_at_idx ON app.provider_quota_ledger USING btree (at);
+CREATE INDEX rate_buckets_refilled_idx ON app.rate_buckets USING btree (refilled_at);
+CREATE INDEX session_step_ups_at_idx ON app.session_step_ups USING btree (at);
+CREATE INDEX share_links_expires_idx ON app.share_links USING btree (expires_at);
+CREATE INDEX usage_reservations_created_idx ON app.usage_reservations USING btree (created_at);
+CREATE INDEX worker_heartbeats_seen_idx ON app.worker_heartbeats USING btree (seen_at);
+CREATE INDEX oauth_client_registered_idx ON auth.oauth_client USING btree (created_at) WHERE (registration_kind = ANY (ARRAY['cimd'::text, 'dcr'::text]));
+CREATE INDEX session_expires_idx ON auth.session USING btree (expires_at);
+CREATE INDEX user_unverified_idx ON auth."user" USING btree (created_at) WHERE (NOT email_verified);
+CREATE INDEX verification_expires_idx ON auth.verification USING btree (expires_at);

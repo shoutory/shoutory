@@ -20,6 +20,8 @@ const rowsOf = (email: string) =>
   });
 const shape = (rows: Array<{ action: string; metadata: { method: string } }>) =>
   rows.map((row) => `${row.action}/${row.metadata.method}`);
+// Switching the factor on changes a way to sign in, so it has a row of its own between sign-in and step-up.
+const ENROLMENT = ["auth.sign_in/password", "auth.factor_change/undefined", "auth.step_up/totp"];
 
 describe("sign-in and step-up audit rows", () => {
   it("sign-in and step-up write instance-chain rows with the request id and the keyed ip digest", async () => {
@@ -53,12 +55,8 @@ describe("sign-in and step-up audit rows", () => {
       body: { code: enrolled.backupCodes[0] },
       headers: second.jar.header,
     });
-    expect(shape(await rowsOf(email))).toEqual([
-      "auth.sign_in/password",
-      "auth.step_up/totp",
-      "auth.sign_in/totp",
-      "auth.sign_in/backup_code",
-    ]);
+    const after = ["auth.sign_in/totp", "auth.recovery_codes_change/undefined", "auth.sign_in/backup_code"];
+    expect(shape(await rowsOf(email))).toEqual([...ENROLMENT, ...after]);
   });
 
   it("a TOTP code from a live session that still holds a leftover challenge cookie is a step-up, not a sign-in", async () => {
@@ -71,11 +69,7 @@ describe("sign-in and step-up audit rows", () => {
       headers: both.header,
     });
     expect(answer.status).toBe(200);
-    expect(shape(await rowsOf(email))).toEqual([
-      "auth.sign_in/password",
-      "auth.step_up/totp",
-      "auth.step_up/totp",
-    ]);
+    expect(shape(await rowsOf(email))).toEqual([...ENROLMENT, "auth.step_up/totp"]);
   });
 });
 

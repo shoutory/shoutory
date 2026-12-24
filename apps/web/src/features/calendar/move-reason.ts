@@ -24,6 +24,10 @@ export function reasonWords(reason: string | null | undefined, t: Say): string |
       id: "calendar.move.unknown",
       message: "We could not confirm what happened to this post, so it cannot be moved.",
     }),
+    held_by_restore: t({
+      id: "calendar.move.restore",
+      message: "This post is held after a restore. Open it and say whether it was posted.",
+    }),
     held_by_client: t({
       id: "calendar.move.held",
       message: "A client put this post on hold. Release it or schedule it again first.",

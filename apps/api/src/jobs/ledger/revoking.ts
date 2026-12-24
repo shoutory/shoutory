@@ -14,6 +14,7 @@ export interface RevokingDeps {
   readonly credentials: CredentialService;
   readonly providers: Readonly<Record<string, ChannelProvider>>;
   readonly logger: Logger;
+  readonly closing?: AbortSignal | undefined;
 }
 
 // A disconnect that stopped between its two transactions leaves a credential `revoking`. After the lease the provider is
@@ -24,6 +25,7 @@ export async function finishRevoking({
   credentials,
   providers,
   logger,
+  closing,
 }: RevokingDeps): Promise<number> {
   const stale = await withSystem(pool, "ledger", (tx) =>
     tx.query<RevokeCandidate & { provider_id: string }>(
@@ -33,6 +35,7 @@ export async function finishRevoking({
   );
   let finished = 0;
   for (const row of stale.rows) {
+    if (closing?.aborted) break;
     if (!(await claimRevoke(pool, "ledger", row))) continue;
     finished += 1;
     const provider = Object.hasOwn(providers, row.provider_id) ? providers[row.provider_id] : undefined;

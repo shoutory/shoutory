@@ -373,7 +373,14 @@ describe("the sends a process holds", () => {
     } finally {
       release({ status: 200 });
     }
-    await vi.waitFor(async () => expect(await delivery.tick()).toBe(4));
+    // The held sends end one by one, so the four that wait can be started by several turns.
+    let started = 0;
+    await vi.waitFor(async () => {
+      started += await delivery.tick();
+      expect(started).toBe(4);
+    });
     await vi.waitFor(() => expect(receiver.sent).toHaveLength(36));
+    // Each endpoint signs with its own secret, so a signature stands for one event sent to one endpoint.
+    expect(new Set(receiver.sent.map((sent) => sent.headers["shoutory-signature"])).size).toBe(36);
   });
 });

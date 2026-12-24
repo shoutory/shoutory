@@ -449,9 +449,15 @@ const postOutput = z.object({
     )
     .optional(),
 });
-// Only a signed-in person may release a client's hold, so a key's answer never lists it.
+// Only a signed-in person may release a client's hold or lift it from under a restore's, so a key's answer
+// carries neither.
 const signedInPost = postOutput.extend({
-  targets: z.array(targetOutput.extend({ actions: z.array(z.enum([...TARGET_ACTION.options, "release"])) })),
+  targets: z.array(
+    targetOutput.extend({
+      actions: z.array(z.enum([...TARGET_ACTION.options, "release"])),
+      client_held: z.boolean().optional(),
+    }),
+  ),
 });
 
 function registerGet(app: App, providers: Providers, now: () => Date): void {

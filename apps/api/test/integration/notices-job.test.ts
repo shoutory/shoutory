@@ -485,6 +485,14 @@ describe("a post held for its media", () => {
     await run();
     expect(await noticesOf(planted.variant)).toEqual([]);
   });
+
+  it("a target a restore holds is not told it waits for its media", async () => {
+    const media = await asset("processing");
+    const planted = await plantTarget({ schedule: "scheduled", dueAgo: "1 minute", media });
+    await rows("UPDATE app.post_variants SET restore_held_at = now() WHERE id = $1", [planted.variant]);
+    await run();
+    expect(await noticesOf(planted.variant)).toEqual([]);
+  });
 });
 
 describe("what a notice carries", () => {

@@ -1,5 +1,5 @@
 import { Refusal } from "../../errors/refusal.js";
-import { callDefiner } from "../../routes/definer-refusal.js";
+import { callDefiner, holdSession } from "../../routes/definer-refusal.js";
 import { type Ctx, type Handler, libraryHeaders, respond, text } from "../forward.js";
 import { AUTH_BASE } from "../paths.js";
 import { CLI_CLIENT_ID } from "./cli-client.js";
@@ -99,6 +99,7 @@ const approve: Handler = async (ctx) => {
   if (!ctx.inUserTx) throw new Error("an approval runs with a session");
   const stale = await deleteStepUp(ctx, scopes);
   await ctx.inUserTx(async (tx) => {
+    await holdSession(tx, ctx.c.get("session").id);
     await callDefiner(tx, "SELECT app.grant_workspace_consent($1, $2, $3, $4, $5)", [
       CLI_CLIENT_ID,
       ctx.body.workspace_ids,

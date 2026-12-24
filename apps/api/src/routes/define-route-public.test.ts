@@ -20,6 +20,7 @@ function newApp(): App {
       requireStepUp: () => Promise.resolve(),
       spendPortalRead: () => Promise.resolve(),
       limiter: {} as RateLimiter,
+      mailConfigured: false,
     },
     {} as AppPool,
     createLogger({ secrets: [], stream }),

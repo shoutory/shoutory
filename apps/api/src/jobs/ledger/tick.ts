@@ -11,6 +11,7 @@ import { pastSunset } from "@shoutory/provider-sdk/snapshot";
 import type { PgBoss } from "pg-boss";
 import { type CredentialService, channelProvidersOf } from "../../channels/credentials.js";
 import type { Logger } from "../../logging/logger.js";
+import { STOP_WAIT_MS } from "../../shutdown.js";
 import { sendDueNotices } from "../notices/notices.js";
 import { type IntervalLoop, intervalLoop } from "../outbox-relay.js";
 import { refuseEgress } from "./held.js";
@@ -19,7 +20,6 @@ import { reconcileStep } from "./reconcile.js";
 import { finishRevoking } from "./revoking.js";
 
 const TICK_MS = 30_000;
-const STOP_MS = 10_000;
 // Targets taken in one call; the database caps a call at 500.
 const ADMIT_BATCH = 100;
 // One tick takes at most this many batches, so one tick never holds the worker for ever.
@@ -148,8 +148,11 @@ async function wakePublish(
   }
 }
 
-async function admission(pool: AppPool, boss: PgBoss, registry: Registry, logger: Logger): Promise<void> {
-  for (let batch = 0; batch < MAX_ADMIT_BATCHES; batch++) {
+async function admission(
+  { pool, boss, registry, logger }: Pick<LedgerTickOptions, "pool" | "boss" | "registry" | "logger">,
+  closing: AbortSignal,
+): Promise<void> {
+  for (let batch = 0; batch < MAX_ADMIT_BATCHES && !closing.aborted; batch++) {
     const { admitted, refused } = await withSystem(pool, "ledger", (tx) => admitAndWake(tx, boss, registry));
     // Ids and the reason only: a refused target is marked, so it is named here once for each marker period.
     for (const row of refused)
@@ -198,15 +201,16 @@ export function createLedgerTick({
   const step = stepper(logger);
   const wake = () => wakePublish(step, boss, registry, adapters);
   const sweep = sweeper(pool, logger, wake);
-  const admitBacklog = () => admission(pool, boss, registry, logger);
+  const admitBacklog = () => admission({ pool, boss, registry, logger }, closing.signal);
   async function tick(): Promise<void> {
     // One reading of the clock for the whole tick: both sweeps see the same live list.
     const sweeps = sweepsAt(registry, clock());
     await step("expired leases", sweep("SELECT app.sweep_expired_leases($1::jsonb) AS n", sweeps.leases));
     await step("due moves", sweep("SELECT app.sweep_due_moves($1::jsonb) AS n", sweeps.due));
     await step("reconnect holds", sweep("SELECT app.sweep_blocked_moves() AS n"));
+    const providers = channelProvidersOf(registry, adapters);
     await step("revoking credentials", () =>
-      finishRevoking({ pool, credentials, providers: channelProvidersOf(registry, adapters), logger }),
+      finishRevoking({ pool, credentials, providers, logger, closing: closing.signal }),
     );
     await step("notices", () => sendDueNotices({ pool, logger }));
     await step("admission", admitBacklog);
@@ -228,8 +232,8 @@ export function createLedgerTick({
   const loops = [
     // The first tick runs at once: a post that fell due while the worker was down is admitted at the start, not one
     // interval later. Later ticks follow the interval, and one loop never runs two ticks together.
-    intervalLoop("ledger tick", tick, logger, intervalMs, STOP_MS, 0),
-    intervalLoop("ledger reconcile", reconcile, logger, intervalMs, STOP_MS),
+    intervalLoop("ledger tick", tick, logger, intervalMs, STOP_WAIT_MS, 0),
+    intervalLoop("ledger reconcile", reconcile, logger, intervalMs, STOP_WAIT_MS),
   ];
   return { tick, reconcile, ...together(loops, closing) };
 }

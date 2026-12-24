@@ -794,13 +794,21 @@ GetPostAnswerDataActivityEntriesItemActor = TypedDict(
     },
 )
 
+GetPostAnswerDataActivityEntriesItemHandedBy = TypedDict(
+    "GetPostAnswerDataActivityEntriesItemHandedBy",
+    {
+        "name": str | None,
+    },
+)
+
 GetPostAnswerDataActivityEntriesItem = TypedDict(
     "GetPostAnswerDataActivityEntriesItem",
     {
-        "action": Literal["post.created", "post.edited", "post.scheduled", "post.publish_now", "post.queued", "post.unscheduled", "post.rescheduled", "post.discarded", "post.resumed", "post.held", "post.released", "post.edit_requested", "post.delete_requested", "approval.requested", "approval.decided", "approval.undone", "approval.withdrawn", "approval.ask_cancelled", "operation.cancelled", "operation.resolved"] | str,
+        "action": Literal["post.created", "post.edited", "post.scheduled", "post.publish_now", "post.queued", "post.unscheduled", "post.rescheduled", "post.discarded", "post.resumed", "post.held", "post.released", "post.went_out", "post.edit_requested", "post.delete_requested", "approval.requested", "approval.decided", "approval.undone", "approval.withdrawn", "approval.ask_cancelled", "operation.cancelled", "operation.resolved"] | str,
         "actor": GetPostAnswerDataActivityEntriesItemActor,
         "at": str,
         "decision": NotRequired[Literal["approve", "request_changes", "reject"] | str],
+        "handed_by": NotRequired[GetPostAnswerDataActivityEntriesItemHandedBy],
     },
 )
 
@@ -1196,6 +1204,7 @@ ResumeThreadBody = TypedDict(
     "ResumeThreadBody",
     {
         "channel_id": str,
+        "variant_id": NotRequired[str],
     },
 )
 
@@ -2076,6 +2085,7 @@ class Operations:
         *,
         workspace_id: str,
         post_id: str,
+        if_match: str | int | None = None,
         body: SchedulePostBody,
         idempotency_key: str | None = None,
         timeout: float | None = None,
@@ -2085,6 +2095,7 @@ class Operations:
             "/api/v1/workspaces/{workspace_id}/posts/{post_id}/schedule",
             {"workspace_id": workspace_id, "post_id": post_id},
             {},
+            if_match=... if if_match is None else if_match,
             body=body,
             keyed=True,
             idempotency_key=idempotency_key,

@@ -47,6 +47,7 @@ describe("the activity of a post", () => {
     ["operation.resolved", "Settled an unconfirmed result"],
     ["post.held", "Put the post on hold"],
     ["post.released", "Released the hold"],
+    ["post.went_out", "Recorded that the post had gone out"],
   ])("words %s", async (action, words) => {
     const { rows } = await visit([entry(action, member)]);
     expect(rows[0]?.textContent).toContain(words);
@@ -74,6 +75,15 @@ describe("who and when in the activity", () => {
   ])("names the actor %o", async (actor, words) => {
     const { rows } = await visit([entry("post.created", actor)]);
     expect(rows[0]?.textContent).toContain(words);
+  });
+
+  it.each([
+    [{ name: "Dana" }, "through a link Dana handed over"],
+    [{ name: null }, "through a link Removed member handed over"],
+  ])("says who handed over the link a client decided through: %o", async (handed_by, words) => {
+    const client = { type: "client", name: "Acme Client" };
+    const { rows } = await visit([entry("approval.decided", client, { decision: "approve", handed_by })]);
+    expect(rows[0]?.textContent?.replace(/[⁦-⁩]/g, "")).toContain(words);
   });
 
   it("keeps the order given, newest first, sets a name apart and names the time zone", async () => {

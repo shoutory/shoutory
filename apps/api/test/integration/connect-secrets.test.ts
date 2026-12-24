@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type Aad, EnvelopeError, FORMAT_VERSION, open, SealedSecret } from "@shoutory/core/crypto";
+import { pepperDigest } from "@shoutory/core/crypto/digest";
 import { createAppPool } from "@shoutory/db/pool";
 import type {
   AdapterContext,
@@ -180,13 +181,14 @@ async function post(path: string, body?: object): Promise<Response> {
 }
 const dataOf = async <T>(answer: Response) => ((await answer.json()) as { data: T }).data;
 
-function runPoll() {
+function runPoll(stop: { closing?: AbortSignal; providers?: typeof providers } = {}) {
   const pool = createAppPool(fx.db.url("worker"), () => undefined);
   const logger = createLogger({ secrets: [], stream: { write: (line) => void fx.logged.push(line) } });
   return runChallengePoll({
     pool,
     keys,
     providers,
+    ...stop,
     fetchFor: () => fetch,
     resolveTxt: async () => TXT_ANSWER,
     now: () => new Date(),
@@ -264,6 +266,34 @@ describe("a word sent to a chat the bot cannot post in", () => {
   });
 });
 
+describe("a stop during a pass over the bots", () => {
+  it("reads no further bot", async () => {
+    const made = [
+      await post(`${BOT}/secret`, { secret: "readable-stop-a:secret-stop-value" }),
+      await post(`${BOT}/secret`, { secret: "readable-stop-b:secret-stop-value" }),
+    ];
+    const ids = await Promise.all(made.map((one) => dataOf<{ challenge_id: string }>(one)));
+    const closing = new AbortController();
+    let asked = 0;
+    const stopping: ConnectAdapter = {
+      ...botConnect,
+      pollChallenge: async (context, input) => {
+        asked += 1;
+        closing.abort();
+        return botConnect.pollChallenge?.(context, input) as never;
+      },
+    };
+    const bots = { ...providers, [BOT]: { ...providers[BOT], adapter: { ...base, connect: stopping } } };
+    try {
+      await runPoll({ closing: closing.signal, providers: bots as typeof providers });
+      expect(asked).toBe(1);
+    } finally {
+      for (const { challenge_id } of ids)
+        await q("UPDATE app.connect_challenges SET consumed_at = now() WHERE id = $1", [challenge_id]);
+    }
+  });
+});
+
 describe("a database error in the poll", () => {
   it("is not swallowed: the other bots are finished, then the job fails", async () => {
     const bad = await post(`${BOT}/secret`, { secret: "badoffset-4:secret-offset-value" });
@@ -281,6 +311,56 @@ describe("a database error in the poll", () => {
       await q("UPDATE app.connect_challenges SET consumed_at = now() WHERE id = $1", [badId]);
     }
   });
+});
+
+// One workspace of an instance whose pepper was changed, with an admin who pastes a bot token into it.
+async function connecting(peppered: Fixture, org: string, founder: string, name: string) {
+  const ws = await seedWorkspace(peppered, org);
+  const user = await signedUser(peppered, name);
+  await addWorkspaceMember(peppered, ws, user.id, "admin");
+  await addWorkspaceMember(peppered, ws, founder, "owner");
+  return (secret: string) =>
+    peppered.request(`/api/v1/workspaces/${ws}/connect/${BOT}/secret`, {
+      method: "POST",
+      headers: { cookie: user.cookie },
+      body: { secret },
+    });
+}
+
+describe("a bot held since before the pepper was changed (floor)", () => {
+  it("is not claimed a second time by another workspace", async () => {
+    const NEW = "pepper-after-the-change-0123456789abc";
+    const peppered = await startFixture({
+      channels: {
+        providers,
+        fetch,
+        pepper: new SealedSecret(NEW),
+        previousPeppers: [new SealedSecret(PEPPER)],
+      },
+      secrets: [],
+    });
+    try {
+      const founder = await signedUser(peppered, "older-founder");
+      const org = await seedOrganization(peppered, founder.id);
+      const first = await connecting(peppered, org, founder.id, "older-first");
+      const second = await connecting(peppered, org, founder.id, "older-second");
+      expect((await first("older-bot:secret-older-value")).status).toBe(200);
+      // The claim as it was written before the change.
+      const old = Buffer.from(
+        pepperDigest(new SealedSecret(PEPPER), "bot", `${BOT}:bot-of-older-bot`),
+        "hex",
+      );
+      await peppered.admin(async (c) => {
+        await c.query("UPDATE app.bot_claims SET bot_digest = $1", [old]);
+        await c.query("UPDATE app.connect_challenges SET bot_digest = $1", [old]);
+      });
+      const taken = await second("older-bot:secret-older-value");
+      const other = await second("free-bot:secret-older-value");
+      expect([taken.status, other.status]).toEqual([409, 200]);
+    } finally {
+      await peppered.close();
+    }
+  }, 120_000);
 });
 
 describe("a bot token sealed for a connect challenge (floor)", () => {

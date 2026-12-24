@@ -177,6 +177,9 @@ const decisionRow = z.object({
   decided_at: z.string(),
   name: z.string().nullable(),
   former_member: z.boolean(),
+  client: z.boolean(),
+  // The member who copied the link a client decided through.
+  handed_by: z.object({ name: z.string().nullable(), former_member: z.boolean() }).nullable(),
 });
 
 /** The detail route's answer, read by the request screen. */

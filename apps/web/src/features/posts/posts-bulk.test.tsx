@@ -250,6 +250,14 @@ describe("moving chosen posts to a new day", () => {
     expect(results).toContain("Post number 3: It has no coming time to move");
     expect(chosen()).toBe(2);
   });
+
+  it("says which post a restore holds", async () => {
+    await visit(() => [done(1), refused(2, "held_by_restore")]);
+    await choose(0, 1);
+    moveTo("2099-07-04");
+    await press("bulk-move");
+    expect(byId("bulk-results")?.textContent).toContain("Post number 2: It is held after a restore");
+  });
 });
 
 describe("what follows a move, and adding a label", () => {

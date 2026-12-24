@@ -347,7 +347,7 @@ ALTER FUNCTION app.approval_coverage(p_ws uuid, p_post uuid, p_kind text, p_seco
 -- The people who may not decide this post: whoever stands behind a writer that makes it wait, and whoever stands behind
 -- the one who sent it for approval. The writers are the ones approval_coverage reads. Their agents never decide it; a
 -- person who holds the admin codes may still decide in person what their own supervised agent wrote.
-CREATE FUNCTION app.approval_barred(p_ws uuid, p_post uuid, p_second uuid, p_agent boolean) RETURNS uuid[]
+CREATE FUNCTION app.approval_barred(p_ws uuid, p_post uuid, p_second uuid, p_agent boolean, p_asker boolean DEFAULT true) RETURNS uuid[]
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -366,14 +366,14 @@ BEGIN
     CROSS JOIN LATERAL (SELECT app.acting_user(w.id) AS holder, EXISTS (SELECT 1 FROM app.agent_policies AS a
       WHERE a.workspace_id = p_ws AND a.mode = 'supervised' AND (a.api_key_id = w.id OR a.oauth_grant_id = w.id))
       AS supervised) AS h
-    WHERE w.id IS NOT NULL AND ((w.asked AND NOT h.supervised) OR app.approval_marked(p_ws, h.holder)
+    WHERE w.id IS NOT NULL AND ((p_asker AND w.asked AND NOT h.supervised) OR app.approval_marked(p_ws, h.holder)
       OR (h.supervised AND (p_agent OR NOT app.admin_codes() <@ app.member_permissions(p_ws, h.holder))));
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN barred;
 END
 $$;
 
-ALTER FUNCTION app.approval_barred(p_ws uuid, p_post uuid, p_second uuid, p_agent boolean) OWNER TO shoutory_definer;
+ALTER FUNCTION app.approval_barred(p_ws uuid, p_post uuid, p_second uuid, p_agent boolean, p_asker boolean) OWNER TO shoutory_definer;
 
 -- A post over its agent's daily cap waits until the budget is decided and its grant used.
 CREATE FUNCTION app.approval_budget_held(p_ws uuid, p_post uuid) RETURNS boolean
@@ -588,6 +588,8 @@ DECLARE
   closing text;
   ended text;
   upcoming integer;
+  second uuid;
+  maker uuid;
   eff constant uuid := CASE WHEN p_kind = 'agent' THEN app.acting_user(p_decider) ELSE p_decider END;
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
@@ -601,10 +603,18 @@ BEGIN
   ELSIF req.state <> 'open' OR req.kind = 'budget' THEN
     RAISE EXCEPTION 'approval: request_not_open' USING ERRCODE = 'SH409';
   END IF;
-  IF p_kind IN ('member', 'agent') AND eff = ANY (app.approval_barred(p_ws, req.post_id,
-      CASE WHEN req.kind IN ('edit', 'delete') THEN req.requested_by
-        ELSE (SELECT f.created_by FROM app.post_versions AS f
-          WHERE f.workspace_id = p_ws AND f.id = req.version_id) END, p_kind = 'agent')) THEN
+  second := CASE WHEN req.kind IN ('edit', 'delete') THEN req.requested_by
+    ELSE (SELECT f.created_by FROM app.post_versions AS f
+      WHERE f.workspace_id = p_ws AND f.id = req.version_id) END;
+  -- A link a member copied decides for the client, so that member is judged: only for work they could not send out
+  -- themselves, which the asking alone is not.
+  IF p_kind = 'portal' THEN
+    SELECT g.created_by INTO maker FROM app.portal_grants AS g
+      WHERE g.workspace_id = p_ws AND g.id = p_grant AND g.handed;
+  END IF;
+  IF (p_kind IN ('member', 'agent')
+        AND eff = ANY (app.approval_barred(p_ws, req.post_id, second, p_kind = 'agent')))
+     OR (maker IS NOT NULL AND maker = ANY (app.approval_barred(p_ws, req.post_id, second, false, false))) THEN
     RAISE EXCEPTION 'approval: self_approval_forbidden' USING ERRCODE = 'SH403';
   END IF;
   IF p_kind IN ('member', 'agent') AND EXISTS (SELECT 1 FROM app.approval_decisions AS d
@@ -652,9 +662,9 @@ BEGIN
       VALUES (identity, p_ws, p_decider, p_claimed_name, p_claimed_email);
   END IF;
   INSERT INTO app.approval_decisions (id, workspace_id, request_id, step_no, decider_kind, decider_id, decision, cycle,
-      comment, claimed_identity_id, portal_grant_id)
+      comment, claimed_identity_id, portal_grant_id, handed_by)
     VALUES (made, p_ws, p_request, req.current_step, p_kind, p_decider, p_decision, req.cycle, p_note, identity,
-      p_grant);
+      p_grant, maker);
   IF p_decision <> 'approve' THEN
     closing := CASE p_decision WHEN 'reject' THEN 'rejected' ELSE 'changes_requested' END;
     UPDATE app.approval_requests AS x SET state = 'changes_requested', closed_reason = closing,
@@ -681,7 +691,8 @@ BEGIN
   END IF;
   INSERT INTO app.outbox (workspace_id, type, payload)
     VALUES (p_ws, 'approval.decided', jsonb_build_object('request_id', p_request, 'post_id', req.post_id,
-      'decision', p_decision, 'step_no', req.current_step, 'outcome', result));
+      'decision', p_decision, 'step_no', req.current_step, 'outcome', result)
+      || CASE WHEN maker IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('handed_by', maker) END);
   SELECT x.state INTO ended FROM app.approval_requests AS x WHERE x.workspace_id = p_ws AND x.id = p_request;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN QUERY SELECT result, ended, req.current_step, req.post_id, made;
@@ -1324,13 +1335,23 @@ BEGIN
         LEFT JOIN auth."user" AS u ON u.id = m.user_id), '[]'::jsonb)) ORDER BY (e.value ->> 'step_no')::integer), '[]'::jsonb)
     INTO steps FROM jsonb_array_elements(req.step_plan) AS e;
 
+  -- A client reads by the name their contact holds, never by the address, which every viewer of the post would see.
   SELECT coalesce(jsonb_agg(jsonb_build_object('step_no', d.step_no, 'decision', d.decision, 'comment', d.comment,
-      'decided_at', d.created_at, 'name', CASE WHEN m.status = 'active' THEN u.name END,
-      'former_member', m.user_id IS NULL OR m.status <> 'active')
+      'decided_at', d.created_at,
+      'name', CASE WHEN d.decider_kind = 'portal' THEN nullif(pc.display_name, '')
+        WHEN m.status = 'active' THEN u.name END,
+      'former_member', d.decider_kind <> 'portal' AND (m.user_id IS NULL OR m.status <> 'active'),
+      'client', d.decider_kind = 'portal',
+      'handed_by', CASE WHEN d.handed_by IS NOT NULL THEN jsonb_build_object(
+        'name', CASE WHEN hm.status = 'active' THEN hu.name END,
+        'former_member', hm.user_id IS NULL OR hm.status <> 'active') END)
       ORDER BY d.created_at, d.id), '[]'::jsonb)
     INTO decisions FROM app.approval_decisions AS d
     LEFT JOIN app.workspace_members AS m ON m.workspace_id = p_ws AND m.user_id = d.decider_id AND d.decider_kind = 'member'
     LEFT JOIN auth."user" AS u ON u.id = m.user_id
+    LEFT JOIN app.portal_contacts AS pc ON pc.workspace_id = p_ws AND pc.id = d.decider_id AND d.decider_kind = 'portal'
+    LEFT JOIN app.workspace_members AS hm ON hm.workspace_id = p_ws AND hm.user_id = d.handed_by
+    LEFT JOIN auth."user" AS hu ON hu.id = hm.user_id
     WHERE d.workspace_id = p_ws AND d.request_id = req.id AND d.cycle = req.cycle AND d.decision <> 'undone';
 
   SELECT coalesce(jsonb_agg(jsonb_build_object('variant_id', v.id, 'channel_id', v.channel_id, 'locale', v.locale,
@@ -2290,7 +2311,7 @@ $$;
 
 ALTER FUNCTION app.decide_approval_step(p_ws uuid, p_request uuid, p_decision text, p_comment text, p_providers jsonb, p_request_id text, p_ip bytea) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.issue_portal_grant(p_ws uuid, p_contact uuid, p_scope text, p_items jsonb, p_token_hash bytea, p_expires timestamp with time zone) RETURNS uuid
+CREATE FUNCTION app.issue_portal_grant(p_ws uuid, p_contact uuid, p_scope text, p_items jsonb, p_token_hash bytea, p_expires timestamp with time zone, p_handed boolean DEFAULT false) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $_$
@@ -2312,8 +2333,16 @@ BEGIN
      OR p_expires > stamp + interval '90 days'
      OR (p_scope = 'items' AND (jsonb_typeof(p_items) IS DISTINCT FROM 'array'
        OR jsonb_array_length(p_items) NOT BETWEEN 1 AND 100))
-     OR (p_scope <> 'items' AND p_items IS NOT NULL) THEN
+     OR (p_scope <> 'items' AND p_items IS NOT NULL)
+     OR p_handed IS NULL OR (p_handed AND p_scope <> 'workspace_review_scope') THEN
     RAISE EXCEPTION 'portal: invalid grant' USING ERRCODE = '22023';
+  END IF;
+  -- The lock makes a make that runs beside the switch going off wait, and then read it off.
+  IF p_handed THEN
+    PERFORM 1 FROM app.workspaces AS w WHERE w.id = p_ws AND w.portal_handed_links FOR SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'portal: handed_links_off' USING ERRCODE = 'SH409';
+    END IF;
   END IF;
   IF p_scope = 'items' AND EXISTS (SELECT 1 FROM jsonb_array_elements(p_items) AS e
       WHERE jsonb_typeof(e) IS DISTINCT FROM 'object'
@@ -2322,18 +2351,18 @@ BEGIN
   THEN
     RAISE EXCEPTION 'portal: invalid grant' USING ERRCODE = '22023';
   END IF;
-  made := app.portal_swap_grant(p_ws, p_contact, p_scope, p_items, p_token_hash, p_expires, caller, NULL);
+  made := app.portal_swap_grant(p_ws, p_contact, p_scope, p_items, p_token_hash, p_expires, caller, NULL, p_handed);
   IF made IS NULL THEN
     RAISE EXCEPTION 'portal: refused' USING ERRCODE = '42501';
   END IF;
   PERFORM app.audit_insert('portal.grant_issued', 'portal_grant', made::text, NULL, NULL,
-    jsonb_build_object('portal_contact_id', p_contact, 'scope', p_scope, 'expires_at', p_expires));
+    jsonb_build_object('portal_contact_id', p_contact, 'scope', p_scope, 'expires_at', p_expires, 'handed', p_handed));
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN made;
 END
 $_$;
 
-ALTER FUNCTION app.issue_portal_grant(p_ws uuid, p_contact uuid, p_scope text, p_items jsonb, p_token_hash bytea, p_expires timestamp with time zone) OWNER TO shoutory_definer;
+ALTER FUNCTION app.issue_portal_grant(p_ws uuid, p_contact uuid, p_scope text, p_items jsonb, p_token_hash bytea, p_expires timestamp with time zone, p_handed boolean) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.portal_branding_logo(p_ws uuid) RETURNS TABLE(object_key text, mime text, byte_size bigint, sha256 text)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -2455,7 +2484,8 @@ BEGIN
     JOIN app.portal_contacts AS c ON c.workspace_id = g.workspace_id AND c.id = g.portal_contact_id
       AND c.status = 'active'
     JOIN app.workspaces AS w ON w.id = g.workspace_id AND w.archived_at IS NULL
-    WHERE g.device_cookie_hash = p_device AND g.revoked_at IS NULL AND g.expires_at > clock_timestamp();
+    WHERE g.device_cookie_hash = p_device AND g.revoked_at IS NULL AND g.expires_at > clock_timestamp()
+      AND (NOT g.handed OR app.portal_maker_ok(g.workspace_id, g.created_by));
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
@@ -2475,6 +2505,7 @@ DECLARE
   contact uuid;
   org uuid;
   identity uuid;
+  by_hand uuid;
   req record;
   done record;
 BEGIN
@@ -2506,13 +2537,14 @@ BEGIN
   SELECT d.* INTO done FROM app.approval_decide(p_ws, p_request, 'portal', contact, mine, name, email, p_decision,
     note, p_providers) AS d;
   IF done.outcome <> 'stale_version' THEN
-    SELECT x.claimed_identity_id INTO identity FROM app.approval_decisions AS x
+    SELECT x.claimed_identity_id, x.handed_by INTO identity, by_hand FROM app.approval_decisions AS x
       WHERE x.workspace_id = p_ws AND x.id = done.decided_id;
     SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = p_ws;
     PERFORM app.audit_append(p_ws, org, 'portal', contact::text, 'approval.decided', 'approval_request',
       p_request::text, p_request_id, p_ip, jsonb_build_object('decision', p_decision, 'step_no', done.decided_step,
         'outcome', done.outcome, 'post_id', done.decided_post, 'portal_grant_id', mine,
-        'claimed_identity_id', identity));
+        'claimed_identity_id', identity)
+        || CASE WHEN by_hand IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('handed_by', by_hand) END);
     INSERT INTO app.portal_decision_ips (decision_id, workspace_id, ip, ip_hmac)
       VALUES (done.decided_id, p_ws, substring(inet_send(p_ip_raw) FROM 5), p_ip);
   END IF;
@@ -2711,14 +2743,19 @@ CREATE FUNCTION app.portal_lock_grant(p_ws uuid) RETURNS uuid
 DECLARE
   mine constant uuid := app.portal_grant_id();
   contact uuid;
+  by_hand boolean;
+  maker uuid;
 BEGIN
   IF app.principal_kind() IS DISTINCT FROM 'portal' OR app.portal_link_kind() IS DISTINCT FROM 'review'
      OR mine IS NULL OR NOT (p_ws = ANY (app.ws_ids())) THEN
     RAISE EXCEPTION 'portal: refused' USING ERRCODE = '42501';
   END IF;
-  SELECT g.portal_contact_id INTO contact FROM app.portal_grants AS g
+  SELECT g.portal_contact_id, g.handed, g.created_by INTO contact, by_hand, maker FROM app.portal_grants AS g
     WHERE g.workspace_id = p_ws AND g.id = mine AND g.revoked_at IS NULL AND g.expires_at > clock_timestamp()
     FOR SHARE;
+  IF by_hand AND NOT app.portal_maker_ok(p_ws, maker) THEN
+    RAISE EXCEPTION 'portal: refused' USING ERRCODE = '42501';
+  END IF;
   IF contact IS NULL OR NOT EXISTS (SELECT 1 FROM app.portal_contacts AS c
       WHERE c.workspace_id = p_ws AND c.id = contact AND c.status = 'active') THEN
     RAISE EXCEPTION 'portal: refused' USING ERRCODE = '42501';
@@ -2796,6 +2833,7 @@ BEGIN
     WHERE g.token_hash = p_token AND g.token_consumed_at IS NULL AND g.revoked_at IS NULL
       AND g.expires_at > clock_timestamp()
       AND c.workspace_id = g.workspace_id AND c.id = g.portal_contact_id AND c.status = 'active'
+      AND (NOT g.handed OR app.portal_maker_ok(g.workspace_id, g.created_by))
     RETURNING g.id, g.workspace_id, g.portal_contact_id, g.scope, g.expires_at INTO opened;
   IF FOUND THEN
     SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = opened.workspace_id;
@@ -2805,7 +2843,7 @@ BEGIN
       NULL::text, NULL::text;
   ELSE
     SELECT g.id, g.workspace_id, g.portal_contact_id, g.scope, g.revoked_at, g.expires_at, g.token_consumed_at,
-        g.device_cookie_hash, c.email, c.locale, c.status INTO seen
+        g.device_cookie_hash, g.handed, g.created_by, c.email, c.locale, c.status INTO seen
       FROM app.portal_grants AS g
       JOIN app.portal_contacts AS c ON c.workspace_id = g.workspace_id AND c.id = g.portal_contact_id
       WHERE g.token_hash = p_token;
@@ -2813,7 +2851,8 @@ BEGIN
       RETURN QUERY SELECT 'unknown', false, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::timestamptz,
         NULL::text, NULL::text;
     ELSE
-      ended := seen.revoked_at IS NOT NULL OR seen.expires_at <= clock_timestamp() OR seen.status <> 'active';
+      ended := seen.revoked_at IS NOT NULL OR seen.expires_at <= clock_timestamp() OR seen.status <> 'active'
+        OR (seen.handed AND NOT app.portal_maker_ok(seen.workspace_id, seen.created_by));
       own := p_current IS NOT NULL AND p_current = seen.device_cookie_hash;
       -- A press from the opening device is no failure: the caller gives its tokens back, so it locks nothing.
       IF p_drained AND (ended OR NOT own) THEN
@@ -2873,7 +2912,7 @@ BEGIN
     RETURN;
   END IF;
   made := app.portal_swap_grant(old.workspace_id, old.portal_contact_id, old.scope, items, p_new_hash,
-    clock_timestamp() + interval '14 days', old.created_by, old.id);
+    clock_timestamp() + interval '14 days', old.created_by, old.id, false);
   IF made IS NOT NULL THEN
     SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = old.workspace_id;
     PERFORM app.audit_append(old.workspace_id, org, 'portal', old.portal_contact_id::text,
@@ -3028,6 +3067,11 @@ BEGIN
   reason := CASE
     WHEN req.state IN ('approved', 'changes_requested') THEN 'already_decided'
     WHEN req.state <> 'open' THEN 'request_not_open'
+    WHEN EXISTS (SELECT 1 FROM app.portal_grants AS g WHERE g.workspace_id = p_ws AND g.id = mine AND g.handed
+      AND g.created_by = ANY (app.approval_barred(p_ws, req.post_id,
+        CASE WHEN req.kind IN ('edit', 'delete') THEN req.requested_by
+          ELSE (SELECT f.created_by FROM app.post_versions AS f
+            WHERE f.workspace_id = p_ws AND f.id = req.version_id) END, false, false))) THEN 'own_post'
     WHEN NOT in_step THEN 'not_in_step'
     WHEN NOT (contact = ANY (app.approval_step_candidates(p_ws, step))) THEN 'role_lost'
     WHEN decided THEN 'already_decided'
@@ -3113,7 +3157,7 @@ $$;
 
 ALTER FUNCTION app.portal_shell(p_ws uuid) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.portal_swap_grant(p_ws uuid, p_contact uuid, p_scope text, p_items jsonb, p_token_hash bytea, p_expires timestamp with time zone, p_by uuid, p_replace uuid) RETURNS uuid
+CREATE FUNCTION app.portal_swap_grant(p_ws uuid, p_contact uuid, p_scope text, p_items jsonb, p_token_hash bytea, p_expires timestamp with time zone, p_by uuid, p_replace uuid, p_handed boolean) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -3144,7 +3188,8 @@ BEGIN
     WHERE g.workspace_id = p_ws AND g.portal_contact_id = p_contact AND g.revoked_at IS NULL ORDER BY g.id FOR UPDATE;
   IF p_replace IS NOT NULL AND NOT EXISTS (SELECT 1 FROM app.portal_grants AS g
       WHERE g.workspace_id = p_ws AND g.id = p_replace AND g.revoked_at IS NULL
-        AND (g.expires_at <= stamp OR g.token_consumed_at IS NOT NULL)) THEN
+        AND (g.expires_at <= stamp OR g.token_consumed_at IS NOT NULL
+          OR (g.handed AND NOT app.portal_maker_ok(g.workspace_id, g.created_by)))) THEN
     RETURN NULL;
   END IF;
   UPDATE app.client_review_items AS i SET revoked_at = stamp
@@ -3154,8 +3199,8 @@ BEGIN
   UPDATE app.portal_grants AS g SET revoked_at = stamp
     WHERE g.workspace_id = p_ws AND g.portal_contact_id = p_contact AND g.revoked_at IS NULL;
   BEGIN
-    INSERT INTO app.portal_grants (id, workspace_id, portal_contact_id, scope, expires_at, created_by, token_hash)
-      VALUES (made, p_ws, p_contact, p_scope, p_expires, p_by, p_token_hash);
+    INSERT INTO app.portal_grants (id, workspace_id, portal_contact_id, scope, expires_at, created_by, token_hash, handed)
+      VALUES (made, p_ws, p_contact, p_scope, p_expires, p_by, p_token_hash, p_handed);
   EXCEPTION WHEN unique_violation THEN
     GET STACKED DIAGNOSTICS violated = CONSTRAINT_NAME;
     IF violated IS DISTINCT FROM 'portal_grants_token_key' THEN
@@ -3195,7 +3240,83 @@ BEGIN
 END
 $$;
 
-ALTER FUNCTION app.portal_swap_grant(p_ws uuid, p_contact uuid, p_scope text, p_items jsonb, p_token_hash bytea, p_expires timestamp with time zone, p_by uuid, p_replace uuid) OWNER TO shoutory_definer;
+ALTER FUNCTION app.portal_swap_grant(p_ws uuid, p_contact uuid, p_scope text, p_items jsonb, p_token_hash bytea, p_expires timestamp with time zone, p_by uuid, p_replace uuid, p_handed boolean) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.portal_maker_ok(p_ws uuid, p_user uuid) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  held boolean;
+BEGIN
+  IF app.principal_kind() IS DISTINCT FROM 'job' AND NOT coalesce(p_ws = ANY (app.ws_ids()), false) THEN
+    RAISE EXCEPTION 'portal: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'portal_maker', true);
+  held := app.has_permission(p_ws, p_user, 'portal.manage') AND NOT app.user_suspended(p_user);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN held;
+END
+$$;
+
+ALTER FUNCTION app.portal_maker_ok(p_ws uuid, p_user uuid) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.portal_handed_links_set(p_ws uuid, p_enabled boolean, p_request_id text, p_ip_hmac bytea) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+  stamp timestamptz;
+  cur record;
+  ended integer := 0;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'portal_handed_links_set', true);
+  IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
+    RAISE EXCEPTION 'portal_handed_links_set: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM app.tenancy_enter('portal_handed_links_set', p_ws, caller, 1);
+  IF NOT app.has_permission(p_ws, caller, 'workspace.danger') THEN
+    RAISE EXCEPTION 'portal_handed_links_set: rank too low' USING ERRCODE = 'SH403';
+  END IF;
+  IF p_enabled IS NULL THEN
+    RAISE EXCEPTION 'portal_handed_links_set: invalid' USING ERRCODE = '22023';
+  END IF;
+  SELECT w.organization_id, w.portal_handed_links AS enabled INTO cur FROM app.workspaces AS w WHERE w.id = p_ws;
+  IF p_enabled <> cur.enabled THEN
+    UPDATE app.workspaces AS w SET portal_handed_links = p_enabled WHERE w.id = p_ws;
+    IF NOT p_enabled THEN
+      PERFORM 1 FROM app.approval_policies AS x WHERE x.workspace_id = p_ws AND x.active FOR UPDATE;
+      PERFORM 1 FROM app.portal_contacts AS c WHERE c.workspace_id = p_ws
+        AND EXISTS (SELECT 1 FROM app.portal_grants AS g WHERE g.workspace_id = p_ws AND g.portal_contact_id = c.id
+          AND g.handed AND g.revoked_at IS NULL)
+        ORDER BY c.id FOR UPDATE;
+      PERFORM 1 FROM app.portal_grants AS g
+        WHERE g.workspace_id = p_ws AND g.handed AND g.revoked_at IS NULL ORDER BY g.id FOR UPDATE;
+      stamp := clock_timestamp();
+      UPDATE app.client_review_items AS i SET revoked_at = stamp
+        WHERE i.workspace_id = p_ws AND i.revoked_at IS NULL
+          AND i.grant_id IN (SELECT g.id FROM app.portal_grants AS g
+            WHERE g.workspace_id = p_ws AND g.handed AND g.revoked_at IS NULL);
+      UPDATE app.portal_grants AS g SET revoked_at = stamp
+        WHERE g.workspace_id = p_ws AND g.handed AND g.revoked_at IS NULL;
+      GET DIAGNOSTICS ended = ROW_COUNT;
+    END IF;
+    IF p_enabled THEN
+      PERFORM app.audit_append(p_ws, cur.organization_id, 'user', caller::text, 'portal.handed_links_on',
+        'workspace', p_ws::text, p_request_id, p_ip_hmac, '{}'::jsonb);
+    ELSE
+      PERFORM app.audit_append(p_ws, cur.organization_id, 'user', caller::text, 'portal.handed_links_off',
+        'workspace', p_ws::text, p_request_id, p_ip_hmac, jsonb_build_object('ended', ended));
+    END IF;
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.portal_handed_links_set(p_ws uuid, p_enabled boolean, p_request_id text, p_ip_hmac bytea) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.portal_undo(p_ws uuid, p_request uuid, p_request_id text, p_ip bytea) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
@@ -3961,6 +4082,8 @@ CREATE TABLE app.approval_decisions (
     fingerprint text,
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     portal_grant_id uuid,
+    -- Who copied the link this decision came through. It outlives the grant and the contact.
+    handed_by uuid,
     CONSTRAINT approval_decisions_comment_check CHECK ((char_length(comment) <= 2000)),
     CONSTRAINT approval_decisions_cycle_check CHECK ((cycle >= 0)),
     CONSTRAINT approval_decisions_decider_kind_check CHECK ((decider_kind = ANY (ARRAY['member'::text, 'portal'::text, 'agent'::text, 'owner_budget_override'::text]))),
@@ -4189,6 +4312,8 @@ CREATE TABLE app.portal_grants (
     device_cookie_hash bytea,
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     token_consumed_at timestamp with time zone,
+    -- The maker copied the link and sends it themselves, so it stands only while their own right to make it does.
+    handed boolean DEFAULT false NOT NULL,
     CONSTRAINT portal_grants_device_cookie_hash_check CHECK ((octet_length(device_cookie_hash) = 32)),
     CONSTRAINT portal_grants_scope_check CHECK ((scope = ANY (ARRAY['items'::text, 'workspace_review_scope'::text]))),
     CONSTRAINT portal_grants_token_hash_check CHECK ((octet_length(token_hash) = 32))
@@ -4720,7 +4845,7 @@ REVOKE ALL ON FUNCTION app.approval_ask_set(p_ws uuid, p_post uuid, p_needs_poli
 REVOKE ALL ON FUNCTION app.approval_ask_view(p_ws uuid, p_post uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.approval_ask_view(p_ws uuid, p_post uuid) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.approval_barred(p_ws uuid, p_post uuid, p_second uuid, p_agent boolean) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.approval_barred(p_ws uuid, p_post uuid, p_second uuid, p_agent boolean, p_asker boolean) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.approval_no_eligible(p_ws uuid, p_plan jsonb, p_post uuid, p_second uuid, p_request uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.approval_open_all(p_after jsonb, p_limit integer) FROM PUBLIC;
@@ -4792,8 +4917,8 @@ GRANT ALL ON FUNCTION app.deactivate_approval_policy(workspace_id uuid, expected
 REVOKE ALL ON FUNCTION app.decide_approval_step(p_ws uuid, p_request uuid, p_decision text, p_comment text, p_providers jsonb, p_request_id text, p_ip bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.decide_approval_step(p_ws uuid, p_request uuid, p_decision text, p_comment text, p_providers jsonb, p_request_id text, p_ip bytea) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.issue_portal_grant(p_ws uuid, p_contact uuid, p_scope text, p_items jsonb, p_token_hash bytea, p_expires timestamp with time zone) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.issue_portal_grant(p_ws uuid, p_contact uuid, p_scope text, p_items jsonb, p_token_hash bytea, p_expires timestamp with time zone) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.issue_portal_grant(p_ws uuid, p_contact uuid, p_scope text, p_items jsonb, p_token_hash bytea, p_expires timestamp with time zone, p_handed boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.issue_portal_grant(p_ws uuid, p_contact uuid, p_scope text, p_items jsonb, p_token_hash bytea, p_expires timestamp with time zone, p_handed boolean) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.portal_branding_logo(p_ws uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.portal_branding_logo(p_ws uuid) TO shoutory_app;
@@ -4852,7 +4977,12 @@ GRANT ALL ON FUNCTION app.portal_review_view(p_ws uuid, p_request uuid) TO shout
 REVOKE ALL ON FUNCTION app.portal_shell(p_ws uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.portal_shell(p_ws uuid) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.portal_swap_grant(p_ws uuid, p_contact uuid, p_scope text, p_items jsonb, p_token_hash bytea, p_expires timestamp with time zone, p_by uuid, p_replace uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.portal_swap_grant(p_ws uuid, p_contact uuid, p_scope text, p_items jsonb, p_token_hash bytea, p_expires timestamp with time zone, p_by uuid, p_replace uuid, p_handed boolean) FROM PUBLIC;
+-- Behind every handed link: whether its maker may still make one. The share links list reads it too.
+REVOKE ALL ON FUNCTION app.portal_maker_ok(p_ws uuid, p_user uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.portal_maker_ok(p_ws uuid, p_user uuid) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.portal_handed_links_set(p_ws uuid, p_enabled boolean, p_request_id text, p_ip_hmac bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.portal_handed_links_set(p_ws uuid, p_enabled boolean, p_request_id text, p_ip_hmac bytea) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.portal_undo(p_ws uuid, p_request uuid, p_request_id text, p_ip bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.portal_undo(p_ws uuid, p_request uuid, p_request_id text, p_ip bytea) TO shoutory_app;
@@ -5001,6 +5131,7 @@ GRANT SELECT(revoked_at) ON TABLE app.portal_grants TO shoutory_app;
 GRANT UPDATE(revoked_at) ON TABLE app.portal_grants TO shoutory_definer;
 
 GRANT SELECT(created_by) ON TABLE app.portal_grants TO shoutory_app;
+GRANT SELECT(handed) ON TABLE app.portal_grants TO shoutory_app;
 
 GRANT UPDATE(device_cookie_hash) ON TABLE app.portal_grants TO shoutory_definer;
 

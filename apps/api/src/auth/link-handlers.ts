@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { Refusal } from "../errors/refusal.js";
 import { requireMail } from "../mail/configured.js";
 import { requestLocale } from "../mail/templates.js";
+import { mailChoosePassword } from "./choose-password.js";
 import { authCookies, cookieValue, LINK_NONCE_COOKIE, liveSessionCookie } from "./cookie.js";
 import { refusalFromLinkError, refusalFromThrown } from "./error-map.js";
 import { audit, type Ctx, type Handler, libraryHeaders, respond, sessionAfter, text } from "./forward.js";
@@ -9,6 +10,7 @@ import { MAGIC_LINK_SECONDS, withNonce } from "./magic-link.js";
 import { AUTH_BASE } from "./paths.js";
 import { revokeSession } from "./sessions.js";
 import { announceBreakGlass, refuseIfEnforced } from "./sso/enforcement.js";
+import { mailStep } from "./verification-mail.js";
 
 const NONCE_BYTES = 24;
 
@@ -27,28 +29,25 @@ const requestLink: Handler = async (ctx) => {
   await ctx.auth.throttle.spendIp("magic_link_send_ip", ctx.ip);
   await refuseIfEnforced(ctx, email);
   const nonce = randomBytes(NONCE_BYTES).toString("base64url");
-  try {
-    await mailFor(ctx, email, nonce);
-  } catch (error) {
+  const context = await ctx.auth.library.$context;
+  const found = await context.internalAdapter.findUserByEmail(email).catch((error: unknown) => {
     throw refusalFromThrown(error);
-  }
+  });
+  await mailStep(ctx, () => mailFor(ctx, email, nonce, found?.user));
   return respond(ctx.c, { status: true }, [nonceCookie(nonce)]);
 };
 
-// A link signs in only a verified account: for an unverified one the mail is the verification link, so a mailbox
-// proof never replaces the account's password or sessions, and an unknown address is told there is no account.
-async function mailFor(ctx: Ctx, email: string, nonce: string): Promise<void> {
-  const context = await ctx.auth.library.$context;
-  const found = await context.internalAdapter.findUserByEmail(email);
-  if (!found) return ctx.auth.notifyNoAccount(email, requestLocale(ctx.c.req.raw.headers));
-  if (!found.user.emailVerified) {
-    const headers = libraryHeaders(ctx);
-    // The mail callback reads the language from a request, which an in-process call has only when given one.
-    const request = new Request(ctx.c.req.url, { method: "POST", headers });
-    await ctx.auth.library.api.sendVerificationEmail({ body: { email }, headers, request });
-    return;
-  }
-  await withNonce(nonce, () =>
+// A link signs in only a verified account. For an unverified one the mail is the link to choose the password, so
+// whoever proves the mailbox takes the account over; an unknown address is told there is no account.
+async function mailFor(
+  ctx: Ctx,
+  email: string,
+  nonce: string,
+  user: { id: string; email: string; emailVerified: boolean } | undefined,
+): Promise<unknown> {
+  if (!user) return ctx.auth.notifyNoAccount(email, requestLocale(ctx.c.req.raw.headers));
+  if (!user.emailVerified) return mailChoosePassword(ctx, user);
+  return withNonce(nonce, () =>
     ctx.auth.library.api.signInMagicLink({ body: { email }, headers: libraryHeaders(ctx) }),
   );
 }

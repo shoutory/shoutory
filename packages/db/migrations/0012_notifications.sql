@@ -216,7 +216,8 @@ BEGIN
               AND NOT EXISTS (SELECT 1 FROM app.operations AS d WHERE d.workspace_id = o.workspace_id
                 AND d.variant_id = o.variant_id AND d.kind = 'publish' AND d.part_index = o.part_index
                 AND d.state = 'published'))) AS published,
-          bool_and(v.schedule_state = 'settled' OR v.held_at IS NOT NULL) AS done, max(v.published_at) AS last,
+          bool_and(v.schedule_state = 'settled' OR v.held_at IS NOT NULL OR v.restore_held_at IS NOT NULL) AS done,
+          max(v.published_at) AS last,
           nullif(left(btrim(regexp_replace((array_agg(v.text ORDER BY v.id))[1], '\s+', ' ', 'g')), 128), '') AS name
         FROM app.post_variants AS v
         WHERE v.workspace_id = r.workspace_id AND v.post_id = r.post_id AND v.due_at = r.due_at) AS g
@@ -273,7 +274,7 @@ BEGIN
       JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
       JOIN app.channels AS c ON c.workspace_id = v.workspace_id AND c.id = v.channel_id
       WHERE w.archived_at IS NULL AND v.schedule_state = 'scheduled' AND v.due_at IS NOT NULL
-        AND v.held_at IS NULL AND v.due_at <= clock_timestamp()
+        AND v.held_at IS NULL AND v.restore_held_at IS NULL AND v.due_at <= clock_timestamp()
         AND clock_timestamp() <= app.ledger_window_start(v.workspace_id, v.id, v.due_at, v.publish_now) + w.lateness_tolerance
         AND p.deleted_at IS NULL AND p.status <> 'archived' AND v.frozen_version_id IS NOT NULL
         AND p.author_kind = 'user'
@@ -364,6 +365,7 @@ BEGIN
       SELECT notice_create.workspace_id, t.id, notice_create.kind, notice_create.subject_id, notice_create.level
         FROM app.notification_targets AS t
         WHERE t.workspace_id = notice_create.workspace_id AND grouped.event_group = ANY (t.event_groups)
+          AND t.off_since IS NULL
       ON CONFLICT (workspace_id, target_id, kind, subject_id, level) WHERE source_outbox_id IS NULL DO NOTHING;
   END IF;
   in_app := coalesce((SELECT p.enabled FROM app.notification_preferences AS p
@@ -896,7 +898,7 @@ BEGIN
     WHERE g.kind = made_kind;
   INSERT INTO app.notification_deliveries (workspace_id, target_id, source_outbox_id, kind, subject_id, level)
     SELECT p_ws, t.id, p_outbox_id, made_kind, subject, made_level FROM app.notification_targets AS t
-      WHERE t.workspace_id = p_ws AND grouped.event_group = ANY (t.event_groups)
+      WHERE t.workspace_id = p_ws AND grouped.event_group = ANY (t.event_groups) AND t.off_since IS NULL
     ON CONFLICT (workspace_id, target_id, source_outbox_id) WHERE source_outbox_id IS NOT NULL DO NOTHING;
   SELECT p.author_id INTO author FROM app.posts AS p
     WHERE p.workspace_id = p_ws AND p.id = post AND p.author_kind = 'user';
@@ -1196,7 +1198,7 @@ BEGIN
         secret_format_version = p_format_version, secret_key_id = p_key_id, secret_iv = p_iv,
         secret_ciphertext = p_ciphertext, secret_auth_tag = p_auth_tag, secret_wrap_iv = p_wrap_iv,
         secret_wrap_tag = p_wrap_tag, secret_wrapped_dek = p_wrapped_dek, consecutive_failures = 0,
-        failing_since = NULL, last_error_code = NULL, updated_at = clock_timestamp()
+        failing_since = NULL, last_error_code = NULL, off_since = NULL, updated_at = clock_timestamp()
       WHERE t.workspace_id = p_ws AND t.id = p_id;
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
@@ -1370,6 +1372,8 @@ CREATE TABLE app.notification_targets (
     last_error_code text,
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     updated_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    -- Set by a restore that may have brought back an old address: nothing goes there until the target is saved again.
+    off_since timestamp with time zone,
     CONSTRAINT notification_targets_consecutive_failures_check CHECK ((consecutive_failures >= 0)),
     CONSTRAINT notification_targets_event_groups_check CHECK ((event_groups <@ ARRAY['approval_requests'::text, 'approval_results'::text, 'post_failed'::text, 'post_missed'::text, 'post_held'::text, 'needs_check'::text, 'channel_access'::text, 'feed_stopped'::text, 'webhooks'::text])),
     CONSTRAINT notification_targets_generation_check CHECK ((generation >= 1)),
@@ -1685,6 +1689,8 @@ GRANT SELECT(created_at) ON TABLE app.notification_targets TO shoutory_app;
 
 GRANT SELECT(updated_at) ON TABLE app.notification_targets TO shoutory_app;
 GRANT UPDATE(updated_at) ON TABLE app.notification_targets TO shoutory_definer;
+
+GRANT UPDATE(off_since) ON TABLE app.notification_targets TO shoutory_definer;
 
 GRANT SELECT ON TABLE app.notifications TO shoutory_app;
 GRANT SELECT,INSERT,DELETE ON TABLE app.notifications TO shoutory_definer;

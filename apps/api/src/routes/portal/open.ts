@@ -44,7 +44,7 @@ interface Deps {
 // The lockout notice goes only to the contact the link belongs to, names no link, and is bounded to one a day per link.
 async function noticeLocked(deps: Deps, token: string, seen: Opening): Promise<void> {
   const { contact_email: email, contact_locale: locale, workspace_id: workspace } = seen;
-  if (email === null || locale === null || workspace === null) return;
+  if (email === null || locale === null || workspace === null || !deps.auth.mailConfigured) return;
   if (!(await deps.auth.throttle.tryTake("portal_lock_notice", token))) return;
   await enqueueMail(
     deps.pool,

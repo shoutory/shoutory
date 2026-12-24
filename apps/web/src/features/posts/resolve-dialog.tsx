@@ -172,10 +172,24 @@ function ResultLine({ kind }: { kind: Done }) {
   return words[kind];
 }
 
-function Intro({ flavour, missed, named }: { flavour: Flavour; missed: boolean; named: Names }) {
+interface IntroProps {
+  flavour: Flavour;
+  operation: Target["operation"];
+  named: Names;
+}
+
+function Intro({ flavour, operation, named }: IntroProps) {
   const place = <DirText>{named.channel}</DirText>;
   const platform = <DirText>{named.provider}</DirText>;
-  if (flavour === "past_due" && missed) {
+  if (flavour === "unclear" && operation?.reason_code === "restored") {
+    return (
+      <Trans id="posts.resolve.intro.restored">
+        A backup was restored, so we cannot tell whether this was posted to {place}. Open {place} and look for
+        the post before you choose.
+      </Trans>
+    );
+  }
+  if (flavour === "past_due" && operation?.state === "missed") {
     return <Trans id="posts.resolve.intro.missed">Its time passed and we never send late.</Trans>;
   }
   if (flavour === "past_due") {
@@ -552,7 +566,7 @@ function Body({ place, target, named, flavour, kinds, stepUps, onDone }: BodyPro
       className="flex flex-col gap-5"
     >
       <p>
-        <Intro flavour={flavour} missed={target.operation?.state === "missed"} named={named} />
+        <Intro flavour={flavour} operation={target.operation} named={named} />
       </p>
       {address === null ? null : <PostLink address={address} provider={named.provider} />}
       <ChoiceList r={r} kinds={kinds} />

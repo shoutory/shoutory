@@ -1,7 +1,14 @@
 import { SCOPES, type Scope } from "@shoutory/core/authz/scopes";
 import type { AppPool } from "@shoutory/db/pool";
 import { Refusal } from "../../errors/refusal.js";
-import { type Challenges, createKeyResolver, type ResolvedKey, SCHEME } from "../api-key.js";
+import {
+  type Challenges,
+  createKeyResolver,
+  type KeyDigests,
+  type ResolvedKey,
+  requireConfirmed,
+  SCHEME,
+} from "../api-key.js";
 import { audiencesOf } from "./provider.js";
 import { ACCESS_PREFIX, accessTokenHash } from "./tokens.js";
 
@@ -33,6 +40,7 @@ interface AccessRow {
   readonly grant_id: string | null;
   readonly scopes: string[];
   readonly resources: string[] | null;
+  readonly confirmed: boolean;
 }
 
 const granted = (scopes: readonly string[]): Scope[] => SCOPES.filter((scope) => scopes.includes(scope));
@@ -48,6 +56,7 @@ async function resolveToken(
   token: string,
   target: BearerTarget,
   challenges: Challenges,
+  confirmedOnly: boolean,
 ): Promise<ResolvedKey> {
   const dead = new Refusal("unauthenticated", "the token is not live", { challenge: challenges.invalid });
   const hash = accessTokenHash(token);
@@ -59,6 +68,7 @@ async function resolveToken(
   const row = found.rows[0];
   const audience = audiencesOf(origin)[prefixOf(target.path) === "/mcp" ? "mcp" : "api"];
   if (row === undefined || !row.resources?.includes(audience) || row.outcome === "member_gone") throw dead;
+  requireConfirmed(confirmedOnly, row.confirmed);
   if (row.outcome === "no_grant" || row.grant_id === null) {
     throw new Refusal("forbidden", "the token has no grant in this workspace");
   }
@@ -73,6 +83,7 @@ export type Door =
 interface LiveRow {
   readonly user_id: string;
   readonly resources: string[] | null;
+  readonly confirmed: boolean;
 }
 
 /** What a credential reaches: one entry per workspace it can enter now. */
@@ -111,11 +122,12 @@ const DOORS = { api: "/api/v1", mcp: "/mcp" } as const;
 /** A live API key, or a live access token of the given audience, with no workspace named. */
 export function createDoorResolver(
   pool: AppPool,
-  digest: (secret: string) => Buffer,
+  digests: KeyDigests,
   origin: string,
   surface: keyof typeof DOORS,
+  confirmedOnly: boolean,
 ): DoorResolver {
-  const apiKey = createKeyResolver(pool, digest);
+  const apiKey = createKeyResolver(pool, digests, confirmedOnly);
   const challenges = challengesOf(origin, DOORS[surface]);
   const audience = audiencesOf(origin)[surface];
   const dead = () =>
@@ -129,6 +141,7 @@ export function createDoorResolver(
     const found = await pool.query<LiveRow>("SELECT * FROM app.oauth_token_live($1)", [tokenHash]);
     const live = found.rows[0];
     if (!live?.resources?.includes(audience)) throw dead();
+    requireConfirmed(confirmedOnly, live.confirmed);
     return { kind: "oauth_client", tokenHash, userId: live.user_id };
   };
   door.workspacesOf = async (live: Door): Promise<GrantedWorkspace[]> => {
@@ -162,15 +175,16 @@ export function createDoorResolver(
 /** The one place a bearer credential is read: an OAuth access token by its prefix, anything else as an API key. */
 export function createBearerResolver(
   pool: AppPool,
-  digest: (secret: string) => Buffer,
+  digests: KeyDigests,
   origin: string,
+  confirmedOnly: boolean,
 ): BearerResolver {
-  const apiKey = createKeyResolver(pool, digest);
+  const apiKey = createKeyResolver(pool, digests, confirmedOnly);
   return (headers, target) => {
     const challenges = challengesOf(origin, target.path);
     const credential = SCHEME.exec(headers.get("authorization") ?? "")?.[1]?.trim() ?? "";
     return credential.startsWith(ACCESS_PREFIX)
-      ? resolveToken(pool, origin, credential, target, challenges)
+      ? resolveToken(pool, origin, credential, target, challenges, confirmedOnly)
       : apiKey(headers, challenges, target.workspaceId);
   };
 }

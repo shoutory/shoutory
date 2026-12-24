@@ -99,7 +99,11 @@ describe("purge limits", () => {
   // person's sessions, oauth_app_delete removes a third-party app a workspace registered, and oauth_tokens_end deletes
   // only the tokens of one person with one app, and only while that person has no live grant of it. admin_link_spend
   // ends the sessions of the account a link recovers, and email_change_confirm removes the pending change, the mailed
-  // links of the old address and the other sessions. No other definer-owned function may delete from an auth table.
+  // links of the old address and the other sessions. After a restore of an older copy, restore_revoke_access ends every
+  // session and mailed link, restore_access_account, restore_access_handover and restore_access_suspend end what a
+  // changed account could sign in with, and restore_access_key removes an app's registration again. account_handover ends
+  // every way in of an account nobody had confirmed, and choose_password_confirm spends the link that asked for it. No
+  // other definer-owned function may delete from an auth table.
   it("only the named definer-owned functions delete from an auth table", async () => {
     const found = await rows(
       `SELECT proname FROM pg_proc WHERE pronamespace = 'app'::regnamespace
@@ -107,35 +111,65 @@ describe("purge limits", () => {
        ORDER BY proname`,
     );
     expect(found).toEqual([
+      { proname: "account_handover" },
       { proname: "admin_link_spend" },
+      { proname: "choose_password_confirm" },
       { proname: "email_change_confirm" },
       { proname: "erase_subject" },
       { proname: "instance_user_suspend" },
       { proname: "oauth_app_delete" },
       { proname: "oauth_tokens_end" },
       { proname: "purge_expired" },
+      { proname: "restore_access_account" },
+      { proname: "restore_access_handover" },
+      { proname: "restore_access_key" },
+      { proname: "restore_access_suspend" },
+      { proname: "restore_revoke_access" },
     ]);
   });
+});
 
-  it("an unverified account past its window that a membership or an invitation still references is kept", async () => {
-    const user = (n: number) =>
-      `INSERT INTO auth."user" (id, name, email, email_verified, created_at)
-       VALUES ('${id(n)}', 'claims-u${n}', 'claims-u${n}@example.test', false, now() - interval '8 days')`;
+const mail = (n: number) => `claims-u${n}@example.test`;
+const VIEWER = "(SELECT r.id FROM app.roles r WHERE r.key = 'viewer' AND r.workspace_id IS NULL)";
+const ORGANIZATION = `(SELECT organization_id FROM app.workspaces WHERE id = '${WA}')`;
+const unconfirmed = (n: number) =>
+  `INSERT INTO auth."user" (id, name, email, email_verified, created_at)
+     VALUES ('${id(n)}', 'claims-u${n}', '${mail(n)}', false, now() - interval '8 days')`;
+const invitation = (n: number, email: string, by: number, extra = "", values = "") =>
+  `INSERT INTO app.invitations (workspace_id, email, role_id, token_hash, expires_at, invited_by${extra})
+     VALUES ('${WA}', '${email}', ${VIEWER}, sha256('claims-inv-${n}'::bytea), now() + interval '1 day',
+       '${id(by)}'${values})`;
+const orgInvitation = (n: number, email: string, by: number, extra = "", values = "") =>
+  `INSERT INTO app.organization_invitations (organization_id, email, org_role, token_hash, expires_at,
+       invited_by${extra})
+     VALUES (${ORGANIZATION}, '${email}', 'member', sha256('claims-org-${n}'::bytea),
+       now() + interval '1 day', '${id(by)}'${values})`;
+const accepted = (by: number) => [", accepted_at, accepted_by", `, now(), '${id(by)}'`] as const;
+
+// Accounts 81 to 91, each with one thing of its own standing or ended.
+const LEFTOVERS = [
+  `INSERT INTO app.workspace_members (workspace_id, user_id, role_id) VALUES ('${WA}', '${id(81)}', ${VIEWER})`,
+  invitation(82, "claims-inv@example.test", 82),
+  `INSERT INTO app.user_profiles (user_id, joined_by_link_at) VALUES ('${id(84)}', now())`,
+  orgInvitation(85, "claims-used@example.test", 82, ...accepted(85)),
+  orgInvitation(86, "claims-open@example.test", 86),
+  invitation(87, mail(87), 82),
+  orgInvitation(88, mail(88), 82),
+  invitation(89, "claims-taken@example.test", 82, ...accepted(89)),
+  invitation(90, mail(90), 82, ", revoked_at", ", now()"),
+  orgInvitation(91, mail(91), 82),
+  `UPDATE app.organization_invitations SET expires_at = now() - interval '1 minute' WHERE email = '${mail(91)}'`,
+];
+
+describe("an account nobody confirmed past its window", () => {
+  it("is kept while something of the person stands, and only then", async () => {
     await admin(async (a) => {
-      for (const n of [81, 82, 83]) await a.query(user(n));
-      await a.query(
-        `INSERT INTO app.workspace_members (workspace_id, user_id, role_id)
-         VALUES ('${WA}', '${id(81)}', (SELECT r.id FROM app.roles r WHERE r.key = 'viewer' AND r.workspace_id IS NULL))`,
-      );
-      await a.query(
-        `INSERT INTO app.invitations (workspace_id, email, role_id, token_hash, expires_at, invited_by)
-         VALUES ('${WA}', 'claims-inv@example.test', (SELECT r.id FROM app.roles r WHERE r.key = 'viewer'
-           AND r.workspace_id IS NULL), sha256('claims-inv'::bytea), now() + interval '1 day', '${id(82)}')`,
-      );
+      for (let n = 81; n <= 91; n++) await a.query(unconfirmed(n));
+      for (const statement of LEFTOVERS) await a.query(statement);
     });
     await worker().query("SELECT app.purge_expired('auth.user_unverified')");
     const left = await rows(`SELECT name FROM auth."user" WHERE name LIKE 'claims-u%' ORDER BY name`);
-    expect(left).toEqual([{ name: "claims-u81" }, { name: "claims-u82" }]);
+    expect(left.map((row) => row.name)).toEqual([81, 82, 84, 85, 86, 87, 88, 89].map((n) => `claims-u${n}`));
   });
 });
 

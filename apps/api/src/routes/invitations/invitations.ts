@@ -19,7 +19,16 @@ const create = z.strictObject({
   email: z.email().max(254),
   role_key: z.string().min(1).max(32),
   expires_in: z.number().int().min(HOUR).max(MAX_EXPIRY).optional(),
+  // False: nothing is mailed and the answer alone carries the link.
+  send_mail: z.boolean().default(true),
 });
+
+// How long the old one was to last: from the time in its id to its end, inside the limits of a new one.
+const OLD_INVITATION = `SELECT i.email, r.key AS role_key,
+    least(greatest(round(extract(epoch FROM i.expires_at - uuid_extract_timestamp(i.id))), ${HOUR}),
+      ${MAX_EXPIRY})::int AS expires_in
+  FROM app.invitations AS i JOIN app.roles AS r ON r.id = i.role_id
+  WHERE i.workspace_id = $1 AND i.id = $2`;
 
 const accept = z.strictObject({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
 
@@ -60,7 +69,8 @@ interface Created {
   readonly locale: MailLocale;
 }
 
-// The invitation row and its mail are one transaction: a rollback sends nothing and a commit loses nothing.
+// The invitation row and its mail are one transaction: a rollback sends nothing and a commit loses nothing. A link
+// that is not mailed is answered once and kept nowhere.
 async function createInvitation(
   auth: AuthService,
   inUserTx: <T>(run: (tx: TenantTx) => Promise<T>) => Promise<T>,
@@ -68,12 +78,13 @@ async function createInvitation(
 ) {
   const { workspace, body } = input;
   const token = randomBytes(32);
-  const link = `${auth.publicOrigin}/invite/${token.toString("base64url")}`;
+  // After `#`, so the token reaches no server log.
+  const link = `${auth.publicOrigin}/invite#${token.toString("base64url")}`;
   const span = body.expires_in === undefined ? null : `${body.expires_in} seconds`;
   const id = await inUserTx(async (tx) => {
     const made = await callDefiner<{ id: string }>(
       tx,
-      "SELECT app.invitation_create($1, $2, $3, $4::interval, $5, $6, $7) AS id",
+      "SELECT app.invitation_create($1, $2, $3, $4::interval, $5, $6, $7, $8) AS id",
       [
         workspace,
         body.email,
@@ -82,35 +93,36 @@ async function createInvitation(
         createHash("sha256").update(token).digest(),
         input.requestId,
         input.ipHmac,
+        !body.send_mail,
       ],
     );
     const newId = made.id;
     if (!newId) throw new Error("invitation_create returned no id");
-    const customName = await customRoleName(tx, workspace, body.role_key);
-    const vars = {
-      workspaceName: await workspaceName(tx, workspace),
-      role: body.role_key,
-      ...(customName === undefined ? {} : { roleName: customName }),
-    };
-    await enqueueMail(
-      tx,
-      {
-        workspaceId: workspace,
-        recipient: body.email,
-        template: "invitation",
-        locale: input.locale,
-        vars,
-        link,
-      },
-      auth.mail,
-    );
+    if (body.send_mail) await mailInvitation(auth, tx, input, link);
     return newId;
   });
-  return { id, email: body.email.toLowerCase(), role_key: body.role_key };
+  const answer = { id, email: body.email.toLowerCase(), role_key: body.role_key };
+  return body.send_mail ? answer : { ...answer, link };
+}
+
+async function mailInvitation(auth: AuthService, tx: TenantTx, input: Created, link: string): Promise<void> {
+  const { workspace, body, locale } = input;
+  const customName = await customRoleName(tx, workspace, body.role_key);
+  const vars = {
+    workspaceName: await workspaceName(tx, workspace),
+    role: body.role_key,
+    ...(customName === undefined ? {} : { roleName: customName }),
+  };
+  await enqueueMail(
+    tx,
+    { workspaceId: workspace, recipient: body.email, template: "invitation", locale, vars, link },
+    auth.mail,
+  );
 }
 
 export function registerInvitations(app: App, auth: AuthService): void {
   registerCreate(app, auth);
+  registerNewLink(app, auth);
   registerAccept(app, auth);
   registerListAndRevoke(app, auth);
 }
@@ -125,7 +137,7 @@ function registerCreate(app: App, auth: AuthService): void {
     params,
     body: create,
     handler: async ({ c, params: path, body, clientAddress, tx }) => {
-      requireMail(auth);
+      if (body.send_mail) requireMail(auth);
       await auth.throttle.spend("invite", c.get("session").userId);
       await auth.throttle.spendIp("invite", clientAddress);
       return createInvitation(auth, (run) => run(tx), {
@@ -133,6 +145,40 @@ function registerCreate(app: App, auth: AuthService): void {
         body,
         requestId: c.get("requestId"),
         ipHmac: auth.ipHmac(clientAddress),
+        locale: requestLocale(c.req.raw.headers),
+      });
+    },
+  });
+}
+
+// The old link ends and one for the same person takes its place, in one transaction; an expired one too.
+function registerNewLink(app: App, auth: AuthService): void {
+  defineRoute(app, {
+    method: "post",
+    path: "/api/v1/workspaces/{workspace_id}/invitations/{invitation_id}/link",
+    policy: "session",
+    access: { workspace: "workspace_id", permission: "settings.manage" },
+    status: 201,
+    params: revokeParams,
+    handler: async ({ c, params: path, clientAddress, tx }) => {
+      await auth.throttle.spend("invite", c.get("session").userId);
+      await auth.throttle.spendIp("invite", clientAddress);
+      const ipHmac = auth.ipHmac(clientAddress);
+      const at = [path.workspace_id, path.invitation_id] as const;
+      // Refuses one already used or withdrawn.
+      await callDefiner(tx, "SELECT app.invitation_revoke($1, $2, $3, $4)", [
+        ...at,
+        c.get("requestId"),
+        ipHmac,
+      ]);
+      const found = await tx.query<Omit<Created["body"], "send_mail">>(OLD_INVITATION, [...at]);
+      const old = found.rows[0];
+      if (!old) throw new Error("the revoked invitation is gone");
+      return createInvitation(auth, (run) => run(tx), {
+        workspace: path.workspace_id,
+        body: { ...old, send_mail: false },
+        requestId: c.get("requestId"),
+        ipHmac,
         locale: requestLocale(c.req.raw.headers),
       });
     },
@@ -153,10 +199,11 @@ function registerAccept(app: App, auth: AuthService): void {
       await auth.throttle.spend("invite_accept", c.get("session").userId);
       const digest = createHash("sha256").update(Buffer.from(body.token, "base64url")).digest();
       const joined = await inUserTx(async (tx) => {
-        const found = await tx.query<{ id: string }>("SELECT app.invitation_accept($1, $2, $3) AS id", [
+        const found = await tx.query<{ id: string }>("SELECT app.invitation_accept($1, $2, $3, $4) AS id", [
           digest,
           c.get("requestId"),
           auth.ipHmac(clientAddress),
+          !auth.mailConfigured,
         ]);
         const id = found.rows[0]?.id;
         if (!id) throw new Error("invitation_accept returned no id");

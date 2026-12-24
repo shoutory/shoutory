@@ -13,6 +13,7 @@ import {
   SQL,
   seatIn,
   subjectHmac,
+  untilPurged,
 } from "../support/erasure-seed.js";
 
 const t = approvalDb();
@@ -125,7 +126,7 @@ async function organization(label: string) {
   return { first, second };
 }
 const purgeOrg = (org: string) =>
-  t.exec(jobAs("purge"), SQL.purgeOrg, [org, later(GRACE_DAYS + 1)], "worker");
+  untilPurged(() => t.exec(jobAs("purge"), SQL.purgeOrg, [org, later(GRACE_DAYS + 1)], "worker"));
 const present = async (org: string, ws: string[]) => ({
   workspaces: (await t.rows("SELECT id FROM app.workspaces WHERE id = ANY ($1)", [ws])).length,
   organization: (await t.rows("SELECT id FROM app.organizations WHERE id = $1", [org])).length,
@@ -136,7 +137,7 @@ describe("an organization purge removes its workspaces, then its own rows, then 
   it("takes the free workspace first, waits on the busy one, and ends the organization only after both are gone", async () => {
     const { first, second } = await organization("org-order");
     const all = [first.ws, second];
-    await t.admin((client) => plantOperationOf(client, first, { state: "processing", effect: "possible" }));
+    await t.admin((client) => plantOperationOf(client, first, { state: "dispatching", effect: "possible" }));
     const beforeLedger = await ledgerCount("organization");
 
     expect((await purgeOrg(first.org)).rows[0]?.outcome).toBe("waiting");

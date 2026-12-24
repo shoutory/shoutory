@@ -1,6 +1,16 @@
+import { SealedSecret } from "@shoutory/core/crypto";
+import { pepperVersion } from "@shoutory/core/crypto/digest";
 import { EgressError } from "@shoutory/provider-sdk/egress/errors";
 import { describe, expect, it } from "vitest";
-import { challengeName, domainVerified, emailDomain, foldDomain, foldedAddress } from "./domains.js";
+import {
+  challengeName,
+  challengeValue,
+  domainVerified,
+  emailDomain,
+  foldDomain,
+  foldedAddress,
+  provingPepper,
+} from "./domains.js";
 
 describe("folding a domain", () => {
   it.each([
@@ -72,6 +82,26 @@ describe("checking a domain by its challenge record", () => {
       domainVerified({ domain: "home.example.test", token: TOKEN, resolveTxt: tooBig }),
     ).rejects.toMatchObject({ reason: "too_large" });
   });
+});
+
+it("a record made under a previous pepper proves the domain and names that pepper, over one look-up", async () => {
+  const [now, before, gone] = ["now", "before", "gone"].map(
+    (when) => new SealedSecret(`pepper-${when}-0123456789abcdef`),
+  ) as [SealedSecret, SealedSecret, SealedSecret];
+  const asked: string[] = [];
+  const publishedUnder = (pepper: SealedSecret) =>
+    provingPepper({
+      organizationId: "org-1",
+      domain: "home.example.test",
+      peppers: [now, before],
+      resolveTxt: async (name) => {
+        asked.push(name);
+        return [challengeValue(pepper, "org-1", "home.example.test")];
+      },
+    });
+  expect(await publishedUnder(before)).toBe(pepperVersion(before));
+  expect(asked).toHaveLength(1);
+  expect(await publishedUnder(gone)).toBeUndefined();
 });
 
 describe("the domain of an email address", () => {

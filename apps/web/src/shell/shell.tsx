@@ -13,6 +13,7 @@ import {
   useSearchParams,
 } from "react-router";
 import { NotificationBell } from "../features/notifications/bell";
+import { RestoreBanner } from "../features/posts/restore-banner";
 import { LiveStreamProvider } from "../live/live-stream";
 import { Onboarding } from "../onboarding/onboarding";
 import { UnfinishedSteps } from "../onboarding/unfinished-steps";
@@ -362,6 +363,7 @@ export function Shell() {
         >
           <OfflineBanner />
           <WorkspaceBanners />
+          <RestoreBanner />
           <Outlet />
         </main>
       </div>

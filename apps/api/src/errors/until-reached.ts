@@ -10,14 +10,13 @@ interface Keeping {
   readonly logger: Logger;
   /** Ids only: what names the work whose write is held up. */
   readonly ids: Readonly<Record<string, string>>;
-  readonly closing?: AbortSignal | undefined;
   /** Where the caller may not wait for ever. */
   readonly forMs?: number;
 }
 
 /**
  * Runs a write of something a provider has already answered until the database takes it. Nothing is held between tries.
- * A closing process, or the end of the time given, throws the last failure.
+ * A closing process does not end it: only the end of the time given, or of the pool it writes through, does.
  */
 export async function untilReached<T>(keeping: Keeping, write: () => Promise<T>): Promise<T> {
   const until = Date.now() + (keeping.forMs ?? Number.POSITIVE_INFINITY);
@@ -30,15 +29,10 @@ export async function untilReached<T>(keeping: Keeping, write: () => Promise<T>)
         keeping.logger.error(keeping.ids, "a provider's answer was not written");
         return error;
       };
-      if (!isUnavailable(error) || keeping.closing?.aborted || Date.now() >= until) throw given();
+      if (!isUnavailable(error) || Date.now() >= until) throw given();
       if (wait === FIRST_WAIT_MS)
         keeping.logger.error(keeping.ids, "the database is away; a provider's answer is written again");
-      // The pause rejects only when the process closes, and the caller is told what failed, not that the wait ended.
-      await pause(wait, undefined, keeping.closing === undefined ? {} : { signal: keeping.closing }).catch(
-        () => {
-          throw given();
-        },
-      );
+      await pause(wait);
     }
   }
 }

@@ -54,7 +54,31 @@ const decision = (over: Record<string, unknown>) => ({
   decided_at: DECIDED_AT,
   name: "Mona",
   former_member: false,
+  client: false,
+  handed_by: null,
   ...over,
+});
+
+const byClient = (name: string | null, handed_by: Record<string, unknown> | null) =>
+  decision({ client: true, name, handed_by });
+const DANA = { name: "Dana", former_member: false };
+
+describe("a client's decision", () => {
+  it.each([
+    ["through a copied link", byClient("Acme Client", DANA), "Acme Client approved, handed over by Dana"],
+    ["with no name", byClient(null, DANA), "Client approved, handed over by Dana"],
+    [
+      "when the maker has left",
+      byClient("Acme Client", { name: null, former_member: true }),
+      "Acme Client approved, handed over by former member",
+    ],
+    ["through a mailed link", byClient("Acme Client", null), "Acme Client approved"],
+  ])("names the client, and who handed the link over, %s", async (_name, row, words) => {
+    await open(requestView({ decisions: [row] }));
+    const shown = byId("approval-decision")?.textContent?.replace(/[⁦-⁩]/g, "") ?? "";
+    expect(shown.startsWith(words)).toBe(true);
+    expect(shown.includes("handed over")).toBe(words.includes("handed over"));
+  });
 });
 
 describe("a decision already made", () => {

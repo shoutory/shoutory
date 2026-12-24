@@ -20,6 +20,7 @@ export interface SecretConnectDeps {
   readonly pool: AppPool;
   readonly keys: KeyProvider;
   readonly pepper: SealedSecret;
+  readonly previousPeppers?: readonly SealedSecret[] | undefined;
   readonly fetch: typeof fetch;
   readonly fetchFor?: (manifest: Manifest, instanceHost: string | undefined) => typeof fetch;
   readonly resolveTxt?: AdapterContext["resolveTxt"];
@@ -161,17 +162,20 @@ export class SecretConnect {
       });
       return { kind: "connected", channelId };
     }
-    const botDigest = Buffer.from(
-      pepperDigest(this.#deps.pepper, "bot", `${caller.providerId}:${checked.identity.providerAccountId}`),
-      "hex",
-    );
-    return this.#hold(scoped, caller, { secret: input.secret, botDigest, channelId: input.channelId });
+    const bot = `${caller.providerId}:${checked.identity.providerAccountId}`;
+    const digestUnder = (pepper: SealedSecret) => Buffer.from(pepperDigest(pepper, "bot", bot), "hex");
+    return this.#hold(scoped, caller, {
+      secret: input.secret,
+      botDigest: digestUnder(this.#deps.pepper),
+      older: (this.#deps.previousPeppers ?? []).map(digestUnder),
+      channelId: input.channelId,
+    });
   }
 
   async #hold(
     scoped: Scoped,
     caller: Caller,
-    input: { secret: string; botDigest: Buffer; channelId: string | undefined },
+    input: { secret: string; botDigest: Buffer; older: Buffer[]; channelId: string | undefined },
   ): Promise<PasteOutcome> {
     const word = newWord();
     const challengeId = await scoped(true, async (tx) => {
@@ -179,6 +183,8 @@ export class SecretConnect {
       const id = String((await tx.query("SELECT uuidv7() AS id")).rows[0]?.id);
       const stored = seal(input.secret, challengeAad(caller.workspaceId, id), this.#deps.keys, salt);
       try {
+        if (input.older.length > 0)
+          await tx.query("SELECT app.bot_claim_older($1, $2)", [caller.workspaceId, input.older]);
         await tx.query(
           "SELECT app.connect_challenge_put($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
           [

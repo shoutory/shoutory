@@ -2,7 +2,15 @@ import { readFileSync } from "node:fs";
 import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
 import { assertKeyIdsLoaded, EnvKeyProvider, KeyError } from "../crypto/keys.js";
-import { assertUtc, ConfigError, type Env, parseEnv, parseKeyRing, parseStorageEnv } from "./env.js";
+import {
+  assertUtc,
+  ConfigError,
+  type Env,
+  parseEnv,
+  parseKeyRing,
+  parseStorageEnv,
+  SECRET_VARIABLES,
+} from "./env.js";
 
 const b64 = (fill: number) => Buffer.alloc(32, fill).toString("base64");
 const ROLES = ["APP", "WORKER", "AUTH"] as const;
@@ -99,6 +107,11 @@ describe("start-up refusal", () => {
     ["a KEK equal to the pepper", { SHOUTORY_HMAC_PEPPER: b64(7) }, "SHOUTORY_KEK_K1"],
     ["a KEK equal to the session secret", { SHOUTORY_SESSION_SECRET: b64(7) }, "SHOUTORY_KEK_K1"],
     ["two equal KEKs", { SHOUTORY_KEK_OLD: b64(7) }, "SHOUTORY_KEK_OLD"],
+    [
+      "a previous pepper equal to the one in use",
+      { SHOUTORY_HMAC_PEPPER_PREVIOUS: `${b64(3)},${pepper}` },
+      "SHOUTORY_HMAC_PEPPER_PREVIOUS",
+    ],
   ])("refuses %s, naming the later variable and never the value", (_name, change, variable) => {
     const refused = refusal({ ...valid, ...change });
     expect(refused?.variable).toBe(variable);
@@ -291,6 +304,24 @@ describe("start-up: HTTP settings", () => {
   });
 });
 
+describe("start-up: the status token and the worker's health port", () => {
+  it("reads both: no token and port 3001 unless set", () => {
+    expect(parseEnv(valid)).toMatchObject({ statusToken: undefined, workerHealthPort: 3001 });
+    const token = "status-token-for-tests-00000000000";
+    const set = parseEnv({ ...valid, SHOUTORY_STATUS_TOKEN: token, SHOUTORY_WORKER_HEALTH_PORT: "4001" });
+    expect([set.statusToken?.expose(), set.workerHealthPort]).toEqual([token, 4001]);
+    expect(SECRET_VARIABLES).toContain("SHOUTORY_STATUS_TOKEN");
+  });
+
+  it.each([
+    ["a status token under 32 bytes", "SHOUTORY_STATUS_TOKEN", "short"],
+    ["a status token that repeats the pepper", "SHOUTORY_STATUS_TOKEN", valid.SHOUTORY_HMAC_PEPPER],
+    ["a worker health port of 0", "SHOUTORY_WORKER_HEALTH_PORT", "0"],
+  ])("refuses %s and names the variable", (_name, key, value) => {
+    expect(refusedVariable(withValue(key, value as string))).toBe(key);
+  });
+});
+
 describe("start-up: release channel", () => {
   it.each([
     ["unset", undefined, "stable"],
@@ -352,11 +383,13 @@ describe("start-up: mail senders", () => {
 });
 
 describe("start-up: storage settings", () => {
-  it("defaults to the filesystem driver on /data and reads a set directory", () => {
-    expect(parseEnv(valid).storage).toEqual({ driver: "fs", dataDir: "/data" });
-    expect(parseStorageEnv({ SHOUTORY_DATA_DIR: "/srv/shoutory" })).toEqual({
+  it("defaults to the filesystem driver on /data and /ledger and reads set directories", () => {
+    expect(parseEnv(valid).storage).toEqual({ driver: "fs", dataDir: "/data", ledgerDir: "/ledger" });
+    const set = { SHOUTORY_DATA_DIR: "/srv/shoutory", SHOUTORY_LEDGER_DIR: "/srv/ledger" };
+    expect(parseStorageEnv(set)).toEqual({
       driver: "fs",
       dataDir: "/srv/shoutory",
+      ledgerDir: "/srv/ledger",
     });
     expect(parseStorageEnv({ SHOUTORY_DATA_DIR: "C:\\shoutory\\data" })).toMatchObject({
       dataDir: "C:\\shoutory\\data",
@@ -366,6 +399,7 @@ describe("start-up: storage settings", () => {
   it.each([
     ["a relative data directory", "SHOUTORY_DATA_DIR", "data/files"],
     ["an empty data directory", "SHOUTORY_DATA_DIR", ""],
+    ["a relative ledger directory", "SHOUTORY_LEDGER_DIR", "data/ledger"],
     ["a driver that does not exist", "SHOUTORY_STORAGE_DRIVER", "gcs"],
   ])("refuses %s and names the variable", (_name, key, value) => {
     expect(refusedVariable(withValue(key, value))).toBe(key);

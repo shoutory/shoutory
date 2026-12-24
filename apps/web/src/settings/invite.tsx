@@ -1,23 +1,28 @@
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import { z } from "zod";
 import { authCopy } from "../auth/auth-copy";
 import { SubmitButton } from "../auth/auth-frame";
 import { type ApiError, request } from "../http/client";
 import type { Workspace } from "../shell/shell-data";
-import { Button } from "../ui/button";
-import { Dialog } from "../ui/dialog";
 import { ErrorPanel } from "../ui/error-panel";
 import { Select } from "../ui/select";
 import { TextField } from "../ui/text-field";
-import { changeCopy, useChange } from "./member-actions";
+import { InviteDialog, type InviteDoors, useInvite } from "./invite-dialog";
+import { changeCopy } from "./member-actions";
 import { roleOptions, useRoleRows } from "./roles";
+import { InviteSubmitWords, SendMailChoice, useSendMail } from "./send-mail";
 
 const MAX_EMAIL = 254;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-const sent = z.object({ id: z.string(), email: z.string(), role_key: z.string() });
+const sent = z.object({
+  id: z.string(),
+  email: z.string(),
+  role_key: z.string(),
+  link: z.string().optional(),
+});
 
 const EXPIRIES = [
   { seconds: 3600, label: msg({ id: "invite.exp_1h", message: "1 hour" }) },
@@ -114,7 +119,7 @@ function EmailField(props: { value: string; invalid: boolean; onChange: (value: 
   );
 }
 
-function InviteForm({ workspace, onSent }: { workspace: Workspace; onSent: () => void }) {
+function InviteForm({ workspace, onSent, onShown, onPending }: { workspace: Workspace } & InviteDoors) {
   const { t, i18n } = useLingui();
   const form = useRef<HTMLFormElement>(null);
   const [email, setEmail] = useState("");
@@ -122,11 +127,18 @@ function InviteForm({ workspace, onSent }: { workspace: Workspace; onSent: () =>
   const [invalid, setInvalid] = useState(false);
   const pick = useRolePick(workspace);
   const { role, wait } = pick;
-  const invite = useChange(async () => {
-    const body = { email: email.trim(), role_key: role, expires_in: Number(expiry) };
-    await request(sent, `/api/v1/workspaces/${workspace.id}/invitations`, { method: "POST", body });
-    onSent();
-  });
+  const mail = useSendMail();
+  const invite = useInvite(async () => {
+    const body = { email: email.trim(), role_key: role, expires_in: Number(expiry), send_mail: mail.send };
+    const made = await request(sent, `/api/v1/workspaces/${workspace.id}/invitations`, {
+      method: "POST",
+      body,
+    });
+    if (made.link === undefined) onSent();
+    else onShown({ email: made.email, name: workspace.name, link: made.link, confirms: mail.confirms });
+  }, mail.refuse);
+  const { pending } = invite;
+  useEffect(() => onPending(pending), [pending, onPending]);
   const expiries = EXPIRIES.map((option) => ({ value: String(option.seconds), label: i18n._(option.label) }));
   return (
     <Form
@@ -157,6 +169,7 @@ function InviteForm({ workspace, onSent }: { workspace: Workspace; onSent: () =>
         onChange={setExpiry}
         options={expiries}
       />
+      <SendMailChoice mail={mail} />
       {invite.failure ? (
         <ErrorPanel focusOnMount error={invite.failure} {...inviteCopy(invite.failure)} />
       ) : null}
@@ -166,28 +179,19 @@ function InviteForm({ workspace, onSent }: { workspace: Workspace; onSent: () =>
         online={invite.online}
         {...(wait === undefined ? {} : { unavailable: wait })}
       >
-        <Trans id="invite.send">Send invitation</Trans>
+        <InviteSubmitWords send={mail.send} />
       </SubmitButton>
     </Form>
   );
 }
 
 export function InviteButton({ workspace, onSent }: { workspace: Workspace; onSent: () => void }) {
-  const [open, setOpen] = useState(false);
   return (
-    <>
-      <Button onPress={() => setOpen(true)} data-testid="invite-open">
-        <Trans id="invite.open">Invite</Trans>
-      </Button>
-      <Dialog title={<Trans id="invite.title">Invite someone</Trans>} isOpen={open} onOpenChange={setOpen}>
-        <InviteForm
-          workspace={workspace}
-          onSent={() => {
-            setOpen(false);
-            onSent();
-          }}
-        />
-      </Dialog>
-    </>
+    <InviteDialog
+      openTestId="invite-open"
+      title={<Trans id="invite.title">Invite someone</Trans>}
+      onSent={onSent}
+      form={(doors) => <InviteForm workspace={workspace} {...doors} />}
+    />
   );
 }

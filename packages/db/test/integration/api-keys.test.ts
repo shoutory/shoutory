@@ -178,14 +178,14 @@ describe("creating a key", () => {
 });
 
 describe("what the app role can read of a key", () => {
-  it("holds SELECT on every column except the secret HMAC, so a read of it or of every column is refused", async () => {
+  it("holds SELECT on every column except the secret HMAC and its pepper's name, so a read of the secret or of every column is refused", async () => {
     const grants = await t.rows(
       `SELECT a.attname AS name, has_column_privilege('shoutory_app', 'app.api_keys', a.attname, 'SELECT') AS can
          FROM pg_attribute AS a
         WHERE a.attrelid = 'app.api_keys'::regclass AND a.attnum > 0 AND NOT a.attisdropped`,
     );
     expect(grants.length).toBeGreaterThan(10);
-    expect(grants.filter((g) => !g.can).map((g) => g.name)).toEqual(["secret_hmac"]);
+    expect(grants.filter((g) => !g.can).map((g) => g.name)).toEqual(["secret_hmac", "pepper_version"]);
     for (const sql of ["SELECT secret_hmac FROM app.api_keys", "SELECT * FROM app.api_keys"]) {
       expect((await t.exec(null, sql)).error?.code).toBe("42501");
     }
@@ -541,7 +541,10 @@ describe("purging a workspace", () => {
       subjectHmac(s.ws),
     ]);
     expect(asked.error).toBeUndefined();
-    const purged = await t.exec(jobAs("purge"), SQL.purge, [s.ws, later(GRACE_DAYS + 1)], "worker");
+    const purge = () => t.exec(jobAs("purge"), SQL.purge, [s.ws, later(GRACE_DAYS + 1)], "worker");
+    let purged = await purge();
+    // Each call removes one batch in a transaction of its own.
+    while (purged.rows[0]?.outcome === "more") purged = await purge();
     expect(purged.rows[0]?.outcome).toBe("purged");
     expect((await keyRow(only.id)).revoked_at).not.toBeNull();
     expect((await keyRow(both.id)).revoked_at).toBeNull();

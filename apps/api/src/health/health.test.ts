@@ -36,11 +36,9 @@ describe("/healthz", () => {
 describe("/readyz and a failed read of the shipped migration list", () => {
   it("answers an error for the failed probe and is ready on the next one", async () => {
     loadMigrations.mockRejectedValueOnce(new Error("folder unreadable")).mockResolvedValue([]);
-    // Nothing is applied and nothing is shipped, and no sealed row holds a key; the three job definers answer healthy.
+    // Nothing is applied and nothing is shipped, no sealed row holds a key and no restore is running.
     const answers: [string, object[]][] = [
-      ["app.outbox_lag", [{ lag: 0 }]],
-      ["app.worker_status", [{ stale: false }]],
-      ["app.job_lag", [{ installed: true, lag_seconds: 0 }]],
+      ["app.restore_state_read", [{ mark: "0", holding: false, stored: false }]],
     ];
     const pool = {
       query: async (sql: string) => ({ rows: answers.find(([name]) => sql.includes(name))?.[1] ?? [] }),

@@ -53,7 +53,8 @@ export type StorageWarning =
   | "no_abort_rule"
   | "abort_rule_too_long"
   | "abort_rule_excludes_uploads"
-  | "abort_rule_unreadable";
+  | "abort_rule_unreadable"
+  | "conditional_write_ignored";
 
 export interface StorageCheckInfo {
   readonly freeBytes: number | null;

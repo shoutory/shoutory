@@ -43,6 +43,24 @@ function holdRefusal(reason: unknown): { what: ReactNode; meaning: ReactNode } |
   return null;
 }
 
+// The member who copied this link worked on the post, so their link may not approve it.
+const OwnPostWhat = () => (
+  <Trans id="portal.own_post.what">You cannot decide this post with this link.</Trans>
+);
+const OwnPostMeaning = () => (
+  <Trans id="portal.own_post.meaning">
+    The person who made this link worked on this post and needs someone else to approve it. Ask another person
+    in the team for a link.
+  </Trans>
+);
+
+/** The same words where the decide buttons would stand. */
+export const OwnPost = () => (
+  <>
+    <OwnPostWhat /> <OwnPostMeaning />
+  </>
+);
+
 /** Why a decision, an undo or a hold was refused, in the words of a client; the answer of the server decides, never the page. */
 export function refusalCopy(error: ApiError): { what: ReactNode; meaning: ReactNode } {
   const reason = error.details?.reason;
@@ -64,6 +82,7 @@ export function refusalCopy(error: ApiError): { what: ReactNode; meaning: ReactN
     };
   const hold = holdRefusal(reason);
   if (hold) return hold;
+  if (reason === "self_approval_forbidden") return { what: <OwnPostWhat />, meaning: <OwnPostMeaning /> };
   if (reason === "undo_window_closed" || reason === "grant_consumed")
     return {
       what: <Trans id="portal.refused.undo_closed.what">Your approval can no longer be taken back</Trans>,

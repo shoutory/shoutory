@@ -1,8 +1,14 @@
 {
   "dump": "docker compose exec -T postgres pg_dump -U postgres -d shoutory -Fc -f /tmp/shoutory.dump",
   "copyOut": "docker compose cp postgres:/tmp/shoutory.dump ./shoutory.dump",
+  "saveMedia": "docker run --rm -v <project>_shoutory-data:/from:ro -v \"${PWD}:/to\" --entrypoint tar postgres:18.6-alpine -czf /to/shoutory-data.tar.gz -C /from .",
+  "saveLedger": "docker run --rm -v <project>_shoutory-ledger:/from:ro -v \"${PWD}:/to\" --entrypoint tar postgres:18.6-alpine -czf /to/shoutory-ledger.tar.gz -C /from .",
   "copyIn": "docker compose cp ./shoutory.dump postgres:/tmp/shoutory.dump",
   "restore": "docker compose exec -T postgres pg_restore -U postgres -d shoutory --exit-on-error /tmp/shoutory.dump",
+  "makeVolumes": "docker compose create shoutory",
+  "putMedia": "docker run --rm -v <project>_shoutory-data:/to -v \"${PWD}:/from:ro\" --entrypoint tar postgres:18.6-alpine -xzf /from/shoutory-data.tar.gz -C /to",
+  "putLedger": "docker run --rm -v <project>_shoutory-ledger:/to -v \"${PWD}:/from:ro\" --entrypoint tar postgres:18.6-alpine -xzf /from/shoutory-ledger.tar.gz -C /to",
+  "migrate": "docker compose run --rm -T migrate",
   "replay": "docker compose run --rm --no-deps -T shoutory restore",
   "secretsCheck": "docker compose run --rm --no-deps -T shoutory secrets check"
 }

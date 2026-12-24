@@ -51,6 +51,14 @@ export const SAMPLE: Record<string, unknown> = {
   "/api/auth/verify-password": { password: PASSWORD },
   "/api/auth/change-password": { currentPassword: PASSWORD, newPassword: "another-password-5678" },
   "/api/auth/request-password-reset": { email: "table-1@example.test" },
+  "/api/auth/invite/peek": { kind: "workspace", token: "s".repeat(43) },
+  "/api/auth/invite/join": {
+    kind: "workspace",
+    token: "s".repeat(43),
+    name: "Test",
+    password: "another-password-5678",
+  },
+  "/api/auth/choose-password": { token: "token-sample-1", newPassword: "another-password-5678" },
   "/api/auth/reset-password": { token: "token-sample-1", newPassword: "another-password-5678" },
   "/api/auth/two-factor/enable": { password: PASSWORD },
   "/api/auth/two-factor/disable": { password: PASSWORD },
@@ -100,6 +108,8 @@ export interface Fixture {
   readonly hub: EventHub | undefined;
   /** Builds an app whose library runs on the given pool URL (a dead URL simulates its database failing). */
   appOn(authUrl: string): ReturnType<typeof createApp>;
+  /** A second app on the same database, as an instance with no mail server runs it. */
+  appNoMail(): ReturnType<typeof createApp>;
   readonly app: ReturnType<typeof createApp>;
   readonly auth: AuthService;
   request(
@@ -339,6 +349,8 @@ export interface FixtureOptions {
   readonly secrets?: readonly string[];
   /** Sign-up is open to anyone unless a test says `false`. */
   readonly signupOpen?: boolean;
+  /** Mail is set up unless a test says `false`. */
+  readonly mailConfigured?: boolean;
   /** The instance has an admin nobody signs in as unless a test says `false`: without one sign-up is closed. */
   readonly admin?: boolean;
   readonly now?: () => number;
@@ -521,6 +533,7 @@ function buildOn(
   const clock = options.now ? { now: options.now } : {};
   const auth = createAuth({
     ...clock,
+    ...(options.mailConfigured === undefined ? {} : { mailConfigured: options.mailConfigured }),
     publicOrigin: originOf(options),
     secret: SECRET,
     pepper: options.pepper ?? new SealedSecret(PEPPER),
@@ -566,6 +579,13 @@ function buildOn(
   return { app, auth };
 }
 
+type Make = (libraryUrl: string | undefined, over?: FixtureOptions) => ReturnType<typeof buildOn>;
+
+const otherAppsOf = (make: Make, options: FixtureOptions): Pick<Fixture, "appOn" | "appNoMail"> => ({
+  appOn: (libraryUrl) => make(libraryUrl).app,
+  appNoMail: () => make(undefined, { ...options, mailConfigured: false }).app,
+});
+
 export async function startFixture(options: FixtureOptions = {}): Promise<Fixture> {
   const db = await cloneTemplate(env, inject("shoutoryTemplate"));
   await seedInstance(db.name, options);
@@ -590,10 +610,10 @@ export async function startFixture(options: FixtureOptions = {}): Promise<Fixtur
   const extraPools: (typeof authPool)[] = [];
   // A library URL replaces only the library's database: the throttle, the mail queue and the owner claim keep the
   // live pool, so a request still reaches the library before its database fails.
-  const make = (libraryUrl: string | undefined) => {
+  const make = (libraryUrl: string | undefined, over: FixtureOptions = options) => {
     const libraryPool = libraryUrl ? createAppPool(libraryUrl, () => undefined) : authPool;
     if (libraryUrl) extraPools.push(libraryPool);
-    return buildOn({ logger, hibp, social, authPool, appPool, options, hub }, libraryPool);
+    return buildOn({ logger, hibp, social, authPool, appPool, options: over, hub }, libraryPool);
   };
   const { app, auth } = make(undefined);
   const request: Fixture["request"] = (path, init, on = app) => send(on, path, init, options.publicOrigin);
@@ -607,7 +627,7 @@ export async function startFixture(options: FixtureOptions = {}): Promise<Fixtur
     hub,
     app,
     auth,
-    appOn: (libraryUrl) => make(libraryUrl).app,
+    ...otherAppsOf(make, options),
     request,
     mails,
     mailCount: mailCountOf(admin),

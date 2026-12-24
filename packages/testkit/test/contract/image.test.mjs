@@ -35,6 +35,9 @@ test("the runtime stage is distroless and non-root, runs in UTC and takes the ch
   assert.match(runtime, /^ENV SHOUTORY_RELEASE_CHANNEL=\$\{SHOUTORY_RELEASE_CHANNEL\}$/m);
   assert.match(runtime, /^ENV SHOUTORY_WEB_ROOT=\/app\/apps\/web\/dist\/client$/m);
   assert.match(runtime, /^VOLUME \/data$/m);
+  // A folder of its own, owned by the same user, or a new volume on it is not writable.
+  assert.match(runtime, /^VOLUME \/ledger$/m);
+  assert.match(runtime, /^COPY --from=app --chown=nonroot:nonroot \/ledger \/ledger$/m);
   // The telemetry preload runs before the server module, so the ESM hook is in place when `node:http` loads.
   assert.match(
     runtime,

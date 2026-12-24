@@ -28,6 +28,7 @@ interface Moved {
 const DETAIL_KEYS: Readonly<Record<string, string>> = {
   approval_reset_needs_confirm: "count",
   held_by_client: "post_id",
+  held_by_restore: "post_id",
   post_in_flight: "post_id",
   post_unknown_state: "post_id",
   slot_passed: "post_id",
@@ -70,14 +71,14 @@ async function auditMoves(tx: TenantTx, moved: readonly Moved[], audit: Audit): 
   }
 }
 
-// The coming slots of a queue with their posts. A post a client holds cannot be moved, and neither can one that has
-// gone on to be sent.
+// The coming slots of a queue with their posts. A post a client or a restore holds cannot be moved, and neither can one
+// that has gone on to be sent.
 const QUEUED = `SELECT c.post_id, c.slot_at,
     (SELECT left(ver.snapshot -> 'draft' -> 'variants' -> 0 ->> 'text', 140) FROM app.post_versions AS ver
       WHERE ver.workspace_id = p.workspace_id AND ver.id = p.current_version_id) AS excerpt,
     CASE
       WHEN EXISTS (SELECT 1 FROM app.post_variants AS v WHERE v.workspace_id = c.workspace_id
-        AND v.post_id = c.post_id AND v.held_at IS NOT NULL) THEN 'held'
+        AND v.post_id = c.post_id AND (v.held_at IS NOT NULL OR v.restore_held_at IS NOT NULL)) THEN 'held'
       WHEN EXISTS (SELECT 1 FROM app.post_variants AS v WHERE v.workspace_id = c.workspace_id
         AND v.post_id = c.post_id AND v.schedule_state NOT IN ('draft', 'scheduled', 'needs_approval')) THEN 'left'
     END AS fixed

@@ -45,6 +45,15 @@ export const SQL = {
   applyErasure: "SELECT app.apply_erasure($1, $2)",
 } as const;
 
+// A purge is one batch a call, so a row that wants its end asks until the answer is no longer `more`.
+export async function untilPurged<T extends { rows: Record<string, unknown>[] }>(
+  ask: () => Promise<T>,
+): Promise<T> {
+  let answer = await ask();
+  for (let calls = 1; answer.rows[0]?.outcome === "more" && calls < 500; calls++) answer = await ask();
+  return answer;
+}
+
 // Stands in for the keyed digest of a subject's id that the API makes with the instance pepper.
 export const subjectHmac = (id: string): Buffer => createHash("sha256").update(`subject-${id}`).digest();
 

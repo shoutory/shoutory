@@ -31,9 +31,11 @@ export interface Seen {
 // the simulators container, never in the app's.
 async function call(body: Record<string, unknown>): Promise<unknown> {
   const { controlPort, controlToken } = simulators();
+  // A connection of its own: a command run synchronously between two calls blocks this process longer than the server
+  // keeps an idle one, and a kept one would then be taken although the server closed it.
   const answer = await fetch(`http://127.0.0.1:${controlPort}/control`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-control-token": controlToken },
+    headers: { "content-type": "application/json", "x-control-token": controlToken, connection: "close" },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(10_000),
   });

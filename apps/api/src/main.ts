@@ -6,7 +6,14 @@ import { assertUtc, type Config, databaseUrlOf, parseEnv, parseEnvWithoutKeys } 
 import type { OriginPolicy } from "@shoutory/core/http/origin-policy";
 import { assertKeyIdsLoaded } from "@shoutory/core/keys";
 import type { StorageDriver } from "@shoutory/core/storage";
-import { type AppPool, createAppPool, createAuthDb, WORKER_POOL_MAX } from "@shoutory/db/pool";
+import { labelPepper } from "@shoutory/db/context/pepper";
+import {
+  type AppConnection,
+  type AppPool,
+  createAppPool,
+  createAuthDb,
+  WORKER_POOL_MAX,
+} from "@shoutory/db/pool";
 import { assertMigrationsApplied, sealedKeyIds } from "@shoutory/db/startup";
 import { builtInManifests, createBuiltInAdapters } from "@shoutory/provider-registry";
 import { closeEgress, type EgressRequest, egressFetch } from "@shoutory/provider-sdk/egress";
@@ -22,6 +29,7 @@ import { GITHUB_API_HOST } from "./auth/social-credentials.js";
 import type { HealthProvider } from "./channels/health.js";
 import { providerEgress } from "./channels/provider-egress.js";
 import { type CliIo, run } from "./cli/main.js";
+import { openWorkerPort, type WorkerPort } from "./health/worker-port.js";
 import { refuseEgress } from "./jobs/ledger/held.js";
 import { checkFfmpegPath, checkFfprobePath } from "./jobs/media/probe-run.js";
 import { createClamdScan } from "./jobs/media/scan.js";
@@ -33,9 +41,10 @@ import { collectSecrets, createScrubber } from "./logging/scrub.js";
 import { TARGET_HOSTS } from "./notify/targets/kinds.js";
 import type { TargetFetchFor } from "./notify/targets/send.js";
 import { createEventHub, type EventHub } from "./realtime/hub.js";
+import { createRestoreGate, type Gated } from "./restore/gate.js";
 import { requestLogSettled } from "./routes/define-route.js";
 import { closeServer, closeTogether, drain, firstOnly, settleThenEnd } from "./shutdown.js";
-import { createStorageDriver } from "./storage/driver.js";
+import { createLedgerDriver, createStorageDriver } from "./storage/driver.js";
 import {
   createS3Multipart,
   createS3Presigner,
@@ -49,14 +58,19 @@ import type { WebhookEgress } from "./webhooks/address.js";
 export type { KeyLoader, KeyLoaderContext } from "./keys/loader.js";
 
 /** @public */
-export interface RunningServer {
-  readonly port: number;
+export interface RunningWorker {
   close(): Promise<void>;
+  /** Settles after the worker stopped itself on a restored database; the process then ends with a failure. */
+  readonly lost?: Promise<void>;
+}
+/** @public */
+export interface RunningServer extends RunningWorker {
+  readonly port: number;
 }
 export type Started =
   | { readonly exitCode: number }
   | { readonly server: RunningServer }
-  | { readonly worker: { close(): Promise<void> } };
+  | { readonly worker: RunningWorker };
 
 /**
  * What a plug-in build adds to the server; the self-host start has none.
@@ -188,6 +202,8 @@ function appSettingsOf(config: Config) {
     webRoot: config.webRoot,
     mail: { from: config.mailFrom, dkimSelector: config.mailDkimSelector },
     releaseChannel: config.releaseChannel,
+    statusToken: config.statusToken,
+    runsWorker: config.role === "all",
     mediaWorkspaceMaxBytes: config.mediaWorkspaceMaxBytes,
     scratchDir: config.scratchDir,
     auditKeys: config.auditKeys,
@@ -197,23 +213,38 @@ function appSettingsOf(config: Config) {
       fetchFor: providerFetch(config),
       resolveTxt: providerTxt(config),
       pepper: config.hmacPepper,
+      previousPeppers: config.previousPeppers,
     },
   };
 }
 
+// The storage the api and the worker read, and the ledger kept beside it.
+function openStores(config: Config["storage"]) {
+  const storage = createStorageDriver(config);
+  const ledger = createLedgerDriver(config);
+  const close = () => {
+    storage.close?.();
+    ledger.close?.();
+  };
+  return { storage, ledger, close };
+}
+
 function storageOptions(storage: Config["storage"]): {
   storage: StorageDriver;
+  ledger: StorageDriver;
   presigner?: S3Presigner;
   multipart?: S3Multipart;
 } {
-  const driver = createStorageDriver(storage);
-  if (storage.driver !== "s3") return { storage: driver };
+  const opened = openStores(storage);
+  if (storage.driver !== "s3")
+    return { storage: { ...opened.storage, close: opened.close }, ledger: opened.ledger };
   const multipart = createS3Multipart(storage);
   const close = () => {
-    driver.close?.();
+    opened.close();
     multipart.close();
   };
-  return { storage: { ...driver, close }, presigner: createS3Presigner(storage), multipart };
+  const stores = { storage: { ...opened.storage, close }, ledger: opened.ledger };
+  return { ...stores, presigner: createS3Presigner(storage), multipart };
 }
 
 function createServerAuth(
@@ -226,6 +257,7 @@ function createServerAuth(
     publicOrigin,
     secret: config.sessionSecret.expose(),
     pepper: config.hmacPepper,
+    previousPeppers: config.previousPeppers,
     keys: config.keys,
     db: createAuthDb(pools.authPool),
     pool: pools.authPool,
@@ -244,17 +276,20 @@ function createServerAuth(
 
 function apiPools(config: Config, logger: Logger) {
   const url = databaseUrlOf(config, "app").expose();
+  const label = labelPepper(config.hmacPepper);
   const pool = createAppPool(
     url,
     (error) => logger.error({ err: error }, "database pool error"),
     undefined,
     "shoutory-api",
+    label,
   );
   const authPool = createAppPool(
     databaseUrlOf(config, "auth").expose(),
     (error) => logger.error({ err: error }, "auth database pool error"),
     undefined,
     "shoutory-api",
+    label,
   );
   return { url, pool, authPool };
 }
@@ -326,21 +361,64 @@ async function checkVideoTools(config: Config, logger: Logger): Promise<void> {
 
 // The sessions of a member removed from an organization live in the auth role's schema, so the worker that ends them
 // holds that role's pool as well.
-function workerPools(config: Config, logger: Logger) {
+function workerPools(config: Config, logger: Logger, onConnect: (client: AppConnection) => Promise<void>) {
   const url = databaseUrlOf(config, "worker").expose();
+  const label = labelPepper(config.hmacPepper);
   const pool = createAppPool(
     url,
     (error) => logger.error({ err: error }, "worker database pool error"),
     WORKER_POOL_MAX,
     "shoutory-worker",
+    async (client) => {
+      await label(client);
+      await onConnect(client);
+    },
   );
   const authPool = createAppPool(
     databaseUrlOf(config, "auth").expose(),
     (error) => logger.error({ err: error }, "worker auth database pool error"),
     undefined,
     "shoutory-worker",
+    label,
   );
   return { url, pool, authPool };
+}
+
+// What the worker is given besides its connections: the settings of this process and the storage it opened.
+function workerSettings(
+  config: Config,
+  env: NodeJS.ProcessEnv,
+  { storage, ledger }: ReturnType<typeof openStores>,
+) {
+  const mail = {
+    keys: config.keys,
+    pepper: config.hmacPepper,
+    previousPeppers: config.previousPeppers,
+    smtpUrl: config.smtpUrl,
+    from: config.mailFrom,
+    marketingFrom: config.mailMarketingFrom,
+    publicOrigin: config.publicOrigin,
+  };
+  return {
+    mail,
+    auditEnv: env,
+    ledger,
+    media: {
+      storage,
+      scratchDir: config.scratchDir,
+      ...(config.storage.driver === "fs" ? { partsRoot: config.storage.dataDir } : {}),
+      ...(config.mediaScan.mode === "warn" ? { scan: createClamdScan(config.mediaScan) } : {}),
+      ...(config.videoTools === undefined ? {} : { video: config.videoTools }),
+    },
+    adapters: createBuiltInAdapters(),
+    fetchFor: providerFetch(config),
+    resolveTxt: providerTxt(config),
+    feedFetch: importFetch(config),
+    importMedia: { getFile: importFetch(config), cap: config.mediaWorkspaceMaxBytes ?? null },
+    targetFetch: targetEgress(config),
+    webhookEgress: webhookEgress(config),
+    sso: { resolveTxt: domainTxt(config), fetch: ssoEgress(config), operator: operatorOf(config) },
+  };
 }
 
 async function startWorkerRole(
@@ -348,62 +426,51 @@ async function startWorkerRole(
   logger: Logger,
   role: "worker" | "all",
   env: NodeJS.ProcessEnv,
-): Promise<{ close(): Promise<void> }> {
-  const { url, pool, authPool } = workerPools(config, logger);
-  // The same storage as the api reads: the image pipeline runs here, and a driver that cannot open stops the start.
-  let storage: StorageDriver | undefined;
+): Promise<Gated> {
+  const gate = createRestoreGate(logger);
+  const { url, pool, authPool } = workerPools(config, logger, gate.onConnect);
+  let stores: ReturnType<typeof openStores> | undefined;
+  let health: WorkerPort | undefined;
   try {
-    storage = createStorageDriver(config.storage);
+    stores = openStores(config.storage);
+    const settings = workerSettings(config, env, stores);
     await assertMigrationsApplied(pool);
     await checkVideoTools(config, logger);
-    const mail = {
-      keys: config.keys,
-      pepper: config.hmacPepper,
-      smtpUrl: config.smtpUrl,
-      from: config.mailFrom,
-      marketingFrom: config.mailMarketingFrom,
-      publicOrigin: config.publicOrigin,
+    const start = async () => {
+      const started = await startWorker({ connectionString: url, pool, authPool, logger, role, ...settings });
+      logger.info({ role }, "worker started");
+      return started;
     };
-    const worker = await startWorker({
-      connectionString: url,
-      pool,
-      authPool,
-      logger,
-      role,
-      mail,
-      auditEnv: env,
-      media: {
-        storage,
-        scratchDir: config.scratchDir,
-        ...(config.storage.driver === "fs" ? { partsRoot: config.storage.dataDir } : {}),
-        ...(config.mediaScan.mode === "warn" ? { scan: createClamdScan(config.mediaScan) } : {}),
-        ...(config.videoTools === undefined ? {} : { video: config.videoTools }),
-      },
-      adapters: createBuiltInAdapters(),
-      fetchFor: providerFetch(config),
-      resolveTxt: providerTxt(config),
-      feedFetch: importFetch(config),
-      importMedia: { getFile: importFetch(config), cap: config.mediaWorkspaceMaxBytes ?? null },
-      targetFetch: targetEgress(config),
-      webhookEgress: webhookEgress(config),
-      sso: { resolveTxt: domainTxt(config), fetch: ssoEgress(config), operator: operatorOf(config) },
-    });
-    logger.info({ role }, "worker started");
+    // Opened first: a worker that waits on a restored copy still answers. A process that serves the API has both there.
+    if (role === "worker") health = await workerPort(config, pool, stores.ledger, logger);
+    const worker = await gate.start({ pool, ledger: stores.ledger, logger, start });
     return {
+      lost: worker.lost,
       close: async () => {
         await worker.close();
-        storage?.close?.();
+        await health?.close();
+        stores?.close();
         await Promise.all([pool.end(), authPool.end()]);
       },
     };
   } catch (error) {
-    storage?.close?.();
-    await Promise.all([pool.end(), authPool.end()]).catch((endError: unknown) =>
-      logger.error({ err: endError }, "worker database pool did not close"),
+    stores?.close();
+    await Promise.all([health?.close(), pool.end(), authPool.end()]).catch((endError: unknown) =>
+      logger.error({ err: endError }, "the health port or a worker database pool did not close"),
     );
     throw error;
   }
 }
+
+const workerPort = (config: Config, pool: AppPool, ledger: StorageDriver, logger: Logger) =>
+  openWorkerPort({
+    pool,
+    ledger,
+    logger,
+    keys: config.keys,
+    port: config.workerHealthPort,
+    host: config.host,
+  });
 
 async function startRole(
   config: Config,
@@ -419,6 +486,7 @@ async function startRole(
     return {
       server: {
         port: server.port,
+        lost: worker.lost,
         // Both stop at once: the worker stops fetching while the server finishes its requests, and one failing
         // never leaves the other running.
         close: () => closeTogether([() => server.close(), () => worker.close()]),
@@ -493,7 +561,8 @@ async function start(
       }
     }
   };
-  return "server" in started ? { server: { port: started.server.port, close } } : { worker: { close } };
+  const role = { ...(running?.lost ? { lost: running.lost } : {}), close };
+  return "server" in started ? { server: { port: started.server.port, ...role } } : { worker: role };
 }
 
 export async function main(
@@ -529,14 +598,20 @@ export async function runProcess(composition?: Composition): Promise<void> {
   }
   const running = "server" in started ? started.server : started.worker;
   // One guard for both signals: whichever arrives first drains, later ones are ignored.
+  let failed = false;
   const onSignal = firstOnly(() => {
     void drain(() => running.close()).then((outcome) => {
       if (outcome.code !== 0) io.stderr(`shutdown ended without finishing: ${outcome.reason}`);
       // A request that never ends keeps the event loop alive: the exit is explicit.
-      process.exit(outcome.code);
+      process.exit(failed ? EXIT_FAILED : outcome.code);
     });
   });
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, onSignal);
+  // A worker that stopped itself on a restored database ends the process, so its supervisor sees a failure.
+  void running.lost?.then(() => {
+    failed = true;
+    onSignal();
+  });
 }
 
 /** True when this file is the one node was started on; real paths, so a symlinked start still matches. */

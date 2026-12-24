@@ -13,7 +13,7 @@ $$;
 
 ALTER FUNCTION app.has_permission(ws uuid, who uuid, code text) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.invitation_accept(token_digest bytea, request_id text, ip_hmac bytea) RETURNS uuid
+CREATE FUNCTION app.invitation_accept(token_digest bytea, request_id text, ip_hmac bytea, unconfirmed_ok boolean DEFAULT false) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -41,7 +41,7 @@ BEGIN
   SELECT u.email, u.email_verified INTO me FROM auth."user" AS u WHERE u.id = caller;
   IF lower(me.email) IS DISTINCT FROM inv.email THEN
     RAISE EXCEPTION 'invitation_accept: email_mismatch' USING ERRCODE = 'SH403';
-  ELSIF NOT me.email_verified THEN
+  ELSIF NOT me.email_verified AND unconfirmed_ok IS NOT TRUE THEN
     RAISE EXCEPTION 'invitation_accept: email_unverified' USING ERRCODE = 'SH403';
   END IF;
   PERFORM app.tenancy_lock(inv.ws);
@@ -68,6 +68,11 @@ BEGIN
   GET DIAGNOSTICS consumed = ROW_COUNT;
   IF consumed <> 1 THEN RAISE EXCEPTION 'invitation_accept: used' USING ERRCODE = 'SH410'; END IF;
   INSERT INTO app.workspace_members (workspace_id, user_id, role_id) VALUES (inv.ws, caller, inv.role_id);
+  IF NOT me.email_verified THEN
+    INSERT INTO app.user_profiles (user_id, joined_by_link_at) VALUES (caller, now())
+      ON CONFLICT ON CONSTRAINT user_profiles_pkey
+      DO UPDATE SET joined_by_link_at = coalesce(app.user_profiles.joined_by_link_at, EXCLUDED.joined_by_link_at);
+  END IF;
   PERFORM app.approval_recheck_deciders(inv.ws);
   PERFORM app.audit_append(inv.ws, (SELECT w.organization_id FROM app.workspaces AS w WHERE w.id = inv.ws), 'user',
     caller::text, 'invitation.accepted', 'invitation', inv.id::text, invitation_accept.request_id,
@@ -77,9 +82,9 @@ BEGIN
 END
 $$;
 
-ALTER FUNCTION app.invitation_accept(token_digest bytea, request_id text, ip_hmac bytea) OWNER TO shoutory_definer;
+ALTER FUNCTION app.invitation_accept(token_digest bytea, request_id text, ip_hmac bytea, unconfirmed_ok boolean) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.invitation_create(workspace_id uuid, email text, role_key text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea) RETURNS uuid
+CREATE FUNCTION app.invitation_create(workspace_id uuid, email text, role_key text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea, link_shown boolean DEFAULT false) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $_$
@@ -123,13 +128,64 @@ BEGIN
   SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = invitation_create.workspace_id;
   PERFORM app.audit_append(invitation_create.workspace_id, org, 'user', caller::text, 'invitation.created',
     'invitation', new_id::text, invitation_create.request_id, invitation_create.ip_hmac,
-    jsonb_build_object('role', invitation_create.role_key));
+    jsonb_strip_nulls(jsonb_build_object('role', invitation_create.role_key,
+      'link_shown', nullif(invitation_create.link_shown, false))));
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN new_id;
 END
 $_$;
 
-ALTER FUNCTION app.invitation_create(workspace_id uuid, email text, role_key text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea) OWNER TO shoutory_definer;
+ALTER FUNCTION app.invitation_create(workspace_id uuid, email text, role_key text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea, link_shown boolean) OWNER TO shoutory_definer;
+
+-- What the holder of a link reads before joining. It changes nothing; a link that ended tells only how it ended.
+CREATE FUNCTION app.invitation_peek(p_kind text, p_digest bytea) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  inv record;
+  company boolean := false;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'invitation_peek', true);
+  WITH found AS (
+    SELECT i.email, w.name, ro.key AS role, CASE WHEN ro.workspace_id IS NOT NULL THEN ro.name END AS role_name,
+        CASE WHEN i.accepted_at IS NOT NULL THEN 'used'
+             WHEN i.revoked_at IS NOT NULL THEN 'revoked'
+             WHEN i.expires_at <= now() THEN 'expired'
+             WHEN app.user_suspended(i.invited_by)
+               OR NOT app.has_permission(i.workspace_id, i.invited_by, 'settings.manage')
+               OR NOT (ro.permissions <@ app.member_permissions(i.workspace_id, i.invited_by)) THEN 'revoked'
+             ELSE 'live' END AS state
+      FROM app.invitations AS i JOIN app.roles AS ro ON ro.id = i.role_id
+        JOIN app.workspaces AS w ON w.id = i.workspace_id
+      WHERE p_kind = 'workspace' AND i.token_hash = p_digest AND ro.key <> 'owner' AND ro.archived_at IS NULL
+    UNION ALL
+    SELECT i.email, o.name, i.org_role, NULL,
+        CASE WHEN i.accepted_at IS NOT NULL THEN 'used'
+             WHEN i.revoked_at IS NOT NULL THEN 'revoked'
+             WHEN i.expires_at <= now() THEN 'expired'
+             WHEN app.user_suspended(i.invited_by) OR NOT EXISTS (SELECT 1 FROM app.organization_members AS m
+                 WHERE m.organization_id = i.organization_id AND m.user_id = i.invited_by
+                   AND m.org_role IN ('owner', 'admin')) THEN 'revoked'
+             ELSE 'live' END
+      FROM app.organization_invitations AS i JOIN app.organizations AS o ON o.id = i.organization_id
+      WHERE p_kind = 'organization' AND i.token_hash = p_digest
+  )
+  SELECT f.*, count(*) OVER () AS matches INTO inv FROM found AS f LIMIT 1;
+  IF inv.state = 'live' THEN
+    company := EXISTS (SELECT 1 FROM app.organization_sso_domains AS d
+      WHERE d.domain = app.sso_email_domain(inv.email) AND d.verified_at IS NOT NULL);
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  IF inv.matches IS DISTINCT FROM 1 THEN RETURN jsonb_build_object('state', 'unknown'); END IF;
+  IF inv.state <> 'live' THEN RETURN jsonb_build_object('state', inv.state); END IF;
+  RETURN jsonb_strip_nulls(jsonb_build_object('state', 'live', 'email', inv.email, 'name', inv.name,
+    'role', inv.role, 'role_name', inv.role_name, 'company_domain', company));
+END
+$$;
+
+ALTER FUNCTION app.invitation_peek(p_kind text, p_digest bytea) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.invitation_revoke(workspace_id uuid, invitation_id uuid, request_id text, ip_hmac bytea) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
@@ -411,7 +467,7 @@ $$;
 
 ALTER FUNCTION app.my_organizations(lim integer, after uuid) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.my_workspaces(lim integer, after uuid) RETURNS TABLE(workspace_id uuid, organization_id uuid, name text, slug text, role_key text, archived_at timestamp with time zone, avatar uuid, organization_type text, role_name text, permissions text[], needs_approval boolean)
+CREATE FUNCTION app.my_workspaces(lim integer, after uuid) RETURNS TABLE(workspace_id uuid, organization_id uuid, name text, slug text, role_key text, archived_at timestamp with time zone, avatar uuid, organization_type text, role_name text, permissions text[], needs_approval boolean, restore_hold_at timestamp with time zone)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -428,7 +484,8 @@ BEGIN
   RETURN QUERY
     SELECT w.id, w.organization_id, w.name, w.slug, a.role_key, w.archived_at, w.avatar, o.type, a.role_name,
            -- A stored mark on someone who holds the admin codes is ignored, as `approval_marked` ignores it.
-           a.permissions, coalesce(m.needs_approval, false) AND NOT (SELECT app.admin_codes()) <@ a.permissions
+           a.permissions, coalesce(m.needs_approval, false) AND NOT (SELECT app.admin_codes()) <@ a.permissions,
+           w.restore_hold_at
     FROM app.resolve_workspace_access() AS a
     JOIN app.workspaces AS w ON w.id = a.workspace_id
     JOIN app.organizations AS o ON o.id = w.organization_id
@@ -458,6 +515,11 @@ BEGIN
   PERFORM set_config('app.job_purpose', 'organization_create', true);
   IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
     RAISE EXCEPTION 'organization_create refuses this caller' USING ERRCODE = '42501';
+  END IF;
+  -- Without mail a person signs in unconfirmed; only one an invitation brought in may make an organization.
+  IF NOT EXISTS (SELECT 1 FROM auth."user" AS u WHERE u.id = caller AND (u.email_verified OR EXISTS (
+       SELECT 1 FROM app.user_profiles AS p WHERE p.user_id = u.id AND p.joined_by_link_at IS NOT NULL))) THEN
+    RAISE EXCEPTION 'organization_create: email_unverified' USING ERRCODE = 'SH403';
   END IF;
   IF organization_create.key IS NOT NULL AND uuid_extract_version(organization_create.key) IS DISTINCT FROM 7 THEN
     RAISE EXCEPTION 'organization_create: the key is a UUIDv7' USING ERRCODE = '22023';
@@ -528,7 +590,7 @@ $$;
 
 ALTER FUNCTION app.organization_deletion_state(p_organization uuid) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.organization_invitation_accept(token_digest bytea, request_id text, ip_hmac bytea) RETURNS uuid
+CREATE FUNCTION app.organization_invitation_accept(token_digest bytea, request_id text, ip_hmac bytea, unconfirmed_ok boolean DEFAULT false) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -555,7 +617,7 @@ BEGIN
   SELECT u.email, u.email_verified INTO me FROM auth."user" AS u WHERE u.id = caller;
   IF lower(me.email) IS DISTINCT FROM inv.email THEN
     RAISE EXCEPTION 'organization_invitation_accept: email_mismatch' USING ERRCODE = 'SH403';
-  ELSIF NOT me.email_verified THEN
+  ELSIF NOT me.email_verified AND unconfirmed_ok IS NOT TRUE THEN
     RAISE EXCEPTION 'organization_invitation_accept: email_unverified' USING ERRCODE = 'SH403';
   END IF;
   PERFORM 1 FROM app.organizations AS o WHERE o.id = inv.org FOR NO KEY UPDATE;
@@ -580,6 +642,11 @@ BEGIN
   IF consumed <> 1 THEN RAISE EXCEPTION 'organization_invitation_accept: used' USING ERRCODE = 'SH410'; END IF;
   INSERT INTO app.organization_members (organization_id, user_id, org_role, org_role_manual)
     VALUES (inv.org, caller, inv.org_role, true);
+  IF NOT me.email_verified THEN
+    INSERT INTO app.user_profiles (user_id, joined_by_link_at) VALUES (caller, now())
+      ON CONFLICT ON CONSTRAINT user_profiles_pkey
+      DO UPDATE SET joined_by_link_at = coalesce(app.user_profiles.joined_by_link_at, EXCLUDED.joined_by_link_at);
+  END IF;
   PERFORM app.audit_append(NULL, inv.org, 'user', caller::text, 'organization.invitation_accepted',
     'organization_invitation', inv.id::text, organization_invitation_accept.request_id,
     organization_invitation_accept.ip_hmac, jsonb_build_object('role', inv.org_role));
@@ -588,9 +655,9 @@ BEGIN
 END
 $$;
 
-ALTER FUNCTION app.organization_invitation_accept(token_digest bytea, request_id text, ip_hmac bytea) OWNER TO shoutory_definer;
+ALTER FUNCTION app.organization_invitation_accept(token_digest bytea, request_id text, ip_hmac bytea, unconfirmed_ok boolean) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.organization_invitation_create(organization_id uuid, email text, org_role text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea) RETURNS uuid
+CREATE FUNCTION app.organization_invitation_create(organization_id uuid, email text, org_role text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea, link_shown boolean DEFAULT false) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $_$
@@ -641,13 +708,14 @@ BEGIN
   PERFORM app.audit_append(NULL, organization_invitation_create.organization_id, 'user', caller::text,
     'organization.invitation_created', 'organization_invitation', new_id::text,
     organization_invitation_create.request_id, organization_invitation_create.ip_hmac,
-    jsonb_build_object('role', organization_invitation_create.org_role));
+    jsonb_strip_nulls(jsonb_build_object('role', organization_invitation_create.org_role,
+      'link_shown', nullif(organization_invitation_create.link_shown, false))));
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN new_id;
 END
 $_$;
 
-ALTER FUNCTION app.organization_invitation_create(organization_id uuid, email text, org_role text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea) OWNER TO shoutory_definer;
+ALTER FUNCTION app.organization_invitation_create(organization_id uuid, email text, org_role text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea, link_shown boolean) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.organization_invitation_list(p_org uuid, p_limit integer, p_after uuid) RETURNS TABLE(id uuid, email text, org_role text, expires_at timestamp with time zone)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -669,13 +737,41 @@ BEGIN
   RETURN QUERY
     SELECT i.id, i.email, i.org_role, i.expires_at FROM app.organization_invitations AS i
       WHERE i.organization_id = p_org AND i.accepted_at IS NULL AND i.revoked_at IS NULL
-        AND i.expires_at > clock_timestamp() AND (p_after IS NULL OR i.id > p_after)
+        AND (p_after IS NULL OR i.id > p_after)
       ORDER BY i.id LIMIT p_limit;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
 
 ALTER FUNCTION app.organization_invitation_list(p_org uuid, p_limit integer, p_after uuid) OWNER TO shoutory_definer;
+
+-- A new link for the same person: the old one ends and one with its role and length takes its place, expired or not.
+CREATE FUNCTION app.organization_invitation_reissue(organization_id uuid, invitation_id uuid, token_digest bytea, request_id text, ip_hmac bytea) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  old record;
+  new_id uuid;
+BEGIN
+  -- Refuses anyone but an owner or admin, and an invitation already used or withdrawn.
+  PERFORM app.organization_invitation_revoke(organization_invitation_reissue.organization_id,
+    organization_invitation_reissue.invitation_id, organization_invitation_reissue.request_id,
+    organization_invitation_reissue.ip_hmac);
+  PERFORM set_config('app.job_purpose', 'organization_invitation_reissue', true);
+  SELECT i.email, i.org_role,
+      least(greatest(round(extract(epoch FROM i.expires_at - uuid_extract_timestamp(i.id))), 3600), 1209600) AS seconds
+    INTO old FROM app.organization_invitations AS i WHERE i.id = organization_invitation_reissue.invitation_id;
+  new_id := app.organization_invitation_create(organization_invitation_reissue.organization_id, old.email,
+    old.org_role, make_interval(secs => old.seconds), organization_invitation_reissue.token_digest,
+    organization_invitation_reissue.request_id, organization_invitation_reissue.ip_hmac, true);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN jsonb_build_object('id', new_id, 'email', old.email, 'org_role', old.org_role);
+END
+$$;
+
+ALTER FUNCTION app.organization_invitation_reissue(organization_id uuid, invitation_id uuid, token_digest bytea, request_id text, ip_hmac bytea) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.organization_invitation_revoke(organization_id uuid, invitation_id uuid, request_id text, ip_hmac bytea) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1319,7 +1415,8 @@ BEGIN
   PERFORM app.approval_recheck_deciders(role_update.workspace_id);
   SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = role_update.workspace_id;
   PERFORM app.audit_append(role_update.workspace_id, org, 'user', caller::text, 'role.updated', 'role',
-    target.id::text, role_update.request_id, role_update.ip_hmac, jsonb_build_object('role_id', target.id));
+    target.id::text, role_update.request_id, role_update.ip_hmac, jsonb_build_object('role_id', target.id,
+      'removed', ARRAY(SELECT unnest(target.permissions) EXCEPT SELECT unnest(role_update.permissions))));
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
@@ -1563,7 +1660,7 @@ $_$;
 
 ALTER FUNCTION app.sso_domain_add(organization_id uuid, domain text, request_id text, ip_hmac bytea) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.sso_domain_mark_verified(organization_id uuid, domain_id uuid, request_id text, ip_hmac bytea) RETURNS void
+CREATE FUNCTION app.sso_domain_mark_verified(organization_id uuid, domain_id uuid, request_id text, ip_hmac bytea, pepper_version text DEFAULT NULL::text) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -1583,7 +1680,8 @@ BEGIN
       RAISE EXCEPTION 'sso_domain_mark_verified: refused' USING ERRCODE = 'SH409';
     END IF;
     BEGIN
-      UPDATE app.organization_sso_domains AS d SET verified_at = now(), last_reverified_at = now()
+      UPDATE app.organization_sso_domains AS d SET verified_at = now(), last_reverified_at = now(),
+          pepper_version = sso_domain_mark_verified.pepper_version
         WHERE d.id = sso_domain_mark_verified.domain_id;
     EXCEPTION WHEN unique_violation THEN
       RAISE EXCEPTION 'sso_domain_mark_verified: refused' USING ERRCODE = 'SH409';
@@ -1596,7 +1694,7 @@ BEGIN
 END
 $$;
 
-ALTER FUNCTION app.sso_domain_mark_verified(organization_id uuid, domain_id uuid, request_id text, ip_hmac bytea) OWNER TO shoutory_definer;
+ALTER FUNCTION app.sso_domain_mark_verified(organization_id uuid, domain_id uuid, request_id text, ip_hmac bytea, pepper_version text) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.sso_domain_open(organization_id uuid, domain_id uuid) RETURNS TABLE(domain text, verified boolean)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1657,7 +1755,8 @@ BEGIN
     WHERE d.organization_id = sso_domain_reverify_fail.organization_id AND d.domain = sso_domain_reverify_fail.domain
       AND d.verified_at IS NOT NULL FOR UPDATE;
   IF lapsed IS NOT NULL THEN
-    UPDATE app.organization_sso_domains AS d SET verified_at = NULL, enforced = false WHERE d.id = lapsed;
+    UPDATE app.organization_sso_domains AS d SET verified_at = NULL, enforced = false, pepper_version = NULL
+      WHERE d.id = lapsed;
     PERFORM app.audit_append(NULL, sso_domain_reverify_fail.organization_id, 'job', 'sso_domain_reverify',
       'sso.domain_lapsed', 'sso_domain', lapsed::text, sso_domain_reverify_fail.request_id, NULL, '{}');
     PERFORM set_config('app.job_purpose', 'sso_domain_reverify_fail', true);
@@ -1675,7 +1774,7 @@ $$;
 
 ALTER FUNCTION app.sso_domain_reverify_fail(organization_id uuid, domain text, request_id text) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.sso_domain_reverify_ok(organization_id uuid, domain text) RETURNS void
+CREATE FUNCTION app.sso_domain_reverify_ok(organization_id uuid, domain text, pepper_version text DEFAULT NULL::text) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -1686,14 +1785,15 @@ BEGIN
     RAISE EXCEPTION 'sso_domain_reverify_ok: refused' USING ERRCODE = '42501';
   END IF;
   PERFORM set_config('app.job_purpose', 'sso_domain_reverify_ok', true);
-  UPDATE app.organization_sso_domains AS d SET last_reverified_at = now()
+  UPDATE app.organization_sso_domains AS d SET last_reverified_at = now(),
+      pepper_version = sso_domain_reverify_ok.pepper_version
     WHERE d.organization_id = sso_domain_reverify_ok.organization_id AND d.domain = sso_domain_reverify_ok.domain
       AND d.verified_at IS NOT NULL;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
 
-ALTER FUNCTION app.sso_domain_reverify_ok(organization_id uuid, domain text) OWNER TO shoutory_definer;
+ALTER FUNCTION app.sso_domain_reverify_ok(organization_id uuid, domain text, pepper_version text) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.sso_email_domain(email text) RETURNS text
     LANGUAGE sql IMMUTABLE
@@ -1872,7 +1972,7 @@ $$;
 
 ALTER FUNCTION app.sso_identity_bind(provider_id uuid, user_id uuid, sub text) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.sso_identity_decide(provider_id uuid, sub text, email text) RETURNS TABLE(outcome text, user_id uuid)
+CREATE FUNCTION app.sso_identity_decide(provider_id uuid, sub text, email text, request_id text, ip_hmac bytea) RETURNS TABLE(outcome text, user_id uuid)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -1902,14 +2002,18 @@ BEGIN
           AND d.domain = domain_name AND d.verified_at IS NOT NULL) THEN
       outcome := 'refused'; user_id := NULL;
     ELSE
+      -- The person before anything of theirs is read, so what follows is what whoever held the row left.
       SELECT u.id, u.email_verified INTO account FROM auth."user" AS u
-        WHERE u.email = lower(sso_identity_decide.email);
+        WHERE u.email = lower(sso_identity_decide.email) FOR NO KEY UPDATE;
       IF NOT FOUND THEN
         outcome := 'create'; user_id := NULL;
-      ELSIF NOT account.email_verified
-            OR EXISTS (SELECT 1 FROM app.organization_members AS m
-                       WHERE m.user_id = account.id AND m.org_role = 'owner')
+      ELSIF EXISTS (SELECT 1 FROM app.organization_members AS m
+                    WHERE m.user_id = account.id AND m.org_role = 'owner')
             OR EXISTS (SELECT 1 FROM app.sso_identity AS i WHERE i.user_id = account.id) THEN
+        outcome := 'refused'; user_id := NULL;
+      -- An unconfirmed account may be anybody's: the company's proof of the address takes it over, or it is refused.
+      ELSIF NOT account.email_verified AND NOT app.account_handover(account.id, NULL, 'sso',
+            sso_identity_decide.request_id, sso_identity_decide.ip_hmac) THEN
         outcome := 'refused'; user_id := NULL;
       ELSE
         outcome := 'link'; user_id := account.id;
@@ -1921,7 +2025,7 @@ BEGIN
 END
 $$;
 
-ALTER FUNCTION app.sso_identity_decide(provider_id uuid, sub text, email text) OWNER TO shoutory_definer;
+ALTER FUNCTION app.sso_identity_decide(provider_id uuid, sub text, email text, request_id text, ip_hmac bytea) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.sso_last_break_glass(user_id uuid) RETURNS boolean
     LANGUAGE plpgsql SECURITY DEFINER
@@ -2612,6 +2716,7 @@ DECLARE
   spent record;
   prev record;
   tpl record;
+  org_requested timestamptz;
 BEGIN
   PERFORM set_config('app.job_purpose', 'workspace_create', true);
   IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user'
@@ -2630,7 +2735,7 @@ BEGIN
     RAISE EXCEPTION 'workspace_create: unknown time zone' USING ERRCODE = '22023';
   END IF;
   new_id := coalesce(workspace_create.key, uuidv7());
-  PERFORM 1 FROM app.organizations AS o WHERE o.id = org FOR NO KEY UPDATE;
+  SELECT o.deletion_requested_at INTO org_requested FROM app.organizations AS o WHERE o.id = org FOR NO KEY UPDATE;
   IF NOT EXISTS (SELECT 1 FROM app.organization_members AS m
                  WHERE m.organization_id = org AND m.user_id = caller AND m.org_role IN ('owner', 'admin')) THEN
     RAISE EXCEPTION 'workspace_create refuses this caller' USING ERRCODE = '42501';
@@ -2649,6 +2754,10 @@ BEGIN
     PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
     RETURN QUERY SELECT new_id, prev.slug, prev.colour, prev.default_tz, true;
     RETURN;
+  END IF;
+  -- A workspace made now would carry no deletion date, and the organization could never be purged.
+  IF org_requested IS NOT NULL THEN
+    RAISE EXCEPTION 'workspace_create: organization_in_deletion' USING ERRCODE = 'SH409';
   END IF;
   IF workspace_create.template IS NOT NULL THEN
     SELECT w.colour, w.default_tz, w.lateness_tolerance INTO tpl FROM app.workspaces AS w
@@ -2691,7 +2800,9 @@ CREATE FUNCTION app.workspace_guard() RETURNS trigger
     AS $$
 BEGIN
   IF OLD.archived_at IS NOT NULL AND NEW.archived_at IS NOT NULL
-     AND (SELECT app.job_purpose()) IS DISTINCT FROM 'purge_rows' THEN
+     AND (SELECT app.job_purpose()) IS DISTINCT FROM 'purge_rows'
+     -- A restore holds an archived workspace too, so that bringing it back later sends nothing unasked.
+     AND NOT (current_user = 'shoutory_definer' AND coalesce((SELECT app.job_purpose()), '') = 'restore_hold') THEN
     RAISE EXCEPTION 'workspace_guard: workspace_archived' USING ERRCODE = 'SH409';
   END IF;
   RETURN NEW;
@@ -2857,7 +2968,9 @@ CREATE TABLE app.organization_sso_domains (
     last_reverified_at timestamp with time zone,
     enforced boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT organization_sso_domains_domain_check CHECK (((char_length(domain) BETWEEN 3 AND 253) AND (domain ~ '^[a-z0-9-]+(\.[a-z0-9-]+)+$'::text)))
+    pepper_version text,
+    CONSTRAINT organization_sso_domains_domain_check CHECK (((char_length(domain) BETWEEN 3 AND 253) AND (domain ~ '^[a-z0-9-]+(\.[a-z0-9-]+)+$'::text))),
+    CONSTRAINT organization_sso_domains_pepper_version_check CHECK (((pepper_version IS NULL) OR ((verified_at IS NOT NULL) AND (pepper_version ~ '^[0-9a-f]{8}$'::text))))
 );
 
 ALTER TABLE ONLY app.organization_sso_domains FORCE ROW LEVEL SECURITY;
@@ -3040,6 +3153,10 @@ CREATE TABLE app.workspaces (
     portal_default_locale text DEFAULT 'en'::text NOT NULL,
     audit_retention_months integer DEFAULT 24 NOT NULL,
     archived_before_deletion timestamp with time zone,
+    -- Set by a restore: nothing of the workspace is admitted until someone confirms what is coming.
+    restore_hold_at timestamp with time zone,
+    -- Whether the team may copy a client's review link and send it themselves.
+    portal_handed_links boolean DEFAULT false NOT NULL,
     CONSTRAINT workspaces_audit_retention_bounds CHECK (((audit_retention_months >= 12) AND (audit_retention_months <= 84))),
     CONSTRAINT workspaces_colour_check CHECK ((colour ~ '^#[0-9a-f]{6}$'::text)),
     CONSTRAINT workspaces_default_tz_check CHECK (((char_length(default_tz) >= 1) AND (char_length(default_tz) <= 64))),
@@ -3337,11 +3454,14 @@ ALTER TABLE app.workspaces ENABLE ROW LEVEL SECURITY;
 SET ROLE shoutory_definer;
 REVOKE ALL ON FUNCTION app.has_permission(ws uuid, who uuid, code text) FROM PUBLIC;
 
-REVOKE ALL ON FUNCTION app.invitation_accept(token_digest bytea, request_id text, ip_hmac bytea) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.invitation_accept(token_digest bytea, request_id text, ip_hmac bytea) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.invitation_accept(token_digest bytea, request_id text, ip_hmac bytea, unconfirmed_ok boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.invitation_accept(token_digest bytea, request_id text, ip_hmac bytea, unconfirmed_ok boolean) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.invitation_create(workspace_id uuid, email text, role_key text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.invitation_create(workspace_id uuid, email text, role_key text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.invitation_peek(p_kind text, p_digest bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.invitation_peek(p_kind text, p_digest bytea) TO shoutory_auth;
+
+REVOKE ALL ON FUNCTION app.invitation_create(workspace_id uuid, email text, role_key text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea, link_shown boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.invitation_create(workspace_id uuid, email text, role_key text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea, link_shown boolean) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.invitation_revoke(workspace_id uuid, invitation_id uuid, request_id text, ip_hmac bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.invitation_revoke(workspace_id uuid, invitation_id uuid, request_id text, ip_hmac bytea) TO shoutory_app;
@@ -3376,11 +3496,14 @@ GRANT ALL ON FUNCTION app.organization_create(name text, type text, request_id t
 REVOKE ALL ON FUNCTION app.organization_deletion_state(p_organization uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.organization_deletion_state(p_organization uuid) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.organization_invitation_accept(token_digest bytea, request_id text, ip_hmac bytea) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.organization_invitation_accept(token_digest bytea, request_id text, ip_hmac bytea) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.organization_invitation_accept(token_digest bytea, request_id text, ip_hmac bytea, unconfirmed_ok boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.organization_invitation_accept(token_digest bytea, request_id text, ip_hmac bytea, unconfirmed_ok boolean) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.organization_invitation_create(organization_id uuid, email text, org_role text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.organization_invitation_create(organization_id uuid, email text, org_role text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.organization_invitation_create(organization_id uuid, email text, org_role text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea, link_shown boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.organization_invitation_create(organization_id uuid, email text, org_role text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea, link_shown boolean) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.organization_invitation_reissue(organization_id uuid, invitation_id uuid, token_digest bytea, request_id text, ip_hmac bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.organization_invitation_reissue(organization_id uuid, invitation_id uuid, token_digest bytea, request_id text, ip_hmac bytea) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.organization_invitation_list(p_org uuid, p_limit integer, p_after uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.organization_invitation_list(p_org uuid, p_limit integer, p_after uuid) TO shoutory_app;
@@ -3453,8 +3576,8 @@ GRANT ALL ON FUNCTION app.sso_discover(domain text) TO shoutory_auth;
 REVOKE ALL ON FUNCTION app.sso_domain_add(organization_id uuid, domain text, request_id text, ip_hmac bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.sso_domain_add(organization_id uuid, domain text, request_id text, ip_hmac bytea) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.sso_domain_mark_verified(organization_id uuid, domain_id uuid, request_id text, ip_hmac bytea) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.sso_domain_mark_verified(organization_id uuid, domain_id uuid, request_id text, ip_hmac bytea) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.sso_domain_mark_verified(organization_id uuid, domain_id uuid, request_id text, ip_hmac bytea, pepper_version text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.sso_domain_mark_verified(organization_id uuid, domain_id uuid, request_id text, ip_hmac bytea, pepper_version text) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.sso_domain_open(organization_id uuid, domain_id uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.sso_domain_open(organization_id uuid, domain_id uuid) TO shoutory_app;
@@ -3465,8 +3588,8 @@ GRANT ALL ON FUNCTION app.sso_domain_reverify_due(lim integer, older interval) T
 REVOKE ALL ON FUNCTION app.sso_domain_reverify_fail(organization_id uuid, domain text, request_id text) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.sso_domain_reverify_fail(organization_id uuid, domain text, request_id text) TO shoutory_worker;
 
-REVOKE ALL ON FUNCTION app.sso_domain_reverify_ok(organization_id uuid, domain text) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.sso_domain_reverify_ok(organization_id uuid, domain text) TO shoutory_worker;
+REVOKE ALL ON FUNCTION app.sso_domain_reverify_ok(organization_id uuid, domain text, pepper_version text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.sso_domain_reverify_ok(organization_id uuid, domain text, pepper_version text) TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.sso_email_domain(email text) FROM PUBLIC;
 
@@ -3485,8 +3608,8 @@ GRANT ALL ON FUNCTION app.sso_enforcement_set(organization_id uuid, domain_id uu
 REVOKE ALL ON FUNCTION app.sso_identity_bind(provider_id uuid, user_id uuid, sub text) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.sso_identity_bind(provider_id uuid, user_id uuid, sub text) TO shoutory_auth;
 
-REVOKE ALL ON FUNCTION app.sso_identity_decide(provider_id uuid, sub text, email text) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.sso_identity_decide(provider_id uuid, sub text, email text) TO shoutory_auth;
+REVOKE ALL ON FUNCTION app.sso_identity_decide(provider_id uuid, sub text, email text, request_id text, ip_hmac bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.sso_identity_decide(provider_id uuid, sub text, email text, request_id text, ip_hmac bytea) TO shoutory_auth;
 
 REVOKE ALL ON FUNCTION app.sso_last_break_glass(user_id uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.sso_last_break_glass(user_id uuid) TO shoutory_auth;
@@ -3737,3 +3860,5 @@ GRANT UPDATE(portal_default_locale) ON TABLE app.workspaces TO shoutory_app;
 GRANT UPDATE(audit_retention_months) ON TABLE app.workspaces TO shoutory_definer;
 
 GRANT UPDATE(archived_before_deletion) ON TABLE app.workspaces TO shoutory_definer;
+GRANT UPDATE(restore_hold_at) ON TABLE app.workspaces TO shoutory_definer;
+GRANT UPDATE(portal_handed_links) ON TABLE app.workspaces TO shoutory_definer;

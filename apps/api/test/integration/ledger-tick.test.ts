@@ -16,7 +16,7 @@ import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter
 import { fixtureManifest } from "@shoutory/testkit/fixture-provider/manifest";
 import { startFixtureSimulator } from "@shoutory/testkit/fixture-provider/simulator";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { assertJobsHealthy } from "../../src/health/jobs.js";
+import { statusCauses } from "../../src/health/status.js";
 import { createBoss } from "../../src/jobs/boss.js";
 import { admitAndWake, createLedgerTick } from "../../src/jobs/ledger/tick.js";
 import { runTurn } from "../../src/jobs/ledger/turn.js";
@@ -142,6 +142,7 @@ describe("the worker's ledger tick", () => {
       logger,
       role: "worker",
       media,
+      ledger: media.storage,
       mail: {
         keys,
         pepper: new SealedSecret("ledger-tick-pepper-for-tests-0123456789"),
@@ -175,6 +176,7 @@ describe("the publish subscription", () => {
       logger,
       role: "worker",
       media,
+      ledger: media.storage,
       mail: {
         keys,
         pepper: new SealedSecret("ledger-tick-pepper-for-tests-0123456789"),
@@ -210,6 +212,7 @@ describe("a worker that starts with posts already due", () => {
       logger,
       role: "worker",
       media,
+      ledger: media.storage,
       mail: {
         keys,
         pepper: new SealedSecret("ledger-tick-pepper-for-tests-0123456789"),
@@ -255,6 +258,7 @@ describe("a post admitted ahead of its time", () => {
       logger,
       role: "worker",
       media,
+      ledger: media.storage,
       mail: {
         keys,
         pepper: new SealedSecret("ledger-tick-pepper-for-tests-0123456789"),
@@ -305,6 +309,7 @@ describe("a provider added without a migrate", () => {
       logger,
       role: "worker",
       media,
+      ledger: media.storage,
       mail: {
         keys,
         pepper: new SealedSecret("ledger-tick-pepper-for-tests-0123456789"),
@@ -516,7 +521,7 @@ describe("one failing step of the tick", () => {
 });
 
 describe("the outbox after a ledger move", () => {
-  it("a worker run that moves one operation keeps /readyz ready after 60 s", async () => {
+  it("a worker run that moves one operation leaves /statusz nothing to name after 60 s", async () => {
     // The tests before this one left over a hundred events no worker ever read. Only the events of this run's move are
     // waited for, so a slow host cannot fail the test by draining that backlog at the relay's rate.
     await admin((a) => a.query("UPDATE app.outbox SET dead_at = now() WHERE dispatched_at IS NULL"));
@@ -528,6 +533,7 @@ describe("the outbox after a ledger move", () => {
       logger,
       role: "worker",
       media,
+      ledger: media.storage,
       mail: {
         keys,
         pepper: new SealedSecret("ledger-tick-pepper-for-tests-0123456789"),
@@ -563,7 +569,7 @@ describe("the outbox after a ledger move", () => {
     });
     const appPool = createAppPool(db.url("app"), () => undefined);
     try {
-      await expect(assertJobsHealthy(appPool)).resolves.toBeUndefined();
+      expect(await statusCauses({ pool: appPool, now: new Date() })).toEqual([]);
     } finally {
       await appPool.end();
     }

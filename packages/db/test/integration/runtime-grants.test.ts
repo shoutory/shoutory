@@ -27,6 +27,7 @@ const EXACT: Record<string, Record<string, string[]>> = {
   instance_admins: {},
   definer_purposes: {},
   instance_settings: {},
+  restore_state: {},
   feature_flags: {},
   feature_flag_overrides: {},
   email_outbox: {},
@@ -250,6 +251,7 @@ const COLUMN_GRANTS = [
     "token_consumed_at",
     "created_by",
     "created_at",
+    "handed",
   ].map((column) => `shoutory_app portal_grants.${column} SELECT`),
   // The secret hash of an API key is the one column the app role never reads.
   ...[

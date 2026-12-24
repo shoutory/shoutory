@@ -47,7 +47,7 @@ describe("invitations", () => {
     const data = await dataOf(created);
     expect(data).toEqual({ id: expect.any(String), email, role_key: "editor" });
     const [mail] = await fx.mails(email);
-    expect([mail?.template, mail?.link.startsWith(`${ORIGIN}/invite/`)]).toEqual(["invitation", true]);
+    expect([mail?.template, mail?.link.startsWith(`${ORIGIN}/invite#`)]).toEqual(["invitation", true]);
     // The mail names the workspace and the role; it never carries the inviter's address.
     const queued = await fx.admin((client) =>
       client.query("SELECT vars FROM app.email_outbox WHERE recipient = $1", [email]),
@@ -63,7 +63,7 @@ describe("invitations", () => {
     const { id } = await dataOf(
       await call(admin, "POST", `${base}/${ws}/invitations`, { email, role_key: "approver" }),
     );
-    const token = String((await fx.mails(email))[0]?.link).split("/invite/")[1];
+    const token = String((await fx.mails(email))[0]?.link).split("/invite#")[1];
     const accepted = await call({ id: "", cookie }, "POST", "/api/v1/invitations/accept", { token });
     expect([accepted.status, (await dataOf(accepted)).workspace_id]).toEqual([200, ws]);
     const joined = await userIdOf(fx, email);

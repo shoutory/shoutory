@@ -12,7 +12,7 @@ import {
 const t = approvalDb();
 const ISSUER = "https://idp.example.test";
 
-const DECIDE = "SELECT outcome, user_id FROM app.sso_identity_decide($1, $2, $3)";
+const DECIDE = "SELECT outcome, user_id FROM app.sso_identity_decide($1, $2, $3, 'req-decide', NULL)";
 const BIND = "SELECT app.sso_identity_bind($1, $2, $3)";
 const decide = (provider: string, sub: string, email: string) =>
   t.exec(null, DECIDE, [provider, sub, email], "auth");
@@ -121,6 +121,99 @@ describe("linking to an account that is not a plain one", () => {
     );
     const answer = await decide(w.provider, "sub-5", mailOn(w, "twice"));
     expect(answer.rows[0]?.outcome).toBe("refused");
+  });
+});
+
+const TAKEOVER = "SELECT outcome, user_id FROM app.sso_identity_decide($1, $2, $3, 'req-take-over', $4)";
+const takeOver = (provider: string, sub: string, email: string) =>
+  t.exec(null, TAKEOVER, [provider, sub, email, Buffer.alloc(32, 1)], "auth");
+// Whoever signed up with the address holds a password, a second factor, a session, another sign-in and a seat.
+const plantUnconfirmed = async (w: World, local: string) => {
+  const email = mailOn(w, local);
+  const id = await plantAccount(w, email);
+  await t.admin(async (c) => {
+    await c.query('UPDATE auth."user" SET email_verified = false, two_factor_enabled = true WHERE id = $1', [
+      id,
+    ]);
+    await c.query(
+      `INSERT INTO auth.account (account_id, provider_id, user_id, password)
+         VALUES ($1::uuid::text, 'credential', $1::uuid, 'planted-hash'),
+          ('linked-' || $1::uuid::text, 'google', $1::uuid, NULL)`,
+      [id],
+    );
+    await c.query(
+      "INSERT INTO auth.two_factor (secret, backup_codes, user_id) VALUES ('planted-factor', 'planted-codes', $1)",
+      [id],
+    );
+    await c.query(
+      "INSERT INTO auth.session (expires_at, token, user_id) VALUES (now() + interval '1 day', $2, $1)",
+      [id, `take-over-${local}`],
+    );
+    await c.query(
+      "INSERT INTO app.organization_members (organization_id, user_id, org_role) VALUES ($1, $2, 'member')",
+      [w.s.otherOrg, id],
+    );
+  });
+  return { id, email };
+};
+const heldBy = async (id: string) =>
+  (
+    await t.rows(
+      `SELECT u.email_verified AS confirmed, u.two_factor_enabled AS factor,
+         (SELECT count(*) FROM auth.account AS a WHERE a.user_id = u.id)::int AS accounts,
+         (SELECT count(*) FROM auth.two_factor AS f WHERE f.user_id = u.id)::int AS factors,
+         (SELECT count(*) FROM auth.session AS s WHERE s.user_id = u.id)::int AS sessions,
+         (SELECT count(*) FROM app.organization_members AS m WHERE m.user_id = u.id)::int AS memberships
+       FROM auth."user" AS u WHERE u.id = $1`,
+      [id],
+    )
+  )[0];
+const AS_PLANTED = { confirmed: false, factor: true, accounts: 2, factors: 1, sessions: 1 };
+
+describe("an account nobody confirmed, on a verified domain", () => {
+  it("is taken over: password, factor, sessions and other sign-ins end, the memberships stay", async () => {
+    const w = await world();
+    const { id, email } = await plantUnconfirmed(w, "unconfirmed");
+    expect((await takeOver(w.provider, "sub-take-1", email)).rows).toEqual([
+      { outcome: "link", user_id: id },
+    ]);
+    expect(await heldBy(id)).toEqual({
+      confirmed: true,
+      factor: false,
+      accounts: 0,
+      factors: 0,
+      sessions: 0,
+      memberships: 1,
+    });
+  });
+
+  it.each([
+    [
+      "owns an organization",
+      (w: World, id: string) =>
+        t.admin((c) =>
+          c.query(
+            "UPDATE app.organization_members SET org_role = 'owner' WHERE organization_id = $1 AND user_id = $2",
+            [w.s.otherOrg, id],
+          ),
+        ),
+    ],
+    [
+      "already holds an identity",
+      (w: World, id: string) =>
+        t.admin((c) =>
+          c.query(
+            "INSERT INTO app.sso_identity (issuer, sub, user_id, organization_id) VALUES ('https://elsewhere.example.test', $2, $1, $3)",
+            [id, `held-${id}`, w.s.otherOrg],
+          ),
+        ),
+    ],
+  ])("is refused and left alone when it %s", async (_what, prepare) => {
+    const w = await world();
+    const { id, email } = await plantUnconfirmed(w, `held-${_what.length}`);
+    await prepare(w, id);
+    expect((await takeOver(w.provider, "sub-take-2", email)).rows[0]?.outcome).toBe("refused");
+    expect(await heldBy(id)).toEqual({ ...AS_PLANTED, memberships: 1 });
   });
 });
 

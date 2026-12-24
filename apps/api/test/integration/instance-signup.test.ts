@@ -18,6 +18,15 @@ describe("GET /api/v1/instance/signup", () => {
     expect(await anonymous.json()).toEqual({ data: { open: false, admin: true, mail: true } });
   });
 
+  // The client page reads it from whichever origin it is served on, to say what to do with a dead link.
+  it("answers the same to a page on a client's own portal origin, with no session", async () => {
+    const portal = await fx.request(PATH, {
+      headers: { origin: "https://reviews.agency.example.test", "sec-fetch-site": "same-origin" },
+    });
+    expect(portal.status).toBe(200);
+    expect(await portal.json()).toEqual({ data: { open: false, admin: true, mail: true } });
+  });
+
   const mode = async () =>
     ((await (await fx.request(PATH)).json()) as { data?: { open: boolean } }).data?.open;
 

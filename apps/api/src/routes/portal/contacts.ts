@@ -6,15 +6,17 @@ import { Refusal } from "../../errors/refusal.js";
 import { requireMail } from "../../mail/configured.js";
 import { queueReviewMail } from "../../portal/review-mail.js";
 import { digestOfSecret, newSecret } from "../../portal/session.js";
+import { linkBaseOf } from "../../security/origin-policy.js";
 import { type App, defineRoute } from "../define-route.js";
-import { callDefiner } from "../definer-refusal.js";
+import { callDefiner, holdSession } from "../definer-refusal.js";
 import { pageAnswer, pageQuery } from "../input.js";
 
-// The agency side of the review links: the contacts a link can go to, and the grants made for them. Every route needs
-// settings.manage; the definers check the caller's rank again. No answer carries a token or a link: the link exists
-// only in the mail, sealed in the outbox.
+// The agency side of the review links: the contacts a link can go to, and the grants made for them. The definers check
+// the caller's permission again. A mailed link exists only in the mail, sealed in the outbox; a copied one is answered
+// once, to the member who made it.
 const BASE = "/api/v1/workspaces/{workspace_id}/portal";
 const MANAGE = { workspace: "workspace_id", permission: "portal.manage" } as const;
+const DANGER = { workspace: "workspace_id", permission: "workspace.danger" } as const;
 const workspaceId = z.uuid().transform((id) => id.toLowerCase());
 const lowerUuid = z.uuid().transform((id) => id.toLowerCase());
 const params = z.strictObject({ workspace_id: workspaceId });
@@ -25,11 +27,14 @@ const contactBody = z.strictObject({
   locale: z.string().min(2).max(35),
 });
 const issueBody = z.strictObject({ contact_id: lowerUuid, scope: z.literal("workspace_review_scope") });
+const handBody = z.strictObject({ contact_id: lowerUuid });
+const switchBody = z.strictObject({ enabled: z.boolean() });
 
 const CONTACTS = `SELECT id, email, display_name, locale, status, created_at FROM app.portal_contacts
   WHERE workspace_id = $1 AND ($2::uuid IS NULL OR id > $2) ORDER BY id LIMIT $3`;
 const GRANTS = `SELECT g.id, g.portal_contact_id, c.email AS contact_email, g.scope, g.expires_at, g.revoked_at,
-    g.token_consumed_at, g.created_at
+    g.token_consumed_at, g.created_at, g.handed,
+    CASE WHEN g.handed THEN NOT app.portal_maker_ok(g.workspace_id, g.created_by) ELSE false END AS stopped
   FROM app.portal_grants AS g
   JOIN app.portal_contacts AS c ON c.workspace_id = g.workspace_id AND c.id = g.portal_contact_id
   WHERE g.workspace_id = $1 AND ($2::uuid IS NULL OR g.id < $2) ORDER BY g.id DESC LIMIT $3`;
@@ -163,7 +168,67 @@ function registerGrantActions(app: App, auth: AuthService, policy: OriginPolicy)
   });
 }
 
+// The switch that lets the team copy links, and the copied link itself. Neither asks for mail.
+function registerHanded(app: App, auth: AuthService, policy: OriginPolicy): void {
+  defineRoute(app, {
+    method: "get",
+    path: `${BASE}/handed-links`,
+    policy: "session",
+    access: MANAGE,
+    params,
+    handler: async ({ tx, scope }) => {
+      const found = await tx.query<{ enabled: boolean }>(
+        "SELECT portal_handed_links AS enabled FROM app.workspaces WHERE id = $1",
+        [scope.workspaceId],
+      );
+      return found.rows[0];
+    },
+  });
+  defineRoute(app, {
+    method: "put",
+    path: `${BASE}/handed-links`,
+    policy: "step_up",
+    access: DANGER,
+    params,
+    body: switchBody,
+    handler: async ({ c, tx, scope, body, clientAddress }) => {
+      await callDefiner(tx, "SELECT app.portal_handed_links_set($1, $2, $3, $4)", [
+        scope.workspaceId,
+        body.enabled,
+        c.get("requestId"),
+        auth.ipHmac(clientAddress),
+      ]);
+      return { enabled: body.enabled };
+    },
+  });
+  defineRoute(app, {
+    method: "post",
+    path: `${BASE}/grants/handed`,
+    policy: "session",
+    access: MANAGE,
+    // The answer carries the link, so no replay of it is ever stored.
+    idempotent: "no_answer",
+    status: 201,
+    params,
+    body: handBody,
+    handler: async ({ c, tx, scope, body }) => {
+      // A copied link is a way in that lasts, so a take-over that ends this session must also end what it makes.
+      await holdSession(tx, c.get("session").id);
+      await auth.throttle.spend("portal_mail", c.get("session").userId);
+      const token = newSecret();
+      await callDefiner(
+        tx,
+        `SELECT app.issue_portal_grant($1, $2, 'workspace_review_scope', NULL, $3, now() + interval '14 days', true)`,
+        [scope.workspaceId, body.contact_id, digestOfSecret(token)],
+      );
+      const base = linkBaseOf(policy, "portal", scope.organizationId);
+      return { url: `${base}/review#token=${token}` };
+    },
+  });
+}
+
 export function registerPortalContacts(app: App, auth: AuthService, policy: OriginPolicy): void {
+  registerHanded(app, auth, policy);
   registerContacts(app);
   registerGrants(app, auth, policy);
   registerGrantActions(app, auth, policy);

@@ -119,3 +119,22 @@ describe("the agent policies of a workspace", () => {
     });
   });
 });
+
+describe("an agent policy that allows nothing", () => {
+  it("is saved, and saving it again changes nothing", async () => {
+    const id = await newKeyPolicy();
+    const save = (expected_version: number) =>
+      call(`${POLICIES()}/${id}`, admin, "PUT", {
+        expected_version,
+        mode: "bounded",
+        daily_post_cap: 3,
+        allowed_kinds: [],
+      });
+    expect((await save(1)).status).toBe(200);
+    expect((await save(2)).status).toBe(200);
+    expect((await policies(owner)).find((row) => row.id === id)).toMatchObject({
+      allowed_kinds: [],
+      version: 2,
+    });
+  });
+});

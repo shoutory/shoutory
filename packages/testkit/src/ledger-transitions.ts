@@ -57,6 +57,8 @@ type Spec = readonly [
 
 const CANCELLABLE: Moving = ["pending", "claimed", "processing", "retry_wait", "paused", "blocked_reconnect"];
 const HELD: Moving = ["claimed", "processing", "provider_accepted", "unknown_external_state", "reconciling"];
+// The states past the point where a send may be under way.
+const HELD_BY_SEND: Moving = ["dispatching", "provider_accepted", "unknown_external_state", "reconciling"];
 
 // A row that lists several from-states, to-states or actors makes one move for every combination. `bumpedBy` names the
 // actors whose move raises the fencing token, so a worker holding the old one loses its next write.
@@ -127,6 +129,9 @@ const ROWS: readonly Spec[] = [
     "late_proof",
     ["E"],
   ],
+  // After a restore of an older backup: every unfinished send goes to a person, and a person says what had gone out.
+  [54, [...CANCELLABLE, ...HELD_BY_SEND], ["needs_human"], ["S"], "restored", ["S"]],
+  [55, ["none"], ["published"], ["U"], "went_out"],
 ];
 
 export const LEDGER_TRANSITIONS: readonly LedgerTransition[] = ROWS.flatMap(

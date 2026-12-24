@@ -70,6 +70,28 @@ $$;
 
 ALTER FUNCTION app.bot_claim_release() OWNER TO shoutory_definer;
 
+-- A bot claimed before a pepper change is under another digest: another workspace holding it there still holds it.
+CREATE FUNCTION app.bot_claim_older(p_ws uuid, p_digests bytea[]) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  taken boolean;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'bot_claim_older', true);
+  PERFORM app.credential_caller(p_ws);
+  taken := EXISTS (SELECT 1 FROM app.bot_claims AS b
+    WHERE b.bot_digest = ANY (p_digests) AND b.workspace_id <> p_ws AND app.bot_claim_live(b.bot_digest));
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  IF taken THEN
+    RAISE EXCEPTION 'connect_challenge_put: refused' USING ERRCODE = 'SH409';
+  END IF;
+END
+$$;
+
+ALTER FUNCTION app.bot_claim_older(p_ws uuid, p_digests bytea[]) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.channel_check_begin(workspace_id uuid, channel_id uuid) RETURNS TABLE(provider_id text, connection_state text, wait_seconds double precision)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -1968,6 +1990,8 @@ ALTER FUNCTION app.provider_apps_reseal_write(p_id uuid, p_generation integer, p
 RESET ROLE;
 CREATE TABLE app.bot_claims (
     bot_digest bytea NOT NULL,
+    pepper_version text DEFAULT nullif(current_setting('app.pepper_version', true), '')
+      CONSTRAINT bot_claims_pepper_version_check CHECK (pepper_version ~ '^[0-9a-f]{8}$'),
     workspace_id uuid NOT NULL,
     update_offset bigint DEFAULT 0 NOT NULL,
     CONSTRAINT bot_claims_bot_digest_check CHECK ((octet_length(bot_digest) = 32)),
@@ -2390,6 +2414,9 @@ SET ROLE shoutory_definer;
 REVOKE ALL ON FUNCTION app.bot_claim(p_bot_digest bytea, p_workspace_id uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.bot_claim_live(p_bot_digest bytea) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.bot_claim_older(p_ws uuid, p_digests bytea[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.bot_claim_older(p_ws uuid, p_digests bytea[]) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.bot_claim_release() FROM PUBLIC;
 

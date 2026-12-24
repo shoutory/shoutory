@@ -268,6 +268,8 @@ async function ready(
     () => held.signal.aborted || deps.closing.aborted,
   );
   if (held.signal.aborted) return;
+  // A stop starts no commit: the row is let go, so whoever starts next takes it at once.
+  if (deps.closing.aborted) return checkLater(deps.pool, held, 1);
   if (denied !== null) {
     await quotaDenied(deps, held, "waitSeconds" in denied ? (denied.waitSeconds ?? 1) : 1, "processing");
     return;

@@ -1,7 +1,7 @@
 import { Trans } from "@lingui/react/macro";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Form } from "react-aria-components";
-import { Link, useLoaderData, useNavigate, useParams } from "react-router";
+import { Link, useLoaderData, useNavigate } from "react-router";
 import { z } from "zod";
 import { forgetKeptWords } from "../features/composer/kept-words";
 import { ApiError, request } from "../http/client";
@@ -9,11 +9,14 @@ import type { Session } from "../session/session";
 import { forgetWorkspace } from "../shell/last-workspace";
 import { Button } from "../ui/button";
 import { ErrorPanel } from "../ui/error-panel";
+import { LoadingStatus } from "../ui/loading-status";
 import { authCopy } from "./auth-copy";
 import { AuthFrame, SubmitButton, useAction } from "./auth-frame";
+import { useInstanceMode } from "./instance-mode";
+import { InvitedTo, useInvitationLink } from "./invitation-link";
+import { forgetInvitations, useInvitationToken } from "./invitation-token";
+import { JoinForm } from "./join-form";
 
-// The token is 32 random bytes in base64url; anything else is never sent to the server.
-const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
 // A workspace invitation and an organization invitation share the page; they differ in where they are accepted and
 // where the person lands.
 const KINDS = {
@@ -29,7 +32,6 @@ const KINDS = {
   },
 } as const;
 type Kind = keyof typeof KINDS;
-const status = z.object({ status: z.boolean() });
 const signedOutAnswer = z.object({ success: z.boolean() });
 
 type Outcome = "expired" | "used" | "revoked" | "unknown" | "member" | "unverified" | "mismatch";
@@ -91,31 +93,6 @@ const COPY: Record<Outcome, { what: ReactNode; meaning: ReactNode }> = {
 };
 const ENDED: ReadonlySet<Outcome> = new Set(["expired", "used", "revoked", "unknown"]);
 
-function ResendButton({ email }: { email: string }) {
-  const [done, setDone] = useState(false);
-  const resend = useAction(async () => {
-    await request(status, "/api/auth/send-verification-email", {
-      method: "POST",
-      body: { email },
-      envelope: false,
-    });
-    setDone(true);
-  });
-  return (
-    <div className="flex flex-col items-start gap-2">
-      <Button onPress={() => void resend.run()} busy={resend.pending} aria-disabled={resend.pending}>
-        <Trans id="auth.verify.resend">Send a new link</Trans>
-      </Button>
-      {done ? (
-        <p role="status">
-          <Trans id="auth.verify.resent">If this address needs confirming, we sent a new link.</Trans>
-        </p>
-      ) : null}
-      {resend.failure ? <ErrorPanel error={resend.failure} {...authCopy("link", resend.failure)} /> : null}
-    </div>
-  );
-}
-
 function SignOutButton({ path }: { path: string }) {
   const navigate = useNavigate();
   const session = useLoaderData<Session | null>();
@@ -145,16 +122,33 @@ const ORGANIZATION_MEMBER = {
   meaning: <Trans id="auth.invite.org_member.meaning">You can already open this organization.</Trans>,
 };
 
+// Where a person goes on from a link that already did its work.
+function WayOn({ outcome, signedIn }: { outcome: Outcome; signedIn: boolean }) {
+  if (outcome === "used" && !signedIn) {
+    return (
+      <Link to="/sign-in" className="text-link underline">
+        <Trans id="system.sign_in.title">Sign in</Trans>
+      </Link>
+    );
+  }
+  if (outcome !== "used" && outcome !== "member") return null;
+  return (
+    <Link to="/" className="text-link underline">
+      <Trans id="auth.setup.start">Go to the start page</Trans>
+    </Link>
+  );
+}
+
 function Notice({
   outcome,
   path,
-  email,
   kind,
+  signedIn,
 }: {
   outcome: Outcome;
   path: string;
-  email: string;
   kind: Kind;
+  signedIn: boolean;
 }) {
   const words = outcome === "member" && kind === "organization" ? ORGANIZATION_MEMBER : COPY[outcome];
   return (
@@ -166,35 +160,53 @@ function Notice({
           <Trans id="auth.invite.ask">Ask the person who invited you for a new invitation.</Trans>
         </p>
       ) : null}
-      {outcome === "unverified" ? <ResendButton email={email} /> : null}
       {outcome === "mismatch" ? <SignOutButton path={path} /> : null}
-      {outcome === "member" ? (
-        <Link to="/" className="text-link underline">
-          <Trans id="auth.setup.start">Go to the start page</Trans>
-        </Link>
-      ) : null}
+      <WayOn outcome={outcome} signedIn={signedIn} />
     </section>
   );
 }
 
-function SignedOut({ path }: { path: string }) {
+function SignedOut({
+  token,
+  kind,
+  invitation,
+  onLinkEnded,
+}: {
+  token: string;
+  kind: Kind;
+  invitation: { email: string; company_domain?: boolean | undefined };
+  onLinkEnded: () => void;
+}) {
+  const { mail, waiting } = useInstanceMode();
+  const path = KINDS[kind].prefix;
+  if (waiting) {
+    return <LoadingStatus shape="form" label={<Trans id="system.loading">Loading</Trans>} />;
+  }
+  if (!mail && !invitation.company_domain) {
+    const { email } = invitation;
+    return <JoinForm token={token} kind={kind} email={email} path={path} onLinkEnded={onLinkEnded} />;
+  }
   return (
     <section className="flex flex-col gap-3">
       <p>
         <Trans id="auth.invite.signed_out">Sign in, or create an account, to accept this invitation.</Trans>
       </p>
-      <p>
-        <Trans id="auth.invite.after_sign_up">
-          After you confirm your email, open the invitation link again.
-        </Trans>
-      </p>
+      {mail ? (
+        <p>
+          <Trans id="auth.invite.after_sign_up">
+            After you confirm your email, open the invitation link again.
+          </Trans>
+        </p>
+      ) : null}
       <div className="flex flex-wrap gap-5">
         <Link to={`/sign-in?return-to=${encodeURIComponent(path)}`} className="text-link underline">
           <Trans id="system.sign_in.title">Sign in</Trans>
         </Link>
-        <Link to="/sign-up" className="text-link underline">
-          <Trans id="auth.sign_up.submit">Create account</Trans>
-        </Link>
+        {mail ? (
+          <Link to="/sign-up" className="text-link underline">
+            <Trans id="auth.sign_up.submit">Create account</Trans>
+          </Link>
+        ) : null}
       </div>
     </section>
   );
@@ -214,13 +226,14 @@ function AcceptForm({
   const accept = useAction(
     async () => {
       const landing = await request(joined, endpoint, { method: "POST", body: { token } });
+      forgetInvitations(kind);
       await navigate(landing);
     },
     (error) => {
       const outcome = outcomeOf(error);
       if (outcome) onEnded(outcome);
       if (error.state === "session_expired") {
-        void navigate(`/sign-in?return-to=${encodeURIComponent(`${prefix}/${token}`)}`);
+        void navigate(`/sign-in?return-to=${encodeURIComponent(prefix)}`);
       }
     },
   );
@@ -242,7 +255,7 @@ function AcceptForm({
 }
 
 export function InvitePage({ kind = "workspace" }: { kind?: Kind }) {
-  const { token = "" } = useParams();
+  const token = useInvitationToken(kind);
   return <InviteBody key={token} token={token} kind={kind} />;
 }
 
@@ -250,12 +263,36 @@ export const OrganizationInvitePage = () => <InvitePage kind="organization" />;
 
 function InviteBody({ token, kind }: { token: string; kind: Kind }) {
   const session = useLoaderData<Session | null>();
-  const [outcome, setOutcome] = useState<Outcome | null>(TOKEN_SHAPE.test(token) ? null : "unknown");
-  const path = `${KINDS[kind].prefix}/${token}`;
+  const link = useInvitationLink(kind, token);
+  const [refused, setRefused] = useState<Outcome | null>(null);
+  const read = link.state.status === "done" ? link.state.data : null;
+  const outcome = refused ?? (read && read.state !== "live" ? read.state : null);
+  const path = KINDS[kind].prefix;
+  // A link that can never work again is forgotten; one that waits for another account or a confirmation is kept.
+  useEffect(() => {
+    if (outcome && outcome !== "mismatch" && outcome !== "unverified") forgetInvitations(kind);
+  }, [outcome, kind]);
   let body: ReactNode;
-  if (outcome) body = <Notice outcome={outcome} path={path} email={session?.user.email ?? ""} kind={kind} />;
-  else if (!session) body = <SignedOut path={path} />;
-  else body = <AcceptForm token={token} kind={kind} onEnded={setOutcome} />;
+  if (outcome) {
+    body = <Notice outcome={outcome} path={path} kind={kind} signedIn={session !== null} />;
+  } else if (link.state.status === "failed") {
+    const { error } = link.state;
+    body = <ErrorPanel error={error} {...authCopy("link", error)} onRetry={link.refresh} />;
+  } else if (read?.state !== "live") {
+    const label = <Trans id="auth.invite.loading">Opening the invitation</Trans>;
+    body = <LoadingStatus shape="detail" retry={link.refresh} label={label} />;
+  } else {
+    body = (
+      <>
+        <InvitedTo kind={kind} invitation={read} />
+        {session ? (
+          <AcceptForm token={token} kind={kind} onEnded={setRefused} />
+        ) : (
+          <SignedOut token={token} kind={kind} invitation={read} onLinkEnded={link.refresh} />
+        )}
+      </>
+    );
+  }
   return (
     <AuthFrame title={<Trans id="auth.invite.title">Accept your invitation</Trans>} step={outcome ?? "form"}>
       {body}

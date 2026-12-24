@@ -125,6 +125,37 @@ const FIXTURES = [
     [define("take_channel", LOCK("channels"))],
     true,
   ],
+  [
+    "a person's row locked after a key row",
+    `${LOCK("api_keys")} PERFORM 1 FROM auth."user" AS u WHERE u.id = 1 FOR NO KEY UPDATE;`,
+    [],
+    true,
+  ],
+  [
+    "a person's row written after a workspace row",
+    `${LOCK("workspaces", "FOR NO KEY UPDATE")} UPDATE auth."user" AS u SET name = 'x' WHERE u.id = 1;`,
+    [],
+    true,
+  ],
+  [
+    "a person's row locked, then a key row",
+    `PERFORM 1 FROM auth."user" AS u WHERE u.id = 1 FOR NO KEY UPDATE; ${LOCK("api_keys")}`,
+    [],
+    false,
+  ],
+  ["an update of the restore state alone", "UPDATE app.restore_state AS s SET mark = 1;", [], false],
+  [
+    "the restore state, then a workspace lock",
+    `UPDATE app.restore_state AS s SET mark = 1; ${LOCK("workspaces", "FOR NO KEY UPDATE")}`,
+    [],
+    true,
+  ],
+  [
+    "a workspace lock, then the restore state",
+    `${LOCK("workspaces", "FOR NO KEY UPDATE")} UPDATE app.restore_state AS s SET mark = 1;`,
+    [],
+    true,
+  ],
   ["a post lock, then a recurrence rule lock", `${LOCK("posts")} ${LOCK("recurrence_rules")}`, [], true],
   [
     "a rule lock, then a queue lock, then a post lock",

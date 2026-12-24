@@ -330,6 +330,11 @@ describe("what pause and resume do to the posts held", () => {
       await plantHeld(queue, -3 * 3_600),
     ];
     const onHold = await plantClientHeld(queue);
+    // A restore holds it: a pause neither holds it back nor would a resume turn it missed.
+    const restored = await plantHeld(queue, -3 * 3_600);
+    await fx.admin((client) =>
+      client.query("UPDATE app.post_variants SET restore_held_at = now() WHERE id = $1", [restored]),
+    );
     const impact = await dataOf(await send(viewer, "GET", `/queues/${queue}/impact`));
     expect(impact).toMatchObject({ held: 4, truncated: false });
     expect((impact.would_miss as { variant_id: string }[]).map((row) => row.variant_id)).toEqual([old]);

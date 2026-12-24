@@ -92,6 +92,35 @@ const PASSWORD_PATHS: readonly AuthPath[] = [
     forced: { revokeOtherSessions: true },
   },
   post("/request-password-reset", "public", z.strictObject({ email }), status),
+  {
+    method: "POST",
+    path: `${AUTH_BASE}/invite/join`,
+    policy: "public",
+    ours: true,
+    body: z.strictObject({
+      kind: z.enum(["workspace", "organization"]),
+      token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+      name: personName,
+      password: passwordPolicy,
+    }),
+  },
+  {
+    method: "POST",
+    path: `${AUTH_BASE}/invite/peek`,
+    policy: "public",
+    ours: true,
+    body: z.strictObject({
+      kind: z.enum(["workspace", "organization"]),
+      token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    }),
+  },
+  {
+    method: "POST",
+    path: `${AUTH_BASE}/choose-password`,
+    policy: "public",
+    ours: true,
+    body: z.strictObject({ token: z.string().min(1).max(256), newPassword: passwordPolicy }),
+  },
   post(
     "/reset-password",
     "public",
@@ -129,9 +158,9 @@ export const AUTH_PATHS: readonly AuthPath[] = [
     method: "POST",
     path: `${AUTH_BASE}/send-verification-email`,
     policy: "public",
-    ours: false,
-    body: z.strictObject({ email }),
-    answer: z.object({ status: z.boolean() }),
+    ours: true,
+    // The password, where the screen still holds it, tells the account's owner from whoever only knows the address.
+    body: z.strictObject({ email, password: password.optional() }),
   },
   {
     method: "POST",
@@ -295,6 +324,7 @@ export const AUTH_PATHS: readonly AuthPath[] = [
 export const DISABLED_PATHS: readonly string[] = [
   "/get-session",
   "/verify-email",
+  "/send-verification-email",
   "/list-sessions",
   "/revoke-session",
   "/revoke-sessions",

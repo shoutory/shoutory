@@ -1,5 +1,8 @@
-import { parseEgressAllowCidrs, parseKeyRing } from "@shoutory/core/config";
+import { parseEgressAllowCidrs, parseKeyRing, parsePreviousPeppers } from "@shoutory/core/config";
+import { SealedSecret } from "@shoutory/core/crypto";
+import { pepperVersion } from "@shoutory/core/crypto/digest";
 import type { KeyProvider } from "@shoutory/core/keys";
+import { labelPepper } from "@shoutory/db/context/pepper";
 import { type AppPool, createAppPool } from "@shoutory/db/pool";
 import { sealedKeyIds } from "@shoutory/db/startup";
 import { closeEgress } from "@shoutory/provider-sdk/egress";
@@ -29,7 +32,10 @@ export async function openCustody(
       : await loadKeyRing(env, composition.keys, parseEgressAllowCidrs(env), seen);
   try {
     const keys = loaded?.keys ?? parseKeyRing(env);
-    const pool = createAppPool(url, () => io.stderr("database pool error"));
+    const pepper = env.SHOUTORY_HMAC_PEPPER;
+    // A row this command's connections write, as a restore does, names the pepper it was made with.
+    const label = pepper ? labelPepper(new SealedSecret(pepper)) : undefined;
+    const pool = createAppPool(url, () => io.stderr("database pool error"), undefined, undefined, label);
     return {
       keys,
       pool,
@@ -48,9 +54,19 @@ export async function openCustody(
   }
 }
 
+// The names of the peppers that stored digests were made with and that this environment does not hold.
+async function unloadedPeppers(pool: AppPool, env: NodeJS.ProcessEnv): Promise<string[]> {
+  const pepper = env.SHOUTORY_HMAC_PEPPER;
+  const given = [...(pepper ? [new SealedSecret(pepper)] : []), ...parsePreviousPeppers(env)];
+  const loaded = new Set(given.map(pepperVersion));
+  const found = await pool.query<{ version: string }>("SELECT version FROM app.pepper_versions_held()");
+  return found.rows.map((row) => row.version).filter((version) => !loaded.has(version));
+}
+
 /**
- * `shoutory secrets check`: exits 0 only when every key id that sealed rows hold is loaded and is the active one.
- * Otherwise it names the key ids, those with no loaded key apart from those that are loaded but not active.
+ * `shoutory secrets check`: exits 0 only when every key id that sealed rows hold is loaded and is the active one, and
+ * every pepper that a stored digest names is loaded. Otherwise it names the key ids, those with no loaded key apart
+ * from those that are loaded but not active, and the names of the peppers that are not loaded.
  */
 export async function checkCommand(
   env: NodeJS.ProcessEnv,
@@ -65,7 +81,10 @@ export async function checkCommand(
     const retired = held.filter((id) => keys.has(id) && id !== keys.activeKeyId());
     if (missing.length > 0) io.stderr(`not loaded: ${missing.join(", ")}`);
     if (retired.length > 0) io.stderr(`not active: ${retired.join(", ")}`);
-    if (missing.length + retired.length > 0) return 1;
+    const peppers = await unloadedPeppers(pool, env);
+    if (peppers.length > 0)
+      io.stderr(`stored values name a pepper that is not loaded: ${peppers.join(", ")}`);
+    if (missing.length + retired.length + peppers.length > 0) return 1;
     io.stdout(`ok: every sealed row is under the active key ${keys.activeKeyId()}`);
     return 0;
   } finally {

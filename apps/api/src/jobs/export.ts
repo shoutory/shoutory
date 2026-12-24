@@ -4,6 +4,7 @@ import type { AppPool } from "@shoutory/db/pool";
 import { z } from "zod";
 import type { Logger } from "../logging/logger.js";
 import { deletePrefix } from "../storage/prefix.js";
+import { sweepAccessEntries } from "./access-ledger.js";
 import type { OutboxHandlers } from "./outbox-relay.js";
 
 const EXPORT = {
@@ -252,6 +253,17 @@ export function exportHandler(deps: Omit<ExportDeps, "now" | "maxBytes">): Outbo
     const { export_id: exportId } = payloadSchema.parse(event.payload);
     await runExport({ ...deps, now: new Date() }, { exportId, workspaceId: event.workspaceId });
   };
+}
+
+/** The daily sweep: the expired exports, and the access entries past the time they are kept. */
+export async function runExportSweep(
+  deps: Omit<ExportDeps, "maxBytes"> & { readonly ledger: StorageDriver },
+): Promise<void> {
+  try {
+    await sweepExports(deps);
+  } finally {
+    await sweepAccessEntries(deps.ledger, deps.now);
+  }
 }
 
 /** Deletes the files of each expired export, and only then its row, so a store that is down is retried next time. */

@@ -85,6 +85,7 @@ describe("the posts cards on the workspace home", () => {
     ["held_queue_paused", /queue paused/i],
     ["held_media", /waiting for its media/i],
     ["held_client", /client put this post on hold/i],
+    ["held_restore", /held after a restore\. check studio page first\./i],
   ])("says why a post held as %s will not go out", async (hold_reason, words) => {
     const { host } = await home({ next: items(row({ hold_reason })) });
     const text = rows(host, "today-next")[0]?.textContent;

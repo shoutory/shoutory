@@ -73,12 +73,12 @@ function answerFor(setup: Setup, call: Call) {
   return name === undefined ? undefined : (setup[name]?.(call) ?? json({ data: WRITES[name] }));
 }
 
-async function open(setup: Setup = {}, locale: "en" | "ar" = "en") {
+async function open(setup: Setup = {}, locale: "en" | "ar" = "en", query = "") {
   const stub = stubComposerApi({
     channelList: () => channelPage(setup.channels ?? CHANNELS, null, []),
     answer: (call) => answerFor(setup, call),
   });
-  const opened = await openApp(`/w/w1/posts/${POST}/edit`, locale);
+  const opened = await openApp(`/w/w1/posts/${POST}/edit${query}`, locale);
   await settle();
   return { stub, ...opened };
 }
@@ -305,6 +305,82 @@ describe("scheduling a post the client holds", () => {
     expect(seen[1]?.body).not.toHaveProperty("confirm_hold_release");
   });
 });
+
+describe("scheduling a post a restore holds", () => {
+  it("leaves out a held channel and says where to answer for it", async () => {
+    const seen = await schedulingHeld([BYTES]);
+    const [line, ...rest] = allById("restore-left-out");
+    expect(rest).toEqual([]);
+    expect(line?.textContent).toContain("Bytes One");
+    expect(line?.textContent).toContain(
+      "is held after a restore. Say on the post page whether it was posted.",
+    );
+    expect(line?.querySelector("a")?.getAttribute("href")).toBe(`/w/w1/posts/${POST}`);
+    await press("schedule-submit");
+    expect(seen.map((call) => call.body)).toEqual([expect.objectContaining({ variant_ids: [VARIANT] })]);
+    expect(seen[0]?.body).not.toHaveProperty("confirm_hold_release");
+  });
+
+  it("leaves a held channel to the post page whatever the address names", async () => {
+    const seen = await schedulingHeld([BYTES], BYTES);
+    expect(allById("restore-left-out")).toHaveLength(1);
+    await press("schedule-submit");
+    expect(seen.map((call) => call.body)).toEqual([expect.objectContaining({ variant_ids: [VARIANT] })]);
+    expect(seen[0]?.body).not.toHaveProperty("confirm_hold_release");
+  });
+
+  it("does not offer to lift a hold the page did not show", async () => {
+    const asked = refusal("conflict", 409, { reason: "held_by_restore" });
+    const seen = await schedulingHeld([], undefined, asked);
+    await press("schedule-submit");
+    expect(byId("schedule-failure")).not.toBeNull();
+    await press("schedule-submit");
+    expect(seen[1]?.body).not.toHaveProperty("confirm_hold_release");
+  });
+});
+
+const BYTES = "0190a000-0000-7000-8000-00000000e002";
+// Two channels of one post; a restore holds the targets named.
+const heldDetail = (held: readonly string[]) =>
+  json({
+    data: {
+      id: POST,
+      status: "scheduled",
+      current_version_id: VERSION_2,
+      variants: [variantRow(CH.short, "Short words"), variantRow(CH.bytes, "Bytes words")],
+      targets: [
+        [VARIANT, CH.short],
+        [BYTES, CH.bytes],
+      ].map(([id = "", channel]) => ({
+        variant_id: id,
+        channel_id: channel,
+        schedule_state: "draft",
+        published_at: null,
+        due_at: null,
+        due_tz: null,
+        hold_reason: held.includes(id) ? "held_restore" : null,
+        actions: ["schedule", "duplicate"],
+      })),
+    },
+  });
+
+// Opens that post, from the address of one target when `named`, with a time chosen; the first schedule may be refused.
+async function schedulingHeld(held: readonly string[], named?: string, first?: Response) {
+  const seen: Call[] = [];
+  await open(
+    {
+      detail: () => heldDetail(held),
+      schedule: (call) => {
+        seen.push(call);
+        return seen.length === 1 && first !== undefined ? first : json({ data: SCHEDULED });
+      },
+    },
+    "en",
+    named === undefined ? "" : `?variant=${named}`,
+  );
+  await when("2026-12-01T11:00");
+  return seen;
+}
 
 describe("a changed post that waits for approval", () => {
   it("says Submit for approval, not Update schedule", async () => {

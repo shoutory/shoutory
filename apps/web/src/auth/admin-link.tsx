@@ -131,7 +131,7 @@ function NewAdmin(uses: Uses) {
   );
 }
 
-function NewPassword(uses: Uses) {
+function NewPassword({ handed, ...uses }: Uses & { handed: boolean }) {
   const { t } = useLingui();
   const password = useNewPassword();
   const use = useLinkUse(uses, () => ({ password: password.value }), password.clearIfRefused);
@@ -142,9 +142,15 @@ function NewPassword(uses: Uses) {
       submit={<Trans id="auth.admin_link.set_password">Set the password</Trans>}
     >
       <p>
-        <Trans id="auth.admin_link.recover">
-          This link sets a new password for one account, makes it an admin and signs it out everywhere.
-        </Trans>
+        {handed ? (
+          <Trans id="auth.password_link.what">
+            This link sets a new password for one account and signs it out everywhere.
+          </Trans>
+        ) : (
+          <Trans id="auth.admin_link.recover">
+            This link sets a new password for one account, makes it an admin and signs it out everywhere.
+          </Trans>
+        )}
       </p>
       <NewPasswordField
         label={t({ id: "auth.reset.password", message: "New password" })}
@@ -168,8 +174,26 @@ function ThisAccount({ email, ...uses }: Uses & { email: string }) {
   );
 }
 
-// A recovery link is made for one address, so its command names one.
-function Dead({ recovers }: { recovers: boolean }) {
+type Use = "new-admin" | "recover" | "password";
+
+// A recovery link is made for one address, so its command names one. A password link comes from an admin, not
+// from the server.
+function Dead({ use }: { use: Use }) {
+  if (use === "password") {
+    return (
+      <section className="flex flex-col gap-3">
+        <h2 className="font-heading text-xl">
+          <Trans id="auth.bad_link.what">This link cannot be used</Trans>
+        </h2>
+        <p>
+          <Trans id="auth.password_link.dead">
+            It may have expired, been used, or been replaced by a newer link. Ask the admin who sent it for a
+            new one.
+          </Trans>
+        </p>
+      </section>
+    );
+  }
   return (
     <section className="flex flex-col gap-3">
       <h2 className="font-heading text-xl">
@@ -181,16 +205,20 @@ function Dead({ recovers }: { recovers: boolean }) {
           one:
         </Trans>
       </p>
-      <AdminCommand forAccount={recovers} />
+      <AdminCommand forAccount={use === "recover"} />
     </section>
   );
 }
 
-function Done({ signedIn }: { signedIn: boolean }) {
+function Done({ signedIn, handed }: { signedIn: boolean; handed: boolean }) {
   return (
     <>
       <p role="status" data-testid="admin-link-done">
-        <Trans id="auth.admin_link.done">This account is now an admin.</Trans>
+        {handed ? (
+          <Trans id="auth.choose_password.done">Your password is set. You can sign in with it.</Trans>
+        ) : (
+          <Trans id="auth.admin_link.done">This account is now an admin.</Trans>
+        )}
       </p>
       <Link to={signedIn ? "/" : "/sign-in"} className="text-link underline">
         {signedIn ? (
@@ -203,22 +231,36 @@ function Done({ signedIn }: { signedIn: boolean }) {
   );
 }
 
-function Ready({ email, recovers, ...uses }: Uses & { email: string | null; recovers: boolean }) {
+function Ready({ email, use, ...uses }: Uses & { email: string | null; use: Use }) {
   return (
     <>
-      {recovers ? (
-        <NewPassword {...uses} />
+      {use !== "new-admin" ? (
+        <NewPassword {...uses} handed={use === "password"} />
       ) : email === null ? (
         <NewAdmin {...uses} />
       ) : (
         <ThisAccount {...uses} email={email} />
       )}
-      <p className="text-sm">
-        <Trans id="auth.admin_link.no_undo">There is no undo for this on screen.</Trans>
-      </p>
+      {use === "password" ? null : (
+        <p className="text-sm">
+          <Trans id="auth.admin_link.no_undo">There is no undo for this on screen.</Trans>
+        </p>
+      )}
     </>
   );
 }
+
+// The first letter says which form the link needs; the server decides by what it stored.
+const useOf = (token: string | null): Use => {
+  if (token?.startsWith("p.")) return "password";
+  return token?.startsWith("r.") ? "recover" : "new-admin";
+};
+
+const TITLES: Record<Use, ReactNode> = {
+  "new-admin": <Trans id="auth.admin_link.title">Make an admin account</Trans>,
+  recover: <Trans id="auth.admin_link.recover_title">Recover an account</Trans>,
+  password: <Trans id="auth.choose_password.title">Choose your password</Trans>,
+};
 
 // Opening the page changes nothing: only the button uses the link.
 export function AdminLinkPage() {
@@ -226,25 +268,19 @@ export function AdminLinkPage() {
   const email = useSignedInAs();
   const [done, setDone] = useState(false);
   const [dead, setDead] = useState(token === null);
-  // The first letter says which form the link needs; the server decides by what it stored.
-  const recovers = token?.startsWith("r.") === true;
-  const title = recovers ? (
-    <Trans id="auth.admin_link.recover_title">Recover an account</Trans>
-  ) : (
-    <Trans id="auth.admin_link.title">Make an admin account</Trans>
-  );
+  const use = useOf(token);
   const step = dead ? "dead" : done ? "done" : "form";
   const uses = { token: token ?? "", onUsed: () => setDone(true), onDead: () => setDead(true) };
   return (
-    <AuthFrame title={title} step={step}>
+    <AuthFrame title={TITLES[use]} step={step}>
       {dead ? (
-        <Dead recovers={recovers} />
+        <Dead use={use} />
       ) : done ? (
-        <Done signedIn={!recovers && typeof email === "string"} />
+        <Done signedIn={use === "new-admin" && typeof email === "string"} handed={use === "password"} />
       ) : email === undefined ? (
         <LoadingStatus shape="form" label={<Trans id="auth.admin_link.loading">Opening the link</Trans>} />
       ) : (
-        <Ready {...uses} email={email} recovers={recovers} />
+        <Ready {...uses} email={email} use={use} />
       )}
     </AuthFrame>
   );

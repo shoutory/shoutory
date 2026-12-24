@@ -6,6 +6,7 @@ import { type App, defineRoute } from "../routes/define-route.js";
 import { avatarAtOf } from "../routes/me/avatar.js";
 import { ADMIN_LINK_HANDLERS } from "./admin-link.js";
 import type { AuthService } from "./auth.js";
+import { CHOOSE_PASSWORD_HANDLERS } from "./choose-password.js";
 import { liveSessionCookie } from "./cookie.js";
 import { CREDENTIAL_HANDLERS } from "./credential-handlers.js";
 import { cancelPending, EMAIL_CHANGE_HANDLERS } from "./email-change.js";
@@ -21,6 +22,8 @@ import {
   text,
   userIdByEmail,
 } from "./forward.js";
+import { INVITATION_JOIN_HANDLERS } from "./invitation-join.js";
+import { INVITATION_PEEK_HANDLERS } from "./invitation-peek.js";
 import { LINK_HANDLERS } from "./link-handlers.js";
 import { registrationBody } from "./oauth-provider/dcr.js";
 import { DEVICE_DECISION_HANDLERS } from "./oauth-provider/device-decision.js";
@@ -32,6 +35,7 @@ import { allowSignup } from "./signup-gate.js";
 import { SOCIAL_HANDLERS } from "./social-handlers.js";
 import { announceBreakGlass, refuseIfEnforced } from "./sso/enforcement.js";
 import { SSO_HANDLERS, ssoCallback } from "./sso/handlers.js";
+import { resendVerification } from "./verification-mail.js";
 
 /**
  * A closed instance without an invitation for the address: the same throttles, password screen and one password hash
@@ -60,14 +64,6 @@ const signUp: Handler = async (ctx) => {
   return answer;
 };
 
-const resend: Handler = async (ctx) => {
-  requireMail(ctx.auth);
-  const email = text(ctx, "email").toLowerCase();
-  await ctx.auth.throttle.spend("verification_resend", email);
-  await ctx.auth.throttle.spendIp("verification_resend", ctx.ip);
-  return pass(ctx);
-};
-
 /** A locked or unknown account pays for one password hash too, so no answer or timing tells the three failures apart. */
 async function refuseLocked(ctx: Ctx): Promise<never> {
   const context = await ctx.auth.library.$context;
@@ -76,11 +72,11 @@ async function refuseLocked(ctx: Ctx): Promise<never> {
 }
 
 async function refuseBreached(ctx: Ctx, cookies: readonly string[]): Promise<never> {
-  if (liveSessionCookie(cookies)) {
-    const created = await sessionAfter(ctx, cookies);
-    if (created) await revokeSession(ctx.auth, created, created.id);
-  }
-  throw new Refusal("password_reset_required", "the password is in a breach list");
+  return refuseSignIn(
+    ctx,
+    cookies,
+    new Refusal("password_reset_required", "the password is in a breach list"),
+  );
 }
 
 /**
@@ -96,13 +92,41 @@ async function takeTry(ctx: Ctx, email: string): Promise<(() => Promise<void>) |
   return (await throttle.tryTake("login_known", nonce)) ? () => throttle.refundKnown(nonce) : undefined;
 }
 
+const STORED_HASH = `SELECT a.password FROM auth."user" AS u
+  JOIN auth.account AS a ON a.user_id = u.id AND a.provider_id = 'credential' WHERE u.email = $1`;
+
+// One query whether or not the address has an account, so it tells the two apart by no timing.
+const storedHash = async (ctx: Ctx, email: string): Promise<string | undefined> =>
+  (await ctx.auth.sso.pool.query<{ password: string }>(STORED_HASH, [email.toLowerCase()])).rows[0]?.password;
+
+/** Ends the session the library just made for this sign-in, if it made one, and refuses with `refusal`. */
+async function refuseSignIn(ctx: Ctx, cookies: readonly string[], refusal: Refusal): Promise<never> {
+  if (liveSessionCookie(cookies)) {
+    const created = await sessionAfter(ctx, cookies);
+    if (created) await revokeSession(ctx.auth, created, created.id);
+  }
+  throw refusal;
+}
+
 const signIn: Handler = async (ctx) => {
   const email = text(ctx, "email");
   await ctx.auth.throttle.spendIp("login_ip", ctx.ip);
   await refuseIfEnforced(ctx, email);
   const giveBack = await takeTry(ctx, email);
   if (!giveBack) return refuseLocked(ctx);
+  const checked = await storedHash(ctx, email);
   const { data, cookies } = await forward(ctx);
+  // The library checked the password before it wrote the session. An account taken over, or a password changed, in
+  // between leaves that session to whoever held the old one, so it ends here and the try stays spent.
+  // The second read cannot run ahead of a take-over that missed this session: once the session is written, the
+  // library's session hook updates the person's row (`app.user_sign_in_note`), which waits for the take-over to commit.
+  if (checked === undefined || (await storedHash(ctx, email)) !== checked) {
+    return refuseSignIn(
+      ctx,
+      cookies,
+      new Refusal("invalid_credentials", "the password changed during the check"),
+    );
+  }
   await giveBack();
   const userId = (data.user as { id: string } | undefined)?.id ?? (await userIdByEmail(ctx, email));
   if (userId && (await ctx.auth.passwords.recheckHit(userId, text(ctx, "password")))) {
@@ -187,8 +211,11 @@ const callback: Handler = (ctx) =>
 
 const HANDLERS: Readonly<Record<string, Handler>> = {
   ...ADMIN_LINK_HANDLERS,
+  ...CHOOSE_PASSWORD_HANDLERS,
   ...CREDENTIAL_HANDLERS,
   ...EMAIL_CHANGE_HANDLERS,
+  ...INVITATION_JOIN_HANDLERS,
+  ...INVITATION_PEEK_HANDLERS,
   ...LINK_HANDLERS,
   ...SOCIAL_HANDLERS,
   ...SSO_HANDLERS,
@@ -199,7 +226,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   [`POST ${AUTH_BASE}/sign-up/email`]: signUp,
   [`POST ${AUTH_BASE}/sign-in/email`]: signIn,
   [`POST ${AUTH_BASE}/sign-out`]: pass,
-  [`POST ${AUTH_BASE}/send-verification-email`]: resend,
+  [`POST ${AUTH_BASE}/send-verification-email`]: resendVerification,
   [`POST ${AUTH_BASE}/verify-email`]: verifyEmail,
   [`GET ${AUTH_BASE}/get-session`]: getSession,
   [`POST ${AUTH_BASE}/profile`]: profile,

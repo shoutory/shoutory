@@ -21,6 +21,7 @@ import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
 import { Select } from "../../ui/select";
+import { SendLink } from "../../ui/send-link";
 import { TextField } from "../../ui/text-field";
 import { type ProviderInfo, useProviders } from "../channels/channel-facts";
 
@@ -71,14 +72,19 @@ function failureCopy(error: ApiError) {
   return changeCopy(error);
 }
 
-function Made({ url, onClose }: { url: string; onClose: () => void }) {
+// The sentence that goes with a link says what it opens; only a calendar names the workspace.
+function useSentence(kind: Kind, workspaceId: string): string {
   const { t } = useLingui();
-  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
-  const copy = () =>
-    navigator.clipboard.writeText(url).then(
-      () => setCopied("yes"),
-      () => setCopied("no"),
-    );
+  const data = useShellData();
+  const name = "error" in data ? "" : (data.workspaces.find((one) => one.id === workspaceId)?.name ?? "");
+  if (kind === "calendar") return t({ id: "send_link.calendar", message: `See the calendar of ${name}:` });
+  if (kind === "preview") return t({ id: "send_link.preview", message: "See the post before it goes out:" });
+  return t({ id: "send_link.connect", message: "Connect your account here:" });
+}
+
+function Made(props: { url: string; kind: Kind; workspaceId: string; onClose: () => void }) {
+  const { url, onClose } = props;
+  const message = useSentence(props.kind, props.workspaceId);
   return (
     <div className="flex flex-col gap-5">
       <p role="status" data-testid="client-link-once">
@@ -86,26 +92,8 @@ function Made({ url, onClose }: { url: string; onClose: () => void }) {
           This link is shown only now. Copy it and send it to your client; it cannot be shown again.
         </Trans>
       </p>
-      <TextField
-        label={t({ id: "client_links.address", message: "Link" })}
-        value={url}
-        isReadOnly
-        ltr
-        testId="client-link-address"
-      />
-      {copied === null ? null : (
-        <p role="status">
-          {copied === "yes" ? (
-            <Trans id="client_links.copied">Copied.</Trans>
-          ) : (
-            <Trans id="client_links.copy_failed">Could not copy. Select the link and copy it.</Trans>
-          )}
-        </p>
-      )}
+      <SendLink link={url} message={message} testId="client-link-address" />
       <div className="flex flex-wrap justify-end gap-3">
-        <Button data-testid="client-link-copy" onPress={copy}>
-          <Trans id="client_links.copy">Copy link</Trans>
-        </Button>
         <Button onPress={onClose}>
           <Trans id="client_links.done">Done</Trans>
         </Button>
@@ -216,7 +204,8 @@ function CreateForm(props: CreateProps) {
   const [days, setDays] = useState("14");
   const facts = useConnectFacts(props.providers);
   const { create, url } = useCreate(props, days, facts);
-  if (url !== null) return <Made url={url} onClose={props.onClose} />;
+  if (url !== null)
+    return <Made url={url} kind={props.kind} workspaceId={props.workspaceId} onClose={props.onClose} />;
   return (
     <div className="flex flex-col gap-5">
       <p>

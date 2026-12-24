@@ -17,6 +17,7 @@ import {
   SQL,
   seatIn,
   subjectHmac,
+  untilPurged,
 } from "../support/erasure-seed.js";
 import { holdThenRace, openTx } from "../support/race.js";
 
@@ -24,7 +25,10 @@ const t = approvalDb();
 
 const requestDeletion = (s: Scene, who: string, typed = s.name) =>
   t.exec(seatIn(s, who), SQL.requestDeletion, [s.ws, typed, new Date(), requestId(), IP, subjectHmac(s.ws)]);
-const purge = (ws: string, now: Date) => t.exec(jobAs("purge"), SQL.purge, [ws, now], "worker");
+const purge = (ws: string, now: Date) =>
+  untilPurged(() => t.exec(jobAs("purge"), SQL.purge, [ws, now], "worker"));
+const purgeOrg = (org: string) =>
+  untilPurged(() => t.exec(jobAs("purge"), SQL.purgeOrg, [org, later(GRACE_DAYS + 1)], "worker"));
 const afterGrace = () => later(GRACE_DAYS + 1);
 
 // How many rows of the workspace each of the tables still holds; a table with none is left out.
@@ -143,7 +147,7 @@ describe("a purge records that it ran on its deletion request", () => {
       SQL.requestOrgDeletion,
       [a.org, name, new Date(), requestId(), IP, subjectHmac(a.org)],
     );
-    await t.exec(jobAs("purge"), SQL.purgeOrg, [a.org, afterGrace()], "worker");
+    await purgeOrg(a.org);
     expect(await requestsOf(a.org)).toEqual([{ state: "purged", ended: true }]);
   });
 });
@@ -166,7 +170,7 @@ describe("a purge waits for an operation that may have had an effect", () => {
   it("answers waiting while one is in flight, ends the effect-free ones as cancelled, and purges once it ended", async () => {
     const s = await t.admin((client) => plantScene(client, "purge-waits"));
     const flying = await t.admin((client) =>
-      plantOperationOf(client, s, { state: "processing", effect: "possible" }),
+      plantOperationOf(client, s, { state: "dispatching", effect: "possible" }),
     );
     const idle = await t.admin((client) => plantOperationOf(client, s, { state: "pending", effect: "none" }));
     await requestDeletion(s, s.owner);
@@ -175,7 +179,7 @@ describe("a purge waits for an operation that may have had an effect", () => {
     const held = await t.rows("SELECT id, state, reason_code FROM app.operations WHERE id = ANY ($1)", [
       [flying, idle],
     ]);
-    expect(held.find((row) => row.id === flying)?.state).toBe("processing");
+    expect(held.find((row) => row.id === flying)?.state).toBe("dispatching");
     expect(held.find((row) => row.id === idle)).toMatchObject({
       state: "cancelled",
       reason_code: "workspace_deleted",
@@ -206,11 +210,14 @@ describe("purging the same workspace from two sessions", () => {
       await openTx(t.pool("worker"), jobAs("purge")),
       await openTx(t.pool("worker"), jobAs("purge")),
       async (client, n) => {
-        answers[n] = (await client.query(SQL.purge, [s.ws, now])).rows[0]?.outcome;
+        answers[n] = (await untilPurged(() => client.query(SQL.purge, [s.ws, now]))).rows[0]?.outcome;
       },
     );
     expect(result.secondError).toBeUndefined();
     expect(answers).toEqual({ 1: "purged", 2: "gone" });
+    expect(
+      await t.rows("SELECT kind FROM app.erasure_ledger WHERE subject_hmac = $1", [subjectHmac(s.ws)]),
+    ).toEqual([{ kind: "workspace" }]);
   });
 });
 
@@ -247,8 +254,7 @@ describe("an organization purge removes its workspaces, then itself, and nothing
 
     expect((await askOrgDeletion(a.org, owner, "another name")).error?.code).toBe("22023");
     expect((await askOrgDeletion(a.org, owner, await orgNameOf(a.org))).error).toBeUndefined();
-    const done = await t.exec(jobAs("purge"), SQL.purgeOrg, [a.org, afterGrace()], "worker");
-    expect(done.rows[0]?.outcome).toBe("purged");
+    expect((await purgeOrg(a.org)).rows[0]?.outcome).toBe("purged");
 
     expect(await t.rows("SELECT id FROM app.workspaces WHERE id = ANY ($1)", [[a.ws, second]])).toEqual([]);
     expect(await t.rows("SELECT id FROM app.organizations WHERE id = $1", [a.org])).toEqual([]);
@@ -311,8 +317,7 @@ describe("a purge removes the flag overrides of its own scope and no other", () 
 
     const owner = await orgOwnerOf(a.org);
     await askOrgDeletion(a.org, owner, await orgNameOf(a.org));
-    const done = await t.exec(jobAs("purge"), SQL.purgeOrg, [a.org, afterGrace()], "worker");
-    expect(done.rows[0]?.outcome).toBe("purged");
+    expect((await purgeOrg(a.org)).rows[0]?.outcome).toBe("purged");
     expect(await left()).toEqual(
       [key("instance", null), key("organization", b.org), key("workspace", b.ws)].sort(),
     );
@@ -340,8 +345,7 @@ describe("a workspace of an organization in its deletion", () => {
     const owner = await orgOwnerOf(a.org);
     await askOrgDeletion(a.org, owner, await orgNameOf(a.org));
     const late = await t.admin((client) => plantClient(client, a.org, "org-purge-notdue-late"));
-    const outcome = await t.exec(jobAs("purge"), SQL.purgeOrg, [a.org, afterGrace()], "worker");
-    expect(outcome.rows[0]?.outcome).toBe("waiting");
+    expect((await purgeOrg(a.org)).rows[0]?.outcome).toBe("waiting");
     expect(await t.rows("SELECT id FROM app.workspaces WHERE id = $1", [late])).toHaveLength(1);
     expect(await t.rows("SELECT id FROM app.organizations WHERE id = $1", [a.org])).toHaveLength(1);
   });

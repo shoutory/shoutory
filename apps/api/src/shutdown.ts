@@ -1,10 +1,16 @@
 import type { Server } from "node:http";
 
 /**
- * How long a stop may take before the process gives up waiting: below the 10 seconds a container runtime waits after
- * SIGTERM before it kills the process, so the process's own exit comes first and says why.
+ * How long a stop waits for the work in flight: longer than a provider call that changes something may take, so that
+ * no post is left in doubt by a stop.
  */
-const DRAIN_TIMEOUT_MS = 8_000;
+export const STOP_WAIT_MS = 105_000;
+
+/**
+ * When the process gives up: after the pools could close, and before the container runtime kills it, which the compose
+ * file sets to 120 seconds, so the process's own exit comes first and says why.
+ */
+const DRAIN_TIMEOUT_MS = 110_000;
 
 const IDLE_SWEEP_MS = 50;
 

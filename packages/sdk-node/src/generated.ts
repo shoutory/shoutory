@@ -482,6 +482,7 @@ export type GetPostAnswer = {
           | "post.resumed"
           | "post.held"
           | "post.released"
+          | "post.went_out"
           | "post.edit_requested"
           | "post.delete_requested"
           | "approval.requested"
@@ -498,6 +499,7 @@ export type GetPostAnswer = {
         };
         at: string;
         decision?: "approve" | "request_changes" | "reject" | (string & {});
+        handed_by?: { name: string | null };
       }>;
       has_more: boolean;
       older_removed: boolean;
@@ -725,7 +727,7 @@ export type PublishPostAnswer = {
   };
 };
 
-export type ResumeThreadBody = { channel_id: string };
+export type ResumeThreadBody = { channel_id: string; variant_id?: string };
 
 export type ResumeThreadAnswer = {
   data: {
@@ -1365,7 +1367,7 @@ export class Shoutory extends Transport {
   }
 
   schedulePost(
-    input: { workspace_id: string; post_id: string; body: SchedulePostBody },
+    input: { workspace_id: string; post_id: string; if_match?: string | number; body: SchedulePostBody },
     options?: CallOptions,
   ): Promise<SchedulePostAnswer> {
     return this.send<SchedulePostAnswer>(
@@ -1374,6 +1376,7 @@ export class Shoutory extends Transport {
         path: "/api/v1/workspaces/{workspace_id}/posts/{post_id}/schedule",
         query: [],
         keyed: true,
+        ifMatch: "optional",
         body: true,
       },
       input,

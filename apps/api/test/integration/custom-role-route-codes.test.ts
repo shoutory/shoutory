@@ -42,8 +42,12 @@ describe("route access declarations", () => {
   ])("%s declare %s", (_title, prefix, permission) => {
     const routes = registeredRoutes(fx.app).filter((route) => route.path.startsWith(prefix));
     expect(routes.length).toBeGreaterThan(0);
-    for (const route of routes)
-      expect(route.access, `${route.method} ${route.path}`).toEqual(code(permission));
+    for (const route of routes) {
+      const named = `${route.method} ${route.path}`;
+      // Turning hand-copied links on or off is an Owner's alone.
+      const own = named === `PUT ${WS}/portal/handed-links` ? "workspace.danger" : permission;
+      expect(route.access, named).toEqual(code(own));
+    }
   });
 });
 

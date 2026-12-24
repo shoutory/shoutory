@@ -295,6 +295,33 @@ describe("an approved post that has not gone out", () => {
   });
 });
 
+const OWN = "You cannot decide this post with this link.";
+
+describe("a post the maker of a copied link may not decide", () => {
+  it.each([
+    ["with nothing else to do", {}],
+    ["with a hold on offer", { can_hold: true }],
+  ])("says so where the decide buttons stand, %s", async (_name, over) => {
+    stubPortal({
+      view: () => json({ data: requestView({ can_decide: false, decide_reason: "own_post", ...over }) }),
+    });
+    const { host } = await openApp(PATH);
+    expect([byId("portal-decide"), host.textContent?.includes(OWN)]).toEqual([null, true]);
+  });
+
+  it("words the server's refusal of a decision the same way", async () => {
+    stubPortal({ decide: () => refusal("forbidden", 403, { reason: "self_approval_forbidden" }) });
+    const { host } = await openApp(PATH);
+    click(byId("portal-approve") as HTMLElement);
+    await settle();
+    fill("email", "client@example.test");
+    click(byId("identity-confirm") as HTMLElement);
+    await settle();
+    expect(document.body.textContent).toContain(OWN);
+    expect(host.textContent).not.toContain("Thank you");
+  });
+});
+
 describe("an approved post that can no longer be held, or only be held", () => {
   it.each([
     ["on_hold", "On hold"],

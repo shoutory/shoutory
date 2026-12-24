@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { StorageDriver } from "@shoutory/core/storage";
 import { withSystem } from "@shoutory/db/context/system";
+import { createAppPool } from "@shoutory/db/pool";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { sweepAccessEntries } from "../../src/jobs/access-ledger.js";
 import { ledgerHandler, runErasures, sweepLedger } from "../../src/jobs/erasure.js";
-import { runExport, sweepExports } from "../../src/jobs/export.js";
+import { runExport, runExportSweep, sweepExports } from "../../src/jobs/export.js";
 import { runPurgeJob, runPurges } from "../../src/jobs/purge.js";
 import { bodyOf, type HeadStore, headStore } from "../support/audit-seed.js";
 import { addWorkspaceMember, seedOrganization, seedWorkspace, signedUser } from "../support/tenancy.js";
@@ -396,6 +398,30 @@ describe("the ledger object of an erasure is written until it exists", () => {
       await sweepLedger({ pool: worker(), storage: store.storage, now: new Date() }),
     ).toBeGreaterThanOrEqual(1);
     expect(await keysUnder("erasure-ledger/")).toContain(`erasure-ledger/${id}.json`);
+  });
+
+  it("deletes an access entry older than 35 days and keeps a younger one", async () => {
+    const day = 86_400_000;
+    const entry = (age: number) => `access-ledger/${Date.now() - age * day}-${randomUUID()}.json`;
+    const [old, young] = [entry(36), entry(34)];
+    for (const key of [old, young]) await store.storage.put(key, new Blob(["{}"]).stream(), 8);
+    await sweepAccessEntries(store.storage, new Date());
+    const kept = await keysUnder("access-ledger/");
+    expect([kept.includes(old), kept.includes(young)]).toEqual([false, true]);
+  });
+
+  it("an export sweep that fails still deletes the old access entries", async () => {
+    const old = `access-ledger/${Date.now() - 36 * DAY}-${randomUUID()}.json`;
+    await store.storage.put(old, new Blob(["{}"]).stream(), 8);
+    // Nothing listens there, so the exports cannot be read.
+    const down = createAppPool("postgresql://nobody@127.0.0.1:1/none", () => undefined);
+    try {
+      const deps = { pool: down, storage: store.storage, ledger: store.storage, now: new Date() };
+      await expect(runExportSweep(deps)).rejects.toThrow();
+      expect(await keysUnder("access-ledger/")).not.toContain(old);
+    } finally {
+      await down.end();
+    }
   });
 });
 

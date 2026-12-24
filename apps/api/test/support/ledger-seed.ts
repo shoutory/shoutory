@@ -40,6 +40,7 @@ export async function seedFrozenVersion(
   workspace: string,
   post: string,
   channel: string,
+  parts: readonly { kind: "thread_reply" | "first_comment"; text: string }[] = [],
 ): Promise<string> {
   const snapshot = {
     version: 1,
@@ -50,7 +51,7 @@ export async function seedFrozenVersion(
           locale: null,
           post_type: "text",
           text: "hello dispatch",
-          parts: [],
+          parts,
           settings: {},
           media: [],
         },
@@ -81,6 +82,7 @@ export async function seedDueTarget(
   workspace: string,
   dueSecondsAgo = 30,
   provider = "fixture",
+  parts?: Parameters<typeof seedFrozenVersion>[4],
 ): Promise<string> {
   const account = `ls-${randomUUID().slice(0, 8)}`;
   if (credentialPool === undefined) throw new Error("call connectThrough(pool) before seeding a target");
@@ -91,7 +93,7 @@ export async function seedDueTarget(
       [workspace, randomUUID()],
     )
   ).rows[0].id;
-  const frozen = await seedFrozenVersion(admin, workspace, post, channel);
+  const frozen = await seedFrozenVersion(admin, workspace, post, channel, parts);
   const variant = await admin.query(
     `INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state, due_at, frozen_version_id)
      VALUES ($1, $2, $3, 'scheduled', now() - make_interval(secs => $4::float8), $5) RETURNING id`,

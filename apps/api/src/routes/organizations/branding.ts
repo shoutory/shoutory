@@ -98,6 +98,7 @@ async function verifySender(
     organizationId: input.organizationId,
     address: input.address,
     pepper: auth.mail.pepper,
+    previousPeppers: auth.mail.previousPeppers,
     resolveTxt,
     dkimSelector: mail.dkimSelector,
   });

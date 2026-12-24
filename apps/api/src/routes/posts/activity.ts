@@ -15,6 +15,7 @@ const ACTIONS = [
   "post.resumed",
   "post.held",
   "post.released",
+  "post.went_out",
   "post.edit_requested",
   "post.delete_requested",
   "approval.requested",
@@ -37,6 +38,8 @@ export const activitySchema = z.object({
         name: z.string().nullable(),
       }),
       decision: z.enum(["approve", "request_changes", "reject"]).optional(),
+      // A client's decision through a link a member copied; the name is null for a member who was erased.
+      handed_by: z.object({ name: z.string().nullable() }).optional(),
     }),
   ),
   older_removed: z.boolean(),
@@ -54,13 +57,18 @@ interface Row {
   decision: NonNullable<Entry["decision"]> | null;
   older_removed: boolean;
   has_more: boolean;
+  handed: boolean;
+  handed_name: string | null;
 }
+
+const nameOf = (name: string | null): string | null => (name === null ? null : cleanName(name) || null);
 
 const entryOf = (row: Row): Entry => ({
   at: row.at.toISOString(),
   action: row.action,
-  actor: { type: row.actor_type, name: row.actor_name === null ? null : cleanName(row.actor_name) || null },
+  actor: { type: row.actor_type, name: nameOf(row.actor_name) },
   ...(row.decision === null ? {} : { decision: row.decision }),
+  ...(row.handed ? { handed_by: { name: nameOf(row.handed_name) } } : {}),
 });
 
 export async function activityOf(

@@ -5,15 +5,20 @@ import { useLocation, useNavigate } from "react-router";
 function useTakenFragment(read: (fragment: string) => string | null): string | null {
   const { hash, pathname, search } = useLocation();
   const navigate = useNavigate();
-  const [token] = useState(() => read(hash.slice(1)) || null);
+  const [token, setToken] = useState(() => read(hash.slice(1)) || null);
   useEffect(() => {
-    if (hash !== "") void navigate(pathname + search, { replace: true });
-  }, [hash, pathname, search, navigate]);
+    if (hash === "") return;
+    // A second link opened on the same page replaces the first.
+    setToken(read(hash.slice(1)) || null);
+    void navigate(pathname + search, { replace: true });
+  }, [hash, pathname, search, navigate, read]);
   return token;
 }
 
-export const useMailedToken = (): string | null =>
-  useTakenFragment((fragment) => new URLSearchParams(fragment).get("token"));
+const named = (fragment: string): string | null => new URLSearchParams(fragment).get("token");
+const whole = (fragment: string): string => fragment;
 
-/** The server's command prints a link whose whole fragment is the token. */
-export const usePrintedToken = (): string | null => useTakenFragment((fragment) => fragment);
+export const useMailedToken = (): string | null => useTakenFragment(named);
+
+/** A link whose whole fragment is the token: the server's command prints one, and an invitation is one. */
+export const usePrintedToken = (): string | null => useTakenFragment(whole);

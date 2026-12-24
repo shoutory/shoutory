@@ -503,6 +503,70 @@ describe("who may resume", () => {
   });
 });
 
+const NAMED = "SELECT * FROM app.resume_target_parts($1, $2, $3, $4)";
+
+const twoLanguages = () =>
+  world([
+    { locale: "ar", parts: [PUBLISHED, FAILED] },
+    { locale: "en", parts: [PUBLISHED, FAILED] },
+  ]);
+
+const hold = (...ids: (string | undefined)[]) =>
+  t.rows("UPDATE app.post_variants SET restore_held_at = now() WHERE id = ANY ($1)", [ids]);
+
+const stillHeld = async (w: World) =>
+  (
+    await t.rows(
+      "SELECT locale FROM app.post_variants WHERE workspace_id = $1 AND restore_held_at IS NOT NULL ORDER BY locale",
+      [w.ws],
+    )
+  ).map((row) => row.locale);
+
+const queued = async (w: World) =>
+  (await publishOps(w)).filter((op) => op.state === "pending").map((op) => op.variant_id);
+
+describe("a language a restore holds", () => {
+  it("is resumed once when a person names it, and the other held one stays", async () => {
+    const w = await twoLanguages();
+    const [ar, en] = w.variants.map((variant) => variant.id);
+    await hold(ar, en);
+    const named = () => t.exec(seat(U.editor, w.ws), NAMED, [w.ws, w.post, w.channel, en]);
+    const answer = await named();
+    expect(answer.error).toBeUndefined();
+    expect(answer.rows.map((row) => row.locale)).toEqual(["en"]);
+    expect((await named()).error?.message).toBe("resume_target_parts: operation_in_flight");
+    expect(await queued(w)).toEqual([en]);
+    expect(await stillHeld(w)).toEqual(["ar"]);
+  });
+
+  it("is left alone by a resume that names none", async () => {
+    const w = await twoLanguages();
+    const [ar, en] = w.variants.map((variant) => variant.id);
+    await hold(ar);
+    const answer = await resume(w);
+    expect(answer.error).toBeUndefined();
+    expect(answer.rows.map((row) => row.locale)).toEqual(["en"]);
+    expect(await queued(w)).toEqual([en]);
+    expect(await stillHeld(w)).toEqual(["ar"]);
+  });
+
+  it.each(["a key that names it", "a person who names none, with nothing else to resume"])(
+    "refuses %s",
+    async (who) => {
+      const w = await twoLanguages();
+      const [ar, en] = w.variants.map((variant) => variant.id);
+      await hold(ar, en);
+      const key = await t.admin((client) => plantKey(client, { createdBy: U.editor, workspaces: [w.ws] }));
+      const answer = who.startsWith("a key")
+        ? await t.exec(keySeat(key, w.ws, "api_key"), NAMED, [w.ws, w.post, w.channel, en])
+        : await resume(w);
+      expect(answer.error?.message).toBe("resume_target_parts: held_by_restore");
+      expect(await queued(w)).toEqual([]);
+      expect(await stillHeld(w)).toEqual(["ar", "en"]);
+    },
+  );
+});
+
 describe("the settled-variant guard", () => {
   it("still refuses any other insert of a publish operation on a settled variant", async () => {
     const w = await world();

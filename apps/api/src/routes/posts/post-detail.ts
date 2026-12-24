@@ -15,9 +15,10 @@ import {
 // the caller may see the evidence line and $4 the attempts: a field the caller may not see is left out, never null.
 // A provider's words (the code and the excerpt of an attempt) are never selected.
 
-// The one reading of why a target waits: a client's hold, which a draft can carry too, or what stops a scheduled
-// one. `s` is the variant row.
-export const HOLD_REASON = `CASE WHEN s.held_at IS NOT NULL THEN 'held_client'
+// The one reading of why a target waits: a restore's hold or a client's, which a draft can carry too, or what stops a
+// scheduled one. `s` is the variant row.
+export const HOLD_REASON = `CASE WHEN s.restore_held_at IS NOT NULL THEN 'held_restore'
+          WHEN s.held_at IS NOT NULL THEN 'held_client'
           WHEN s.schedule_state = 'scheduled' AND app.variant_held(s.workspace_id, s.id, s.frozen_version_id)
             THEN 'held_media'
           WHEN s.schedule_state = 'scheduled' AND EXISTS (SELECT 1 FROM app.posts AS hp
@@ -56,6 +57,9 @@ export const TARGETS_COLUMN = `
             FROM app.operations AS o WHERE o.workspace_id = s.workspace_id AND o.variant_id = s.id
             ORDER BY o.created_at DESC, o.id DESC LIMIT 1))
         || CASE WHEN ${COPY_FAILED} THEN jsonb_build_object('copy_failed', true) ELSE '{}'::jsonb END
+        -- A client's hold under a restore's, which the reason above hides; it never leaves the server.
+        || CASE WHEN s.restore_held_at IS NOT NULL AND s.held_at IS NOT NULL
+          THEN jsonb_build_object('client_held', true) ELSE '{}'::jsonb END
         || CASE WHEN $3::boolean THEN jsonb_build_object('evidence', coalesce((
             SELECT jsonb_agg(jsonb_build_object('kind', e.kind, 'level', e.level, 'outcome_kind', e.outcome_kind,
                 'permalink', e.permalink, 'observed_at', e.observed_at) ORDER BY e.observed_at DESC)
@@ -86,6 +90,7 @@ export interface RawTarget {
   due_tz: string | null;
   local_due: string | null;
   hold_reason: string | null;
+  client_held?: boolean;
   operation:
     | ({
         state: string;
@@ -126,7 +131,8 @@ export function actionFactsOf(target: RawTarget, facts: DetailFacts): ActionFact
     permissions: facts.scope.permissions,
     provider: providerFactsOf(manifestOf(target, facts)),
     requesters: facts.requesters,
-    onHold: target.hold_reason === "held_client",
+    onHold: target.hold_reason === "held_client" || target.client_held === true,
+    restoreHeld: target.hold_reason === "held_restore",
     person: facts.person,
     now: facts.now,
   };
@@ -136,13 +142,14 @@ export function actionFactsOf(target: RawTarget, facts: DetailFacts): ActionFact
 export function targetsWithActions(
   targets: readonly RawTarget[],
   facts: DetailFacts,
-): (Omit<RawTarget, "provider_id" | "operation"> & {
+): (Omit<RawTarget, "provider_id" | "operation" | "client_held"> & {
+  client_held?: true;
   operation: (NonNullable<RawTarget["operation"]> & { resolutions: Resolution[] }) | null;
   actions: TargetAction[];
   confirms: boolean;
 })[] {
   return targets.map((raw) => {
-    const { provider_id: _providerId, ...target } = raw;
+    const { provider_id: _providerId, client_held: clientHeld, ...target } = raw;
     const actionFacts = actionFactsOf(raw, facts);
     const op = target.operation;
     const operation =
@@ -158,6 +165,8 @@ export function targetsWithActions(
     const manifest = manifestOf(raw, facts);
     return {
       ...target,
+      // A restore's hold hides a client's under it; a person is told of both before one press lifts them.
+      ...(clientHeld === true && facts.person ? { client_held: true } : {}),
       operation,
       actions: targetActions(actionFacts),
       confirms: manifest !== undefined && manifest.readBackMode !== "E",

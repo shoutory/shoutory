@@ -6,6 +6,7 @@ import { type ZodType, z } from "zod";
 import { readZone } from "../../account/prefs";
 import { useLoad } from "../../account/use-load";
 import { SubmitButton } from "../../auth/auth-frame";
+import { useInstanceMode } from "../../auth/instance-mode";
 import { type ApiError, request, requestPages } from "../../http/client";
 import { NotFoundPage } from "../../pages/system-pages";
 import {
@@ -27,6 +28,7 @@ import { LocalizedDateTime } from "../../ui/localized";
 import { Select } from "../../ui/select";
 import { TextField } from "../../ui/text-field";
 import { ClientLinks, useClientLinks } from "./client-links";
+import { HandedLinkDialog, HandedSwitch, handedSchema, type LinkTarget } from "./handed-links";
 
 const workspaceLocale = z.object({ portal_default_locale: z.enum(["en", "ar"]) });
 const MAX_EMAIL = 254;
@@ -40,11 +42,15 @@ const contactsSchema = z.array(
 const grantsSchema = z.array(
   z.object({
     id: z.string(),
+    portal_contact_id: z.string(),
     contact_email: z.string(),
     scope: z.string(),
     expires_at: z.iso.datetime({ offset: true }),
     revoked_at: z.iso.datetime({ offset: true }).nullable(),
     token_consumed_at: z.iso.datetime({ offset: true }).nullable(),
+    handed: z.boolean(),
+    // A copied link whose maker may no longer make one.
+    stopped: z.boolean(),
   }),
 );
 const grantPage = z.object({ data: grantsSchema, meta: z.object({ next_cursor: z.string().nullable() }) });
@@ -62,6 +68,11 @@ function linkCopy(error: ApiError) {
     return {
       what: <Trans id="share_links.exists.what">That contact already exists</Trans>,
       meaning: <Trans id="share_links.exists.meaning">Send a link to the existing contact instead.</Trans>,
+    };
+  if (error.details?.reason === "handed_links_off")
+    return {
+      what: <Trans id="share_links.handed.turned_off.what">Copying links is turned off</Trans>,
+      meaning: <Trans id="share_links.handed.turned_off.meaning">An Owner can turn it on.</Trans>,
     };
   if (error.details?.reason === "contact_cap")
     return {
@@ -219,15 +230,25 @@ function SendButton({ label, path, onDone }: { label: string; path: string; onDo
   );
 }
 
+/** The two ways a link reaches a client here: by mail, and copied by hand where the workspace allows it. */
+interface Ways {
+  readonly mail: boolean;
+  /** Opens the dialog that shows a link; null where copying is off. */
+  readonly show: ((target: LinkTarget) => void) | null;
+}
+
 function ContactRow({
   contact,
   workspace,
+  ways,
   onSent,
 }: {
   contact: Contact;
   workspace: Workspace;
+  ways: Ways;
   onSent: () => void;
 }) {
+  const { show } = ways;
   const { t } = useLingui();
   const submission = useSubmissionKey();
   const issue = useChange(async () => {
@@ -251,13 +272,25 @@ function ContactRow({
         <DirText dir="ltr">{contact.email}</DirText>
       </td>
       <td className="py-2">
-        <Button
-          busy={issue.pending}
-          aria-disabled={issue.pending || !issue.online}
-          onPress={() => void issue.run()}
-        >
-          {t({ id: "share_links.send", message: "Send a link" })}
-        </Button>
+        <div className="flex flex-wrap gap-3">
+          {ways.mail ? (
+            <Button
+              busy={issue.pending}
+              aria-disabled={issue.pending || !issue.online}
+              onPress={() => void issue.run()}
+            >
+              {t({ id: "share_links.send", message: "Send a link" })}
+            </Button>
+          ) : null}
+          {show ? (
+            <Button
+              data-testid="contact-show-link"
+              onPress={() => show({ id: contact.id, name: contact.display_name ?? contact.email })}
+            >
+              <Trans id="share_links.handed.show">Show a link</Trans>
+            </Button>
+          ) : null}
+        </div>
         {issue.failure ? (
           <ErrorPanel focusOnMount error={issue.failure} {...linkCopy(issue.failure)} />
         ) : null}
@@ -266,9 +299,11 @@ function ContactRow({
   );
 }
 
-function statusOf(grant: Grant): "revoked" | "expired" | "opened" | "unused" {
+function statusOf(grant: Grant): "revoked" | "expired" | "stopped" | "handed" | "opened" | "unused" {
   if (grant.revoked_at !== null) return "revoked";
   if (new Date(grant.expires_at).getTime() < Date.now()) return "expired";
+  if (grant.stopped) return "stopped";
+  if (grant.handed) return "handed";
   return grant.token_consumed_at === null ? "unused" : "opened";
 }
 
@@ -276,6 +311,8 @@ function GrantStatus({ grant }: { grant: Grant }) {
   const status = statusOf(grant);
   if (status === "revoked") return <Trans id="share_links.status.revoked">Revoked</Trans>;
   if (status === "expired") return <Trans id="share_links.status.expired">Expired</Trans>;
+  if (status === "stopped") return <Trans id="share_links.status.stopped">Stopped</Trans>;
+  if (status === "handed") return <Trans id="share_links.status.handed">Handed over</Trans>;
   if (status === "opened") return <Trans id="share_links.status.opened">Opened</Trans>;
   return <Trans id="share_links.status.unused">Not opened</Trans>;
 }
@@ -283,16 +320,20 @@ function GrantStatus({ grant }: { grant: Grant }) {
 function GrantRow({
   grant,
   workspace,
+  ways,
   onChanged,
   onRevoke,
 }: {
   grant: Grant;
   workspace: Workspace;
+  ways: Ways;
   onChanged: () => void;
   onRevoke: () => void;
 }) {
   const { t } = useLingui();
-  const live = ["unused", "opened"].includes(statusOf(grant));
+  const { show } = ways;
+  // A stopped link can come back with its maker's right, so it can still be revoked or replaced.
+  const live = !["revoked", "expired"].includes(statusOf(grant));
   return (
     <tr data-testid="grant-row">
       <td className="py-2 pe-5 wrap-anywhere">
@@ -307,12 +348,17 @@ function GrantRow({
       <td className="py-2">
         {live ? (
           <div className="flex flex-wrap gap-3">
-            {grant.scope === REVIEW_SCOPE ? (
+            {grant.scope === REVIEW_SCOPE && ways.mail ? (
               <SendButton
                 label={t({ id: "share_links.resend", message: "Resend" })}
                 path={`/api/v1/workspaces/${workspace.id}/portal/grants/${grant.id}/resend`}
                 onDone={onChanged}
               />
+            ) : null}
+            {grant.scope === REVIEW_SCOPE && show ? (
+              <Button onPress={() => show({ id: grant.portal_contact_id, name: grant.contact_email })}>
+                <Trans id="share_links.handed.show_new">Show a new link</Trans>
+              </Button>
             ) : null}
             <Button onPress={onRevoke}>
               <Trans id="share_links.revoke">Revoke</Trans>
@@ -324,8 +370,8 @@ function GrantRow({
   );
 }
 
-function Contacts(props: { workspace: Workspace; load: Reads["contacts"]; onSent: () => void }) {
-  const { workspace, onSent } = props;
+function Contacts(props: { workspace: Workspace; load: Reads["contacts"]; ways: Ways; onSent: () => void }) {
+  const { workspace, ways, onSent } = props;
   const { t } = useLingui();
   const { state, reload } = props.load;
   return (
@@ -338,14 +384,20 @@ function Contacts(props: { workspace: Workspace; load: Reads["contacts"]; onSent
             </Trans>
           </EmptyState>
         ) : (
-          <div className="relative overflow-x-auto">
+          <div className="relative">
             <table
               aria-label={t({ id: "share_links.contacts", message: "Contacts" })}
               className="w-full text-start"
             >
               <tbody>
                 {contacts.map((contact) => (
-                  <ContactRow key={contact.id} contact={contact} workspace={workspace} onSent={onSent} />
+                  <ContactRow
+                    key={contact.id}
+                    contact={contact}
+                    workspace={workspace}
+                    ways={ways}
+                    onSent={onSent}
+                  />
                 ))}
               </tbody>
             </table>
@@ -359,21 +411,29 @@ function Contacts(props: { workspace: Workspace; load: Reads["contacts"]; onSent
 function GrantTable({
   grants,
   workspace,
+  ways,
   onChanged,
   onRevoke,
 }: {
   grants: Grant[];
   workspace: Workspace;
+  ways: Ways;
   onChanged: () => void;
   onRevoke: (grant: Grant) => void;
 }) {
   const { t } = useLingui();
+  const label = t({ id: "share_links.links", message: "Review links" });
   return (
-    <div className="relative overflow-x-auto">
-      <table
-        aria-label={t({ id: "share_links.links", message: "Review links" })}
-        className="w-full text-start"
-      >
+    // biome-ignore lint/a11y/useSemanticElements: a region with a tab stop, so a keyboard can scroll a wide table
+    <div
+      role="region"
+      aria-label={label}
+      data-testid="review-links-scroll"
+      className="relative overflow-x-auto"
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll container must be focusable to scroll by keyboard
+      tabIndex={0}
+    >
+      <table aria-label={label} className="w-full text-start">
         <thead>
           <tr>
             <th className="pe-5 text-start">
@@ -396,6 +456,7 @@ function GrantTable({
               key={grant.id}
               grant={grant}
               workspace={workspace}
+              ways={ways}
               onChanged={onChanged}
               onRevoke={() => onRevoke(grant)}
             />
@@ -427,11 +488,13 @@ function LoadMore({ path, onRead }: { path: string; onRead: (page: GrantPage) =>
 function Grants({
   workspace,
   load,
+  ways,
   onChanged,
   onRevoke,
 }: {
   workspace: Workspace;
   load: Reads["grants"];
+  ways: Ways;
   onChanged: () => void;
   onRevoke: (grant: Grant) => void;
 }) {
@@ -453,7 +516,13 @@ function Grants({
           );
         return (
           <>
-            <GrantTable grants={grants} workspace={workspace} onChanged={onChanged} onRevoke={onRevoke} />
+            <GrantTable
+              grants={grants}
+              workspace={workspace}
+              ways={ways}
+              onChanged={onChanged}
+              onRevoke={onRevoke}
+            />
             {cursor === null ? null : (
               <LoadMore
                 path={`${path}&cursor=${encodeURIComponent(cursor)}`}
@@ -483,9 +552,87 @@ function useReads(ws: string, stamp: number) {
     requestPages,
   );
   const grants = useLoad(grantPage, grantsPath(ws), stamp, readPage);
-  return { contacts, grants };
+  const handed = useLoad(handedSchema, `/api/v1/workspaces/${ws}/portal/handed-links`, stamp);
+  return { contacts, grants, handed };
 }
 type Reads = ReturnType<typeof useReads>;
+
+// The switch for an Owner; anyone else on a server with no mail is told what would let a link be sent.
+function Copying({
+  workspace,
+  load,
+  mail,
+  onChanged,
+}: {
+  workspace: Workspace;
+  load: Reads["handed"];
+  mail: boolean;
+  onChanged: () => void;
+}) {
+  const owner = useCan(workspace.id, "workspace.danger");
+  if (load.state.status !== "done") return null;
+  const { enabled } = load.state.data;
+  return (
+    <>
+      {owner ? <HandedSwitch workspace={workspace} enabled={enabled} onChanged={onChanged} /> : null}
+      {!mail && !enabled ? (
+        <p>
+          <Trans id="share_links.handed.no_mail">
+            This server sends no mail. An Owner can turn on "The team may copy approval links and send them".
+          </Trans>
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function RevokeLink({
+  workspace,
+  grant,
+  onClose,
+  onRevoked,
+  onDone,
+}: {
+  workspace: Workspace;
+  /** The link asked about; null while none is. */
+  grant: Grant | null;
+  onClose: () => void;
+  onRevoked: () => void;
+  onDone: () => void;
+}) {
+  const email = grant?.contact_email ?? "";
+  const run = async () => {
+    await request(made, `/api/v1/workspaces/${workspace.id}/portal/grants/${grant?.id}/revoke`, {
+      method: "POST",
+    });
+    onRevoked();
+  };
+  return (
+    <ConfirmChange
+      title={
+        <Trans id="share_links.revoke_title">
+          Revoke the link for <DirText dir="ltr">{email}</DirText>?
+        </Trans>
+      }
+      label={<Trans id="share_links.revoke">Revoke</Trans>}
+      isOpen={grant !== null}
+      onClose={onClose}
+      run={run}
+      onDone={onDone}
+    >
+      <Trans id="share_links.revoke_body">The link stops working at once. You can send a new one.</Trans>
+    </ConfirmChange>
+  );
+}
+
+// What the rows may offer on this server and in this workspace, and the contact a link is being shown for.
+function useWays(handed: Reads["handed"]) {
+  const mode = useInstanceMode();
+  const [showing, setShowing] = useState<LinkTarget | null>(null);
+  const copying = handed.state.status === "done" && handed.state.data.enabled;
+  const ways: Ways = { mail: mode.mail, show: copying ? setShowing : null };
+  return { mode, ways, showing, setShowing };
+}
 
 function ShareLinks({ workspace }: { workspace: Workspace }) {
   const [stamp, setStamp] = useState(0);
@@ -493,23 +640,19 @@ function ShareLinks({ workspace }: { workspace: Workspace }) {
   const heading = useHeadingFocus();
   const reads = useReads(workspace.id, stamp);
   const links = useClientLinks(workspace.id);
+  const { mode, ways, showing, setShowing } = useWays(reads.handed);
   const settled = useFirstSettled([
     reads.contacts.state.status,
     reads.grants.state.status,
+    reads.handed.state.status,
+    mode.waiting ? "loading" : "ended",
     links.load.state.status,
     links.namesEnded ? "ended" : "loading",
   ]);
   const retry = () => {
-    for (const read of [reads.contacts, reads.grants, links.load]) read.reload();
+    for (const read of [reads.contacts, reads.grants, reads.handed, links.load]) read.reload();
   };
   const refresh = () => setStamp((now) => now + 1);
-  const run = async () => {
-    await request(made, `/api/v1/workspaces/${workspace.id}/portal/grants/${revoking?.id}/revoke`, {
-      method: "POST",
-    });
-    refresh();
-  };
-  const email = revoking?.contact_email ?? "";
   return (
     <section className="flex flex-col gap-5">
       <h1 ref={heading.ref} tabIndex={-1} className="font-heading text-2xl outline-none">
@@ -520,11 +663,18 @@ function ShareLinks({ workspace }: { workspace: Workspace }) {
       </div>
       {settled ? (
         <>
-          <Contacts workspace={workspace} load={reads.contacts} onSent={refresh} />
+          <Copying workspace={workspace} load={reads.handed} mail={mode.mail} onChanged={refresh} />
+          <Contacts workspace={workspace} load={reads.contacts} ways={ways} onSent={refresh} />
           <h2 className="font-heading text-xl">
             <Trans id="share_links.links">Review links</Trans>
           </h2>
-          <Grants workspace={workspace} load={reads.grants} onChanged={refresh} onRevoke={setRevoking} />
+          <Grants
+            workspace={workspace}
+            load={reads.grants}
+            ways={ways}
+            onChanged={refresh}
+            onRevoke={setRevoking}
+          />
           <ClientLinks workspace={workspace} links={links} onHeading={heading.move} />
         </>
       ) : (
@@ -535,20 +685,20 @@ function ShareLinks({ workspace }: { workspace: Workspace }) {
           reserve="min-h-[40rem]"
         />
       )}
-      <ConfirmChange
-        title={
-          <Trans id="share_links.revoke_title">
-            Revoke the link sent to <DirText dir="ltr">{email}</DirText>?
-          </Trans>
-        }
-        label={<Trans id="share_links.revoke">Revoke</Trans>}
-        isOpen={revoking !== null}
+      <RevokeLink
+        workspace={workspace}
+        grant={revoking}
         onClose={() => setRevoking(null)}
-        run={run}
+        onRevoked={refresh}
         onDone={heading.move}
-      >
-        <Trans id="share_links.revoke_body">The link stops working at once. You can send a new one.</Trans>
-      </ConfirmChange>
+      />
+      <HandedLinkDialog
+        workspace={workspace}
+        target={showing}
+        copyFor={linkCopy}
+        onMade={refresh}
+        onClose={() => setShowing(null)}
+      />
     </section>
   );
 }

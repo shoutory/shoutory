@@ -40,6 +40,8 @@ export interface ActionFacts {
   readonly requesters: readonly string[];
   /** A client holds the target: only a release, or scheduling again with a confirmation, sends it. */
   readonly onHold: boolean;
+  /** A restore holds the target: it may have gone out already, so nothing but a member's own answer moves it. */
+  readonly restoreHeld: boolean;
   /** A signed-in person asks: only a person may release a client's hold. */
   readonly person: boolean;
   readonly now: Date;
@@ -107,6 +109,11 @@ function resolutionKinds(op: ResolutionFacts): readonly string[] {
     return unsent ? rootOnly(["publish_late", "reschedule", "drop"], op) : [];
   }
   if (op.kind === "delete") return ["confirm_removed", "dismiss"];
+  // What a restore handed over also takes the person's word that nothing was sent, to drop it or give it a new time.
+  if (op.reason_code === "restored") {
+    const answers = ["attest_published", "attest_not_executed", "supersede", "reschedule", "drop", "dismiss"];
+    return rootOnly(answers, op);
+  }
   return ["attest_published", "attest_not_executed", "supersede", "dismiss"];
 }
 
@@ -165,7 +172,13 @@ const MOVABLE: ReadonlySet<string> = new Set([...WAITING, "needs_human", "missed
 export interface MoveVerdict {
   readonly allowed: boolean;
   /** Why a move is refused for the target's state; null when it is allowed, or when the person may not edit at all. */
-  readonly reason: "post_published" | "post_in_flight" | "post_unknown_state" | "held_by_client" | null;
+  readonly reason:
+    | "post_published"
+    | "post_in_flight"
+    | "post_unknown_state"
+    | "held_by_client"
+    | "held_by_restore"
+    | null;
 }
 
 /**
@@ -176,6 +189,7 @@ export interface MoveVerdict {
 export function moveVerdict(facts: ActionFacts): MoveVerdict {
   const refused = (reason: MoveVerdict["reason"]): MoveVerdict => ({ allowed: false, reason });
   if (!facts.permissions.has("posts.edit")) return refused(null);
+  if (facts.restoreHeld) return refused("held_by_restore");
   if (facts.onHold) return refused("held_by_client");
   if (facts.scheduleState === "scheduled") return { allowed: true, reason: null };
   const op = facts.operation;
@@ -220,10 +234,10 @@ export function targetActions(facts: ActionFacts): TargetAction[] {
   ];
 }
 
-// A held target is never published at once, and only one still waiting to go out has something to release.
+// A held target is never published at once, and only one a client holds that still waits has something to release.
 function onHoldSide(facts: ActionFacts, offered: TargetAction[]): TargetAction[] {
-  if (!facts.onHold) return offered;
+  if (!facts.onHold && !facts.restoreHeld) return offered;
   const rest = offered.filter((action) => action !== "publish_now");
   const waits = ["scheduled", "needs_approval"].includes(facts.scheduleState);
-  return waits && facts.person ? ["release", ...rest] : rest;
+  return facts.onHold && waits && facts.person ? ["release", ...rest] : rest;
 }

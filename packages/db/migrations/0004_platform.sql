@@ -38,6 +38,8 @@ CREATE FUNCTION app.bucket_limits(scope text) RETURNS TABLE(capacity integer, re
     ('link_confirm', 20, 900),
     ('invite', 20, 3600),
     ('invite_accept', 10, 900),
+    ('invite_peek', 60, 900),
+    ('invite_join', 20, 900),
     ('unsubscribe', 20, 900),
     ('tenant_create', 10, 86400),
     ('connect_start', 10, 600),
@@ -559,7 +561,7 @@ $$;
 ALTER FUNCTION app.instance_admin_exists() OWNER TO shoutory_definer;
 
 -- A link printed by the server's command is the only way a person becomes an instance admin. A newer link voids the
--- older ones. With an address the link is bound to that account, and the answer says why none was made.
+-- older ones of its kind. With an address the link is bound to that account, and the answer says why none was made.
 CREATE FUNCTION app.admin_link_create(p_digest text, p_email text, p_held_as text, p_request_id text) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -576,7 +578,7 @@ BEGIN
     IF app.sso_enforced(p_held_as) THEN RETURN 'sso'; END IF;
   END IF;
   PERFORM set_config('app.job_purpose', 'admin_link_create', true);
-  DELETE FROM app.admin_links;
+  DELETE FROM app.admin_links AS l WHERE l.kind = 'admin';
   INSERT INTO app.admin_links (token_digest, user_id, expires_at)
     VALUES (p_digest, bound, clock_timestamp() + interval '1 hour');
   PERFORM app.audit_insert_instance('auth.admin_link_printed', 'system', 'cli', p_request_id, NULL, '{}'::jsonb);
@@ -589,6 +591,7 @@ ALTER FUNCTION app.admin_link_create(p_digest text, p_email text, p_held_as text
 
 -- Holds the link for one use, so that no account is made for a link another request is using. A claim lapses, so a
 -- process that died does not keep the link.
+-- A password link is only as good as its maker: it stops with their admin right or their suspension.
 CREATE FUNCTION app.admin_link_claim(p_digest text) RETURNS TABLE(bound_user uuid)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -601,6 +604,8 @@ BEGIN
     WHERE l.token_digest = p_digest AND l.expires_at > clock_timestamp()
       AND (l.claimed_until IS NULL OR l.claimed_until <= clock_timestamp())
       AND NOT EXISTS (SELECT 1 FROM auth."user" AS u WHERE u.id = l.user_id AND u.suspended_at IS NOT NULL)
+      AND (l.kind = 'admin' OR EXISTS (SELECT 1 FROM app.instance_admins AS a
+        JOIN auth."user" AS m ON m.id = a.user_id AND m.suspended_at IS NULL WHERE a.user_id = l.made_by))
     RETURNING l.user_id;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
@@ -623,9 +628,9 @@ $$;
 
 ALTER FUNCTION app.admin_link_release(p_digest text) OWNER TO shoutory_definer;
 
--- Consumes the link and, in the same transaction, verifies the account and makes it an admin. A link bound to an
--- account also writes that account's password and ends its sessions, so a recovery is done whole or not at all.
--- False when the link or the account can no longer be used.
+-- Consumes the link. An admin link verifies the account and makes it an admin in the same transaction; a password
+-- link does neither. A link bound to an account also writes that account's password and ends its sessions, so a
+-- recovery is done whole or not at all. False when the link or the account can no longer be used.
 CREATE FUNCTION app.admin_link_spend(p_digest text, p_user uuid, p_password_hash text, p_request_id text, p_ip_hmac bytea) RETURNS boolean
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -633,21 +638,38 @@ CREATE FUNCTION app.admin_link_spend(p_digest text, p_user uuid, p_password_hash
 DECLARE
   prior text := current_setting('app.job_purpose', true);
   bound uuid;
+  held record;
   changed bigint;
 BEGIN
+  -- The person before the link's row, as a hand-over and a suspension take them.
+  PERFORM 1 FROM auth."user" AS u WHERE u.id = p_user FOR NO KEY UPDATE;
   PERFORM set_config('app.job_purpose', 'admin_link_spend', true);
   DELETE FROM app.admin_links AS l WHERE l.token_digest = p_digest AND (l.user_id IS NULL OR l.user_id = p_user)
-    RETURNING l.user_id INTO bound;
+    RETURNING l.user_id, l.kind, l.made_by INTO held;
   GET DIAGNOSTICS changed = ROW_COUNT;
+  bound := held.user_id;
+  IF changed = 1 AND held.kind = 'password' AND (
+       EXISTS (SELECT 1 FROM app.instance_admins AS a WHERE a.user_id = p_user)
+       OR NOT EXISTS (SELECT 1 FROM app.instance_admins AS a
+         JOIN auth."user" AS m ON m.id = a.user_id AND m.suspended_at IS NULL WHERE a.user_id = held.made_by)) THEN
+    changed := 0;
+  END IF;
+  -- Such a link confirms the address it is bound to, so an account nobody confirmed is taken over first: every way in
+  -- its maker set up ends. It changes nothing on a confirmed account.
+  IF changed = 1 AND held.kind = 'admin' AND bound IS NOT NULL THEN
+    PERFORM app.account_handover(p_user, p_password_hash, 'admin_link', p_request_id, p_ip_hmac);
+  END IF;
   IF changed = 1 THEN
-    UPDATE auth."user" AS u SET email_verified = true, updated_at = now()
+    UPDATE auth."user" AS u SET email_verified = u.email_verified OR held.kind = 'admin', updated_at = now()
       WHERE u.id = p_user AND u.suspended_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM app.erasure_requests AS e WHERE e.subject_kind = 'user'
           AND e.subject_id = p_user AND e.state IN ('queued', 'applied', 'grace'));
     GET DIAGNOSTICS changed = ROW_COUNT;
   END IF;
   IF changed = 1 THEN
-    INSERT INTO app.instance_admins (user_id) VALUES (p_user) ON CONFLICT DO NOTHING;
+    IF held.kind = 'admin' THEN
+      INSERT INTO app.instance_admins (user_id) VALUES (p_user) ON CONFLICT DO NOTHING;
+    END IF;
     IF bound IS NOT NULL THEN
       UPDATE auth.account AS a SET password = p_password_hash, updated_at = now()
         WHERE a.user_id = p_user AND a.provider_id = 'credential';
@@ -657,8 +679,9 @@ BEGIN
       END IF;
       DELETE FROM auth.session AS s WHERE s.user_id = p_user;
     END IF;
-    PERFORM app.audit_insert_instance('auth.admin_link_used', 'user', p_user::text, p_request_id, p_ip_hmac,
-      '{}'::jsonb);
+    PERFORM app.audit_insert_instance(
+      CASE held.kind WHEN 'admin' THEN 'auth.admin_link_used' ELSE 'auth.password_link_used' END,
+      'user', p_user::text, p_request_id, p_ip_hmac, '{}'::jsonb);
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN changed = 1;
@@ -730,12 +753,54 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM app.instance_admins AS a WHERE a.user_id = caller) THEN
     RAISE EXCEPTION 'instance_settings_read refuses a caller who is not an instance admin' USING ERRCODE = '42501';
   END IF;
-  RETURN QUERY SELECT s.key, s.value FROM app.instance_settings AS s WHERE s.key !~ '_client_secret$' ORDER BY s.key;
+  RETURN QUERY SELECT s.key, s.value FROM app.instance_settings AS s
+    WHERE s.key !~ '_client_secret$|^job_' ORDER BY s.key;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $_$;
 
 ALTER FUNCTION app.instance_settings_read() OWNER TO shoutory_definer;
+
+-- What a job leaves behind it: for its own next run, or for the status page. The table's check names the keys.
+CREATE FUNCTION app.job_note_write(p_key text, p_value jsonb) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  IF app.principal_kind() IS DISTINCT FROM 'job' OR left(p_key, 4) IS DISTINCT FROM 'job_' THEN
+    RAISE EXCEPTION 'job_note_write: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'job_note_write', true);
+  INSERT INTO app.instance_settings (key, value) VALUES (p_key, p_value)
+    ON CONFLICT ON CONSTRAINT instance_settings_pkey
+    DO UPDATE SET value = EXCLUDED.value, updated_at = clock_timestamp();
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.job_note_write(p_key text, p_value jsonb) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.job_note_read(p_key text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  found jsonb;
+BEGIN
+  IF left(p_key, 4) IS DISTINCT FROM 'job_' THEN
+    RAISE EXCEPTION 'job_note_read: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'job_note_read', true);
+  SELECT s.value INTO found FROM app.instance_settings AS s WHERE s.key = p_key;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN found;
+END
+$$;
+
+ALTER FUNCTION app.job_note_read(p_key text) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.instance_settings_reseal_batch(lim integer, active_key_id text, after_id text) RETURNS TABLE(id text, generation integer, format_version integer, key_id text, iv bytea, ciphertext bytea, auth_tag bytea, wrap_iv bytea, wrap_tag bytea, wrapped_dek bytea)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -840,6 +905,47 @@ $$;
 
 ALTER FUNCTION app.instance_user_suspend(p_user uuid, p_suspended boolean, p_request_id text, p_ip_hmac bytea) OWNER TO shoutory_definer;
 
+-- Where no mail is set, an admin copies a person who lost the password a link that sets a new one. It gives no right
+-- and confirms nothing. One per person: a newer one replaces it.
+CREATE FUNCTION app.password_link_create(p_user uuid, p_digest text, p_request_id text, p_ip_hmac bytea) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.instance_admin_enter('password_link_create');
+  person record;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'password_link_create', true);
+  IF p_user = caller THEN RAISE EXCEPTION 'password_link_create: self' USING ERRCODE = 'SH409'; END IF;
+  SELECT u.email, u.suspended_at INTO person FROM auth."user" AS u WHERE u.id = p_user FOR NO KEY UPDATE;
+  IF NOT FOUND OR EXISTS (SELECT 1 FROM app.erasure_requests AS e WHERE e.subject_kind = 'user'
+       AND e.subject_id = p_user AND e.state IN ('queued', 'applied', 'grace')) THEN
+    RAISE EXCEPTION 'password_link_create: refused' USING ERRCODE = '42501';
+  END IF;
+  -- Another admin's way back is the server's own command.
+  IF EXISTS (SELECT 1 FROM app.instance_admins AS a WHERE a.user_id = p_user) THEN
+    RAISE EXCEPTION 'password_link_create: admin' USING ERRCODE = 'SH409';
+  END IF;
+  IF person.suspended_at IS NOT NULL THEN
+    RAISE EXCEPTION 'password_link_create: suspended' USING ERRCODE = 'SH409';
+  END IF;
+  IF app.sso_enforced(person.email) THEN
+    RAISE EXCEPTION 'password_link_create: sso' USING ERRCODE = 'SH409';
+  END IF;
+  INSERT INTO app.admin_links (token_digest, user_id, expires_at, kind, made_by)
+    VALUES (p_digest, p_user, clock_timestamp() + interval '1 hour', 'password', caller)
+    ON CONFLICT (user_id) WHERE kind = 'password'
+    DO UPDATE SET token_digest = EXCLUDED.token_digest, expires_at = EXCLUDED.expires_at,
+      made_by = EXCLUDED.made_by, claimed_until = NULL;
+  PERFORM app.audit_append(NULL, NULL, 'user', caller::text, 'user.password_link_created', 'user', p_user::text,
+    p_request_id, p_ip_hmac, '{}'::jsonb);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.password_link_create(p_user uuid, p_digest text, p_request_id text, p_ip_hmac bytea) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.instance_workspace_list(p_after uuid, p_limit integer) RETURNS TABLE(workspace_id uuid, organization_id uuid, name text, member_count bigint, post_count bigint, deletion_requested_at timestamp with time zone, purge_due_at timestamp with time zone, archived_at timestamp with time zone, held_by_operations boolean)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -878,7 +984,8 @@ $$;
 
 ALTER FUNCTION app.instance_workspace_restore(p_workspace uuid, p_now timestamp with time zone, p_request_id text, p_ip_hmac bytea) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.job_lag() RETURNS TABLE(installed boolean, lag_seconds double precision)
+-- The queues named are upkeep that may wait: their jobs are no lag.
+CREATE FUNCTION app.job_lag(p_leave_out text[]) RETURNS TABLE(installed boolean, lag_seconds double precision)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -889,11 +996,13 @@ BEGIN
   END IF;
   RETURN QUERY EXECUTE
     'SELECT true, coalesce(extract(epoch FROM clock_timestamp() - min(j.start_after)), 0)::double precision
-     FROM pgboss.job AS j WHERE j.state IN (''created'', ''retry'') AND j.start_after <= clock_timestamp()';
+     FROM pgboss.job AS j WHERE j.state IN (''created'', ''retry'') AND j.start_after <= clock_timestamp()
+       AND NOT (j.name = ANY ($1))'
+    USING p_leave_out;
 END
 $$;
 
-ALTER FUNCTION app.job_lag() OWNER TO shoutory_definer;
+ALTER FUNCTION app.job_lag(p_leave_out text[]) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.mail_branding(p_ws uuid) RETURNS TABLE(sender_address text, sender_name text, product_name text, accent text, logo_key text, logo_mime text, logo_size bigint)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1100,6 +1209,7 @@ DECLARE
   batch_key text;
   window_of interval;
   gone jsonb;
+  cutoff timestamptz;
 BEGIN
   removed := 0;
   skipped := ARRAY[]::text[];
@@ -1114,9 +1224,12 @@ BEGIN
     batch_key := CASE WHEN has_table_privilege(r.table_name::regclass, 'SELECT') THEN 'ctid' ELSE 'id' END;
     -- The batch is collected into an array first: a join against the subquery is planned from a guessed row count, and
     -- the planner then picks a nested loop that compares every pair of the 5000 rows.
+    -- The cutoff is one value of this call: compared with a clock read per row, no index can bound the scan. The scan
+    -- filter is the part of the rule an index holds; the event column decides.
+    cutoff := clock_timestamp() - r.retain;
     EXECUTE format(
-      'DELETE FROM %1$s WHERE %2$s = ANY (ARRAY(SELECT %2$s FROM %1$s WHERE (%3$s) < clock_timestamp() - %4$L::interval LIMIT 5000))',
-      r.table_name::regclass, batch_key, r.event_column, r.retain);
+      'DELETE FROM %1$s WHERE %2$s = ANY (ARRAY(SELECT %2$s FROM %1$s WHERE (%4$s) AND (%3$s) < $1 LIMIT 5000))',
+      r.table_name::regclass, batch_key, r.event_column, r.scan_filter) USING cutoff;
     GET DIAGNOSTICS removed = ROW_COUNT;
   ELSE
     SET LOCAL lock_timeout = '2s';
@@ -1157,7 +1270,7 @@ $_$;
 
 ALTER FUNCTION app.purge_expired(class text) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.purge_probe(p_kind text, p_subject uuid, p_now timestamp with time zone) RETURNS TABLE(workspace_id uuid, outcome text)
+CREATE FUNCTION app.purge_probe(p_kind text, p_subject uuid, p_now timestamp with time zone, p_limit integer DEFAULT 2000) RETURNS TABLE(workspace_id uuid, outcome text)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -1172,7 +1285,7 @@ BEGIN
   END IF;
   IF p_kind = 'workspace' THEN
     workspace_id := p_subject;
-    outcome := app.purge_workspace_rows(p_subject, p_now, false, true);
+    outcome := app.purge_workspace_rows(p_subject, p_now, false, true, p_limit);
     RETURN NEXT;
   ELSIF p_kind = 'organization' THEN
     PERFORM set_config('app.job_purpose', 'purge_rows', true);
@@ -1185,15 +1298,17 @@ BEGIN
     END IF;
     FOREACH ws IN ARRAY ids LOOP
       workspace_id := ws;
-      outcome := app.purge_workspace_rows(ws, p_now, false, true);
+      outcome := app.purge_workspace_rows(ws, p_now, false, true, p_limit);
       RETURN NEXT;
+      -- One batch of one workspace a call: the rest are probed once this one has no more to end.
+      EXIT WHEN outcome = 'more';
     END LOOP;
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
 
-ALTER FUNCTION app.purge_probe(p_kind text, p_subject uuid, p_now timestamp with time zone) OWNER TO shoutory_definer;
+ALTER FUNCTION app.purge_probe(p_kind text, p_subject uuid, p_now timestamp with time zone, p_limit integer) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.sealed_key_ids() RETURNS TABLE(key_id text)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1366,6 +1481,87 @@ $$;
 
 ALTER FUNCTION app.worker_status() OWNER TO shoutory_definer;
 
+-- A restore puts back an older database. The number only grows and each value is also kept in the ledger storage, so a
+-- database that holds a smaller one than the storage is a restored copy. The one row is locked alone, in a transaction
+-- of its own.
+CREATE FUNCTION app.restore_state_read() RETURNS TABLE(mark bigint, holding boolean, stored boolean)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'restore_state_read', true);
+  RETURN QUERY SELECT s.mark, s.holding, s.stored FROM app.restore_state AS s;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.restore_state_read() OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.restore_mark_raise() RETURNS bigint
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  raised bigint;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'restore_mark_raise', true);
+  UPDATE app.restore_state AS s SET mark = s.mark + 1 WHERE s.only_row RETURNING s.mark INTO raised;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN raised;
+END
+$$;
+
+ALTER FUNCTION app.restore_mark_raise() OWNER TO shoutory_definer;
+
+-- Once one number has reached the storage, a storage that holds none has lost them.
+CREATE FUNCTION app.restore_mark_stored() RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'restore_mark_stored', true);
+  UPDATE app.restore_state AS s SET stored = true WHERE s.only_row AND NOT s.stored;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.restore_mark_stored() OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.restore_begin() RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'restore_begin', true);
+  UPDATE app.restore_state AS s SET holding = true WHERE s.only_row;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.restore_begin() OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.restore_finish(p_mark bigint) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'restore_finish', true);
+  UPDATE app.restore_state AS s SET holding = false, mark = greatest(s.mark, p_mark) WHERE s.only_row;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.restore_finish(p_mark bigint) OWNER TO shoutory_definer;
+
 RESET ROLE;
 CREATE TABLE app.email_outbox (
     id uuid NOT NULL,
@@ -1403,6 +1599,8 @@ ALTER TABLE app.email_outbox OWNER TO shoutory_owner;
 
 CREATE TABLE app.email_suppressions (
     email_digest text NOT NULL,
+    pepper_version text DEFAULT nullif(current_setting('app.pepper_version', true), '')
+      CONSTRAINT email_suppressions_pepper_version_check CHECK (pepper_version ~ '^[0-9a-f]{8}$'),
     reason text NOT NULL,
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     CONSTRAINT email_suppressions_email_digest_check CHECK ((email_digest ~ '^[0-9a-f]{64}$'::text)),
@@ -1482,7 +1680,7 @@ CREATE TABLE app.instance_settings (
     value jsonb NOT NULL,
     updated_by uuid,
     updated_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
-    CONSTRAINT instance_settings_key_check CHECK (((key = 'signup_enabled'::text) OR ((key = ANY (ARRAY['social_google_client_id'::text, 'social_github_client_id'::text])) AND (jsonb_typeof(value) = 'string'::text) AND ((char_length((value #>> '{}'::text[])) >= 1) AND (char_length((value #>> '{}'::text[])) <= 512))) OR ((key = ANY (ARRAY['social_google_client_secret'::text, 'social_github_client_secret'::text])) AND (jsonb_typeof(value) = 'object'::text) AND (value ?& ARRAY['formatVersion'::text, 'keyId'::text, 'iv'::text, 'ciphertext'::text, 'tag'::text, 'wrapIv'::text, 'wrapTag'::text, 'wrappedDek'::text, 'generation'::text]) AND (jsonb_typeof((value -> 'generation'::text)) = 'number'::text) AND (jsonb_typeof((value -> 'keyId'::text)) = 'string'::text))))
+    CONSTRAINT instance_settings_key_check CHECK (((key = 'signup_enabled'::text) OR ((key = ANY (ARRAY['social_google_client_id'::text, 'social_github_client_id'::text])) AND (jsonb_typeof(value) = 'string'::text) AND ((char_length((value #>> '{}'::text[])) >= 1) AND (char_length((value #>> '{}'::text[])) <= 512))) OR ((key = ANY (ARRAY['social_google_client_secret'::text, 'social_github_client_secret'::text])) AND (jsonb_typeof(value) = 'object'::text) AND (value ?& ARRAY['formatVersion'::text, 'keyId'::text, 'iv'::text, 'ciphertext'::text, 'tag'::text, 'wrapIv'::text, 'wrapTag'::text, 'wrappedDek'::text, 'generation'::text]) AND (jsonb_typeof((value -> 'generation'::text)) = 'number'::text) AND (jsonb_typeof((value -> 'keyId'::text)) = 'string'::text)) OR ((key = 'job_retention_next'::text) AND (jsonb_typeof(value) = 'string'::text))))
 );
 
 ALTER TABLE ONLY app.instance_settings FORCE ROW LEVEL SECURITY;
@@ -1520,7 +1718,7 @@ CREATE TABLE app.rate_buckets (
     pause_reason text,
     CONSTRAINT rate_buckets_key_check CHECK ((key ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT rate_buckets_pause_reason_check CHECK (((pause_reason IS NULL) OR ((char_length(pause_reason) >= 1) AND (char_length(pause_reason) <= 64)))),
-    CONSTRAINT rate_buckets_scope_check CHECK ((scope = ANY (ARRAY['login_account'::text, 'login_known'::text,'login_ip'::text, 'verification_resend'::text, 'invite'::text, 'invite_accept'::text, 'unsubscribe'::text, 'two_factor'::text, 'password_reset'::text, 'email_change'::text, 'totp_code'::text, 'link_confirm'::text, 'tenant_create'::text, 'connect_start'::text, 'connect_callback'::text, 'post_autosave'::text, 'account'::text, 'chat'::text, 'webhook'::text, 'instance'::text, 'app'::text, 'mention_lookup'::text, 'link_card'::text, 'shortener_test'::text, 'magic_link_send_email'::text, 'magic_link_send_ip'::text, 'magic_link_guess_ip'::text, 'portal_ip'::text, 'portal_link'::text, 'portal_new_link'::text, 'portal_lock_notice'::text, 'portal_mail'::text, 'portal_read'::text, 'portal_decide'::text, 'portal_comment'::text, 'share_ip'::text, 'share_link'::text, 'share_comment'::text, 'connect_link_ip'::text, 'connect_link'::text, 'connect_link_callback'::text, 'target_test_message'::text, 'sso_discover_ip'::text, 'sso_start_ip'::text, 'branding_check'::text, 'api_key'::text, 'api_user'::text, 'ip'::text, 'api_validate'::text, 'cimd_fetch_ip'::text, 'cimd_fetch_host'::text, 'cimd_fetch_global'::text, 'oauth_register_ip'::text, 'oauth_register_global'::text, 'webhook_test'::text, 'webhook_workspace'::text,'oauth_token_ip'::text, 'device_code_ip'::text, 'device_guess_user'::text, 'device_guess_ip'::text, 'oauth_revoke_ip'::text, 'oauth_refused_ip'::text, 'oauth_refused_global'::text])))
+    CONSTRAINT rate_buckets_scope_check CHECK ((scope = ANY (ARRAY['login_account'::text, 'login_known'::text,'login_ip'::text, 'verification_resend'::text, 'invite'::text, 'invite_accept'::text, 'invite_peek'::text, 'invite_join'::text, 'unsubscribe'::text,'two_factor'::text, 'password_reset'::text, 'email_change'::text, 'totp_code'::text, 'link_confirm'::text, 'tenant_create'::text, 'connect_start'::text, 'connect_callback'::text, 'post_autosave'::text, 'account'::text, 'chat'::text, 'webhook'::text, 'instance'::text, 'app'::text, 'mention_lookup'::text, 'link_card'::text, 'shortener_test'::text, 'magic_link_send_email'::text, 'magic_link_send_ip'::text, 'magic_link_guess_ip'::text, 'portal_ip'::text, 'portal_link'::text, 'portal_new_link'::text, 'portal_lock_notice'::text, 'portal_mail'::text, 'portal_read'::text, 'portal_decide'::text, 'portal_comment'::text, 'share_ip'::text, 'share_link'::text, 'share_comment'::text, 'connect_link_ip'::text, 'connect_link'::text, 'connect_link_callback'::text, 'target_test_message'::text, 'sso_discover_ip'::text, 'sso_start_ip'::text, 'branding_check'::text, 'api_key'::text, 'api_user'::text, 'ip'::text, 'api_validate'::text, 'cimd_fetch_ip'::text, 'cimd_fetch_host'::text, 'cimd_fetch_global'::text, 'oauth_register_ip'::text, 'oauth_register_global'::text, 'webhook_test'::text, 'webhook_workspace'::text,'oauth_token_ip'::text, 'device_code_ip'::text, 'device_guess_user'::text, 'device_guess_ip'::text, 'oauth_revoke_ip'::text, 'oauth_refused_ip'::text, 'oauth_refused_global'::text])))
 );
 
 ALTER TABLE ONLY app.rate_buckets FORCE ROW LEVEL SECURITY;
@@ -1534,11 +1732,12 @@ CREATE TABLE app.retention_classes (
     event_column text,
     retain interval NOT NULL,
     partition_unit text,
+    scan_filter text,
     CONSTRAINT retention_classes_class_check CHECK ((class ~ '^[a-z_.]+$'::text)),
     CONSTRAINT retention_classes_kind_check CHECK ((kind = ANY (ARRAY['window'::text, 'partition'::text]))),
     CONSTRAINT retention_classes_partition_unit_check CHECK ((partition_unit = ANY (ARRAY['day'::text, 'month'::text]))),
     CONSTRAINT retention_classes_retain_check CHECK ((retain > '00:00:00'::interval)),
-    CONSTRAINT retention_classes_shape_check CHECK ((((kind = 'window'::text) AND (event_column IS NOT NULL) AND (partition_unit IS NULL)) OR ((kind = 'partition'::text) AND (event_column IS NULL) AND (partition_unit IS NOT NULL))))
+    CONSTRAINT retention_classes_shape_check CHECK ((((kind = 'window'::text) AND (event_column IS NOT NULL) AND (scan_filter IS NOT NULL) AND (partition_unit IS NULL)) OR ((kind = 'partition'::text) AND (event_column IS NULL) AND (scan_filter IS NULL) AND (partition_unit IS NOT NULL))))
 );
 
 ALTER TABLE ONLY app.retention_classes FORCE ROW LEVEL SECURITY;
@@ -1557,6 +1756,19 @@ CREATE TABLE app.worker_heartbeats (
 ALTER TABLE ONLY app.worker_heartbeats FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE app.worker_heartbeats OWNER TO shoutory_owner;
+
+CREATE TABLE app.restore_state (
+    only_row boolean DEFAULT true NOT NULL,
+    mark bigint DEFAULT 0 NOT NULL,
+    holding boolean DEFAULT false NOT NULL,
+    stored boolean DEFAULT false NOT NULL,
+    CONSTRAINT restore_state_only_row_check CHECK (only_row),
+    CONSTRAINT restore_state_mark_check CHECK ((mark >= 0))
+);
+
+ALTER TABLE ONLY app.restore_state FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE app.restore_state OWNER TO shoutory_owner;
 
 ALTER TABLE ONLY app.email_outbox
     ADD CONSTRAINT email_outbox_pkey PRIMARY KEY (id);
@@ -1596,16 +1808,26 @@ ALTER TABLE ONLY app.retention_classes
 ALTER TABLE ONLY app.worker_heartbeats
     ADD CONSTRAINT worker_heartbeats_pkey PRIMARY KEY (worker_id);
 
+ALTER TABLE ONLY app.restore_state
+    ADD CONSTRAINT restore_state_pkey PRIMARY KEY (only_row);
+
 
 CREATE TABLE app.admin_links (
     token_digest text NOT NULL,
     user_id uuid,
     expires_at timestamp with time zone NOT NULL,
     claimed_until timestamp with time zone,
+    kind text DEFAULT 'admin'::text NOT NULL,
+    made_by uuid,
     CONSTRAINT admin_links_pkey PRIMARY KEY (token_digest),
     CONSTRAINT admin_links_token_digest_check CHECK ((token_digest ~ '^[0-9a-f]{64}$'::text)),
-    CONSTRAINT admin_links_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth."user"(id) ON DELETE CASCADE
+    CONSTRAINT admin_links_kind_check CHECK ((kind = ANY (ARRAY['admin'::text, 'password'::text]))),
+    CONSTRAINT admin_links_password_check CHECK (((kind <> 'password'::text) OR ((user_id IS NOT NULL) AND (made_by IS NOT NULL)))),
+    CONSTRAINT admin_links_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth."user"(id) ON DELETE CASCADE,
+    CONSTRAINT admin_links_made_by_fkey FOREIGN KEY (made_by) REFERENCES auth."user"(id) ON DELETE CASCADE
 );
+
+CREATE UNIQUE INDEX admin_links_password_user_key ON app.admin_links USING btree (user_id) WHERE (kind = 'password'::text);
 
 ALTER TABLE app.admin_links OWNER TO shoutory_owner;
 ALTER TABLE app.admin_links ENABLE ROW LEVEL SECURITY;
@@ -1654,6 +1876,8 @@ CREATE POLICY w_select ON app.idempotency_keys FOR SELECT TO shoutory_app, shout
 CREATE POLICY w_update ON app.idempotency_keys FOR UPDATE TO shoutory_app, shoutory_worker USING (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[])))) WITH CHECK (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[]))));
 
 ALTER TABLE app.worker_heartbeats ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE app.restore_state ENABLE ROW LEVEL SECURITY;
 
 SET ROLE shoutory_definer;
 REVOKE ALL ON FUNCTION app.admin_codes() FROM PUBLIC;
@@ -1733,6 +1957,12 @@ GRANT ALL ON FUNCTION app.instance_setting_set(key text, value jsonb, request_id
 REVOKE ALL ON FUNCTION app.instance_settings_read() FROM PUBLIC;
 GRANT ALL ON FUNCTION app.instance_settings_read() TO shoutory_app;
 
+REVOKE ALL ON FUNCTION app.job_note_write(p_key text, p_value jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.job_note_write(p_key text, p_value jsonb) TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.job_note_read(p_key text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.job_note_read(p_key text) TO shoutory_worker;
+
 REVOKE ALL ON FUNCTION app.instance_settings_reseal_batch(lim integer, active_key_id text, after_id text) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.instance_settings_reseal_batch(lim integer, active_key_id text, after_id text) TO shoutory_worker;
 
@@ -1745,14 +1975,17 @@ GRANT ALL ON FUNCTION app.instance_user_list(p_after uuid, p_limit integer) TO s
 REVOKE ALL ON FUNCTION app.instance_user_suspend(p_user uuid, p_suspended boolean, p_request_id text, p_ip_hmac bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.instance_user_suspend(p_user uuid, p_suspended boolean, p_request_id text, p_ip_hmac bytea) TO shoutory_app;
 
+REVOKE ALL ON FUNCTION app.password_link_create(p_user uuid, p_digest text, p_request_id text, p_ip_hmac bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.password_link_create(p_user uuid, p_digest text, p_request_id text, p_ip_hmac bytea) TO shoutory_app;
+
 REVOKE ALL ON FUNCTION app.instance_workspace_list(p_after uuid, p_limit integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.instance_workspace_list(p_after uuid, p_limit integer) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.instance_workspace_restore(p_workspace uuid, p_now timestamp with time zone, p_request_id text, p_ip_hmac bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.instance_workspace_restore(p_workspace uuid, p_now timestamp with time zone, p_request_id text, p_ip_hmac bytea) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.job_lag() FROM PUBLIC;
-GRANT ALL ON FUNCTION app.job_lag() TO shoutory_app;
+REVOKE ALL ON FUNCTION app.job_lag(p_leave_out text[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.job_lag(p_leave_out text[]) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.mail_branding(p_ws uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.mail_branding(p_ws uuid) TO shoutory_worker;
@@ -1780,8 +2013,8 @@ REVOKE ALL ON FUNCTION app.outbox_notify() FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.purge_expired(class text) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.purge_expired(class text) TO shoutory_worker;
 
-REVOKE ALL ON FUNCTION app.purge_probe(p_kind text, p_subject uuid, p_now timestamp with time zone) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.purge_probe(p_kind text, p_subject uuid, p_now timestamp with time zone) TO shoutory_worker;
+REVOKE ALL ON FUNCTION app.purge_probe(p_kind text, p_subject uuid, p_now timestamp with time zone, p_limit integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.purge_probe(p_kind text, p_subject uuid, p_now timestamp with time zone, p_limit integer) TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.sealed_key_ids() FROM PUBLIC;
 GRANT ALL ON FUNCTION app.sealed_key_ids() TO shoutory_app;
@@ -1809,7 +2042,23 @@ GRANT ALL ON FUNCTION app.worker_heartbeat(worker_id text, role text) TO shoutor
 REVOKE ALL ON FUNCTION app.worker_status() FROM PUBLIC;
 GRANT ALL ON FUNCTION app.worker_status() TO shoutory_app;
 
+REVOKE ALL ON FUNCTION app.restore_state_read() FROM PUBLIC;
+GRANT ALL ON FUNCTION app.restore_state_read() TO shoutory_app, shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.restore_mark_raise() FROM PUBLIC;
+GRANT ALL ON FUNCTION app.restore_mark_raise() TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.restore_mark_stored() FROM PUBLIC;
+GRANT ALL ON FUNCTION app.restore_mark_stored() TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.restore_begin() FROM PUBLIC;
+GRANT ALL ON FUNCTION app.restore_begin() TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.restore_finish(p_mark bigint) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.restore_finish(p_mark bigint) TO shoutory_worker;
+
 RESET ROLE;
+GRANT SELECT,UPDATE ON TABLE app.restore_state TO shoutory_definer;
 GRANT SELECT,INSERT,DELETE ON TABLE app.email_outbox TO shoutory_definer;
 
 GRANT UPDATE(state) ON TABLE app.email_outbox TO shoutory_definer;

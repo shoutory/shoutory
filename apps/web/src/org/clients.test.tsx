@@ -74,6 +74,21 @@ describe("the clients list", () => {
   });
 });
 
+const REFUSED_ADDS: [string, Response, RegExp][] = [
+  ["the 100 client limit", refusal("limit_reached", 409), /100 clients/i],
+  ["a server failure", refusal("service_unavailable", 503), /not reachable/i],
+  [
+    "a key sent before with other details",
+    refusal("unprocessable_content", 422, { reason: "idempotency_key_reused" }),
+    /other details/i,
+  ],
+  [
+    "an organization waiting for deletion",
+    refusal("conflict", 409, { reason: "organization_in_deletion" }),
+    /being deleted.*restore the organization/i,
+  ],
+];
+
 describe("adding a client", () => {
   async function open(api: Parameters<typeof stubApi>[0] = {}, name = "New Client") {
     const lists = { organizations: page(org("owner")), workspaces: page(WORKSPACES.slice(0, 2)) };
@@ -112,15 +127,7 @@ describe("adding a client", () => {
     expect(calls(pending.stub, true)).toHaveLength(1);
   });
 
-  it.each([
-    ["the 100 client limit", refusal("limit_reached", 409), /100 clients/i],
-    ["a server failure", refusal("service_unavailable", 503), /not reachable/i],
-    [
-      "a key sent before with other details",
-      refusal("unprocessable_content", 422, { reason: "idempotency_key_reused" }),
-      /other details/i,
-    ],
-  ])("%s has its own words and keeps what was typed", async (_name, answer, words) => {
+  it.each(REFUSED_ADDS)("%s has its own words and keeps what was typed", async (_name, answer, words) => {
     await open({ createWorkspace: () => answer.clone() });
     expect(document.body.querySelector('[role="alert"]')?.textContent).toMatch(words);
     expect(field()?.value).toBe("New Client");

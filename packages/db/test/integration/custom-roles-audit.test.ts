@@ -65,7 +65,8 @@ async function updated(): Promise<Written> {
     IP,
   ]);
   expect(done.error).toBeUndefined();
-  return make(request, "role.updated", "role", { role_id: id });
+  const removed = VIEWER_CODES.filter((code) => code !== "posts.view");
+  return make(request, "role.updated", "role", { role_id: id, removed: expect.arrayContaining(removed) });
 }
 
 async function archived(): Promise<Written> {

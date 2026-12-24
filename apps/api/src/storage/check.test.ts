@@ -55,6 +55,12 @@ describe("storage check: the warnings of the driver", () => {
   it("are an empty list for a driver that has none", async () => {
     expect((await checkStorage(real)).warnings).toEqual([]);
   });
+
+  it("say that the store wrote over an object it was told not to replace", async () => {
+    const overwrites: StorageDriver["put"] = (key, body, maxBytes) => real.put(key, body, maxBytes);
+    const answer = await checkStorage({ ...real, put: overwrites });
+    expect(answer).toMatchObject({ failure: null, warnings: ["conditional_write_ignored"] });
+  });
 });
 
 describe("storage check: a failing probe is a class, never error text", () => {

@@ -37,6 +37,8 @@ export const newWorkspace = () => admin((client) => seedWorkspace(client));
 export const logger = createLogger({ secrets: [], stream: { write: () => undefined } });
 export const workerPool = () => state.db.pool("worker");
 export const appPool = () => state.db.pool("app");
+export const authPool = () => state.db.pool("auth");
+export const workerUrl = () => state.db.url("worker");
 export const admin = <T>(run: Parameters<typeof withAdminClient<T>>[2]) =>
   withAdminClient(env, state.db.name, run);
 export const READ_BACK_ONLY = {

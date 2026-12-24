@@ -43,7 +43,7 @@ import { devicePlugin } from "./oauth-provider/device-plugin.js";
 import { audiencesOf, oauthProviderPlugin, signedScopesOf } from "./oauth-provider/provider.js";
 import { type RegistrationAudit, registrationAudit } from "./oauth-provider/registration-audit.js";
 import { DISABLED_PATHS } from "./paths.js";
-import { readSession } from "./session-check.js";
+import { readSession, type SessionResolver } from "./session-check.js";
 import { digestSessionTokens } from "./session-token.js";
 import { signupAllowed } from "./signup-gate.js";
 import {
@@ -90,6 +90,7 @@ export interface AuthOptions {
   readonly publicOrigin: string;
   readonly secret: string;
   readonly pepper: SealedSecret;
+  readonly previousPeppers?: readonly SealedSecret[];
   readonly keys: KeyProvider;
   readonly db: AuthDb;
   /** `false` on an instance with no mail server; absent, mail is set up. */
@@ -133,6 +134,8 @@ export interface AuthService extends RouteAuth {
   readonly socialAccounts: SocialAccounts;
   /** What a company sign-in reaches the outside with. */
   readonly sso: SsoRuntime;
+  /** The `shoutory_app` role, for a step a new account takes as itself before it has a session. */
+  readonly appPool: AppPool;
   signupGate(email: string): Promise<boolean>;
   /**
    * The sign-up answer is the same open or closed, so a caller cannot learn which addresses exist; the mail goes
@@ -233,17 +236,18 @@ const afterCommit = (queue: Effects["queue"], mail: QueuedMail): Promise<void> =
 
 // The token rides in the link's fragment, so it never reaches a server log. The library passes the request
 // when one caused the mail; without one the mail is in English.
-const pageLinkOn =
+export const pageLinkOn =
   (publicOrigin: string) =>
   (path: string, token?: string): string =>
     `${publicOrigin}${path}${token ? `#token=${token}` : ""}`;
 
-function mailOptions({ queue }: Effects, publicOrigin: string) {
+function mailOptions({ queue }: Effects, { publicOrigin, mailConfigured = true }: AuthOptions) {
   const pageLink = pageLinkOn(publicOrigin);
   return {
     emailAndPassword: {
       enabled: true,
-      requireEmailVerification: true,
+      // With no mail nobody can confirm an address, and a person who joined by a copied link must still sign in.
+      requireEmailVerification: mailConfigured,
       revokeSessionsOnPasswordReset: true,
       resetPasswordTokenExpiresIn: 60 * 60,
       maxPasswordLength: LIBRARY_MAX_PASSWORD,
@@ -357,7 +361,7 @@ function createLibrary(
     trustedOrigins: [options.publicOrigin],
     database: databaseOf(options),
     disabledPaths: [...DISABLED_PATHS],
-    ...mailOptions(effects, options.publicOrigin),
+    ...mailOptions(effects, options),
     plugins: [
       twoFactor({ issuer: ISSUER, backupCodeOptions: { storeBackupCodes: "encrypted" } }),
       magicLinkPlugin(options, effects),
@@ -410,6 +414,21 @@ function createLibrary(
     },
   });
 }
+
+const sessionResolver =
+  (library: BetterAuthInstance, options: AuthOptions, now: () => number): SessionResolver =>
+  (headers) =>
+    readSession(library, headers, {
+      now,
+      confirmedOnly: options.mailConfigured ?? true,
+      ssoCap: async (sessionId) => {
+        const found = await options.pool.query<{ cap: Date | null }>(
+          "SELECT app.sso_session_cap($1) AS cap",
+          [sessionId],
+        );
+        return found.rows[0]?.cap ?? null;
+      },
+    });
 
 // Mails with no secret in them: the link is the sign-in screen.
 const notices = ({ queue }: Effects, link: string) => ({
@@ -520,7 +539,7 @@ const auditWriter =
   };
 
 export function createAuth(options: AuthOptions): AuthService {
-  const deps = { keys: options.keys, pepper: options.pepper };
+  const deps = { keys: options.keys, pepper: options.pepper, previousPeppers: options.previousPeppers };
   const effects = effectsOf(options, deps);
   const throttle = createThrottle(options.pool, options.pepper);
   const now = options.now ?? Date.now;
@@ -535,6 +554,7 @@ export function createAuth(options: AuthOptions): AuthService {
     publicOrigin: options.publicOrigin,
     throttle,
     mail: deps,
+    appPool: options.appPool,
     mailConfigured: options.mailConfigured ?? true,
     stepUp,
     knownBrowsers: createKnownBrowsers(options.pool, options.pepper),
@@ -544,15 +564,9 @@ export function createAuth(options: AuthOptions): AuthService {
     socialAccounts: createSocialAccounts(options.pool),
     registrationAudit: audit,
     sso,
-    resolveSession: (headers) =>
-      readSession(library, headers, now, async (sessionId) => {
-        const found = await options.pool.query<{ cap: Date | null }>(
-          "SELECT app.sso_session_cap($1) AS cap",
-          [sessionId],
-        );
-        return found.rows[0]?.cap ?? null;
-      }),
+    resolveSession: sessionResolver(library, options, now),
     keyDigest: (secret) => keyDigest(options.pepper, secret),
+    olderKeyDigests: (secret) => (options.previousPeppers ?? []).map((older) => keyDigest(older, secret)),
     limiter: createRateLimiter({ pool: options.pool, pepper: options.pepper }),
     requireStepUp: (session) => stepUp.require(session),
     spendPortalRead: async (address) => {

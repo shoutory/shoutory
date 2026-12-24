@@ -259,12 +259,13 @@ function registerPause(app: App, ipHmac: (address: string) => Buffer): void {
 }
 
 // What a pause holds back and what a resume would turn missed: the held posts, and the scheduled variants already past
-// the workspace's lateness window, by the rule admission itself uses.
+// the workspace's lateness window, by the rule admission itself uses. What a restore holds waits for a person, paused
+// or not.
 const HELD_FROM = `FROM app.posts AS p
   JOIN app.post_variants AS v ON v.workspace_id = p.workspace_id AND v.post_id = p.id
   JOIN app.workspaces AS w ON w.id = p.workspace_id
   WHERE p.workspace_id = $1 AND p.queue_id = $2 AND p.deleted_at IS NULL AND p.status <> 'archived'
-    AND v.schedule_state = 'scheduled' AND v.due_at IS NOT NULL`;
+    AND v.schedule_state = 'scheduled' AND v.due_at IS NOT NULL AND v.restore_held_at IS NULL`;
 const HELD_COUNT = `SELECT count(*)::int AS held ${HELD_FROM}`;
 // One more than the bound is read, so a list that holds more says so.
 const LATE = `SELECT v.id AS variant_id, v.post_id, v.due_at ${HELD_FROM}

@@ -92,6 +92,18 @@ describe("POST resume", () => {
     ]);
   });
 
+  it("resumes the variant it names, and answers 404 for one of another post", async () => {
+    const [p, other] = [await partial(), await partial()];
+    const foreign = await resume(p, { channel_id: w.channel, variant_id: other.variant });
+    expect(foreign.status).toBe(404);
+    const answer = await resume(p, { channel_id: w.channel, variant_id: p.variant });
+    expect(answer.status).toBe(202);
+    expect((await dataOf(answer)).variants).toEqual([
+      { variant_id: p.variant, locale: null, next_part_index: 1 },
+    ]);
+    expect(await publishOps(other)).toHaveLength(2);
+  });
+
   it("answers 409 not_partial for a target whose parts are all published", async () => {
     const p = await plantPost(w, "published");
     const answer = await resume(p);

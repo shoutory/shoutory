@@ -1,3 +1,4 @@
+import { HOUSEKEEPING_QUEUES } from "../../jobs/registry.js";
 import { type App, defineRoute } from "../define-route.js";
 import { asAdmin } from "./admin.js";
 
@@ -16,7 +17,8 @@ export function registerQueue(app: App): void {
         );
         const outbox = await tx.query<{ lag: number | null }>("SELECT app.outbox_lag() AS lag");
         const jobs = await tx.query<{ installed: boolean; lag_seconds: number | null }>(
-          "SELECT installed, lag_seconds FROM app.job_lag()",
+          "SELECT installed, lag_seconds FROM app.job_lag($1)",
+          [HOUSEKEEPING_QUEUES],
         );
         // Totals only: no workspace, post or channel appears in them.
         const counts = await tx.query<{ state: string; total: string }>(

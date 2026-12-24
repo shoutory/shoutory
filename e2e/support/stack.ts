@@ -60,8 +60,13 @@ function runEnvironment(image: string, folders: NodeJS.ProcessEnv): NodeJS.Proce
     SHOUTORY_E2E_CONTROL_TOKEN: secret(),
     SHOUTORY_POSTGRES_PASSWORD: secret(),
     SHOUTORY_PUBLIC_ORIGIN: APP_ORIGIN,
-    SHOUTORY_MAIL_FROM: "Shoutory <noreply@e2e.test>",
-    SHOUTORY_SMTP_URL: "smtp://mail:1025?requireTLS=false",
+    // An install with no mail sets neither, and compose then passes neither to the app.
+    ...(process.env.SHOUTORY_E2E_NO_MAIL === "true"
+      ? { SHOUTORY_MAIL_FROM: undefined, SHOUTORY_SMTP_URL: undefined }
+      : {
+          SHOUTORY_MAIL_FROM: "Shoutory <noreply@e2e.test>",
+          SHOUTORY_SMTP_URL: "smtp://mail:1025?requireTLS=false",
+        }),
     SHOUTORY_HMAC_PEPPER: secret(),
     SHOUTORY_SESSION_SECRET: secret(),
     SHOUTORY_ACTIVE_KEY_ID: "k1",

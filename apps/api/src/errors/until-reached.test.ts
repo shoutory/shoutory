@@ -3,15 +3,9 @@ import { createLogger } from "../logging/logger.js";
 import { untilReached } from "./until-reached.js";
 
 const waits: number[] = [];
-// A wait that can be ended lasts until its signal ends it; any other is over at once.
+// Every wait is over at once; how long it was asked to be is what the rows read.
 vi.mock("node:timers/promises", () => ({
-  setTimeout: (ms: number, _value: unknown, options: { signal?: AbortSignal }) => {
-    waits.push(ms);
-    return new Promise<void>((resolve, reject) => {
-      if (options.signal === undefined) resolve();
-      else options.signal.addEventListener("abort", () => reject(new Error("the wait was ended")));
-    });
-  },
+  setTimeout: async (ms: number) => void waits.push(ms),
 }));
 
 const logger = createLogger({ secrets: [], stream: { write: () => undefined } });
@@ -57,17 +51,5 @@ describe("a write tried again while the database is away", () => {
 
     expect(ended).toBe(broken);
     expect(lines.join("")).toContain("post-77");
-  });
-
-  it("ends with the database's failure when the process closes during a wait", async () => {
-    const closing = new AbortController();
-    const ended = untilReached({ logger, ids: {}, closing: closing.signal }, async () => {
-      throw away;
-    }).catch((error: unknown) => error);
-
-    await vi.waitFor(() => expect(waits).toHaveLength(1));
-    closing.abort();
-
-    expect(await ended).toBe(away);
   });
 });

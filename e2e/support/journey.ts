@@ -207,7 +207,7 @@ export async function createMember(options: {
         await signIn(page, account);
       }
       if (options.accept === false) continue;
-      used.push(await waitForLink({ to: account.email, path: "/invite/", skip: used }));
+      used.push(await waitForLink({ to: account.email, path: "/invite", skip: used }));
       await page.goto(used.at(-1) ?? "");
       await field(page, "invite-accept").click();
       await expect(field(page, "workspace-name")).toHaveText(workspace.name);

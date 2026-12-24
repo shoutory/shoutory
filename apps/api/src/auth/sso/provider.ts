@@ -5,6 +5,7 @@ import type { AppPool } from "@shoutory/db/pool";
 import type { OperatorPolicy } from "@shoutory/provider-sdk/egress/policy";
 import { z } from "zod";
 import { openSignupFor } from "../social.js";
+import { onceMore } from "../transaction.js";
 import { readIdentity } from "./callback.js";
 import { currentSsoCell, type SsoFailure } from "./cell.js";
 import { createDiscoveryCache, type Discovery, discover } from "./discovery.js";
@@ -243,12 +244,15 @@ async function decide(deps: SsoDeps, config: Config, identity: ReturnType<typeof
   if (!cell) return null;
   // The database compares the folded form, and the account is made under it too, so one person is one address.
   const email = foldedAddress(identity.email);
+  // It can take an account over, whose password a write beside it may hold.
   const decided =
     email === undefined
       ? undefined
-      : await deps.pool.query<{ outcome: string; user_id: string | null }>(
-          "SELECT outcome, user_id FROM app.sso_identity_decide($1, $2, $3)",
-          [config.id, identity.sub, email],
+      : await onceMore(() =>
+          deps.pool.query<{ outcome: string; user_id: string | null }>(
+            "SELECT outcome, user_id FROM app.sso_identity_decide($1, $2, $3, $4, $5)",
+            [config.id, identity.sub, email, cell.caller?.requestId, cell.caller?.ipHmac],
+          ),
         );
   const answer = decided?.rows[0];
   if (email === undefined || !answer || answer.outcome === "refused") {

@@ -21,6 +21,8 @@ const invite = z.strictObject({
   email: z.email().max(254),
   org_role: z.enum(["admin", "member", "billing"]),
   expires_in: z.number().int().min(HOUR).max(MAX_EXPIRY).optional(),
+  // False: nothing is mailed and the answer alone carries the link.
+  send_mail: z.boolean().default(true),
 });
 const accept = z.strictObject({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
 
@@ -111,6 +113,12 @@ function registerInvitationList(app: App): void {
   });
 }
 
+// 32 random bytes and the digest that is stored. The token goes after `#` in its link, so it reaches no server log.
+function newToken() {
+  const bytes = randomBytes(32);
+  return { token: bytes.toString("base64url"), digest: createHash("sha256").update(bytes).digest() };
+}
+
 function registerInvitationCreate(app: App, auth: AuthService): void {
   defineRoute(app, {
     method: "post",
@@ -121,28 +129,30 @@ function registerInvitationCreate(app: App, auth: AuthService): void {
     params: organizationParams,
     body: invite,
     handler: async ({ c, params, body, clientAddress, inUserTx }) => {
-      requireMail(auth);
+      if (body.send_mail) requireMail(auth);
       await auth.throttle.spend("invite", c.get("session").userId);
       await auth.throttle.spendIp("invite", clientAddress);
-      const token = randomBytes(32);
-      const link = `${auth.publicOrigin}/org-invite/${token.toString("base64url")}`;
+      const { token, digest } = newToken();
+      const link = `${auth.publicOrigin}/org-invite#${token}`;
       const span = body.expires_in === undefined ? null : `${body.expires_in} seconds`;
       // The row and its mail are one transaction: a rollback sends nothing and a commit loses nothing.
       const id = await inUserTx(async (tx) => {
         const made = await tx.query<{ id: string }>(
-          "SELECT app.organization_invitation_create($1, $2, $3, $4::interval, $5, $6, $7) AS id",
+          "SELECT app.organization_invitation_create($1, $2, $3, $4::interval, $5, $6, $7, $8) AS id",
           [
             params.organization_id,
             body.email,
             body.org_role,
             span,
-            createHash("sha256").update(token).digest(),
+            digest,
             c.get("requestId"),
             auth.ipHmac(clientAddress),
+            !body.send_mail,
           ],
         );
         const created = made.rows[0]?.id;
         if (!created) throw new Error("organization_invitation_create returned no id");
+        if (!body.send_mail) return created;
         await enqueueMail(
           tx,
           {
@@ -157,7 +167,42 @@ function registerInvitationCreate(app: App, auth: AuthService): void {
         );
         return created;
       });
-      return { id, email: body.email.toLowerCase(), org_role: body.org_role };
+      const answer = { id, email: body.email.toLowerCase(), org_role: body.org_role };
+      return body.send_mail ? answer : { ...answer, link };
+    },
+  });
+}
+
+// The old link ends and one for the same person takes its place, in one transaction; an expired one too.
+function registerInvitationNewLink(app: App, auth: AuthService): void {
+  defineRoute(app, {
+    method: "post",
+    path: "/api/v1/organizations/{organization_id}/invitations/{invitation_id}/link",
+    policy: "step_up",
+    access: "user",
+    status: 201,
+    params: invitationParams,
+    handler: async ({ c, params, clientAddress, inUserTx }) => {
+      await auth.throttle.spend("invite", c.get("session").userId);
+      await auth.throttle.spendIp("invite", clientAddress);
+      const { token, digest } = newToken();
+      const link = `${auth.publicOrigin}/org-invite#${token}`;
+      const made = await inUserTx(async (tx) => {
+        const found = await tx.query<{ made: { id: string; email: string; org_role: string } }>(
+          "SELECT app.organization_invitation_reissue($1, $2, $3, $4, $5) AS made",
+          [
+            params.organization_id,
+            params.invitation_id,
+            digest,
+            c.get("requestId"),
+            auth.ipHmac(clientAddress),
+          ],
+        );
+        const row = found.rows[0]?.made;
+        if (!row) throw new Error("organization_invitation_reissue returned nothing");
+        return row;
+      });
+      return { ...made, link };
     },
   });
 }
@@ -195,8 +240,8 @@ function registerInvitationAccept(app: App, auth: AuthService): void {
       const digest = createHash("sha256").update(Buffer.from(body.token, "base64url")).digest();
       const joined = await inUserTx(async (tx) => {
         const found = await tx.query<{ organization_id: string }>(
-          "SELECT app.organization_invitation_accept($1, $2, $3) AS organization_id",
-          [digest, c.get("requestId"), auth.ipHmac(clientAddress)],
+          "SELECT app.organization_invitation_accept($1, $2, $3, $4) AS organization_id",
+          [digest, c.get("requestId"), auth.ipHmac(clientAddress), !auth.mailConfigured],
         );
         const org = found.rows[0]?.organization_id;
         if (!org) throw new Error("organization_invitation_accept returned no id");
@@ -211,6 +256,7 @@ export function registerOrganizationMembers(app: App, auth: AuthService, logger:
   registerMembers(app, auth, logger);
   registerInvitationList(app);
   registerInvitationCreate(app, auth);
+  registerInvitationNewLink(app, auth);
   registerInvitationRevoke(app, auth);
   registerInvitationAccept(app, auth);
 }

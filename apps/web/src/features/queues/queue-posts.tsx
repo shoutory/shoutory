@@ -49,6 +49,8 @@ function RefusalWords({ reason }: { reason: string | undefined }) {
     return <Trans id="queues.move.slot_passed">That time has passed. Nothing was moved.</Trans>;
   if (reason === "not_a_slot")
     return <Trans id="queues.move.not_a_slot">That time is not a slot of this queue any more.</Trans>;
+  if (reason === "held_by_restore")
+    return <Trans id="queues.move.restore">A restore holds one of these posts. Nothing was moved.</Trans>;
   if (reason === "held_by_client")
     return <Trans id="queues.move.held">A client holds one of these posts. Nothing was moved.</Trans>;
   if (reason === "post_in_flight")

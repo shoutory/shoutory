@@ -11,6 +11,8 @@ const WARNING_TEXT: Record<StorageWarning, string> = {
   abort_rule_too_long: `the bucket aborts incomplete multipart uploads later than 7 days; ${ABORT_ADVICE}`,
   abort_rule_excludes_uploads: `no abort rule of the bucket covers the keys under ws/; ${ABORT_ADVICE}`,
   abort_rule_unreadable: `the bucket's lifecycle rules cannot be read with these keys or by this server; check by hand that incomplete multipart uploads are aborted after 7 days (see the README)`,
+  conditional_write_ignored:
+    "the store wrote over an object it was told not to replace; the server reads before such a write, which leaves two writers at the same moment undetected",
 };
 
 /**

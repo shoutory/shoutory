@@ -3,13 +3,14 @@ import { useState } from "react";
 import { z } from "zod";
 import { readZone } from "../account/prefs";
 import { useLoad } from "../account/use-load";
-import { ApiError, request, requestPages } from "../http/client";
+import { request, requestPages } from "../http/client";
 import type { Workspace } from "../shell/shell-data";
-import { Button } from "../ui/button";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { LocalizedDateTime } from "../ui/localized";
+import { endedCopy, InvitationActions, thenReadAgain } from "./invitation-actions";
 import { ConfirmChange, Listed, useHeadingFocus } from "./member-actions";
+import { NewLink } from "./new-link";
 import { roleLabel } from "./roles";
 
 const invitationsSchema = z.array(
@@ -24,18 +25,14 @@ const invitationsSchema = z.array(
 type Invitation = z.infer<typeof invitationsSchema>[number];
 
 const nothing = z.null();
+const linkMade = z.object({ link: z.string() });
 
-function revokeCopy(error: ApiError) {
-  if (error.details?.reason !== "already_ended") return undefined;
-  return {
-    what: <Trans id="invitations.ended.what">That invitation is no longer pending</Trans>,
-    meaning: (
-      <Trans id="invitations.ended.meaning">It was accepted or revoked already. Nothing was changed.</Trans>
-    ),
-  };
+interface InvitationActs {
+  onRevoke: (invitation: Invitation) => void;
+  onNewLink: (invitation: Invitation) => void;
 }
 
-function InvitationRow({ invitation, onRevoke }: { invitation: Invitation; onRevoke: () => void }) {
+function InvitationRow({ invitation, onRevoke, onNewLink }: { invitation: Invitation } & InvitationActs) {
   const { i18n } = useLingui();
   const at = new Date(invitation.expires_at);
   return (
@@ -52,9 +49,11 @@ function InvitationRow({ invitation, onRevoke }: { invitation: Invitation; onRev
         )}
       </td>
       <td className="py-2">
-        <Button onPress={onRevoke}>
-          <Trans id="invitations.revoke">Revoke</Trans>
-        </Button>
+        <InvitationActions
+          email={invitation.email}
+          onNewLink={() => onNewLink(invitation)}
+          onRevoke={() => onRevoke(invitation)}
+        />
       </td>
     </tr>
   );
@@ -63,10 +62,8 @@ function InvitationRow({ invitation, onRevoke }: { invitation: Invitation; onRev
 function InvitationTable({
   invitations,
   onRevoke,
-}: {
-  invitations: Invitation[];
-  onRevoke: (invitation: Invitation) => void;
-}) {
+  onNewLink,
+}: { invitations: Invitation[] } & InvitationActs) {
   const { t } = useLingui();
   return (
     <div className="relative overflow-x-auto" data-testid="invitations-scroll">
@@ -95,7 +92,8 @@ function InvitationTable({
             <InvitationRow
               key={invitation.id}
               invitation={invitation}
-              onRevoke={() => onRevoke(invitation)}
+              onRevoke={onRevoke}
+              onNewLink={onNewLink}
             />
           ))}
         </tbody>
@@ -113,18 +111,18 @@ export function Invitations({ workspace, stamp }: { workspace: Workspace; stamp:
   );
   // Held here, not in a row, so reloading the list never closes the question.
   const [revoking, setRevoking] = useState<Invitation | null>(null);
+  const [linking, setLinking] = useState<Invitation | null>(null);
   const heading = useHeadingFocus();
   const email = revoking?.email ?? "";
+  const path = `/api/v1/workspaces/${workspace.id}/invitations`;
   const run = async () => {
-    try {
-      await request(nothing, `/api/v1/workspaces/${workspace.id}/invitations/${revoking?.id}`, {
-        method: "DELETE",
-      });
-    } catch (error) {
-      if (error instanceof ApiError && error.details?.reason === "already_ended") refresh();
-      throw error;
-    }
-    refresh();
+    await thenReadAgain(refresh, () => request(nothing, `${path}/${revoking?.id}`, { method: "DELETE" }));
+  };
+  const newLink = async () => {
+    const made = await thenReadAgain(refresh, () =>
+      request(linkMade, `${path}/${linking?.id}/link`, { method: "POST" }),
+    );
+    return made.link;
   };
   return (
     <section className="flex flex-col gap-3">
@@ -143,10 +141,17 @@ export function Invitations({ workspace, stamp }: { workspace: Workspace; stamp:
               </Trans>
             </EmptyState>
           ) : (
-            <InvitationTable invitations={invitations} onRevoke={setRevoking} />
+            <InvitationTable invitations={invitations} onRevoke={setRevoking} onNewLink={setLinking} />
           )
         }
       </Listed>
+      <NewLink
+        email={linking?.email ?? null}
+        name={workspace.name}
+        run={newLink}
+        onClose={() => setLinking(null)}
+        copyFor={endedCopy}
+      />
       <ConfirmChange
         title={
           <Trans id="invitations.revoke_title">
@@ -158,7 +163,7 @@ export function Invitations({ workspace, stamp }: { workspace: Workspace; stamp:
         onClose={() => setRevoking(null)}
         run={run}
         onDone={heading.move}
-        copyFor={revokeCopy}
+        copyFor={endedCopy}
       >
         <Trans id="invitations.revoke_body">
           The link they were sent stops working. You can invite them again.

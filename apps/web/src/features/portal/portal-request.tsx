@@ -26,7 +26,7 @@ import {
   usePortalLoad,
   type Variant,
 } from "./portal-data";
-import { IdentityDialog, refusalCopy } from "./portal-decide";
+import { IdentityDialog, OwnPost, refusalCopy } from "./portal-decide";
 import { Hold, type HoldAnswers, HoldResult, SendState } from "./portal-hold";
 import { PortalFailure, usePortal } from "./portal-shell";
 import { ShownCard, ShownWarning } from "./shown-extras";
@@ -367,6 +367,11 @@ function Loaded({
         />
       ) : null}
       {view.can_decide ? <Decide view={view} onDecided={settled} /> : null}
+      {view.decide_reason === "own_post" ? (
+        <Banner tone="info">
+          <OwnPost />
+        </Banner>
+      ) : null}
       <section className="flex flex-col gap-3">
         <h2 className="font-heading text-lg">
           <Trans id="portal.comments.title">Comments</Trans>

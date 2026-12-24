@@ -316,6 +316,22 @@ msgid "auth.invite.title"
 msgstr "قبول الدعوة"
 
 #. js-lingui-explicit-id
+msgid "auth.invite.loading"
+msgstr "جارٍ فتح الدعوة"
+
+#. js-lingui-explicit-id
+msgid "auth.invite.join"
+msgstr "إنشاء الحساب والانضمام"
+
+#. js-lingui-explicit-id
+msgid "auth.invite.into"
+msgstr "دُعيت للانضمام إلى <0>{name}</0> بدور <1>{role}</1>."
+
+#. js-lingui-explicit-id
+msgid "auth.invite.for"
+msgstr "الدعوة موجّهة إلى <0>{email}</0>."
+
+#. js-lingui-explicit-id
 msgid "posts.target.accepted"
 msgstr "قبلته {platform} وتُنهيه الآن"
 
@@ -1837,6 +1853,82 @@ msgstr "ادعُ شخصًا بالبريد الإلكتروني وسيظهر ه�
 #. js-lingui-explicit-id
 msgid "invite.title"
 msgstr "دعوة شخص"
+
+#. js-lingui-explicit-id
+msgid "invite.send_mail"
+msgstr "إرسال الدعوة بالبريد"
+
+#. js-lingui-explicit-id
+msgid "invite.no_mail"
+msgstr "هذا الخادم لا يرسل البريد. ستحصل على رابط ترسله بنفسك."
+
+#. js-lingui-explicit-id
+msgid "invite.create_link"
+msgstr "إنشاء رابط الدعوة"
+
+#. js-lingui-explicit-id
+msgid "invite.link.title"
+msgstr "رابط الدعوة"
+
+#. js-lingui-explicit-id
+msgid "invite.link.confirms"
+msgstr "يؤكّد صاحب العنوان <0>{email}</0> عنوانه بالبريد قبل أن ينضم. لا يظهر لك هذا الرابط إلا مرة واحدة."
+
+#. js-lingui-explicit-id
+msgid "invite.link.anyone"
+msgstr "كل من يملك هذا الرابط يستطيع الانضمام بالعنوان <0>{email}</0>. لا يظهر لك إلا مرة واحدة."
+
+#. js-lingui-explicit-id
+msgid "invite.link.lost"
+msgstr "إن ضاع الرابط فاختر «رابط جديد» ضمن «الدعوات المعلّقة»."
+
+#. js-lingui-explicit-id
+msgid "invite.link.done"
+msgstr "تم"
+
+#. js-lingui-explicit-id
+msgid "invite.new_link.title"
+msgstr "رابط جديد للعنوان <0>{address}</0>"
+
+#. js-lingui-explicit-id
+msgid "invite.new_link.body"
+msgstr "سيتوقف الرابط الذي لديه الآن عن العمل."
+
+#. js-lingui-explicit-id
+msgid "invitations.new_link"
+msgstr "رابط جديد"
+
+#. js-lingui-explicit-id
+msgid "send_link.field"
+msgstr "الرابط"
+
+#. js-lingui-explicit-id
+msgid "send_link.share"
+msgstr "مشاركة"
+
+#. js-lingui-explicit-id
+msgid "send_link.through"
+msgstr "الإرسال عبر {name}"
+
+#. js-lingui-explicit-id
+msgid "send_link.mail"
+msgstr "الإرسال بالبريد"
+
+#. js-lingui-explicit-id
+msgid "send_link.invitation"
+msgstr "لديك دعوة للانضمام إلى {name}. انضم من هنا:"
+
+#. js-lingui-explicit-id
+msgid "send_link.calendar"
+msgstr "اطّلع على تقويم {name}:"
+
+#. js-lingui-explicit-id
+msgid "send_link.preview"
+msgstr "اطّلع على المنشور قبل نشره:"
+
+#. js-lingui-explicit-id
+msgid "send_link.connect"
+msgstr "اربط حسابك من هنا:"
 
 #. js-lingui-explicit-id
 msgid "posts.meaning.removed_there"
@@ -4483,6 +4575,14 @@ msgid "invite.limit.meaning"
 msgstr "لدى مساحة العمل هذه 100 دعوة معلّقة، وهو أقصى ما تستوعبه. ألغِ بعضها أولًا. لم يتغيّر شيء."
 
 #. js-lingui-explicit-id
+msgid "auth.copy.org_deletion.what"
+msgstr "هذه المنظمة قيد الحذف"
+
+#. js-lingui-explicit-id
+msgid "auth.copy.org_deletion.meaning"
+msgstr "لم يتغيّر شيء. استعد المنظمة أولًا ثم أعد المحاولة."
+
+#. js-lingui-explicit-id
 msgid "auth.copy.archived.what"
 msgstr "مساحة العمل هذه مؤرشفة"
 
@@ -5120,7 +5220,11 @@ msgstr "أرسلنا الرابط مرة أخرى."
 
 #. js-lingui-explicit-id
 msgid "auth.copy.unverified.meaning"
-msgstr "أرسلنا إليك رابطًا عند إنشاء حسابك."
+msgstr "لم يُؤكَّد عنوانك بعد. اطلب رابطًا."
+
+#. js-lingui-explicit-id
+msgid "auth.copy.unverified.below"
+msgstr "لم يُؤكَّد عنوانك بعد. اطلب رابطًا أدناه."
 
 #. js-lingui-explicit-id
 msgid "posts.resolve.intro.unverified"
@@ -5377,6 +5481,18 @@ msgstr "تم تأكيد بريدك الإلكتروني."
 #. js-lingui-explicit-id
 msgid "auth.reset.done"
 msgstr "تم تغيير كلمة المرور. تم تسجيل خروج الأجهزة الأخرى."
+
+#. js-lingui-explicit-id
+msgid "auth.choose_password.title"
+msgstr "اختر كلمة مرورك"
+
+#. js-lingui-explicit-id
+msgid "auth.choose_password.ends"
+msgstr "بهذا يُسجَّل خروجك من كل الأجهزة، ويتوقف التحقق بخطوتين ومفاتيح API والتطبيقات المتصلة بهذا الحساب."
+
+#. js-lingui-explicit-id
+msgid "auth.choose_password.done"
+msgstr "ضُبطت كلمة المرور. يمكنك تسجيل الدخول بها."
 
 #. js-lingui-explicit-id
 msgid "account.security.changed"
@@ -10750,8 +10866,8 @@ msgid "portal.review.opened_title"
 msgstr "المراجعة مفتوحة"
 
 #. js-lingui-explicit-id
-msgid "portal.review.wrong_title"
-msgstr "افحص بريدك الإلكتروني مرة أخرى"
+msgid "portal.review.again_title"
+msgstr "افتح رابطك مرة أخرى"
 
 #. js-lingui-explicit-id
 msgid "portal.review.link_title"
@@ -10782,8 +10898,100 @@ msgid "portal.review.sent"
 msgstr "إن كان هذا الرابط صالحًا يومًا ما، فقد أرسلنا رابطًا جديدًا إلى العنوان التابع له. افحص بريدك الإلكتروني."
 
 #. js-lingui-explicit-id
-msgid "portal.review.wrong_body"
-msgstr "لا توجد مراجعة مفتوحة على هذا الجهاز. افتح الرابط من بريدك في هذا المتصفح، أو اطلب رابطًا جديدًا ممّن أرسله."
+msgid "portal.review.again_body"
+msgstr "لا توجد مراجعة مفتوحة على هذا الجهاز. افتح في هذا المتصفح الرابط الذي أُرسل إليك، أو اطلب رابطًا جديدًا ممّن أرسله."
+
+#. js-lingui-explicit-id
+msgid "portal.review.ask_team"
+msgstr "اطلب رابطًا جديدًا من الفريق الذي أرسله."
+
+#. js-lingui-explicit-id
+msgid "portal.review.dead_short"
+msgstr "لم يعد هذا الرابط يعمل."
+
+#. js-lingui-explicit-id
+msgid "portal.own_post.what"
+msgstr "لا يمكنك البتّ في هذا المنشور بهذا الرابط."
+
+#. js-lingui-explicit-id
+msgid "portal.own_post.meaning"
+msgstr "من أنشأ هذا الرابط شارك في إعداد هذا المنشور، ويحتاج إلى موافقة شخص آخر. اطلب رابطًا من شخص آخر في الفريق."
+
+#. js-lingui-explicit-id
+msgid "activity.handed"
+msgstr "عبر رابط سلّمه <0>{member}</0>"
+
+#. js-lingui-explicit-id
+msgid "approval.handed_by"
+msgstr "، برابط سلّمه <0/>"
+
+#. js-lingui-explicit-id
+msgid "send_link.review"
+msgstr "راجع منشورات {name}:"
+
+#. js-lingui-explicit-id
+msgid "share_links.status.stopped"
+msgstr "متوقف"
+
+#. js-lingui-explicit-id
+msgid "share_links.status.handed"
+msgstr "سُلّم باليد"
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.label"
+msgstr "يجوز للفريق نسخ روابط الموافقة وإرسالها"
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.saving"
+msgstr "جارٍ الحفظ…"
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.effect"
+msgstr "كل من يملك رابطًا منسوخًا يستطيع فتحه والموافقة بصفة العميل. وكل موافقة عبره تذكر من أنشأه."
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.off_title"
+msgstr "إيقاف نسخ روابط الموافقة؟"
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.off_body"
+msgstr "الروابط المنسوخة باليد تتوقف فورًا."
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.off"
+msgstr "إيقافه وإنهاؤها"
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.no_mail"
+msgstr "هذا الخادم لا يرسل البريد. يستطيع المالك تشغيل «يجوز للفريق نسخ روابط الموافقة وإرسالها»."
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.show"
+msgstr "اعرض رابطًا"
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.show_new"
+msgstr "اعرض رابطًا جديدًا"
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.show_the"
+msgstr "اعرض الرابط"
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.title"
+msgstr "رابط لـ <0>{contact}</0>"
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.before"
+msgstr "لا ترسله إلا إلى العميل: من يملكه يستطيع الموافقة بصفته، وتُسجَّل الموافقة على أنك أنت من سلّم الرابط. يُفتح مرة واحدة، على جهاز واحد، ويعمل 14 يومًا. إن فتحته أنت فسيجده العميل مفتوحًا من قبل. والرابط الذي عند العميل الآن يتوقف."
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.spent"
+msgstr "أُنشئ الرابط من قبل. عُرض مرة واحدة فقط: اعرض رابطًا جديدًا إن لم تنسخه."
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.once"
+msgstr "لا يظهر لك هذا الرابط إلا مرة واحدة."
 
 #. js-lingui-explicit-id
 msgid "portal.review.stale"
@@ -11127,10 +11335,6 @@ msgid "client_links.once"
 msgstr "يظهر هذا الرابط الآن فقط. انسخه وأرسله إلى عميلك، ولا يمكن عرضه مرة أخرى."
 
 #. js-lingui-explicit-id
-msgid "client_links.address"
-msgstr "الرابط"
-
-#. js-lingui-explicit-id
 msgid "client_links.copy"
 msgstr "نسخ الرابط"
 
@@ -11392,7 +11596,15 @@ msgstr "الإجراءات"
 
 #. js-lingui-explicit-id
 msgid "share_links.revoke_title"
-msgstr "إلغاء الرابط المرسل إلى <0>{email}</0>؟"
+msgstr "إلغاء رابط <0>{email}</0>؟"
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.turned_off.what"
+msgstr "نسخ الروابط متوقف"
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.turned_off.meaning"
+msgstr "يستطيع المالك تشغيله."
 
 #. js-lingui-explicit-id
 msgid "share_links.revoke_body"
@@ -14226,6 +14438,66 @@ msgid "admin.users.suspend_title"
 msgstr "إيقاف <0>{0}</0>؟"
 
 #. js-lingui-explicit-id
+msgid "admin.users.password_link"
+msgstr "رابط كلمة مرور جديدة"
+
+#. js-lingui-explicit-id
+msgid "admin.password_link.title"
+msgstr "رابط كلمة مرور جديدة لـ <0>{0}</0>"
+
+#. js-lingui-explicit-id
+msgid "admin.password_link.once"
+msgstr "لن ترى هذا الرابط إلا مرة واحدة."
+
+#. js-lingui-explicit-id
+msgid "admin.password_link.self.what"
+msgstr "هذا حسابك أنت"
+
+#. js-lingui-explicit-id
+msgid "admin.password_link.self.meaning"
+msgstr "غيّر كلمة مرورك من صفحة حسابك."
+
+#. js-lingui-explicit-id
+msgid "admin.password_link.admin.what"
+msgstr "هذا الشخص مشرف على الخادم"
+
+#. js-lingui-explicit-id
+msgid "admin.password_link.admin.meaning"
+msgstr "شغّل أمر رابط المشرف على الخادم بعنوان بريده."
+
+#. js-lingui-explicit-id
+msgid "admin.password_link.suspended.what"
+msgstr "هذا الحساب موقوف"
+
+#. js-lingui-explicit-id
+msgid "admin.password_link.suspended.meaning"
+msgstr "ارفع الإيقاف أولًا."
+
+#. js-lingui-explicit-id
+msgid "admin.password_link.sso.meaning"
+msgstr "يسجّل دخوله بحساب الشركة، فلا كلمة مرور تُضبط له."
+
+#. js-lingui-explicit-id
+msgid "admin.password_link.mail.what"
+msgstr "هذا الخادم يرسل البريد"
+
+#. js-lingui-explicit-id
+msgid "admin.password_link.mail.meaning"
+msgstr "يمكنه ضبط كلمة مرور جديدة من صفحة تسجيل الدخول."
+
+#. js-lingui-explicit-id
+msgid "send_link.password"
+msgstr "عيّن كلمة مرورك الجديدة من هنا:"
+
+#. js-lingui-explicit-id
+msgid "auth.password_link.what"
+msgstr "يعيّن هذا الرابط كلمة مرور جديدة لحساب واحد ويسجّل خروجه من كل الأجهزة."
+
+#. js-lingui-explicit-id
+msgid "auth.password_link.dead"
+msgstr "ربما انتهت صلاحيته أو استُخدم أو حلّ محله رابط أحدث. اطلب رابطًا جديدًا من المشرف الذي أرسله."
+
+#. js-lingui-explicit-id
 msgid "admin.users.suspend_effect"
 msgstr "يُسجَّل خروجهم من كل مكان ولا يستطيعون الدخول مجدداً حتى ترفع الإيقاف. تبقى بياناتهم."
 
@@ -16655,6 +16927,10 @@ msgid "activity.post_released"
 msgstr "رفع الإيقاف"
 
 #. js-lingui-explicit-id
+msgid "activity.post_went_out"
+msgstr "سُجّل أن المنشور نُشر"
+
+#. js-lingui-explicit-id
 msgid "today.next.title"
 msgstr "المنشورات التالية"
 
@@ -17025,3 +17301,183 @@ msgstr "إضافة توقيع هذه القناة"
 #. js-lingui-explicit-id
 msgid "composer.variant.layer.utm"
 msgstr "إضافة معلمات UTM لهذه القناة"
+
+#. js-lingui-explicit-id
+msgid "restore.title"
+msgstr "المنشورات القادمة"
+
+#. js-lingui-explicit-id
+msgid "restore.banner"
+msgstr "استُعيدت البيانات من نسخة احتياطية. لن يُنشر شيء حتى تراجع المنشورات القادمة."
+
+#. js-lingui-explicit-id
+msgid "restore.banner_member"
+msgstr "استُعيدت البيانات من نسخة احتياطية. لن يُنشر شيء حتى يراجع أحد المسؤولين المنشورات القادمة."
+
+#. js-lingui-explicit-id
+msgid "restore.banner_link"
+msgstr "عرض المنشورات القادمة"
+
+#. js-lingui-explicit-id
+msgid "restore.intro"
+msgstr "تأكد من أن أيًّا من هذه المنشورات لم يُنشر بعد. بعد بدء النشر يُنشر كل منها في موعده، أما المنشور الموقوف فلا يُنشر حتى تحدد ما حدث له."
+
+#. js-lingui-explicit-id
+msgid "restore.start"
+msgstr "لم يُنشر أي منها. ابدأ النشر"
+
+#. js-lingui-explicit-id
+msgid "restore.started"
+msgstr "بدأ النشر."
+
+#. js-lingui-explicit-id
+msgid "restore.not_held"
+msgstr "النشر يعمل. لا شيء ينتظر مراجعتك."
+
+#. js-lingui-explicit-id
+msgid "restore.empty"
+msgstr "لا منشورات تنتظر النشر."
+
+#. js-lingui-explicit-id
+msgid "restore.loading"
+msgstr "جارٍ تحميل المنشورات القادمة"
+
+#. js-lingui-explicit-id
+msgid "restore.failed.what"
+msgstr "تعذّر تحميل المنشورات القادمة"
+
+#. js-lingui-explicit-id
+msgid "restore.failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "restore.more"
+msgstr "عرض المزيد"
+
+#. js-lingui-explicit-id
+msgid "restore.more_failed.what"
+msgstr "تعذّر تحميل المزيد من المنشورات"
+
+#. js-lingui-explicit-id
+msgid "restore.more_failed.meaning"
+msgstr "المنشورات أعلاه ما زالت معروضة."
+
+#. js-lingui-explicit-id
+msgid "restore.series"
+msgstr "ما سيستمر في إنشاء المنشورات"
+
+#. js-lingui-explicit-id
+msgid "restore.series.repeat"
+msgstr "منشور متكرر: {name}"
+
+#. js-lingui-explicit-id
+msgid "restore.series.pool"
+msgstr "مجموعة محتوى دائم: {name}"
+
+#. js-lingui-explicit-id
+msgid "restore.series.feed"
+msgstr "مصدر: {name}"
+
+#. js-lingui-explicit-id
+msgid "restore.more_follows"
+msgstr "بقيت منشورات أخرى. اعرضها كلها قبل بدء النشر."
+
+#. js-lingui-explicit-id
+msgid "restore.start_empty"
+msgstr "ابدأ النشر"
+
+#. js-lingui-explicit-id
+msgid "restore.start.failed.what"
+msgstr "لم يبدأ النشر"
+
+#. js-lingui-explicit-id
+msgid "restore.start.failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "restore.start.unknown.what"
+msgstr "تعذّر التأكد من بدء النشر"
+
+#. js-lingui-explicit-id
+msgid "restore.start.unknown.meaning"
+msgstr "أعد تحميل الصفحة قبل المحاولة مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "restore.posted"
+msgstr "نُشر"
+
+#. js-lingui-explicit-id
+msgid "restore.posted_impact"
+msgstr "يُسجَّل كمنشور، ولا يُرسل شيء."
+
+#. js-lingui-explicit-id
+msgid "restore.not_posted"
+msgstr "لم يُنشر"
+
+#. js-lingui-explicit-id
+msgid "restore.new_time_impact"
+msgstr "اختر له موعدًا جديدًا."
+
+#. js-lingui-explicit-id
+msgid "restore.resume_impact"
+msgstr "يُنشر الآن ما تبقى من السلسلة."
+
+#. js-lingui-explicit-id
+msgid "restore.resumed"
+msgstr "جارٍ نشر ما تبقى من السلسلة."
+
+#. js-lingui-explicit-id
+msgid "posts.target.held_restore"
+msgstr "موقوف بعد استعادة النسخة"
+
+#. js-lingui-explicit-id
+msgid "posts.hold.restore"
+msgstr "موقوف بعد استعادة النسخة. تحقق من <0>{channel}</0> أولًا."
+
+#. js-lingui-explicit-id
+msgid "posts.hold.restore_unnamed"
+msgstr "موقوف بعد استعادة النسخة. تحقق من القناة أولًا."
+
+#. js-lingui-explicit-id
+msgid "posts.hold.restore_waiting"
+msgstr "موقوف بعد استعادة النسخة إلى أن يراجعه أحد المسؤولين."
+
+#. js-lingui-explicit-id
+msgid "restore.look_first"
+msgstr "تحقق من {channel} أولًا."
+
+#. js-lingui-explicit-id
+msgid "restore.client_held"
+msgstr "أوقف عميل هذا المنشور أيضًا، وحفظ الوقت الجديد يرفع الإيقاف."
+
+#. js-lingui-explicit-id
+msgid "composer.publish.restore_left_out"
+msgstr "المنشور على {channel} موقوف بعد استعادة النسخة. <0>حدد في صفحة المنشور</0> هل نُشر."
+
+#. js-lingui-explicit-id
+msgid "posts.refused.restore.what"
+msgstr "هذا المنشور موقوف بعد استعادة النسخة"
+
+#. js-lingui-explicit-id
+msgid "posts.refused.restore.meaning"
+msgstr "تحقق من القناة، ثم حدد في صفحة المنشور هل نُشر. لم يتغيّر شيء."
+
+#. js-lingui-explicit-id
+msgid "posts.meaning.restored"
+msgstr "استُعيدت نسخة احتياطية، فلا يمكننا معرفة ما إذا كان هذا قد نُشر."
+
+#. js-lingui-explicit-id
+msgid "posts.resolve.intro.restored"
+msgstr "استُعيدت نسخة احتياطية، فلا يمكننا معرفة ما إذا كان قد نُشر على {place}. افتح {place} وابحث عن المنشور قبل أن تختار."
+
+#. js-lingui-explicit-id
+msgid "calendar.move.restore"
+msgstr "هذا المنشور موقوف بعد استعادة النسخة. افتحه وحدد هل نُشر."
+
+#. js-lingui-explicit-id
+msgid "queues.move.restore"
+msgstr "أحد هذه المنشورات موقوف بعد استعادة النسخة. لم يُنقل شيء."
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.restore"
+msgstr "موقوف بعد استعادة النسخة"

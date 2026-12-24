@@ -42,20 +42,22 @@ const PASSWORD_REFUSED: Words = {
   meaning: <Trans id="auth.copy.password_refused.meaning">Choose a longer or less common password.</Trans>,
 };
 
+const ADDRESS_TAKEN: Words = {
+  what: <Trans id="auth.copy.admin_taken.what">This address already has an account</Trans>,
+  meaning: (
+    <Trans id="auth.copy.admin_taken.meaning">
+      Sign in with it, then open the link again. The link still works.
+    </Trans>
+  ),
+};
+
 const BY_CODE: Record<Screen, Record<string, Words>> = {
   "sign-up": { validation_failed: PASSWORD_REFUSED },
   reset: { validation_failed: PASSWORD_REFUSED },
   link: {},
   "admin-link": {
     validation_failed: PASSWORD_REFUSED,
-    conflict: {
-      what: <Trans id="auth.copy.admin_taken.what">This address already has an account</Trans>,
-      meaning: (
-        <Trans id="auth.copy.admin_taken.meaning">
-          Sign in with it, then open the link again. The link still works.
-        </Trans>
-      ),
-    },
+    conflict: ADDRESS_TAKEN,
     sso_required: {
       what: <Trans id="auth.copy.admin_held.what">This address signs in with a company account</Trans>,
       meaning: (
@@ -72,7 +74,9 @@ const BY_CODE: Record<Screen, Record<string, Words>> = {
     },
     email_not_verified: {
       what: <Trans id="auth.copy.unverified.what">Confirm your email first</Trans>,
-      meaning: <Trans id="auth.copy.unverified.meaning">We sent you a link when you signed up.</Trans>,
+      meaning: (
+        <Trans id="auth.copy.unverified.meaning">Your address is not confirmed yet. Ask for a link.</Trans>
+      ),
     },
     password_reset_required: {
       what: <Trans id="auth.copy.breached.what">Choose a new password</Trans>,
@@ -163,12 +167,21 @@ const KEY_REUSED: Words = {
 
 // A refusal that any write screen can meet is named by its reason, whatever the screen.
 const BY_REASON: Record<string, Words> = {
+  email_taken: ADDRESS_TAKEN,
   idempotency_key_reused: KEY_REUSED,
   idempotency_key_in_flight: {
     what: <Trans id="auth.copy.key_in_flight.what">That request is still running</Trans>,
     meaning: (
       <Trans id="auth.copy.key_in_flight.meaning">
         Wait a moment, then try again. Nothing is done twice.
+      </Trans>
+    ),
+  },
+  organization_in_deletion: {
+    what: <Trans id="auth.copy.org_deletion.what">This organization is being deleted</Trans>,
+    meaning: (
+      <Trans id="auth.copy.org_deletion.meaning">
+        Nothing was changed. Restore the organization first, then try again.
       </Trans>
     ),
   },

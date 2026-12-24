@@ -20,6 +20,7 @@ export interface SsoSweepDeps {
   readonly now: () => number;
   /** The operator's egress policy; absent, the one with no private range allowed. */
   readonly operator?: OperatorPolicy;
+  readonly closing?: AbortSignal | undefined;
 }
 
 export interface SsoSweepResult {
@@ -184,17 +185,21 @@ async function checkClaimed(deps: SsoSweepDeps): Promise<SsoSweepResult> {
   const found = await withSystem(deps.pool, "sso_sweep", (tx) =>
     tx.query("SELECT * FROM app.sso_sweep_claim($1, $2::interval)", [BATCH, LEASE]),
   );
+  let checked = 0;
   let ended = 0;
   for (const raw of found.rows) {
+    // A claimed session left here is claimed again once its lease has passed.
+    if (deps.closing?.aborted) break;
     const claimed = row.parse(raw);
     const outcome = await outcomeOf(deps, claimed);
     await settle(deps, claimed, outcome);
+    checked += 1;
     if (outcome.kind === "ended") {
       await endSession(deps, claimed.session_id);
       ended += 1;
     }
   }
-  return { checked: found.rows.length, ended };
+  return { checked, ended };
 }
 
 /** Asks each provider whether the person it signed in still has access; only a confirmed refusal ends the session. */
@@ -202,7 +207,7 @@ export async function sweepSsoSessions(deps: SsoSweepDeps): Promise<SsoSweepResu
   const until = deps.now() + RUN_MS;
   let checked = 0;
   let ended = 0;
-  while (deps.now() < until) {
+  while (deps.now() < until && !deps.closing?.aborted) {
     const claimed = await checkClaimed(deps);
     if (claimed.checked === 0) break;
     checked += claimed.checked;

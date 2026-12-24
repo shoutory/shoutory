@@ -412,6 +412,23 @@ describe("an --email link for an address that may not have one", () => {
   });
 });
 
+// A confirmed account keeps its second factor; one nobody confirmed is taken over, and its factor ends with it.
+const RECOVERED: [string, boolean, object][] = [
+  ["a confirmed account, keeping its second factor", true, { twoFactorRedirect: true }],
+  ["one nobody confirmed, without the factor its maker set", false, { user: {} }],
+];
+
+/** Whether the address is confirmed, and how many changes of it still wait. */
+const confirmedAndPending = (fx: Fixture, email: string, change: string) =>
+  fx.admin(async (client) => {
+    const user = await client.query('SELECT email_verified FROM auth."user" WHERE email = $1', [email]);
+    const waiting = await client.query(
+      "SELECT 1 FROM auth.verification WHERE identifier = 'email-change:' || $1",
+      [change.split(".")[0]],
+    );
+    return [user.rows[0].email_verified, waiting.rowCount];
+  });
+
 describe("a link for an address with a lost password", () => {
   const current = sharedFixture();
   let fx: Fixture;
@@ -419,34 +436,27 @@ describe("a link for an address with a lost password", () => {
     fx = current();
   });
 
-  it("an --email link recovers the account without opening a session", async () => {
-    const { email, jar } = await fx.enrolled(unique("lost"));
-    const before = await signIn(fx, email);
-    expect(before.status).toBe(200);
-    const change = await pendingChange(fx, jar.header.cookie ?? "");
-    await fx.admin((client) =>
-      client.query('UPDATE auth."user" SET email_verified = false WHERE email = $1', [email]),
-    );
-    const token = await linkToken(fx, email);
-    const used = await redeem(fx, { token, password: NEW_PASSWORD });
-    expect(used.status).toBe(200);
-    expect(used.headers.getSetCookie().join()).not.toMatch(/__Host-shoutory_session=[^;]/);
-    expect(await fx.sessionCount(email)).toBe(0);
-    expect(await admins(fx)).toContain(email);
-    const verified = await fx.admin(
-      async (client) =>
-        (await client.query('SELECT email_verified FROM auth."user" WHERE email = $1', [email])).rows[0],
-    );
-    expect(verified).toEqual({ email_verified: true });
-    const pending = await fx.admin((client) =>
-      client.query("SELECT 1 FROM auth.verification WHERE identifier = 'email-change:' || $1", [
-        change.split(".")[0],
-      ]),
-    );
-    expect(pending.rowCount).toBe(0);
-    const after = await signIn(fx, email, NEW_PASSWORD);
-    expect(await after.json()).toMatchObject({ twoFactorRedirect: true });
-  });
+  it.each(RECOVERED)(
+    "an --email link recovers %s, without opening a session",
+    async (_n, confirmed, answered) => {
+      const { email, jar } = await fx.enrolled(unique("lost"));
+      const before = await signIn(fx, email);
+      expect(before.status).toBe(200);
+      const change = await pendingChange(fx, jar.header.cookie ?? "");
+      await fx.admin((client) =>
+        client.query('UPDATE auth."user" SET email_verified = $2 WHERE email = $1', [email, confirmed]),
+      );
+      const token = await linkToken(fx, email);
+      const used = await redeem(fx, { token, password: NEW_PASSWORD });
+      expect(used.status).toBe(200);
+      expect(used.headers.getSetCookie().join()).not.toMatch(/__Host-shoutory_session=[^;]/);
+      expect(await fx.sessionCount(email)).toBe(0);
+      expect(await admins(fx)).toContain(email);
+      expect(await confirmedAndPending(fx, email, change)).toEqual([true, 0]);
+      const after = await signIn(fx, email, NEW_PASSWORD);
+      expect(await after.json()).toMatchObject(answered);
+    },
+  );
 
   it("an --email link gives an account with only a social sign-in its first password", async () => {
     const email = unique("social-only");

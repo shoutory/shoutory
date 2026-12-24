@@ -90,6 +90,29 @@ describe("using the admin link", () => {
     expect([sent, host.textContent]).toEqual([1, expect.stringMatching(words)]);
   });
 
+  it("a password link only sets a password: it names no admin right and no command", async () => {
+    const fields = { password: NEW_ADMIN.password };
+    const { host } = await press(() => json({ status: true }), "/auth/admin#p.link-token-1", fields);
+    expect(host.querySelector("h1")?.textContent).toBe("Choose your password");
+    expect(host.textContent).toContain("Your password is set. You can sign in with it.");
+    expect(host.textContent).not.toMatch(/admin/i);
+  });
+
+  it("a dead password link sends the person back to the admin", async () => {
+    const fields = { password: NEW_ADMIN.password };
+    const used = () => refusal("link_unusable", 400);
+    const { host } = await press(used, "/auth/admin#p.link-token-1", fields);
+    expect(host.textContent).toContain("Ask the admin who sent it for a new one.");
+    expect(host.querySelector("code")).toBeNull();
+  });
+
+  it("before the press a password link says what it does", async () => {
+    signedOut();
+    const { host } = await openApp("/auth/admin#p.link-token-1");
+    expect(host.textContent).toContain("sets a new password");
+    expect(host.textContent).not.toMatch(/makes it an admin/);
+  });
+
   it("a dead recovery link names the command for one address, under a title of recovery", async () => {
     const fields = { password: NEW_ADMIN.password };
     const used = () => refusal("link_unusable", 400);

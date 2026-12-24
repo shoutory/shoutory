@@ -67,7 +67,7 @@ export const WORKSPACES: Workspace[] = [
 
 export const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-export const refusal = (code: string, status: number, details?: Record<string, string>) =>
+export const refusal = (code: string, status: number, details?: Record<string, string | boolean>) =>
   json(
     {
       error: {
@@ -202,8 +202,11 @@ export interface Api {
   magicConfirm?: Answer;
   requestReset?: Answer;
   resetPassword?: Answer;
+  choosePassword?: Answer;
   enable?: Answer;
   acceptInvitation?: Answer;
+  peekInvitation?: Answer;
+  joinInvitation?: Answer;
   profile?: Answer;
   putPicture?: Answer;
   deletePicture?: Answer;
@@ -241,6 +244,7 @@ export interface Api {
   inviteToOrg?: Answer;
   removeOrgMember?: Answer;
   revokeOrgInvitation?: Answer;
+  newOrgInvitationLink?: Answer;
   acceptOrgInvitation?: Answer;
   changeRole?: Answer;
   removeMember?: Answer;
@@ -249,6 +253,7 @@ export interface Api {
   leave?: Answer;
   invite?: Answer;
   revokeInvitation?: Answer;
+  newInvitationLink?: Answer;
   noticeCount?: Answer;
   noticeList?: Answer;
   markRead?: Answer;
@@ -271,6 +276,9 @@ export interface Api {
   portalGrants?: Answer;
   addContact?: Answer;
   issueGrant?: Answer;
+  handedLinks?: Answer;
+  setHandedLinks?: Answer;
+  handGrant?: Answer;
   resendGrant?: Answer;
   revokeGrant?: Answer;
   admin?: Answer;
@@ -344,7 +352,7 @@ export const START_URL = "https://provider.example.test/authorize?state=flow-sta
 // Ids in the form the server writes (lower-case UUIDs); the older fixtures use `w1`.
 export const CONNECT_WS = "0190a000-0000-7000-8000-0000000000c1";
 export const CONNECT_CHANNEL = "0190a000-0000-7000-8000-0000000000d1";
-export const uuidWorkspaces = (role = "owner") =>
+export const uuidWorkspaces = (role = "owner", change: Record<string, unknown> = {}) =>
   pageOf([
     {
       id: CONNECT_WS,
@@ -354,6 +362,7 @@ export const uuidWorkspaces = (role = "owner") =>
       role,
       ...ACTIVE,
       organization_type: "agency",
+      ...change,
     },
   ]);
 
@@ -464,6 +473,7 @@ export type LifecycleKey =
   | "restoreOrg"
   | "users"
   | "suspend"
+  | "passwordLink"
   | "adminWorkspaces"
   | "adminRestore";
 
@@ -514,6 +524,12 @@ const LIFECYCLE: [RegExp, string, LifecycleKey, Answer][] = [
     "POST",
     "suspend",
     () => json({ data: { id: "u2", suspended: true } }),
+  ],
+  [
+    /^\/api\/v1\/admin\/users\/[^/]+\/password-link$/,
+    "POST",
+    "passwordLink",
+    () => json({ data: { link: "https://app.example.test/auth/admin#p.password-link-1" } }, 201),
   ],
   [/^\/api\/v1\/admin\/workspaces$/, "GET", "adminWorkspaces", () => page([])],
   [
@@ -697,6 +713,7 @@ export function membersFor(role: string) {
   const self = row("u1", "Person Sample", role);
   return role === "owner" ? [self, ...others] : [row("u0", "Owner Zero", "owner"), self, ...others];
 }
+export const SHOWN_LINK = `https://shoutory.example.test/invite#shown${"a".repeat(38)}`;
 export const INVITATIONS = [
   { id: "i1", email: "pending@example.test", role_key: "editor", expires_at: "2099-11-21T10:00:00.000Z" },
   { id: "i2", email: "old@example.test", role_key: "viewer", expires_at: "2026-11-01T10:00:00.000Z" },
@@ -706,7 +723,7 @@ function membersAnswers(api: Api, pathname: string, method: string): Answer | un
   const base = "/api/v1/workspaces/w1";
   // A member or an invitation id in the path is any id: `*`.
   const route = pathname.replace(
-    /\/(members|invitations|roles)\/(?!me\/)[^/]+(\/needs-approval)?$/,
+    /\/(members|invitations|roles)\/(?!me\/)[^/]+(\/needs-approval|\/link)?$/,
     "/$1/*$2",
   );
   const answers: Record<string, Answer> = {
@@ -728,6 +745,8 @@ function membersAnswers(api: Api, pathname: string, method: string): Answer | un
     [`${base}/members/*:PATCH`]: api.changeRole ?? (() => json({ data: { user_id: "u3", role: "viewer" } })),
     [`${base}/members/*:DELETE`]: api.removeMember ?? (() => json({ data: null })),
     [`${base}/invitations/*:DELETE`]: api.revokeInvitation ?? (() => json({ data: null })),
+    [`${base}/invitations/*/link:POST`]:
+      api.newInvitationLink ?? (() => json({ data: { id: "i4", link: SHOWN_LINK } }, 201)),
   };
   return answers[`${route}:${method}`];
 }
@@ -770,7 +789,7 @@ export const BRANDING = {
 
 function organizationAnswers(api: Api, pathname: string, method: string): Answer | undefined {
   const base = "/api/v1/organizations/o1";
-  const route = pathname.replace(/\/(members|invitations|break-glass)\/[^/]+$/, "/$1/*");
+  const route = pathname.replace(/\/(members|invitations|break-glass)\/[^/]+(\/link)?$/, "/$1/*$2");
   const writes = api.ssoWrite ?? (() => json({ data: null }));
   const answers: Record<string, Answer> = {
     [`${base}/branding:GET`]: api.orgBranding ?? (() => json({ data: BRANDING })),
@@ -793,6 +812,8 @@ function organizationAnswers(api: Api, pathname: string, method: string): Answer
       api.inviteToOrg ??
       (() => json({ data: { id: "oi3", email: "new@example.test", org_role: "member" } }, 201)),
     [`${base}/invitations/*:DELETE`]: api.revokeOrgInvitation ?? (() => json({ data: null })),
+    [`${base}/invitations/*/link:POST`]:
+      api.newOrgInvitationLink ?? (() => json({ data: { id: "oi4", link: SHOWN_LINK } }, 201)),
     "/api/v1/organization-invitations/accept:POST":
       api.acceptOrgInvitation ?? (() => json({ data: { organization_id: NEW_ORG } })),
   };
@@ -827,7 +848,10 @@ const GRANT_BASE = {
   scope: "workspace_review_scope",
   expires_at: "2099-12-01T10:00:00.000Z",
   created_at: "2026-11-21T10:00:00.000Z",
+  handed: false,
+  stopped: false,
 };
+export const HANDED_URL = `https://app.example.test/review#token=${"h".repeat(43)}`;
 export const SHARE_URL = `https://app.example.test/share/calendar#token=${"c".repeat(43)}`;
 export const PORTAL_GRANTS = [
   { ...GRANT_BASE, id: "g-opened", revoked_at: null, token_consumed_at: "2026-11-22T10:00:00.000Z" },
@@ -847,6 +871,9 @@ function portalAnswers(api: Api, pathname: string, method: string): Answer | und
     [`${base}/grants:GET`]: api.portalGrants ?? (() => page(PORTAL_GRANTS)),
     [`${base}/contacts:POST`]: api.addContact ?? (() => json({ data: { id: "c-new" } }, 201)),
     [`${base}/grants:POST`]: api.issueGrant ?? (() => json({ data: { id: "g-new" } }, 201)),
+    [`${base}/handed-links:GET`]: api.handedLinks ?? (() => json({ data: { enabled: false } })),
+    [`${base}/handed-links:PUT`]: api.setHandedLinks ?? (() => json({ data: { enabled: true } })),
+    [`${base}/grants/handed:POST`]: api.handGrant ?? (() => json({ data: { url: HANDED_URL } }, 201)),
     [`${base}/grants/*/resend:POST`]: api.resendGrant ?? (() => json({ data: { id: "g-new" } })),
     [`${base}/grants/*/revoke:POST`]: api.revokeGrant ?? (() => json({ data: { id: "g-unused" } })),
   };
@@ -979,6 +1006,14 @@ function securityAnswers(api: Api): Record<string, Answer> {
 }
 
 export const USER = { id: "u1", name: "Person Sample", email: "person@example.test", emailVerified: true };
+// A live invitation as the page reads it before anyone joins.
+export const PEEKED = {
+  state: "live",
+  email: "invited@example.test",
+  name: "Client Desk",
+  role: "editor",
+  company_domain: false,
+};
 // The server's answer to a second-factor code has no id in its user.
 const CHALLENGE_USER = { name: USER.name, email: USER.email, emailVerified: true };
 
@@ -989,6 +1024,8 @@ function moreAnswers(api: Api): Record<string, Answer> {
     "/api/v1/invitations/accept":
       api.acceptInvitation ??
       (() => json({ data: { workspace_id: "0190a000-0000-7000-8000-000000000001" } })),
+    "/api/auth/invite/peek": api.peekInvitation ?? (() => json({ data: PEEKED })),
+    "/api/auth/invite/join": api.joinInvitation ?? (() => json({ status: true })),
     "/api/auth/profile": api.profile ?? (() => json({ data: { name: "Person Sample" } })),
     "/api/v1/me/avatar:PUT":
       api.putPicture ?? (() => json({ data: { avatar_at: "2026-11-26T10:00:00.000Z" } })),
@@ -1062,6 +1099,7 @@ export function stubApi(api: Api = {}) {
     "/api/auth/two-factor/verify-backup-code": api.verifyBackupCode ?? (() => json({ user: CHALLENGE_USER })),
     "/api/auth/verify-password": api.verifyPassword ?? (() => json({ status: true })),
     "/api/auth/send-verification-email": api.resend ?? (() => json({ status: true })),
+    "/api/auth/choose-password": api.choosePassword ?? (() => json({ status: true })),
     ...moreAnswers(api),
     ...socialAnswers(api),
     ...accountDataAnswers(api),

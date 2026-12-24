@@ -1,11 +1,26 @@
 import { assertKeyIdsLoaded, KeyError, type KeyProvider } from "@shoutory/core/keys";
+import { type StorageDriver, StorageError } from "@shoutory/core/storage";
 import type { AppPool } from "@shoutory/db/pool";
 import { sealedKeyIds } from "@shoutory/db/startup";
 import { isUnavailable, Refusal } from "../errors/refusal.js";
+import { isRestoredCopy, RESTORED_COPY } from "../restore/mark.js";
 import { type App, defineRoute } from "../routes/define-route.js";
-import { assertJobsHealthy } from "./jobs.js";
 import { migrationStatus } from "./migrations.js";
-import { assertPartitionRunway } from "./partitions.js";
+
+/** What one process needs to say whether it can do its own work. */
+export interface ReadinessDeps {
+  readonly pool: AppPool;
+  readonly keys: KeyProvider;
+  readonly ledger?: StorageDriver | undefined;
+  /** Given by a process that runs the worker: whether the job tables are installed. */
+  readonly jobsInstalled?: (() => Promise<boolean>) | undefined;
+}
+
+/** For the app role, which cannot read the queue library's schema itself. */
+export async function appSeesJobTables(pool: AppPool): Promise<boolean> {
+  const found = await pool.query("SELECT installed FROM app.job_lag('{}')");
+  return (found.rows[0] as { installed: boolean } | undefined)?.installed === true;
+}
 
 async function assertKeysHeld(pool: AppPool, keys: KeyProvider): Promise<void> {
   try {
@@ -27,7 +42,23 @@ async function assertKeysHeld(pool: AppPool, keys: KeyProvider): Promise<void> {
   }
 }
 
-function readiness(pool: AppPool, keys: KeyProvider): () => Promise<void> {
+async function assertNotRestored(pool: AppPool, ledger: StorageDriver | undefined): Promise<void> {
+  const details = { reason: "restore" };
+  let restored: boolean;
+  try {
+    restored = await isRestoredCopy(pool, ledger);
+  } catch (error) {
+    if (!(error instanceof StorageError)) throw error;
+    throw new Refusal("service_unavailable", "the ledger storage cannot be read", { cause: error, details });
+  }
+  if (restored) {
+    const message = `${RESTORED_COPY}: run \`shoutory restore\``;
+    throw new Refusal("service_unavailable", message, { details });
+  }
+}
+
+/** Speaks for this process alone: what other processes do or leave undone is `/statusz`'s to say. */
+export function readiness({ pool, keys, ledger, jobsInstalled }: ReadinessDeps): () => Promise<void> {
   let inFlight: Promise<void> | undefined;
 
   async function probe(): Promise<void> {
@@ -36,9 +67,13 @@ function readiness(pool: AppPool, keys: KeyProvider): () => Promise<void> {
         details: { cause: "migrations_missing" },
       });
     }
+    await assertNotRestored(pool, ledger);
     await assertKeysHeld(pool, keys);
-    await assertPartitionRunway(pool);
-    await assertJobsHealthy(pool);
+    if (jobsInstalled !== undefined && !(await jobsInstalled())) {
+      throw new Refusal("service_unavailable", "the job queue is not installed", {
+        details: { cause: "jobs_not_installed" },
+      });
+    }
   }
 
   // Concurrent probes share one in-flight promise, so a burst costs one round trip.
@@ -50,8 +85,8 @@ function readiness(pool: AppPool, keys: KeyProvider): () => Promise<void> {
   };
 }
 
-export function registerHealth(app: App, pool: AppPool, keys: KeyProvider): void {
-  const ready = readiness(pool, keys);
+export function registerHealth(app: App, deps: ReadinessDeps): void {
+  const ready = readiness(deps);
   defineRoute(app, {
     method: "get",
     path: "/healthz",

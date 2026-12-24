@@ -13,6 +13,8 @@ import {
   seedClient,
   startOAuthWorld,
 } from "../../support/oauth-world.js";
+import { sendAsSessionsEnd } from "../../support/session-ends.js";
+import { addWorkspaceMember, signedUser } from "../../support/tenancy.js";
 
 let w: OAuthWorld;
 let clientId: string;
@@ -60,6 +62,20 @@ describe("the consent POST", () => {
     const { headers, cookie } = make();
     const answer = await consent(w, { oauthQuery: await started(), workspaceIds: [w.wsA], headers, cookie });
     expect([401, 403]).toContain(answer.status);
+    expect(await wrote()).toBe(before);
+  });
+});
+
+describe("a consent whose session ends while it is under way", () => {
+  it("grants nothing and answers as with no session", async () => {
+    const who = await signedUser(w.fx, "consent-ended");
+    await addWorkspaceMember(w.fx, w.wsA, who.id, "admin");
+    const oauthQuery = queryOf(await authorize(w, who, { clientId }));
+    const before = await wrote();
+    const answer = await sendAsSessionsEnd(w.fx, who.id, () =>
+      consent(w, { oauthQuery, cookie: who.cookie, workspaceIds: [w.wsA] }),
+    );
+    expect(answer.status).toBe(401);
     expect(await wrote()).toBe(before);
   });
 });

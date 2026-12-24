@@ -53,7 +53,7 @@ describe("who the organization lists refuse, and what the invitation list holds"
     ]);
   });
 
-  it("list the pending invitations only, without a token digest", async () => {
+  it("list the invitations neither used nor withdrawn, expired ones too, without a token digest", async () => {
     const scene = await t.admin(plantOrgScene);
     const made = await t.exec(
       asUser(scene.admin),
@@ -71,6 +71,12 @@ describe("who the organization lists refuse, and what the invitation list holds"
       requestId(),
       IP,
     ]);
+    await t.admin((c) =>
+      c.query(
+        "UPDATE app.organization_invitations SET expires_at = now() - interval '1 minute' WHERE id = $1",
+        [made.rows[0]?.id],
+      ),
+    );
     const listed = await t.exec(asUser(scene.owner), INVITATIONS, [scene.org, 10, null]);
     expect(listed.rows).toEqual([
       expect.objectContaining({ id: made.rows[0]?.id, email: "listed@example.test", org_role: "member" }),

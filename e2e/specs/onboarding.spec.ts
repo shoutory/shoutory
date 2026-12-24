@@ -45,7 +45,7 @@ test("the onboarding journey: take the admin link, create a workspace, enrol TOT
   await signUp(guestPage, member);
   await confirmEmail(guestPage, await waitForLink({ to: member.email, path: "/auth/verify" }));
   await signIn(guestPage, member);
-  await guestPage.goto(await waitForLink({ to: member.email, path: "/invite/" }));
+  await guestPage.goto(await waitForLink({ to: member.email, path: "/invite" }));
   await guestPage.getByTestId("invite-accept").click();
   await expect(guestPage.getByTestId("workspace-name")).toHaveText(workspace.name);
   await guest.close();

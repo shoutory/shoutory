@@ -329,6 +329,13 @@ test("the restore-drill job only reads, runs weekly and on dispatch from any ref
   const drill = steps(job).findIndex((step) => /pnpm e2e --project restore/.test(step.run ?? ""));
   assert.ok(install >= 0 && drill > install, "the drill does not run after Chromium is installed");
   assert.equal(steps(job)[drill].env?.SHOUTORY_E2E_RESTORE, "true");
+  const kept = steps(job).findIndex((step) => (step.uses ?? "").startsWith("actions/upload-artifact@"));
+  assert.ok(kept > drill, "a failed drill keeps nothing to read");
+  const { if: when, with: what } = steps(job)[kept];
+  assert.deepEqual(
+    [when, what.path, what["if-no-files-found"], what["retention-days"]],
+    ["${{ failure() }}", "test-results", "ignore", 3],
+  );
 });
 
 test("the build job runs only on a refs/tags/v ref, so a push to main or beta pushes no image", () => {

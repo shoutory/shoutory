@@ -148,6 +148,7 @@ for 30 days, with credential patterns removed.
 | `app.api_request_log_instance` | `account` |
 | `app.audit_heads` | `audit` |
 | `app.audit_exports` | `audit` |
+| `app.audit_access_actions` | `none` |
 | `app.data_export_jobs` | `none` |
 | `app.erasure_requests` | `none` |
 | `app.erasure_ledger` | `none` |
@@ -166,6 +167,7 @@ for 30 days, with credential patterns removed.
 | `app.outbox` | `none` |
 | `app.provider_quota_ledger` | `platform-data` |
 | `app.rate_buckets` | `ip-address` |
+| `app.restore_state` | `none` |
 | `app.retention_classes` | `none` |
 | `app.schema_migrations` | `none` |
 | `app.sync_cursors` | `none` |

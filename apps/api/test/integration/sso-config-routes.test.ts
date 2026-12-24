@@ -1,7 +1,10 @@
+import { SealedSecret } from "@shoutory/core/crypto";
+import { pepperVersion } from "@shoutory/core/crypto/digest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { challengeValue } from "../../src/auth/sso/domains.js";
 import { leaks } from "../support/canary.js";
 import { addOrganizationMember, seedOrganization, signedUser } from "../support/tenancy.js";
-import { type Fixture, startFixture } from "./auth/harness.js";
+import { type Fixture, PEPPER, startFixture } from "./auth/harness.js";
 
 type User = { id: string; cookie: string; email: string };
 const CANARY = "sso-client-secret-canary-7c41e9";
@@ -12,9 +15,11 @@ let owner: User;
 let admin: User;
 let second: User;
 let domainId: string | undefined;
+// What the domain's name answers with when it is looked up.
+let published: string[] = [];
 
 beforeAll(async () => {
-  fx = await startFixture({ secrets: [CANARY] });
+  fx = await startFixture({ secrets: [CANARY], ssoResolveTxt: async () => published });
   const make = async (label: string): Promise<User> => {
     const email = `${label}-sso-cfg@example.test`;
     return { ...(await signedUser(fx, `${label}-sso-cfg`)), email };
@@ -92,6 +97,21 @@ describe("the writes of the company sign-in panel", () => {
       expect([answer.status, await codeOf(answer)]).toEqual([403, "step_up_required"]);
     },
   );
+});
+
+describe("checking a domain", () => {
+  it("a check that succeeds stores the pepper the record was made with", async () => {
+    await ensureDomain();
+    await age(owner, "1 minute");
+    published = [challengeValue(new SealedSecret(PEPPER), org, "cfg.example.test")];
+    const checked = await send(owner, "POST", `/domains/${domainId}/check`, {});
+    const [row] = (
+      await fx.admin((client) =>
+        client.query("SELECT pepper_version FROM app.organization_sso_domains WHERE id = $1", [domainId]),
+      )
+    ).rows;
+    expect([checked.status, row?.pepper_version]).toEqual([200, pepperVersion(new SealedSecret(PEPPER))]);
+  });
 });
 
 describe("saving the provider", () => {

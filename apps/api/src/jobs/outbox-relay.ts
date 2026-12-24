@@ -1,6 +1,7 @@
 import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
 import type { Logger } from "../logging/logger.js";
+import { STOP_WAIT_MS } from "../shutdown.js";
 
 interface OutboxEvent {
   readonly id: string;
@@ -50,7 +51,6 @@ interface Claimed {
 const DEFAULT_INTERVAL_MS = 1_000;
 const DEFAULT_BATCH = 50;
 const DEFAULT_HANDLER_TIMEOUT_MS = 60_000;
-const DEFAULT_STOP_TIMEOUT_MS = 10_000;
 
 class HandlerAborted extends Error {
   constructor(override readonly name: "HandlerTimeout" | "ClaimLost" | "RelayStopping") {
@@ -118,7 +118,7 @@ function keepClaim(
 
 const errorKind = (error: unknown) => (error instanceof Error ? error.name : "NonError");
 
-async function waitUpTo(promise: Promise<unknown>, ms: number): Promise<void> {
+export async function waitUpTo(promise: Promise<unknown>, ms: number): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   const limit = new Promise<void>((resolve) => {
     timer = setTimeout(resolve, ms);
@@ -241,7 +241,7 @@ export function createOutboxRelay(options: OutboxRelayOptions): OutboxRelay {
     types = null,
     excludeTypes = null,
     intervalMs = DEFAULT_INTERVAL_MS,
-    stopTimeoutMs = DEFAULT_STOP_TIMEOUT_MS,
+    stopTimeoutMs = STOP_WAIT_MS,
   } = options;
   const running = new Set<AbortController>();
   let stopping = false;

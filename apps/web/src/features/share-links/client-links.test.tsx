@@ -113,7 +113,22 @@ describe("the table of client links", () => {
   });
 });
 
+const sentText = () =>
+  new URL((dialog().querySelector('a[href^="https://wa.me/"]') as HTMLAnchorElement).href).searchParams.get(
+    "text",
+  );
+
 describe("making a client link", () => {
+  it("offers to send it, with a sentence that says what it opens", async () => {
+    stubApi({ workspaces: roleOf("admin") });
+    await openApp(PATH);
+    click(byId("make-calendar-link") as HTMLElement);
+    await settle();
+    click(byId("client-link-create") as HTMLElement);
+    await settle();
+    expect(sentText()).toMatch(new RegExp(`^See the calendar of [^:]+:\\n${SHARE_URL}$`));
+  });
+
   it("shows the link once with its warning, and keeps it out of the page after the dialog closes", async () => {
     const stub = stubApi({ workspaces: roleOf("admin") });
     const { host } = await openApp(PATH);

@@ -115,6 +115,7 @@ const MIGRATED_TABLES = [
   "app.queues",
   "app.rate_buckets",
   "app.recurrence_rules",
+  "app.restore_state",
   "app.retention_classes",
   "app.roles",
   "app.rss_feed_channels",

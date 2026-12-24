@@ -4977,6 +4977,7 @@
                                       "post.resumed",
                                       "post.held",
                                       "post.released",
+                                      "post.went_out",
                                       "post.edit_requested",
                                       "post.delete_requested",
                                       "approval.requested",
@@ -5008,6 +5009,15 @@
                                   "decision": {
                                     "enum": ["approve", "request_changes", "reject"],
                                     "type": "string"
+                                  },
+                                  "handed_by": {
+                                    "properties": {
+                                      "name": {
+                                        "type": ["string", "null"]
+                                      }
+                                    },
+                                    "required": ["name"],
+                                    "type": "object"
                                   }
                                 },
                                 "required": ["at", "action", "actor"],
@@ -6587,6 +6597,10 @@
                   "channel_id": {
                     "format": "uuid",
                     "type": "string"
+                  },
+                  "variant_id": {
+                    "format": "uuid",
+                    "type": "string"
                   }
                 },
                 "required": ["channel_id"],
@@ -6881,6 +6895,14 @@
             "in": "header",
             "name": "Idempotency-Key",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
             "schema": {
               "type": "string"
             }

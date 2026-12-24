@@ -1,6 +1,5 @@
-import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import { Link, useParams, useRouteLoaderData } from "react-router";
 import { z } from "zod";
@@ -11,11 +10,14 @@ import { useStepUp } from "../auth/step-up";
 import { type ApiError, request, requestPages } from "../http/client";
 import { NotFoundPage } from "../pages/system-pages";
 import { SESSION_ROUTE_ID, type Session } from "../session/session";
-import { ConfirmChange, changeCopy, Listed, useChange, useHeadingFocus } from "../settings/member-actions";
-import { ROLES } from "../settings/roles";
+import { endedCopy, InvitationActions, thenReadAgain } from "../settings/invitation-actions";
+import { InviteDialog, type InviteDoors, useInvite } from "../settings/invite-dialog";
+import { ConfirmChange, changeCopy, Listed, useHeadingFocus } from "../settings/member-actions";
+import { NewLink } from "../settings/new-link";
+import { ORG_ROLES } from "../settings/roles";
+import { InviteSubmitWords, SendMailChoice, useSendMail } from "../settings/send-mail";
 import { type Organization, useShellData } from "../shell/shell-data";
 import { Button } from "../ui/button";
-import { Dialog } from "../ui/dialog";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
@@ -26,12 +28,6 @@ import { TextField } from "../ui/text-field";
 const MAX_EMAIL = 254;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
-const ORG_ROLES = {
-  owner: ROLES.owner,
-  admin: ROLES.admin,
-  member: ROLES.member,
-  billing: msg({ id: "org.members.role.billing", message: "Billing" }),
-} as const;
 const INVITABLE = ["admin", "member", "billing"] as const;
 
 const membersSchema = z.array(z.object({ user_id: z.string(), name: z.string(), org_role: z.string() }));
@@ -46,7 +42,13 @@ const invitationsSchema = z.array(
 type Member = z.infer<typeof membersSchema>[number];
 type Invitation = z.infer<typeof invitationsSchema>[number];
 const nothing = z.null();
-const sent = z.object({ id: z.string(), email: z.string(), org_role: z.string() });
+const sent = z.object({
+  id: z.string(),
+  email: z.string(),
+  org_role: z.string(),
+  link: z.string().optional(),
+});
+const linkMade = z.object({ link: z.string() });
 
 function useRoleWord() {
   const { i18n } = useLingui();
@@ -225,20 +227,24 @@ function inviteCopy(error: ApiError) {
   };
 }
 
-function InviteForm({ org, onSent }: { org: Organization; onSent: () => void }) {
+function InviteForm({ org, onSent, onShown, onPending }: { org: Organization } & InviteDoors) {
   const { t, i18n } = useLingui();
   const stepUp = useStepUp();
   const form = useRef<HTMLFormElement>(null);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<string>("member");
   const [invalid, setInvalid] = useState(false);
-  const invite = useChange(async () => {
-    const body = { email: email.trim(), org_role: role };
-    await stepUp(() =>
+  const mail = useSendMail();
+  const invite = useInvite(async () => {
+    const body = { email: email.trim(), org_role: role, send_mail: mail.send };
+    const made = await stepUp(() =>
       request(sent, `/api/v1/organizations/${org.id}/invitations`, { method: "POST", body }),
     );
-    onSent();
-  });
+    if (made.link === undefined) onSent();
+    else onShown({ email: made.email, name: org.name, link: made.link, confirms: mail.confirms });
+  }, mail.refuse);
+  const { pending } = invite;
+  useEffect(() => onPending(pending), [pending, onPending]);
   const roles = INVITABLE.map((key) => ({ value: key, label: i18n._(ORG_ROLES[key]) }));
   return (
     <Form
@@ -273,41 +279,34 @@ function InviteForm({ org, onSent }: { org: Organization; onSent: () => void }) 
         onChange={setRole}
         options={roles}
       />
+      <SendMailChoice mail={mail} />
       {invite.failure ? (
         <ErrorPanel focusOnMount error={invite.failure} {...inviteCopy(invite.failure)} />
       ) : null}
       <SubmitButton pending={invite.pending} online={invite.online}>
-        <Trans id="invite.send">Send invitation</Trans>
+        <InviteSubmitWords send={mail.send} />
       </SubmitButton>
     </Form>
   );
 }
 
 function InviteButton({ org, onSent }: { org: Organization; onSent: () => void }) {
-  const [open, setOpen] = useState(false);
   return (
-    <>
-      <Button data-testid="org-invite-open" onPress={() => setOpen(true)}>
-        <Trans id="invite.open">Invite</Trans>
-      </Button>
-      <Dialog
-        title={<Trans id="org.members.invite_title">Invite someone to the organization</Trans>}
-        isOpen={open}
-        onOpenChange={setOpen}
-      >
-        <InviteForm
-          org={org}
-          onSent={() => {
-            setOpen(false);
-            onSent();
-          }}
-        />
-      </Dialog>
-    </>
+    <InviteDialog
+      openTestId="org-invite-open"
+      title={<Trans id="org.members.invite_title">Invite someone to the organization</Trans>}
+      onSent={onSent}
+      form={(doors) => <InviteForm org={org} {...doors} />}
+    />
   );
 }
 
-function InvitationRow({ invitation, onRevoke }: { invitation: Invitation; onRevoke: () => void }) {
+interface InvitationActs {
+  onRevoke: (invitation: Invitation) => void;
+  onNewLink: (invitation: Invitation) => void;
+}
+
+function InvitationRow({ invitation, onRevoke, onNewLink }: { invitation: Invitation } & InvitationActs) {
   const word = useRoleWord();
   const at = new Date(invitation.expires_at);
   return (
@@ -324,13 +323,11 @@ function InvitationRow({ invitation, onRevoke }: { invitation: Invitation; onRev
         )}
       </td>
       <td className="py-2">
-        <Button onPress={onRevoke}>
-          <Trans id="invitations.revoke">Revoke</Trans>
-          <span className="sr-only">
-            {" "}
-            <DirText dir="ltr">{invitation.email}</DirText>
-          </span>
-        </Button>
+        <InvitationActions
+          email={invitation.email}
+          onNewLink={() => onNewLink(invitation)}
+          onRevoke={() => onRevoke(invitation)}
+        />
       </td>
     </tr>
   );
@@ -339,10 +336,8 @@ function InvitationRow({ invitation, onRevoke }: { invitation: Invitation; onRev
 function InvitationTable({
   invitations,
   onRevoke,
-}: {
-  invitations: Invitation[];
-  onRevoke: (invitation: Invitation) => void;
-}) {
+  onNewLink,
+}: { invitations: Invitation[] } & InvitationActs) {
   const { t } = useLingui();
   return (
     <div className="relative overflow-x-auto" data-testid="org-invitations-scroll">
@@ -371,7 +366,8 @@ function InvitationTable({
             <InvitationRow
               key={invitation.id}
               invitation={invitation}
-              onRevoke={() => onRevoke(invitation)}
+              onRevoke={onRevoke}
+              onNewLink={onNewLink}
             />
           ))}
         </tbody>
@@ -396,11 +392,19 @@ function Invitations({
     requestPages,
   );
   const [revoking, setRevoking] = useState<Invitation | null>(null);
+  const [linking, setLinking] = useState<Invitation | null>(null);
+  const stepUp = useStepUp();
   const email = revoking?.email ?? "";
   const run = async () => {
     const path = `/api/v1/organizations/${org.id}/invitations/${revoking?.id}`;
-    await request(nothing, path, { method: "DELETE" });
-    refresh();
+    await thenReadAgain(refresh, () => request(nothing, path, { method: "DELETE" }));
+  };
+  const newLink = async () => {
+    const path = `/api/v1/organizations/${org.id}/invitations/${linking?.id}/link`;
+    const made = await thenReadAgain(refresh, () =>
+      stepUp(() => request(linkMade, path, { method: "POST" })),
+    );
+    return made.link;
   };
   return (
     <section className="flex flex-col gap-3">
@@ -419,10 +423,17 @@ function Invitations({
               </Trans>
             </EmptyState>
           ) : (
-            <InvitationTable invitations={invitations} onRevoke={setRevoking} />
+            <InvitationTable invitations={invitations} onRevoke={setRevoking} onNewLink={setLinking} />
           )
         }
       </Listed>
+      <NewLink
+        email={linking?.email ?? null}
+        name={org.name}
+        run={newLink}
+        onClose={() => setLinking(null)}
+        copyFor={endedCopy}
+      />
       <ConfirmChange
         title={
           <Trans id="invitations.revoke_title">
@@ -434,6 +445,7 @@ function Invitations({
         onClose={() => setRevoking(null)}
         run={run}
         onDone={focusHeading}
+        copyFor={endedCopy}
       >
         <Trans id="invitations.revoke_body">
           The link they were sent stops working. You can invite them again.

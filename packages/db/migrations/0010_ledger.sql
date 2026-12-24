@@ -100,7 +100,7 @@ BEGIN
           AND v.schedule_state = 'scheduled' AND v.due_at IS NOT NULL AND p.deleted_at IS NULL AND p.status <> 'archived'
           AND NOT EXISTS (SELECT 1 FROM app.queues AS q WHERE q.workspace_id = p.workspace_id AND q.id = p.queue_id
             AND q.paused_at IS NOT NULL)
-          AND v.held_at IS NULL
+          AND v.held_at IS NULL AND v.restore_held_at IS NULL AND w.restore_hold_at IS NULL
           AND (v.admit_skip_until IS NULL OR v.admit_skip_until <= now_ts)
           AND jsonb_exists(p_providers, c.provider_id)
           AND v.due_at <= now_ts + make_interval(secs => (p_providers -> c.provider_id ->> 'margin_seconds')::float8)
@@ -285,7 +285,7 @@ BEGIN
         AND v.schedule_state = 'scheduled' AND v.due_at IS NOT NULL AND p.deleted_at IS NULL AND p.status <> 'archived'
         AND NOT EXISTS (SELECT 1 FROM app.queues AS q WHERE q.workspace_id = p.workspace_id AND q.id = p.queue_id
           AND q.paused_at IS NOT NULL)
-        AND v.held_at IS NULL
+        AND v.held_at IS NULL AND v.restore_held_at IS NULL AND w.restore_hold_at IS NULL
         AND (v.admit_skip_until IS NULL OR v.admit_skip_until <= clock_timestamp())
         AND jsonb_exists(p_providers, c.provider_id)
         AND v.due_at <= clock_timestamp() + make_interval(secs => (p_providers -> c.provider_id ->> 'margin_seconds')::float8)
@@ -372,6 +372,7 @@ BEGIN
       JOIN app.operations AS root ON root.workspace_id = v.workspace_id AND root.variant_id = v.id
         AND root.kind = 'publish' AND root.part_index = 0 AND root.state = 'published'
       WHERE w.archived_at IS NULL AND v.schedule_state = 'in_progress' AND p.deleted_at IS NULL AND p.status <> 'archived'
+        AND v.restore_held_at IS NULL AND w.restore_hold_at IS NULL
         AND (v.admit_skip_until IS NULL OR v.admit_skip_until <= clock_timestamp())
         AND prev.part_index < jsonb_array_length(
           app.ledger_thread_parts(v.workspace_id, root.frozen_version_id, v.channel_id, v.locale))
@@ -431,6 +432,7 @@ BEGIN
             AND o.state = 'published' AND o.part_index < d.part_index) AS nxt ON nxt.part_index IS NOT NULL
       WHERE d.kind = 'delete' AND d.state = 'published' AND d.part_index > 0 AND v.presence = 'removal_pending'
         AND w.archived_at IS NULL AND (v.admit_skip_until IS NULL OR v.admit_skip_until <= clock_timestamp())
+        AND v.restore_held_at IS NULL AND w.restore_hold_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM app.operations AS n WHERE n.workspace_id = d.workspace_id
           AND n.depends_on_operation_id = d.id)
       ORDER BY d.id LIMIT p_limit FOR NO KEY UPDATE OF p SKIP LOCKED FOR UPDATE OF v SKIP LOCKED
@@ -830,7 +832,9 @@ DECLARE
   attested boolean;
   proven boolean;
 BEGIN
-  IF TG_OP = 'INSERT' AND (NEW.effect <> 'none' OR NEW.fencing_token <> 0) THEN
+  -- A send a person says went out is written already published.
+  IF TG_OP = 'INSERT' AND (NEW.fencing_token <> 0
+     OR (NEW.effect <> 'none' AND NOT (NEW.state = 'published' AND NEW.effect = 'confirmed'))) THEN
     RAISE EXCEPTION 'ledger_guard: an operation starts with no effect and token 0' USING ERRCODE = 'SH409';
   END IF;
   IF TG_OP = 'UPDATE' AND NEW.state = OLD.state THEN
@@ -2198,6 +2202,8 @@ DECLARE
   proven boolean;
   -- Replacing a send of a proven part only gives it up: nothing is made or sent, so nothing that sending needs is asked.
   only_given_up boolean;
+  -- The person's word that nothing was sent, taken for a send that a restore handed over.
+  word boolean;
 BEGIN
   PERFORM set_config('app.job_purpose', 'resolve_operation', true);
   PERFORM app.media_caller(p_ws, 3, false);
@@ -2239,11 +2245,22 @@ BEGIN
   END IF;
   only_given_up := p_kind = 'supersede' AND proven;
   p_again := p_again AND NOT only_given_up;
+  -- What a restore holds may already have gone out: only a signed-in member says what happened to it.
+  IF app.principal_kind() IS DISTINCT FROM 'user' AND EXISTS (SELECT 1 FROM app.post_variants AS v
+      WHERE v.workspace_id = p_ws AND v.id = seen.variant_id AND v.restore_held_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'resolve_operation: held_by_restore' USING ERRCODE = 'SH409';
+  END IF;
   IF sends AND NOT only_given_up AND EXISTS (SELECT 1 FROM app.post_variants AS v
       WHERE v.workspace_id = p_ws AND v.id = seen.variant_id AND v.held_at IS NOT NULL) THEN
     RAISE EXCEPTION 'resolve_operation: held_by_client' USING ERRCODE = 'SH409';
   END IF;
-  absent_ok := jsonb_exists(p_args, 'absence_evidence_id') AND EXISTS (SELECT 1 FROM app.operation_evidence AS e
+  word := p_kind IN ('drop', 'reschedule') AND ack IS NOT NULL AND EXISTS (SELECT 1 FROM app.operations AS o
+    WHERE o.workspace_id = p_ws AND o.id = p_op AND o.state = 'needs_human' AND o.reason_code = 'restored');
+  IF word THEN
+    INSERT INTO app.operation_evidence (workspace_id, operation_id, part_index, kind, level, source)
+      VALUES (p_ws, p_op, seen.part_index, 'human_confirmed', 'human', 'resolver');
+  END IF;
+  absent_ok := word OR jsonb_exists(p_args, 'absence_evidence_id') AND EXISTS (SELECT 1 FROM app.operation_evidence AS e
     WHERE e.workspace_id = p_ws AND e.operation_id = p_op AND e.id = (p_args ->> 'absence_evidence_id')::uuid
       AND e.kind = 'absent' AND e.observed_at > coalesce((SELECT a.started_at FROM app.operation_attempts AS a
         WHERE a.workspace_id = p_ws AND a.operation_id = p_op ORDER BY a.attempt_no DESC LIMIT 1), '-infinity'));
@@ -2251,6 +2268,16 @@ BEGIN
     -- Publish now and Replace take the post out of its queue, which could be paused; a new time keeps it there.
     PERFORM app.release_queue_slot(p_ws, seen.post_id, ARRAY[seen.variant_id], NOT p_again);
     PERFORM app.approval_lock_grants(p_ws, seen.post_id);
+  END IF;
+  -- An answer that it was not posted ends a restore's hold on the channel; "it went out" does once no part is left.
+  IF p_kind IN ('attest_not_executed', 'publish_late', 'supersede', 'reschedule', 'drop')
+     OR (p_kind = 'attest_published' AND EXISTS (SELECT 1 FROM app.post_variants AS v
+       WHERE v.workspace_id = p_ws AND v.id = seen.variant_id AND v.restore_held_at IS NOT NULL
+         AND (SELECT count(DISTINCT o.part_index) FROM app.operations AS o WHERE o.workspace_id = p_ws
+             AND o.variant_id = v.id AND o.kind = 'publish')
+           > jsonb_array_length(app.ledger_thread_parts(p_ws, seen.frozen_version_id, v.channel_id, v.locale)))) THEN
+    UPDATE app.post_variants AS v SET restore_held_at = NULL
+      WHERE v.workspace_id = p_ws AND v.id = seen.variant_id AND v.restore_held_at IS NOT NULL;
   END IF;
   IF p_kind <> 'reschedule' THEN
     IF sends AND NOT only_given_up THEN
@@ -2354,7 +2381,801 @@ $$;
 
 ALTER FUNCTION app.resolve_operation_core(p_ws uuid, p_op uuid, p_kind text, p_args jsonb, p_again boolean) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.resume_target_parts(p_ws uuid, p_post uuid, p_channel uuid) RETURNS TABLE(outcome text, variant_id uuid, locale text, next_part_index integer)
+CREATE FUNCTION app.restore_workspaces() RETURNS TABLE(workspace_id uuid)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+BEGIN
+  IF app.principal_kind() IS DISTINCT FROM 'job' OR app.job_purpose() IS DISTINCT FROM 'restore' THEN
+    RAISE EXCEPTION 'restore: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'restore_workspaces', true);
+  RETURN QUERY SELECT w.id FROM app.workspaces AS w ORDER BY w.id;
+  PERFORM set_config('app.job_purpose', 'restore', true);
+END
+$$;
+
+ALTER FUNCTION app.restore_workspaces() OWNER TO shoutory_definer;
+
+-- After a restore of an older backup: holds what may already have gone out, and hands every unfinished send to a person.
+CREATE FUNCTION app.restore_hold(p_ws uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  r record;
+  org uuid;
+  going boolean;
+  at_time timestamp with time zone;
+  held uuid[] := '{}';
+  touched uuid[];
+  marked integer := 0;
+  moved integer := 0;
+  asked constant text[] := ARRAY['pending', 'claimed', 'processing', 'dispatching', 'provider_accepted', 'retry_wait',
+    'paused', 'blocked_reconnect', 'unknown_external_state', 'reconciling'];
+BEGIN
+  IF app.principal_kind() IS DISTINCT FROM 'job' OR app.job_purpose() IS DISTINCT FROM 'restore' THEN
+    RAISE EXCEPTION 'restore: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'restore_hold', true);
+  SELECT w.organization_id, w.deletion_requested_at IS NOT NULL INTO org, going FROM app.workspaces AS w
+    WHERE w.id = p_ws FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    PERFORM set_config('app.job_purpose', 'restore', true);
+    RETURN;
+  END IF;
+  at_time := clock_timestamp();
+  IF NOT going THEN
+    UPDATE app.workspaces AS w SET restore_hold_at = at_time WHERE w.id = p_ws AND w.restore_hold_at IS NULL;
+    -- What would still be sent, now or after an approval, with a time that has come; and every begun thread.
+    SELECT coalesce(array_agg(v.id), '{}') INTO held FROM app.post_variants AS v
+      JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
+      WHERE v.workspace_id = p_ws AND v.restore_held_at IS NULL AND p.deleted_at IS NULL
+        AND v.schedule_state IN ('needs_approval', 'approved', 'scheduled', 'held', 'in_progress')
+        AND (v.due_at <= at_time OR (v.publish_now AND v.schedule_state IN ('needs_approval', 'approved'))
+          OR EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id
+            AND o.kind = 'publish' AND o.state = 'published'));
+  END IF;
+  SELECT held || coalesce(array_agg(o.variant_id), '{}') INTO touched FROM app.operations AS o
+    WHERE o.workspace_id = p_ws AND (o.state = ANY (asked) OR (o.state = 'needs_human' AND o.effect = 'none'));
+  PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id IN (SELECT v.post_id FROM app.post_variants AS v
+      WHERE v.workspace_id = p_ws AND v.id = ANY (touched))
+    ORDER BY p.id FOR NO KEY UPDATE;
+  PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.id = ANY (touched)
+    ORDER BY v.id FOR NO KEY UPDATE;
+  PERFORM 1 FROM app.channels AS c WHERE c.workspace_id = p_ws AND c.id IN (SELECT v.channel_id
+      FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.id = ANY (touched))
+    ORDER BY c.id FOR SHARE;
+  UPDATE app.post_variants AS v SET restore_held_at = at_time, updated_at = at_time
+    WHERE v.workspace_id = p_ws AND v.id = ANY (held);
+  GET DIAGNOSTICS marked = ROW_COUNT;
+  FOR r IN
+    SELECT o.id, o.state FROM app.operations AS o
+      WHERE o.workspace_id = p_ws AND (o.state = ANY (asked)
+        OR (o.state = 'needs_human' AND o.effect = 'none' AND o.reason_code IS DISTINCT FROM 'restored'))
+      ORDER BY o.id FOR NO KEY UPDATE
+  LOOP
+    -- A delete may be asked again, so it keeps its effect; anything else may have reached the network.
+    UPDATE app.operations AS o SET state = 'needs_human', last_actor = 'S', reason_code = 'restored',
+        effect = CASE WHEN o.effect = 'none' AND o.kind <> 'delete' THEN 'possible' ELSE o.effect END,
+        lease_owner = NULL, lease_expires_at = NULL, poll_deadline = NULL, processing_deadline = NULL,
+        blocked_since = NULL
+      WHERE o.workspace_id = p_ws AND o.id = r.id;
+    IF r.state <> 'needs_human' THEN
+      INSERT INTO app.outbox (workspace_id, type, payload) VALUES (p_ws, 'operation.needs_human',
+        jsonb_build_object('operation_id', r.id, 'from', r.state, 'to', 'needs_human'));
+    END IF;
+    moved := moved + 1;
+  END LOOP;
+  PERFORM app.audit_append(p_ws, org, 'job', 'restore', 'restore.held', 'workspace', p_ws::text, NULL, NULL,
+    jsonb_build_object('variants', marked, 'operations', moved));
+  PERFORM set_config('app.job_purpose', 'restore', true);
+END
+$$;
+
+ALTER FUNCTION app.restore_hold(p_ws uuid) OWNER TO shoutory_definer;
+
+-- A feed reads again from a fresh start, so an item posted after the backup is not posted a second time.
+CREATE FUNCTION app.restore_feeds() RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+BEGIN
+  IF app.principal_kind() IS DISTINCT FROM 'job' OR app.job_purpose() IS DISTINCT FROM 'restore' THEN
+    RAISE EXCEPTION 'restore: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'restore_feeds', true);
+  -- The last read is cleared too: without it a first answer of "not modified" would use up the fresh start.
+  UPDATE app.rss_feeds AS f SET etag = NULL, last_modified = NULL, last_fetched_at = NULL;
+  PERFORM set_config('app.job_purpose', 'restore', true);
+END
+$$;
+
+ALTER FUNCTION app.restore_feeds() OWNER TO shoutory_definer;
+
+-- What a restored copy still had waiting to go out is stopped: the live instance may have sent it. Events nobody was
+-- told of yet are dropped; the caller names the kinds that only tell someone, and work still owed is kept.
+CREATE FUNCTION app.restore_drop_unsent(p_types text[]) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+BEGIN
+  IF app.principal_kind() IS DISTINCT FROM 'job' OR app.job_purpose() IS DISTINCT FROM 'restore' OR p_types IS NULL THEN
+    RAISE EXCEPTION 'restore: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'restore_drop_unsent', true);
+  -- A mail that will not go loses the link it carried.
+  UPDATE app.email_outbox AS e SET state = 'failed', claimed_until = NULL, link_ciphertext = NULL, link_iv = NULL,
+      link_auth_tag = NULL, link_wrap_iv = NULL, link_wrap_tag = NULL, link_wrapped_dek = NULL, link_key_id = NULL,
+      link_format_version = NULL, link_generation = NULL
+    WHERE e.state IN ('pending', 'sending');
+  UPDATE app.notification_deliveries AS d SET state = 'failed', claimed_until = NULL
+    WHERE d.state IN ('pending', 'sending');
+  DELETE FROM app.outbox AS o WHERE o.dispatched_at IS NULL AND o.dead_at IS NULL AND o.type = ANY (p_types);
+  UPDATE app.webhook_deliveries AS d SET status = 'cancelled', next_attempt_at = NULL, claim = NULL,
+      claim_expires_at = NULL
+    WHERE d.status = 'pending';
+  PERFORM set_config('app.job_purpose', 'restore', true);
+END
+$$;
+
+ALTER FUNCTION app.restore_drop_unsent(p_types text[]) OWNER TO shoutory_definer;
+
+-- Everything that waits to be used to get in ends: what was taken back after the backup cannot be told from what was not.
+CREATE FUNCTION app.restore_revoke_access() RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+BEGIN
+  IF app.principal_kind() IS DISTINCT FROM 'job' OR app.job_purpose() IS DISTINCT FROM 'restore' THEN
+    RAISE EXCEPTION 'restore: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'restore_revoke', true);
+  -- A plain step of one could bring back a cookie that was voided after the backup. People's rows are written first,
+  -- as every writer of theirs takes them.
+  UPDATE auth."user" AS u SET known_browser_epoch = u.known_browser_epoch + 1000000;
+  UPDATE app.invitations AS i SET revoked_at = now() WHERE i.accepted_at IS NULL AND i.revoked_at IS NULL;
+  UPDATE app.organization_invitations AS i SET revoked_at = now()
+    WHERE i.accepted_at IS NULL AND i.revoked_at IS NULL;
+  UPDATE app.portal_grants AS g SET revoked_at = now() WHERE g.revoked_at IS NULL;
+  -- Connect links are share links too.
+  UPDATE app.share_links AS l SET revoked_at = now() WHERE l.revoked_at IS NULL;
+  DELETE FROM app.media_upload_links AS l WHERE l.consumed_at IS NULL;
+  DELETE FROM app.admin_links;
+  DELETE FROM auth.device_code;
+  DELETE FROM auth.verification;
+  DELETE FROM auth.session;
+  PERFORM set_config('app.job_purpose', 'restore', true);
+END
+$$;
+
+ALTER FUNCTION app.restore_revoke_access() OWNER TO shoutory_definer;
+
+-- The digest of the period under way is written as sent, so what it would have said is not mailed a second time.
+CREATE FUNCTION app.restore_digest(p_ws uuid, p_member uuid, p_start timestamp with time zone, p_end timestamp with time zone) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+BEGIN
+  IF app.principal_kind() IS DISTINCT FROM 'job' OR app.job_purpose() IS DISTINCT FROM 'restore' THEN
+    RAISE EXCEPTION 'restore: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'restore_digest', true);
+  INSERT INTO app.digest_runs (workspace_id, member_id, period_start, period_end, snapshot, state, sent_at)
+    VALUES (p_ws, p_member, p_start, p_end, pg_current_snapshot(), 'sent', clock_timestamp())
+    ON CONFLICT ON CONSTRAINT digest_runs_period_key DO NOTHING;
+  PERFORM set_config('app.job_purpose', 'restore', true);
+END
+$$;
+
+ALTER FUNCTION app.restore_digest(p_ws uuid, p_member uuid, p_start timestamp with time zone, p_end timestamp with time zone) OWNER TO shoutory_definer;
+
+-- One audit row's facts, for the worker to write its entry outside the backups.
+CREATE FUNCTION app.access_entry_read(p_id uuid) RETURNS TABLE(at timestamp with time zone, action text, organization_id uuid, workspace_id uuid, resource_kind text, resource_id text, metadata jsonb)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+BEGIN
+  IF app.principal_kind() IS DISTINCT FROM 'job' OR app.job_purpose() IS DISTINCT FROM 'access_ledger' THEN
+    RAISE EXCEPTION 'access_entry_read: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'access_ledger_read', true);
+  RETURN QUERY SELECT l.at, l.action, l.organization_id, l.workspace_id, l.resource_kind, l.resource_id, l.metadata
+    FROM app.audit_logs AS l WHERE l.id = p_id;
+  PERFORM set_config('app.job_purpose', 'access_ledger', true);
+END
+$$;
+
+ALTER FUNCTION app.access_entry_read(p_id uuid) OWNER TO shoutory_definer;
+
+-- The entries whose act the copy's log already holds, as the act or as an earlier replay of it: they are not done again.
+CREATE FUNCTION app.restore_access_known(p_ids uuid[], p_since timestamp with time zone) RETURNS TABLE(id uuid)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+BEGIN
+  IF app.principal_kind() IS DISTINCT FROM 'job' OR app.job_purpose() IS DISTINCT FROM 'restore' THEN
+    RAISE EXCEPTION 'restore: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'restore_access', true);
+  RETURN QUERY
+    SELECT l.id FROM app.audit_logs AS l WHERE l.at >= p_since AND l.id = ANY (p_ids)
+    UNION
+    SELECT (l.metadata ->> 'replay_of')::uuid FROM app.audit_logs AS l
+      WHERE l.at >= p_since AND l.actor_kind = 'job' AND l.actor_ref = 'restore'
+        AND l.metadata ->> 'replay_of' = ANY (p_ids::text[]);
+  PERFORM set_config('app.job_purpose', 'restore', true);
+END
+$$;
+
+ALTER FUNCTION app.restore_access_known(p_ids uuid[], p_since timestamp with time zone) OWNER TO shoutory_definer;
+
+-- One act that took access away, done again, with the row that says so in the same transaction. The answer is what an
+-- operator still has to look at, or nothing; it is empty when the copy does not hold what the act was done in.
+CREATE FUNCTION app.restore_access(p_entry uuid, p_action text, p_org uuid, p_ws uuid, p_kind text, p_target text, p_user uuid, p_data jsonb) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  note text;
+BEGIN
+  IF app.principal_kind() IS DISTINCT FROM 'job' OR app.job_purpose() IS DISTINCT FROM 'restore' THEN
+    RAISE EXCEPTION 'restore: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'restore_access', true);
+  -- A workspace or organization made after the backup, or erased again: nothing is written about it.
+  IF (p_ws IS NOT NULL AND NOT EXISTS (SELECT 1 FROM app.workspaces AS w WHERE w.id = p_ws))
+     OR (p_org IS NOT NULL AND NOT EXISTS (SELECT 1 FROM app.organizations AS o WHERE o.id = p_org)) THEN
+    PERFORM set_config('app.job_purpose', 'restore', true);
+    RETURN '';
+  END IF;
+  -- What the act names is locked first, in rank order (a person, then an organization before its workspaces), so that
+  -- no branch below waits for a row of an earlier rank.
+  PERFORM 1 FROM auth."user" AS u WHERE u.id = p_user FOR NO KEY UPDATE;
+  PERFORM 1 FROM app.organizations AS o WHERE o.id = p_org FOR NO KEY UPDATE;
+  PERFORM 1 FROM app.workspaces AS w WHERE w.id = p_ws FOR NO KEY UPDATE;
+  PERFORM 1 FROM app.api_keys AS a WHERE a.id::text = p_target OR a.created_by_actor_ref = p_user
+    ORDER BY a.id FOR NO KEY UPDATE;
+  PERFORM 1 FROM app.oauth_workspace_grants AS x
+    WHERE x.id::text = p_target OR x.client_id = p_target OR x.user_id = p_user ORDER BY x.id FOR NO KEY UPDATE;
+  PERFORM 1 FROM app.agent_policies AS x WHERE x.id::text = p_target FOR NO KEY UPDATE;
+  -- Done already: what a person set since stays.
+  IF EXISTS (SELECT 1 FROM app.audit_logs AS l WHERE l.resource_kind = p_kind
+      AND l.resource_id = coalesce(p_target, p_user::text) AND l.actor_kind = 'job' AND l.actor_ref = 'restore'
+      AND l.metadata ->> 'replay_of' = p_entry::text) THEN
+    PERFORM set_config('app.job_purpose', 'restore', true);
+    RETURN '';
+  END IF;
+  note := CASE
+    WHEN p_action IN ('organization.member_removed', 'sso.break_glass_set', 'sso.enforcement_changed',
+        'organization.deletion_requested', 'organization.deletion_restored')
+      THEN app.restore_access_organization(p_action, p_org, p_target, p_user, p_data)
+    WHEN p_action IN ('member.left', 'member.removed', 'member.role_changed', 'member.approval_requirement_changed',
+        'workspace.owner_transferred', 'role.updated')
+      THEN app.restore_access_member(p_action, p_ws, p_target, p_user, p_data)
+    WHEN p_action LIKE 'api\_key.%' OR p_action LIKE 'oauth.%' OR p_action = 'agent_policy.saved'
+      THEN app.restore_access_key(p_action, p_ws, p_target, p_user, p_data)
+    WHEN p_action = 'auth.account_handover'
+      THEN app.restore_access_handover(p_user)
+    WHEN p_action LIKE 'auth.%' OR p_action LIKE 'user.%'
+      THEN app.restore_access_account(p_action, p_user, p_data)
+    ELSE app.restore_access_resource(p_action, p_ws, p_target, p_data)
+  END;
+  PERFORM app.audit_append(p_ws, p_org, 'job', 'restore', p_action, p_kind, coalesce(p_target, p_user::text), NULL,
+    NULL, jsonb_build_object('replay_of', p_entry));
+  PERFORM set_config('app.job_purpose', 'restore', true);
+  RETURN note;
+END
+$$;
+
+ALTER FUNCTION app.restore_access(p_entry uuid, p_action text, p_org uuid, p_ws uuid, p_kind text, p_target text, p_user uuid, p_data jsonb) OWNER TO shoutory_definer;
+
+-- What leaving a workspace does, for a replay: the row, the keys, the app grants and what only this person could end.
+CREATE FUNCTION app.restore_access_leave(p_ws uuid, p_user uuid) RETURNS void
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  marked constant boolean := app.approval_marked(p_ws, p_user);
+BEGIN
+  DELETE FROM app.workspace_members AS m WHERE m.workspace_id = p_ws AND m.user_id = p_user;
+  PERFORM app.api_keys_revoke_orphaned(p_user, p_ws);
+  PERFORM app.revoke_member_oauth_grants(p_user, p_ws, NULL);
+  IF marked THEN
+    PERFORM app.marked_stop_sources(ARRAY[p_ws], p_user);
+    PERFORM app.marked_close_open_requests(ARRAY[p_ws], p_user);
+  END IF;
+  PERFORM app.agent_close_open_requests(ARRAY[p_ws], p_user);
+  PERFORM app.approval_recheck_deciders(p_ws);
+END
+$$;
+
+ALTER FUNCTION app.restore_access_leave(p_ws uuid, p_user uuid) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.restore_access_member(p_action text, p_ws uuid, p_target text, p_user uuid, p_data jsonb) RETURNS text
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  held text;
+BEGIN
+  PERFORM 1 FROM app.workspaces AS w WHERE w.id = p_ws FOR NO KEY UPDATE;
+  SELECT ro.key INTO held FROM app.workspace_members AS m JOIN app.roles AS ro ON ro.id = m.role_id
+    WHERE m.workspace_id = p_ws AND m.user_id = p_user;
+  IF held IS NULL AND p_action <> 'role.updated' THEN
+    RETURN CASE p_action WHEN 'workspace.owner_transferred'
+      THEN 'the new Owner is not a member in this copy: set the Owner by hand' END;
+  END IF;
+  IF p_action = 'workspace.owner_transferred' THEN
+    UPDATE app.workspace_members AS m SET role_id = (SELECT w.id FROM app.role_by_key(p_ws, 'owner') AS w)
+      WHERE m.workspace_id = p_ws AND m.user_id = p_user;
+    UPDATE app.workspace_members AS m SET role_id = (SELECT w.id FROM app.role_by_key(p_ws, 'admin') AS w)
+      WHERE m.workspace_id = p_ws AND m.user_id <> p_user
+        AND m.role_id = (SELECT w.id FROM app.role_by_key(p_ws, 'owner') AS w);
+  ELSIF p_action = 'member.approval_requirement_changed' THEN
+    UPDATE app.workspace_members AS m SET needs_approval = (p_data ->> 'to')::boolean
+      WHERE m.workspace_id = p_ws AND m.user_id = p_user;
+  ELSIF held = 'owner' THEN
+    RETURN 'not changed: this person is the Owner of the workspace in this copy';
+  ELSIF p_action = 'member.role_changed' THEN
+    -- A role the copy does not know becomes the least one.
+    UPDATE app.workspace_members AS m SET role_id = coalesce(
+        (SELECT w.id FROM app.role_by_key(p_ws, p_data ->> 'to') AS w),
+        (SELECT w.id FROM app.role_by_key(p_ws, 'viewer') AS w))
+      WHERE m.workspace_id = p_ws AND m.user_id = p_user;
+  ELSIF p_action = 'role.updated' THEN
+    UPDATE app.roles AS r SET permissions = ARRAY(SELECT c FROM unnest(r.permissions) AS c
+        WHERE NOT coalesce(p_data -> 'removed', '[]'::jsonb) ? c)
+      WHERE r.workspace_id = p_ws AND r.id = p_target::uuid;
+  ELSE
+    PERFORM app.restore_access_leave(p_ws, p_user);
+  END IF;
+  PERFORM app.approval_recheck_deciders(p_ws);
+  RETURN NULL;
+END
+$$;
+
+ALTER FUNCTION app.restore_access_member(p_action text, p_ws uuid, p_target text, p_user uuid, p_data jsonb) OWNER TO shoutory_definer;
+
+-- A person leaves an organization and each of its workspaces; the organization is locked first.
+CREATE FUNCTION app.restore_access_org_leave(p_org uuid, p_user uuid) RETURNS text
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  space uuid;
+BEGIN
+  IF EXISTS (SELECT 1 FROM app.organization_members AS m
+      WHERE m.organization_id = p_org AND m.user_id = p_user AND m.org_role = 'owner')
+     OR EXISTS (SELECT 1 FROM app.workspaces AS w JOIN app.workspace_members AS m ON m.workspace_id = w.id
+      JOIN app.roles AS r ON r.id = m.role_id
+      WHERE w.organization_id = p_org AND m.user_id = p_user AND r.key = 'owner') THEN
+    RETURN 'not removed: this person is an Owner there in this copy';
+  END IF;
+  FOR space IN SELECT w.id FROM app.workspaces AS w WHERE w.organization_id = p_org ORDER BY w.id LOOP
+    PERFORM 1 FROM app.workspaces AS w WHERE w.id = space FOR NO KEY UPDATE;
+    IF EXISTS (SELECT 1 FROM app.workspace_members AS m WHERE m.workspace_id = space AND m.user_id = p_user) THEN
+      PERFORM app.restore_access_leave(space, p_user);
+    END IF;
+  END LOOP;
+  PERFORM app.api_keys_revoke_all(p_user, p_org);
+  PERFORM app.revoke_member_oauth_grants(p_user, NULL, p_org);
+  DELETE FROM app.organization_members AS m WHERE m.organization_id = p_org AND m.user_id = p_user;
+  RETURN NULL;
+END
+$$;
+
+ALTER FUNCTION app.restore_access_org_leave(p_org uuid, p_user uuid) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.restore_access_organization(p_action text, p_org uuid, p_target text, p_user uuid, p_data jsonb) RETURNS text
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+  PERFORM 1 FROM app.organizations AS o WHERE o.id = p_org FOR NO KEY UPDATE;
+  IF p_action = 'organization.member_removed' THEN
+    RETURN app.restore_access_org_leave(p_org, p_user);
+  ELSIF p_action = 'sso.break_glass_set' THEN
+    UPDATE app.organization_members AS m SET break_glass = (p_data ->> 'on')::boolean
+      WHERE m.organization_id = p_org AND m.user_id = p_user;
+  ELSIF p_action = 'sso.enforcement_changed' THEN
+    -- Turning it on where nothing could sign anyone in would lock the organization out.
+    IF (p_data ->> 'enforced')::boolean AND NOT (app.sso_break_glass_ok(p_org, NULL)
+        AND EXISTS (SELECT 1 FROM app.sso_providers AS p WHERE p.organization_id = p_org)
+        AND EXISTS (SELECT 1 FROM app.organization_sso_domains AS d
+          WHERE d.id = p_target::uuid AND d.organization_id = p_org AND d.verified_at IS NOT NULL)) THEN
+      RETURN 'single sign-on left not required: no verified domain, provider or other way in';
+    END IF;
+    UPDATE app.organization_sso_domains AS d SET enforced = (p_data ->> 'enforced')::boolean
+      WHERE d.id = p_target::uuid AND d.organization_id = p_org;
+  ELSE
+    PERFORM app.restore_access_deletion(p_action, p_org, NULL, p_data);
+  END IF;
+  RETURN NULL;
+END
+$$;
+
+ALTER FUNCTION app.restore_access_organization(p_action text, p_org uuid, p_target text, p_user uuid, p_data jsonb) OWNER TO shoutory_definer;
+
+-- A deletion asked for is on its way again from its first date; one taken back is taken back. One of the two ids is set.
+CREATE FUNCTION app.restore_access_deletion(p_action text, p_org uuid, p_ws uuid, p_data jsonb) RETURNS void
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  since constant timestamptz := (p_data ->> 'since')::timestamptz;
+  subject constant uuid := coalesce(p_org, p_ws);
+  kind constant text := CASE WHEN p_org IS NULL THEN 'workspace' ELSE 'organization' END;
+  asked timestamptz;
+BEGIN
+  asked := coalesce((SELECT o.deletion_requested_at FROM app.organizations AS o WHERE o.id = p_org),
+    (SELECT w.deletion_requested_at FROM app.workspaces AS w WHERE w.id = p_ws));
+  IF p_action LIKE '%.deletion\_requested' THEN
+    IF asked IS NOT NULL THEN RETURN; END IF;
+    -- Two steps, because the guard refuses a change from one archived time to another.
+    UPDATE app.workspaces AS w SET archived_before_deletion = w.archived_at, archived_at = NULL
+      WHERE (w.organization_id = p_org OR w.id = p_ws) AND w.archived_at IS NOT NULL AND w.deletion_requested_at IS NULL;
+    UPDATE app.workspaces AS w SET deletion_requested_at = since, archived_at = since
+      WHERE (w.organization_id = p_org OR w.id = p_ws) AND w.deletion_requested_at IS NULL;
+    UPDATE app.organizations AS o SET deletion_requested_at = since WHERE o.id = p_org;
+    INSERT INTO app.erasure_requests (subject_kind, subject_id, workspace_id, requested_by, subject_hmac, state, created_at)
+      VALUES (kind, subject, p_ws, subject, decode(p_data ->> 'subject', 'hex'), 'grace', since);
+  ELSIF asked IS NOT NULL THEN
+    UPDATE app.workspaces AS w SET deletion_requested_at = NULL, archived_at = NULL
+      WHERE (w.organization_id = p_org OR w.id = p_ws) AND w.deletion_requested_at = asked;
+    UPDATE app.workspaces AS w SET archived_at = w.archived_before_deletion, archived_before_deletion = NULL
+      WHERE (w.organization_id = p_org OR w.id = p_ws) AND w.archived_before_deletion IS NOT NULL
+        AND w.deletion_requested_at IS NULL;
+    UPDATE app.organizations AS o SET deletion_requested_at = NULL WHERE o.id = p_org;
+    UPDATE app.erasure_requests AS e SET state = 'cancelled', ended_at = clock_timestamp()
+      WHERE e.subject_kind = kind AND e.subject_id = subject AND e.state = 'grace';
+  END IF;
+END
+$$;
+
+ALTER FUNCTION app.restore_access_deletion(p_action text, p_org uuid, p_ws uuid, p_data jsonb) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.restore_access_key(p_action text, p_ws uuid, p_target text, p_user uuid, p_data jsonb) RETURNS text
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  outside boolean := false;
+  -- The workspaces whose open requests end with what was taken away.
+  ended uuid[] := '{}';
+BEGIN
+  IF p_action LIKE 'oauth.%' THEN
+    ended := app.restore_access_app(p_action, p_target, p_data);
+  ELSIF p_action LIKE 'api\_key.%' THEN
+    IF p_action = 'api_key.reassigned' THEN
+      outside := EXISTS (SELECT 1 FROM app.api_key_workspaces AS kw
+        WHERE kw.api_key_id = p_target::uuid AND app.tenancy_rank(kw.workspace_id, p_user) = 0);
+      IF NOT outside THEN
+        UPDATE app.api_keys AS a SET created_by_actor_ref = p_user
+          WHERE a.id = p_target::uuid AND a.revoked_at IS NULL;
+        RETURN NULL;
+      END IF;
+    END IF;
+    UPDATE app.api_keys AS a SET revoked_at = clock_timestamp() WHERE a.id = p_target::uuid AND a.revoked_at IS NULL;
+    IF FOUND THEN
+      ended := ARRAY(SELECT kw.workspace_id FROM app.api_key_workspaces AS kw WHERE kw.api_key_id = p_target::uuid);
+    END IF;
+  ELSE
+    -- Whatever was saved, the agent asks before it acts until a person saves it again.
+    UPDATE app.agent_policies AS x SET mode = 'supervised', version = x.version + 1, updated_at = clock_timestamp()
+      WHERE x.workspace_id = p_ws AND x.id = p_target::uuid AND x.mode <> 'supervised';
+  END IF;
+  IF cardinality(ended) > 0 THEN
+    PERFORM app.agent_close_open_requests(ended, NULL);
+  END IF;
+  -- Last, so that the requests of its grants are closed while they still name it.
+  IF p_action = 'oauth.client_deleted' THEN
+    DELETE FROM auth.oauth_client AS c WHERE c.client_id = p_target AND c.registration_kind = 'k08';
+  END IF;
+  RETURN CASE WHEN outside THEN 'API key revoked: its new owner is not a member in this copy' END;
+END
+$$;
+
+ALTER FUNCTION app.restore_access_key(p_action text, p_ws uuid, p_target text, p_user uuid, p_data jsonb) OWNER TO shoutory_definer;
+
+-- An app grant ended or narrowed, or a workspace's own app deleted with its grants.
+CREATE FUNCTION app.restore_access_app(p_action text, p_target text, p_data jsonb) RETURNS uuid[]
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  given text[];
+  ended uuid[] := '{}';
+  g record;
+BEGIN
+  IF p_action = 'oauth.grant_scopes_changed' THEN
+    given := ARRAY(SELECT jsonb_array_elements_text(p_data -> 'to'));
+    UPDATE app.oauth_workspace_grants AS x SET scopes = given,
+        added_scopes = ARRAY(SELECT s FROM unnest(x.added_scopes) AS s WHERE s = ANY (given))
+      WHERE x.id = p_target::uuid AND x.revoked_at IS NULL;
+  ELSIF p_action = 'oauth.grant_revoked' THEN
+    UPDATE app.oauth_workspace_grants AS x SET revoked_at = clock_timestamp()
+      WHERE x.id = p_target::uuid AND x.revoked_at IS NULL
+      RETURNING x.client_id, x.user_id, x.workspace_id INTO g;
+    IF FOUND THEN
+      PERFORM app.oauth_tokens_end(g.client_id, g.user_id);
+      ended := ARRAY[g.workspace_id];
+    END IF;
+  ELSE
+    WITH gone AS (
+      UPDATE app.oauth_workspace_grants AS x SET revoked_at = clock_timestamp()
+        WHERE x.client_id = p_target AND x.revoked_at IS NULL RETURNING x.workspace_id)
+      SELECT coalesce(array_agg(DISTINCT gone.workspace_id), '{}') INTO ended FROM gone;
+  END IF;
+  RETURN ended;
+END
+$$;
+
+ALTER FUNCTION app.restore_access_app(p_action text, p_target text, p_data jsonb) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.restore_access_account(p_action text, p_user uuid, p_data jsonb) RETURNS text
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+  IF p_action = 'user.suspended' THEN
+    PERFORM app.restore_access_suspend(p_user);
+  ELSIF p_action = 'user.reinstated' THEN
+    -- Suspended here because the copy holds an address that may not be the person's: reactivated, it would stay theirs.
+    IF EXISTS (SELECT 1 FROM auth."user" AS u WHERE u.id = p_user AND u.suspended_at IS NOT NULL)
+       AND EXISTS (SELECT 1 FROM app.audit_logs AS l WHERE l.resource_id = p_user::text
+         AND l.actor_kind = 'job' AND l.actor_ref = 'restore' AND l.action = 'auth.email_change') THEN
+      RETURN 'left suspended: the sign-in address changed since the backup; check the address, then reactivate';
+    END IF;
+    UPDATE auth."user" AS u SET suspended_at = NULL WHERE u.id = p_user AND u.suspended_at IS NOT NULL;
+  ELSIF p_action = 'auth.email_change' THEN
+    -- The copy still holds the old address, which may no longer be the person's.
+    IF EXISTS (SELECT 1 FROM app.instance_admins AS a WHERE a.user_id = p_user)
+       AND NOT EXISTS (SELECT 1 FROM app.instance_admins AS a JOIN auth."user" AS u ON u.id = a.user_id
+         WHERE a.user_id <> p_user AND u.suspended_at IS NULL) THEN
+      RETURN 'the sign-in address changed since the backup; the only instance admin is not suspended: check it';
+    END IF;
+    PERFORM app.restore_access_suspend(p_user);
+    RETURN 'suspended: the sign-in address changed since the backup; check the address, then reactivate';
+  ELSIF p_action = 'auth.social_unlink' THEN
+    DELETE FROM auth.account AS a
+      WHERE a.user_id = p_user AND a.provider_id = p_data ->> 'provider' AND a.provider_id <> 'credential';
+  ELSE
+    -- A changed password or factor, a used code included: none of the old ones may stay.
+    UPDATE auth.account AS a SET password = NULL, updated_at = now()
+      WHERE a.user_id = p_user AND a.provider_id = 'credential' AND a.password IS NOT NULL;
+    DELETE FROM auth.two_factor AS f WHERE f.user_id = p_user;
+    UPDATE auth."user" AS u SET two_factor_enabled = false WHERE u.id = p_user AND u.two_factor_enabled;
+    RETURN 'password and second factor removed: the person sets them again';
+  END IF;
+  RETURN NULL;
+END
+$$;
+
+ALTER FUNCTION app.restore_access_account(p_action text, p_user uuid, p_data jsonb) OWNER TO shoutory_definer;
+
+-- The copy holds an account nobody had confirmed yet: whatever can sign it in or act as it may be a stranger's.
+CREATE FUNCTION app.restore_access_handover(p_user uuid) RETURNS text
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+  UPDATE auth."user" AS u SET two_factor_enabled = false WHERE u.id = p_user AND u.two_factor_enabled;
+  PERFORM app.api_keys_revoke_all(p_user, NULL);
+  PERFORM app.revoke_member_oauth_grants(p_user, NULL, NULL);
+  DELETE FROM auth.account AS a WHERE a.user_id = p_user;
+  DELETE FROM auth.two_factor AS f WHERE f.user_id = p_user;
+  RETURN 'password and second factor removed: the person sets them again';
+END
+$$;
+
+ALTER FUNCTION app.restore_access_handover(p_user uuid) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.restore_access_suspend(p_user uuid) RETURNS void
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  space uuid;
+BEGIN
+  UPDATE auth."user" AS u SET suspended_at = clock_timestamp() WHERE u.id = p_user AND u.suspended_at IS NULL;
+  DELETE FROM auth.session AS s WHERE s.user_id = p_user;
+  FOR space IN SELECT w.id FROM app.workspaces AS w
+    WHERE EXISTS (SELECT 1 FROM app.workspace_members AS m WHERE m.workspace_id = w.id AND m.user_id = p_user)
+    ORDER BY w.id FOR NO KEY UPDATE OF w LOOP
+    PERFORM app.approval_recheck_deciders(space);
+  END LOOP;
+END
+$$;
+
+ALTER FUNCTION app.restore_access_suspend(p_user uuid) OWNER TO shoutory_definer;
+
+-- Channels, chat and webhook targets, and a workspace's own state. Nothing is sent to a provider.
+CREATE FUNCTION app.restore_access_resource(p_action text, p_ws uuid, p_target text, p_data jsonb) RETURNS text
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+  PERFORM 1 FROM app.workspaces AS w WHERE w.id = p_ws FOR NO KEY UPDATE;
+  -- The branches are in the order of the rows they lock.
+  IF p_action IN ('workspace.deletion_requested', 'workspace.deletion_restored') THEN
+    PERFORM app.restore_access_deletion(p_action, NULL, p_ws, p_data);
+  ELSIF p_action = 'channel.disconnected' THEN
+    PERFORM app.restore_access_channel(p_ws, p_target::uuid);
+  ELSIF p_action = 'portal.handed_links_off' THEN
+    UPDATE app.workspaces AS w SET portal_handed_links = false WHERE w.id = p_ws;
+  ELSIF p_action = 'notification.target_deleted' THEN
+    DELETE FROM app.notification_targets AS t WHERE t.workspace_id = p_ws AND t.id = p_target::uuid;
+  ELSIF p_action = 'notification.target_rotated' THEN
+    UPDATE app.notification_targets AS t SET off_since = coalesce(t.off_since, clock_timestamp())
+      WHERE t.workspace_id = p_ws AND t.id = p_target::uuid;
+    RETURN CASE WHEN FOUND THEN 'chat target off until someone saves it again' END;
+  ELSIF p_action LIKE 'webhook\_endpoint.%' THEN
+    RETURN app.restore_access_webhook(p_action, p_ws, p_target::uuid);
+  ELSIF p_action = 'workspace.archived' THEN
+    UPDATE app.workspaces AS w SET archived_at = clock_timestamp()
+      WHERE w.id = p_ws AND w.archived_at IS NULL AND w.deletion_requested_at IS NULL;
+  ELSIF p_action = 'workspace.restored' THEN
+    UPDATE app.workspaces AS w SET archived_at = NULL
+      WHERE w.id = p_ws AND w.archived_at IS NOT NULL AND w.deletion_requested_at IS NULL;
+  ELSE
+    RAISE EXCEPTION 'restore_access: no handler for %', p_action USING ERRCODE = '22023';
+  END IF;
+  RETURN NULL;
+END
+$$;
+
+ALTER FUNCTION app.restore_access_resource(p_action text, p_ws uuid, p_target text, p_data jsonb) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.restore_access_channel(p_ws uuid, p_channel uuid) RETURNS void
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+  -- The rows are locked in the order a disconnect takes them.
+  PERFORM 1 FROM app.posts AS p
+    JOIN app.post_variants AS v ON v.workspace_id = p.workspace_id AND v.post_id = p.id
+    JOIN app.operations AS o ON o.workspace_id = v.workspace_id AND o.variant_id = v.id
+    WHERE o.workspace_id = p_ws AND o.channel_id = p_channel AND o.state IN ('pending', 'retry_wait', 'paused')
+    ORDER BY p.id, v.id FOR NO KEY UPDATE OF p, v;
+  PERFORM 1 FROM app.channels AS c WHERE c.workspace_id = p_ws AND c.id = p_channel FOR UPDATE;
+  PERFORM 1 FROM app.operations AS o
+    WHERE o.workspace_id = p_ws AND o.channel_id = p_channel AND o.state IN ('pending', 'retry_wait', 'paused')
+    ORDER BY o.id FOR NO KEY UPDATE;
+  -- What waited for this channel waits for it again; the holds that follow see it as still asked.
+  UPDATE app.operations AS o SET state = 'blocked_reconnect', last_actor = 'S', reason_code = 'pending',
+      blocked_since = clock_timestamp()
+    WHERE o.workspace_id = p_ws AND o.channel_id = p_channel AND o.state IN ('pending', 'retry_wait', 'paused');
+  UPDATE app.channels AS c SET connection_state = 'disconnected', state_reason = NULL, disabled_from_state = NULL,
+      disconnected_at = clock_timestamp(), reconnect_deadline = clock_timestamp() + interval '30 days'
+    WHERE c.workspace_id = p_ws AND c.id = p_channel AND c.connection_state <> 'disconnected';
+  UPDATE app.channel_credentials AS k SET ciphertext = '\x'::bytea, iv = '\x'::bytea, auth_tag = '\x'::bytea,
+      wrap_iv = '\x'::bytea, wrap_tag = '\x'::bytea, wrapped_dek = '\x'::bytea, refresh_token_digest = NULL,
+      refresh_attempt_digest = NULL, state = 'destroyed'
+    WHERE k.workspace_id = p_ws AND k.channel_id = p_channel AND k.state IN ('active', 'read_only');
+END
+$$;
+
+ALTER FUNCTION app.restore_access_channel(p_ws uuid, p_channel uuid) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.restore_access_webhook(p_action text, p_ws uuid, p_id uuid) RETURNS text
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+  IF p_action = 'webhook_endpoint.reenabled' THEN
+    -- Turned on again after its address or secret changed, it would send with the old ones.
+    IF EXISTS (SELECT 1 FROM app.audit_logs AS l WHERE l.workspace_id = p_ws AND l.resource_id = p_id::text
+        AND l.actor_kind = 'job' AND l.actor_ref = 'restore'
+        AND l.action IN ('webhook_endpoint.changed', 'webhook_endpoint.secret_rotated')) THEN
+      RETURN 'webhook endpoint left off: it was changed since the backup; turn it on by hand';
+    END IF;
+    UPDATE app.webhook_endpoints AS e SET status = 'active', consecutive_failures = 0, version = e.version + 1,
+        updated_at = clock_timestamp()
+      WHERE e.workspace_id = p_ws AND e.id = p_id AND e.status <> 'active';
+    RETURN NULL;
+  END IF;
+  UPDATE app.webhook_endpoints AS e SET status = 'disabled_by_user', version = e.version + 1,
+      updated_at = clock_timestamp()
+    WHERE e.workspace_id = p_ws AND e.id = p_id AND e.status = 'active';
+  RETURN CASE WHEN p_action <> 'webhook_endpoint.disabled'
+    THEN 'webhook endpoint off until someone sets it and turns it on' END;
+END
+$$;
+
+ALTER FUNCTION app.restore_access_webhook(p_action text, p_ws uuid, p_id uuid) OWNER TO shoutory_definer;
+
+-- A member has looked at the coming list: the workspace may be sent for again. A held post stays held.
+CREATE FUNCTION app.restore_confirm(p_ws uuid) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  lifted boolean;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'restore_confirm', true);
+  IF app.principal_kind() IS DISTINCT FROM 'user'
+     OR NOT app.has_permission(p_ws, app.principal_id(), 'publish.resolve') THEN
+    RAISE EXCEPTION 'restore_confirm: refused' USING ERRCODE = '42501';
+  END IF;
+  UPDATE app.workspaces AS w SET restore_hold_at = NULL WHERE w.id = p_ws AND w.restore_hold_at IS NOT NULL;
+  lifted := FOUND;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN lifted;
+END
+$$;
+
+ALTER FUNCTION app.restore_confirm(p_ws uuid) OWNER TO shoutory_definer;
+
+-- "It went out": every part of a held post that is neither published nor open is written published on the person's
+-- word; an earlier send that failed or was missed is history. Nothing is called, pinned or counted.
+CREATE FUNCTION app.restore_went_out(p_ws uuid, p_post uuid, p_variant uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  who constant uuid := app.principal_id();
+  seen record;
+  digest bytea;
+  part integer;
+  made uuid;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'restore_went_out', true);
+  IF app.principal_kind() IS DISTINCT FROM 'user' OR NOT app.has_permission(p_ws, who, 'publish.resolve') THEN
+    RAISE EXCEPTION 'restore_went_out: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = p_post AND p.deleted_at IS NULL
+    FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'restore_went_out: refused' USING ERRCODE = '42501';
+  END IF;
+  SELECT v.channel_id, v.locale, v.due_at, v.frozen_version_id, v.restore_held_at, c.provider_id INTO seen
+    FROM app.post_variants AS v JOIN app.channels AS c ON c.workspace_id = v.workspace_id AND c.id = v.channel_id
+    WHERE v.workspace_id = p_ws AND v.post_id = p_post AND v.id = p_variant FOR NO KEY UPDATE OF v;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'restore_went_out: refused' USING ERRCODE = '42501';
+  END IF;
+  IF seen.restore_held_at IS NULL THEN
+    RAISE EXCEPTION 'post: not_waiting' USING ERRCODE = 'SH409';
+  END IF;
+  PERFORM 1 FROM app.operations AS o WHERE o.workspace_id = p_ws AND o.variant_id = p_variant
+    ORDER BY o.id FOR NO KEY UPDATE;
+  SELECT pv.snapshot_hash INTO digest FROM app.post_versions AS pv
+    WHERE pv.workspace_id = p_ws AND pv.id = seen.frozen_version_id;
+  FOR part IN 0..jsonb_array_length(app.ledger_thread_parts(p_ws, seen.frozen_version_id, seen.channel_id, seen.locale))
+  LOOP
+    CONTINUE WHEN EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = p_ws AND o.variant_id = p_variant
+      AND o.kind = 'publish' AND o.part_index = part
+      AND o.state NOT IN ('failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome'));
+    INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, part_index,
+        depends_on_operation_id, state, due_at, lateness_deadline, idempotency_marker, frozen_version_id,
+        frozen_snapshot_hash, requested_by, last_actor)
+      VALUES (p_ws, p_variant, seen.channel_id, seen.provider_id, 'publish.' || seen.provider_id, 'publish', part,
+        (SELECT o.id FROM app.operations AS o WHERE o.workspace_id = p_ws AND o.variant_id = p_variant
+          AND o.kind = 'publish' AND o.part_index = part - 1 AND o.state = 'published'
+          ORDER BY o.created_at DESC, o.id DESC LIMIT 1),
+        'published', coalesce(seen.due_at, now()), coalesce(seen.due_at, now()), 'went-out-' || uuidv7()::text,
+        CASE WHEN digest IS NOT NULL THEN seen.frozen_version_id END, digest, who, 'U')
+      RETURNING id INTO made;
+    INSERT INTO app.operation_evidence (workspace_id, operation_id, part_index, kind, level, outcome_kind, source)
+      VALUES (p_ws, made, part, 'human_confirmed', 'human', 'post', 'resolver');
+    INSERT INTO app.operation_resolutions (workspace_id, operation_id, kind, actor, step_up_at)
+      VALUES (p_ws, made, 'attest_published', who, clock_timestamp());
+    INSERT INTO app.outbox (workspace_id, type, payload) VALUES (p_ws, 'operation.published',
+      jsonb_build_object('operation_id', made, 'from', 'none', 'to', 'published'));
+  END LOOP;
+  UPDATE app.post_variants AS v SET restore_held_at = NULL, updated_at = clock_timestamp()
+    WHERE v.workspace_id = p_ws AND v.id = p_variant;
+  PERFORM app.ledger_rollup(p_ws, p_variant, 'published');
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.restore_went_out(p_ws uuid, p_post uuid, p_variant uuid) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.resume_target_parts(p_ws uuid, p_post uuid, p_channel uuid, p_variant uuid DEFAULT NULL::uuid) RETURNS TABLE(outcome text, variant_id uuid, locale text, next_part_index integer)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -2374,6 +3195,7 @@ DECLARE
   stale jsonb := '[]'::jsonb;
   item jsonb;
   new_op uuid;
+  left_held boolean := false;
 BEGIN
   PERFORM set_config('app.job_purpose', 'resume_target_parts', true);
   PERFORM app.media_caller(p_ws, 3, false);
@@ -2383,16 +3205,23 @@ BEGIN
     RAISE EXCEPTION 'resume_target_parts: refused' USING ERRCODE = '42501';
   END IF;
   PERFORM 1 FROM app.post_variants AS v
-    WHERE v.workspace_id = p_ws AND v.post_id = p_post AND v.channel_id = p_channel ORDER BY v.id FOR NO KEY UPDATE;
+    WHERE v.workspace_id = p_ws AND v.post_id = p_post AND v.channel_id = p_channel
+      AND (p_variant IS NULL OR v.id = p_variant) ORDER BY v.id FOR NO KEY UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'resume_target_parts: refused' USING ERRCODE = '42501';
   END IF;
   IF pstatus = 'archived' THEN
     RAISE EXCEPTION 'resume_target_parts: post_archived' USING ERRCODE = 'SH409';
   END IF;
-  FOR r IN SELECT v.id, v.locale, v.resume_count, v.presence FROM app.post_variants AS v
-      WHERE v.workspace_id = p_ws AND v.post_id = p_post AND v.channel_id = p_channel ORDER BY v.id
+  FOR r IN SELECT v.id, v.locale, v.resume_count, v.presence, v.restore_held_at FROM app.post_variants AS v
+      WHERE v.workspace_id = p_ws AND v.post_id = p_post AND v.channel_id = p_channel
+        AND (p_variant IS NULL OR v.id = p_variant) ORDER BY v.id
   LOOP
+    -- A held language may have been sent already: only a person who names it has looked.
+    IF r.restore_held_at IS NOT NULL AND (p_variant IS NULL OR app.principal_kind() IS DISTINCT FROM 'user') THEN
+      left_held := true;
+      CONTINUE;
+    END IF;
     SELECT o.id, o.frozen_version_id, o.provider_id, o.queue, o.lease_seconds, o.frozen_snapshot_hash INTO root
       FROM app.operations AS o
       WHERE o.workspace_id = p_ws AND o.variant_id = r.id AND o.kind = 'publish' AND o.part_index = 0
@@ -2407,7 +3236,8 @@ BEGIN
     SELECT o.state, o.effect INTO last FROM app.operations AS o
       WHERE o.workspace_id = p_ws AND o.variant_id = r.id AND o.kind = 'publish' AND o.part_index = top + 1
       ORDER BY o.created_at DESC, o.id DESC LIMIT 1;
-    CONTINUE WHEN NOT FOUND;
+    -- A thread a restore holds has no next part yet: resuming it is what makes one.
+    CONTINUE WHEN NOT FOUND AND r.restore_held_at IS NULL;
     IF last.state IN ('pending', 'claimed', 'processing', 'dispatching', 'provider_accepted', 'retry_wait', 'paused',
         'blocked_reconnect') THEN
       RAISE EXCEPTION 'resume_target_parts: operation_in_flight' USING ERRCODE = 'SH409';
@@ -2431,6 +3261,9 @@ BEGIN
     END IF;
   END LOOP;
   IF jsonb_array_length(plan) + jsonb_array_length(stale) = 0 THEN
+    IF left_held THEN
+      RAISE EXCEPTION 'resume_target_parts: held_by_restore' USING ERRCODE = 'SH409';
+    END IF;
     RAISE EXCEPTION 'resume_target_parts: not_partial' USING ERRCODE = 'SH409';
   END IF;
   SELECT c.connection_state INTO cstate FROM app.channels AS c
@@ -2455,7 +3288,8 @@ BEGIN
       'idempotency_marker', 'resume-' || gen_random_uuid(), 'requested_by', actor,
       'lease_seconds', (item ->> 'lease')::integer, 'frozen_version_id', item ->> 'version',
       'frozen_snapshot_hash', item ->> 'hash')), 'U');
-    UPDATE app.post_variants AS v SET resume_count = v.resume_count + 1, updated_at = clock_timestamp()
+    UPDATE app.post_variants AS v SET resume_count = v.resume_count + 1, restore_held_at = NULL,
+        updated_at = clock_timestamp()
       WHERE v.workspace_id = p_ws AND v.id = (item ->> 'variant')::uuid;
     INSERT INTO app.outbox (workspace_id, type, payload)
       VALUES (p_ws, 'operation.admitted', jsonb_build_object('operation_id', new_op, 'state', 'pending'));
@@ -2469,7 +3303,7 @@ BEGIN
 END
 $$;
 
-ALTER FUNCTION app.resume_target_parts(p_ws uuid, p_post uuid, p_channel uuid) OWNER TO shoutory_definer;
+ALTER FUNCTION app.resume_target_parts(p_ws uuid, p_post uuid, p_channel uuid, p_variant uuid) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.sweep_blocked_moves() RETURNS integer
     LANGUAGE plpgsql SECURITY DEFINER
@@ -2804,7 +3638,7 @@ CASE state
     WHEN 'paused'::text THEN ((reason_code IS NULL) OR (reason_code = ANY (ARRAY['quota'::text, 'entitlement'::text, 'provider_cooldown'::text, 'capability_withdrawn'::text, 'api_sunset'::text, 'channel_disabled'::text])))
     WHEN 'blocked_reconnect'::text THEN COALESCE((reason_code = ANY (ARRAY['pending'::text, 'provider_accepted'::text, 'unknown_external_state'::text])), false)
     WHEN 'provider_accepted'::text THEN ((reason_code IS NULL) OR (reason_code = 'awaiting_user_action'::text))
-    WHEN 'needs_human'::text THEN ((reason_code IS NULL) OR (reason_code = ANY (ARRAY['past_due_after_reconnect'::text, 'awaiting_user_timeout'::text, 'media_unreachable'::text, 'no_remote_id'::text, 'credential_unavailable'::text])))
+    WHEN 'needs_human'::text THEN ((reason_code IS NULL) OR (reason_code = ANY (ARRAY['past_due_after_reconnect'::text, 'awaiting_user_timeout'::text, 'media_unreachable'::text, 'no_remote_id'::text, 'credential_unavailable'::text, 'restored'::text])))
     WHEN 'cancelled'::text THEN ((reason_code IS NULL) OR (reason_code = ANY (ARRAY['policy'::text, 'workspace_deleted'::text, 'already_published'::text])))
     WHEN 'failed'::text THEN ((reason_code IS NULL) OR (reason_code = 'media_rejected'::text))
     WHEN 'missed'::text THEN ((reason_code IS NULL) OR (reason_code = 'media_copy_failed'::text))
@@ -2835,6 +3669,7 @@ CREATE VIEW app.calendar_items_v WITH (security_invoker='true') AS
     s.presence,
     s.published_at,
         CASE
+            WHEN (s.restore_held_at IS NOT NULL) THEN 'held_restore'::text
             WHEN (s.held_at IS NOT NULL) THEN 'held_client'::text
             WHEN ((s.schedule_state = 'scheduled'::text) AND app.variant_held(s.workspace_id, s.id, s.frozen_version_id)) THEN 'held_media'::text
             WHEN ((s.schedule_state = 'scheduled'::text) AND (EXISTS ( SELECT 1
@@ -2879,7 +3714,7 @@ CREATE TABLE app.ledger_transitions (
     CONSTRAINT ledger_transitions_actor_check CHECK ((actor = ANY (ARRAY['S'::text, 'W'::text, 'P'::text, 'R'::text, 'E'::text, 'U'::text, 'X'::text]))),
     CONSTRAINT ledger_transitions_from_state_check CHECK ((from_state = ANY (ARRAY['none'::text, 'pending'::text, 'claimed'::text, 'processing'::text, 'dispatching'::text, 'provider_accepted'::text, 'retry_wait'::text, 'paused'::text, 'blocked_reconnect'::text, 'unknown_external_state'::text, 'reconciling'::text, 'needs_human'::text, 'unverified'::text, 'published'::text, 'failed'::text, 'cancelled'::text, 'missed'::text, 'superseded_after_unknown_outcome'::text]))),
     CONSTRAINT ledger_transitions_guard_check CHECK (((char_length(guard) >= 1) AND (char_length(guard) <= 64))),
-    CONSTRAINT ledger_transitions_row_no_check CHECK (((row_no >= 1) AND (row_no <= 53))),
+    CONSTRAINT ledger_transitions_row_no_check CHECK (((row_no >= 1) AND (row_no <= 55))),
     CONSTRAINT ledger_transitions_to_state_check CHECK ((to_state = ANY (ARRAY['pending'::text, 'claimed'::text, 'processing'::text, 'dispatching'::text, 'provider_accepted'::text, 'retry_wait'::text, 'paused'::text, 'blocked_reconnect'::text, 'unknown_external_state'::text, 'reconciling'::text, 'needs_human'::text, 'unverified'::text, 'published'::text, 'failed'::text, 'cancelled'::text, 'missed'::text, 'superseded_after_unknown_outcome'::text])))
 );
 
@@ -3298,8 +4133,56 @@ GRANT ALL ON FUNCTION app.resolve_operation(p_ws uuid, p_op uuid, p_kind text, p
 
 REVOKE ALL ON FUNCTION app.resolve_operation_core(p_ws uuid, p_op uuid, p_kind text, p_args jsonb, p_again boolean) FROM PUBLIC;
 
-REVOKE ALL ON FUNCTION app.resume_target_parts(p_ws uuid, p_post uuid, p_channel uuid) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.resume_target_parts(p_ws uuid, p_post uuid, p_channel uuid) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.restore_workspaces() FROM PUBLIC;
+GRANT ALL ON FUNCTION app.restore_workspaces() TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.restore_hold(p_ws uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.restore_hold(p_ws uuid) TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.restore_feeds() FROM PUBLIC;
+GRANT ALL ON FUNCTION app.restore_feeds() TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.restore_drop_unsent(p_types text[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.restore_drop_unsent(p_types text[]) TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.restore_revoke_access() FROM PUBLIC;
+GRANT ALL ON FUNCTION app.restore_revoke_access() TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.restore_digest(p_ws uuid, p_member uuid, p_start timestamp with time zone, p_end timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.restore_digest(p_ws uuid, p_member uuid, p_start timestamp with time zone, p_end timestamp with time zone) TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.access_entry_read(p_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.access_entry_read(p_id uuid) TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.restore_access_known(p_ids uuid[], p_since timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.restore_access_known(p_ids uuid[], p_since timestamp with time zone) TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.restore_access(p_entry uuid, p_action text, p_org uuid, p_ws uuid, p_kind text, p_target text, p_user uuid, p_data jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.restore_access(p_entry uuid, p_action text, p_org uuid, p_ws uuid, p_kind text, p_target text, p_user uuid, p_data jsonb) TO shoutory_worker;
+
+-- The parts of a replay, for restore_access alone.
+REVOKE ALL ON FUNCTION app.restore_access_leave(p_ws uuid, p_user uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.restore_access_member(p_action text, p_ws uuid, p_target text, p_user uuid, p_data jsonb) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.restore_access_org_leave(p_org uuid, p_user uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.restore_access_organization(p_action text, p_org uuid, p_target text, p_user uuid, p_data jsonb) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.restore_access_deletion(p_action text, p_org uuid, p_ws uuid, p_data jsonb) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.restore_access_key(p_action text, p_ws uuid, p_target text, p_user uuid, p_data jsonb) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.restore_access_app(p_action text, p_target text, p_data jsonb) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.restore_access_account(p_action text, p_user uuid, p_data jsonb) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.restore_access_handover(p_user uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.restore_access_suspend(p_user uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.restore_access_resource(p_action text, p_ws uuid, p_target text, p_data jsonb) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.restore_access_channel(p_ws uuid, p_channel uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.restore_access_webhook(p_action text, p_ws uuid, p_id uuid) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.restore_confirm(p_ws uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.restore_confirm(p_ws uuid) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.restore_went_out(p_ws uuid, p_post uuid, p_variant uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.restore_went_out(p_ws uuid, p_post uuid, p_variant uuid) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.resume_target_parts(p_ws uuid, p_post uuid, p_channel uuid, p_variant uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.resume_target_parts(p_ws uuid, p_post uuid, p_channel uuid, p_variant uuid) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.sweep_blocked_moves() FROM PUBLIC;
 GRANT ALL ON FUNCTION app.sweep_blocked_moves() TO shoutory_worker;

@@ -223,6 +223,14 @@ export const STEPS = [
     command: pnpm("run", "e2e"),
   },
   {
+    // A stack of its own, with no mail server, which the browser journeys above all need.
+    name: "e2e-no-mail",
+    docker: true,
+    globs: ["e2e/specs/no-mail-invite.spec.ts"],
+    watch: [...IMAGE_INPUTS, "e2e/**"],
+    command: pnpm("run", "e2e", "--project", "no-mail"),
+  },
+  {
     name: "image-smoke",
     docker: true,
     globs: ["docker/Dockerfile*"],

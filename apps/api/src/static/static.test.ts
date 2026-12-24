@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from "node:zlib";
+import { parseStorageEnv } from "@shoutory/core/config";
 import { EnvKeyProvider } from "@shoutory/core/keys";
 import { createAppPool } from "@shoutory/db/pool";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -10,6 +11,7 @@ import { testAuth } from "../../test/support/auth.js";
 import { createApp } from "../app.js";
 import { createLogger } from "../logging/logger.js";
 import { defineRoute } from "../routes/define-route.js";
+import { createS3Presigner, type S3Presigner } from "../storage/s3-driver.js";
 import { registerStatic } from "./static.js";
 
 const SHELL = "<!doctype html><title>shell-marker-1</title>";
@@ -18,7 +20,7 @@ const BIG = `export const marker = "${"compressible-text-".repeat(200)}";`;
 let root: string;
 let app: ReturnType<typeof createApp>;
 
-const newApp = (extra: { webRoot?: string } = {}) => {
+const newApp = (extra: { webRoot?: string; presigner?: S3Presigner } = {}) => {
   const publicOrigin = "https://app.example.test";
   const pool = createAppPool("postgres://shoutory_app:app-test-secret-1@127.0.0.1:1/none", () => undefined);
   const keys = new EnvKeyProvider({
@@ -64,6 +66,19 @@ const get = (path: string) =>
   Promise.resolve(app.request(path, {}, { incoming: { socket: { remoteAddress: "192.0.2.1" } } }));
 
 const GRANTING = ["/oauth/consent?client_id=c&sig=s", "/device"];
+// The pages a link with a secret opens, and the root.
+const SECRET_PAGES = [
+  "/auth/verify",
+  "/auth/reset",
+  "/auth/choose-password",
+  "/auth/link",
+  "/invite",
+  "/org-invite",
+  "/share/calendar",
+  "/share/preview",
+  "/share/connect",
+  "/",
+];
 
 describe("static handler", () => {
   it.each(["/", "/calendar/2026-11", "/settings"])(
@@ -99,16 +114,7 @@ describe("static handler", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
-  it.each([
-    "/auth/verify",
-    "/auth/reset",
-    "/auth/link",
-    `/invite/${"t".repeat(43)}`,
-    "/share/calendar",
-    "/share/preview",
-    "/share/connect",
-    "/",
-  ])("the shell for the page %s is never stored and sends no referrer", async (path) => {
+  it.each(SECRET_PAGES)("the shell for the page %s is never stored and sends no referrer", async (path) => {
     const response = await get(path);
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
@@ -120,6 +126,48 @@ describe("static handler", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
     expect(response.headers.get("content-type")).toContain("javascript");
+  });
+});
+
+// The browser sends a file straight to the storage, at the public endpoint the upload address is signed for.
+const s3Presigner = (pathStyle: "true" | "false") =>
+  createS3Presigner(
+    parseStorageEnv({
+      SHOUTORY_STORAGE_DRIVER: "s3",
+      SHOUTORY_S3_ENDPOINT: "http://storage-internal:9000",
+      SHOUTORY_S3_PUBLIC_ENDPOINT: "https://files.example.test:8443",
+      SHOUTORY_S3_REGION: "us-east-1",
+      SHOUTORY_S3_BUCKET: "unit-bucket-1",
+      SHOUTORY_S3_FORCE_PATH_STYLE: pathStyle,
+      SHOUTORY_S3_ACCESS_KEY_ID: "canary-access-id-1",
+      SHOUTORY_S3_SECRET_ACCESS_KEY: "canary-secret-key-1",
+    }) as Parameters<typeof createS3Presigner>[0],
+  );
+
+describe("where the page may send data", () => {
+  it.each([
+    {
+      storage: "S3 with the bucket in the path",
+      presigner: s3Presigner("true"),
+      policy: "connect-src 'self' https://files.example.test:8443",
+    },
+    {
+      storage: "S3 with the bucket in the host name",
+      presigner: s3Presigner("false"),
+      policy:
+        "connect-src 'self' https://files.example.test:8443 https://unit-bucket-1.files.example.test:8443",
+    },
+    { storage: "the filesystem", presigner: undefined, policy: "connect-src 'self'" },
+  ])("with $storage it is this server and the upload address, nothing wider", async (row) => {
+    const stored = newApp(row.presigner === undefined ? {} : { presigner: row.presigner });
+    registerStatic(stored, root);
+
+    const response = await stored.request("/", {}, { incoming: { socket: { remoteAddress: "192.0.2.1" } } });
+
+    const directives = (response.headers.get("content-security-policy") ?? "").split(";");
+    expect(directives.map((one) => one.trim()).filter((one) => one.startsWith("connect-src"))).toEqual([
+      row.policy,
+    ]);
   });
 });
 

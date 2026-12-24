@@ -6,15 +6,19 @@ import {
   json,
   NEW_ORG,
   openApp,
+  PEEKED,
   refusal,
   settle,
   stubApi,
 } from "../../test/support/app";
 
-afterEach(closeApp);
+afterEach(() => {
+  closeApp();
+  sessionStorage.clear();
+});
 
 const TOKEN = `orgtoken${"b".repeat(35)}`;
-const PATH = `/org-invite/${TOKEN}`;
+const PATH = `/org-invite#${TOKEN}`;
 const refused = (code: string, status: number, details?: Record<string, string>) =>
   json({ error: { code, message: "words the user must never see", details, requestId: "req-42" } }, status);
 const callsTo = (stub: ReturnType<typeof stubApi>) =>
@@ -41,15 +45,25 @@ describe("the organization invitation page (security floor)", () => {
   it("signed out it opens without a redirect and calls nothing", async () => {
     const stub = stubApi({ session: () => refusal("unauthenticated", 401) });
     const { host, router } = await openApp(PATH);
-    expect(router.state.location.pathname).toBe(PATH);
+    expect(router.state.location).toMatchObject({ pathname: "/org-invite", hash: "" });
     expect(callsTo(stub)).toHaveLength(0);
     const signIn = byText<HTMLAnchorElement>(host, "a", "Sign in");
-    expect(new URL(signIn.href, "http://x.invalid").searchParams.get("return-to")).toBe(PATH);
+    expect(new URL(signIn.href, "http://x.invalid").searchParams.get("return-to")).toBe("/org-invite");
+  });
+
+  it("names the organization and its role before the person joins", async () => {
+    const stub = stubApi({
+      peekInvitation: () => json({ data: { ...PEEKED, name: "Harbour Group", role: "billing" } }),
+    });
+    const { host } = await openApp(PATH);
+    expect(host.textContent).toContain("You are invited to join Harbour Group as Billing.");
+    const read = stub.mock.calls.find(([path]) => path.includes("invite/peek"));
+    expect(JSON.parse(String(read?.[1]?.body))).toEqual({ kind: "organization", token: TOKEN });
   });
 
   it.each(["short", "t".repeat(44)])("the malformed token %j calls nothing", async (bad) => {
     const stub = stubApi();
-    const { host } = await openApp(`/org-invite/${bad}`);
+    const { host } = await openApp(`/org-invite#${bad}`);
     expect(host.textContent).toContain("We cannot find this invitation");
     expect(callsTo(stub)).toHaveLength(0);
   });

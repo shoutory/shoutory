@@ -21,6 +21,8 @@ const workspace = z.object({
   // Whether the person's own posts here wait for approval.
   needs_approval: z.boolean(),
   archived_at: z.string().nullable(),
+  // Set after a backup is restored, until someone has checked the coming posts: nothing is posted while it is.
+  restore_hold_at: z.string().nullable().default(null),
   avatar: z.string().nullable(),
   // Carried on the workspace because a member of only this workspace never sees its organization.
   organization_type: z.enum(["agency", "team", "personal"]),

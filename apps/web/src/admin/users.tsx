@@ -1,15 +1,19 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useState } from "react";
+import { useRouteLoaderData } from "react-router";
 import { z } from "zod";
 import { useLoad } from "../account/use-load";
+import { useInstanceMode } from "../auth/instance-mode";
 import { useStepUp } from "../auth/step-up";
 import { keyedPost, requestPages } from "../http/client";
+import { SESSION_ROUTE_ID, type Session } from "../session/session";
 import { ConfirmChange, changeCopy, Listed, useChange } from "../settings/member-actions";
 import { Button } from "../ui/button";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
 import { LocalizedDateTime } from "../ui/localized";
+import { PasswordLink } from "./password-link";
 
 const usersSchema = z.array(
   z.object({
@@ -88,6 +92,8 @@ function Suspend({ user, refresh }: { user: User; refresh: () => void }) {
 }
 
 function UserRow({ user, refresh }: { user: User; refresh: () => void }) {
+  const mode = useInstanceMode();
+  const me = (useRouteLoaderData(SESSION_ROUTE_ID) as Session).user.id;
   return (
     <tr data-testid={`user-${user.id}`} data-state={user.suspended_at ? "suspended" : "active"}>
       <td className="py-2 pe-5 wrap-anywhere">
@@ -116,7 +122,10 @@ function UserRow({ user, refresh }: { user: User; refresh: () => void }) {
         {user.suspended_at ? (
           <Lift user={user} refresh={refresh} />
         ) : (
-          <Suspend user={user} refresh={refresh} />
+          <div className="flex flex-wrap items-start gap-2">
+            <Suspend user={user} refresh={refresh} />
+            {mode.known && !mode.mail && user.id !== me ? <PasswordLink user={user} /> : null}
+          </div>
         )}
       </td>
     </tr>

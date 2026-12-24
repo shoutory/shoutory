@@ -144,6 +144,7 @@ export async function ssoCallback(ctx: Ctx): Promise<Response> {
   try {
     await ctx.auth.throttle.spendIp("login_ip", ctx.ip);
     const [cell, social] = [newSsoCell(), newSocialCell()];
+    cell.caller = { requestId: ctx.c.get("requestId"), ipHmac: ctx.auth.ipHmac(ctx.ip) };
     const returned = await runLibraryCallback(ctx, cell, social);
     if (social.twoFactor) return await challenge(ctx, cell, social, returned.cookies);
     if (returned.error !== undefined) return refuse(ctx, reasonOf(cell, returned.error), returned.cookies);

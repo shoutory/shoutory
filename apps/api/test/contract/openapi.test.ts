@@ -166,8 +166,11 @@ describe("the types the public API document states", () => {
     expect(at(POSTS, "post", `${draft}/media/items/properties/crop`)).toMatchObject(orNull("object"));
   });
 
-  it("names only the channel in the body of a resume", () => {
-    expect(Object.keys(at(`${POSTS}/{post_id}/resume`, "post", resume) as object)).toEqual(["channel_id"]);
+  it("names only the channel and the language in the body of a resume", () => {
+    expect(Object.keys(at(`${POSTS}/{post_id}/resume`, "post", resume) as object)).toEqual([
+      "channel_id",
+      "variant_id",
+    ]);
   });
 
   it("states the one reason a resume may give", () => {

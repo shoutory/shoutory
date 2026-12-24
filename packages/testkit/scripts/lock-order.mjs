@@ -12,6 +12,10 @@ const COUNTERS = [
   "agent_chat_tool_counters",
 ];
 export const RANKS = new Map([
+  // The number and the hold of a restored copy: see ALONE.
+  ["restore_state", 1],
+  // A person's own row, before anything of theirs and before any organization of theirs.
+  ["user", 1],
   ...["organizations", "workspaces"].map((table) => [table, 1.5]),
   // The claim of a bot is taken before anything else of a connect, and a challenge after the credentials it ends with.
   // A key is created, revoked and reassigned under the workspace rows it reaches; its reach rows follow it.
@@ -99,13 +103,17 @@ export const ALLOWED = ["idem_finish"];
 // rows it inserts (ranks 6 and 7): no writer of a medium holds an operation row when it locks the medium.
 export const ASSETS_FIRST = ["admit_due_targets"];
 
+// Locked in a transaction of its own: a function that touches one of these takes no other ranked row.
+export const ALONE = ["restore_state"];
+
 const CALL_DEPTH = 4;
 const FUNCTION =
   /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:\w+\.)?(\w+)\s*\([\s\S]*?\bAS\s+(\$\w*\$)([\s\S]*?)\2/gi;
 const LOCKING = /\bFOR\s+(?:NO\s+KEY\s+UPDATE|UPDATE|KEY\s+SHARE|SHARE)\b/i;
+// A table name may be quoted, as auth."user" has to be.
 const WRITES = [
-  /\bUPDATE\s+(?:ONLY\s+)?(?:\w+\.)?(\w+)\s+(?:(?:AS\s+)?\w+\s+)?SET\b/g,
-  /\bDELETE\s+FROM\s+(?:ONLY\s+)?(?:\w+\.)?(\w+)/g,
+  /\bUPDATE\s+(?:ONLY\s+)?(?:\w+\.)?"?(\w+)"?\s+(?:(?:AS\s+)?\w+\s+)?SET\b/g,
+  /\bDELETE\s+FROM\s+(?:ONLY\s+)?(?:\w+\.)?"?(\w+)"?/g,
 ];
 
 const RENAME = /ALTER\s+FUNCTION\s+(?:\w+\.)?(\w+)\s*\([^)]*\)\s+RENAME\s+TO\s+(\w+)/gi;
@@ -199,7 +207,7 @@ const LOCKED_OF = new RegExp(`${LOCKING.source}\\s+OF\\s+(\\w+(?:\\s*,\\s*\\w+)*
 function lockedTables(statement) {
   const of = LOCKED_OF.exec(statement);
   const only = of ? new Set(of[1].split(",").map((alias) => alias.trim().toLowerCase())) : null;
-  return [...statement.matchAll(/\b(?:FROM|JOIN)\s+(?:\w+\.)?(\w+)(?:\s+(?:AS\s+)?(\w+))?/gi)]
+  return [...statement.matchAll(/\b(?:FROM|JOIN)\s+(?:\w+\.)?"?(\w+)"?(?:\s+(?:AS\s+)?(\w+))?/gi)]
     .filter((match) => !only || only.has(match[1].toLowerCase()) || only.has(match[2]?.toLowerCase()))
     .map((match) => match[1].toLowerCase());
 }
@@ -210,7 +218,7 @@ function events(body, names, triggerMap) {
   let from = 0;
   for (const statement of text.split(";")) {
     // An insert that can meet an existing row (ON CONFLICT) waits on it and may update it, so it is an event.
-    const insert = /\bINSERT\s+INTO\s+(?:\w+\.)?(\w+)/i.exec(statement);
+    const insert = /\bINSERT\s+INTO\s+(?:\w+\.)?"?(\w+)"?/i.exec(statement);
     if (insert && /\bON\s+CONFLICT\b/i.test(statement))
       found.push([from + insert.index, insert[1].toLowerCase()]);
     const lock = LOCKING.exec(statement);
@@ -311,6 +319,12 @@ function touches(name, context, seen = [], depth = 0, fresh = false) {
   });
 }
 
+function sharedAlone(name, touched) {
+  const alone = touched.find(({ table }) => ALONE.includes(table));
+  if (!alone || touched.every(({ table }) => table === alone.table)) return [];
+  return [`${name}: ${alone.table} is locked beside another row`];
+}
+
 function allowedMove(name, rank, topRank) {
   return (
     (ALLOWED.includes(name) && rank === 10 && topRank === 11) ||
@@ -325,7 +339,9 @@ export function lockOrderViolations(files) {
   for (const name of bodies.keys()) {
     const held = new Set();
     let top = "";
-    for (const { table, exempt: ownPost } of touches(name, context)) {
+    const touched = touches(name, context);
+    found.push(...sharedAlone(name, touched));
+    for (const { table, exempt: ownPost } of touched) {
       const rank = RANKS.get(table);
       const late = top && rank < RANKS.get(top) && !held.has(table);
       if (late && !ownPost && !allowedMove(name, rank, RANKS.get(top)))

@@ -9,6 +9,7 @@ import {
   needsPasswordFor,
   openAdmin,
   pageOf,
+  refusal,
   settle,
 } from "../../test/support/app";
 
@@ -26,6 +27,14 @@ const user = (change: Record<string, unknown>) => ({
 });
 const withUsers = (rows: unknown[]) => ({ lifecycle: { users: pageOf(rows) } });
 const SUSPENDED = "2026-12-01T00:00:00Z";
+const PASSWORD_LINK = "/api/v1/admin/users/u2/password-link";
+const noMail = () => ({
+  ...withUsers([user({})]),
+  signUpMode: () => json({ data: { open: true, admin: true, mail: false } }),
+});
+const keep = (api: ReturnType<typeof needsPasswordFor>) => ({
+  lifecycle: { ...api.lifecycle, users: pageOf([user({})]) },
+});
 
 describe("the operator's users", () => {
   it("lists each user with status and last sign-in in UTC, or Never", async () => {
@@ -72,5 +81,55 @@ describe("the operator's users", () => {
     const posts = callsTo(stub, "POST", SUSPENSION);
     expect(posts.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([{ suspended: false }]);
     expect(new Headers(posts[0]?.[1]?.headers).get("Idempotency-Key")).toBeTruthy();
+  });
+});
+
+describe("a password link for a user", () => {
+  it.each([
+    ["no mail, an active user", false, null, true],
+    ["mail set", true, null, false],
+    ["no mail, a suspended user", false, SUSPENDED, false],
+    ["no mail, the admin's own row", false, null, false, "u1"],
+  ])("offers a password link: %s", async (_name, mail, suspended, offered, id = "u2") => {
+    const { host } = await openAdmin("/admin/users", {
+      ...withUsers([user({ id, suspended_at: suspended })]),
+      signUpMode: () => json({ data: { open: true, admin: true, mail } }),
+    });
+    expect(host.querySelector(`[data-testid="password-link-${id}"]`) !== null).toBe(offered);
+  });
+
+  it("makes a password link after a password check and shows it once, ready to send", async () => {
+    const link = "https://app.example.test/auth/admin#p.password-link-1";
+    const stepped = needsPasswordFor("passwordLink", () => json({ data: { link } }, 201));
+    const { host, stub } = await openAdmin("/admin/users", { ...noMail(), ...stepped, ...keep(stepped) });
+    click(host.querySelector('[data-testid="password-link-u2"]') as HTMLElement);
+    await settle();
+    await confirmPassword();
+    expect(callsTo(stub, "POST", PASSWORD_LINK)).toHaveLength(2);
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.querySelector("input")?.value).toBe(link);
+    expect(dialog.textContent).toMatch(/only once/i);
+    click(byText(document.body, '[role="dialog"] button', "Done"));
+    await settle();
+    expect(document.body.innerHTML).not.toContain("password-link-1");
+  });
+
+  it.each([
+    ["self", "This is your own account"],
+    ["admin", "This person is an instance admin"],
+    ["suspended", "This account is suspended"],
+    ["sso", "This address signs in with a company account"],
+    ["mail_set_up", "This server sends mail"],
+  ])("a refused password link (%s) says why on the row", async (reason, words) => {
+    const { host } = await openAdmin("/admin/users", {
+      ...noMail(),
+      lifecycle: {
+        users: pageOf([user({})]),
+        passwordLink: () => refusal("conflict", 409, { reason }),
+      },
+    });
+    click(host.querySelector('[data-testid="password-link-u2"]') as HTMLElement);
+    await settle();
+    expect(host.querySelector('[data-testid="user-u2"]')?.textContent).toContain(words);
   });
 });

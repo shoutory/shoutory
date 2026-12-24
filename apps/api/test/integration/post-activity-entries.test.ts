@@ -215,6 +215,15 @@ describe("which rows are a post's", () => {
   });
 });
 
+describe("what a member said after a restore", () => {
+  it("is in the post's activity, by that member", async () => {
+    const { post } = await plantPost(w, "published");
+    await plant({ post, action: "post.went_out" });
+    const entry = (await activityOf(post)).entries.find((one) => one.action === "post.went_out");
+    expect(entry?.actor).toMatchObject({ type: "member" });
+  });
+});
+
 describe("where the activity of a post stops", () => {
   it("keep the creation and the newest nineteen, and say there are more", async () => {
     const { post } = await plantPost(w, "draft");

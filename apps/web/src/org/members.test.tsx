@@ -14,6 +14,7 @@ import {
   pageOf,
   refusal,
   rowOf,
+  SHOWN_LINK,
   selectTrigger,
   settle,
   stubApi,
@@ -176,8 +177,8 @@ describe("inviting to the organization", () => {
       JSON.parse(String(init?.body)),
     );
     expect(sent).toEqual([
-      { email: "new@example.test", org_role: "member" },
-      { email: "new@example.test", org_role: "member" },
+      { email: "new@example.test", org_role: "member", send_mail: true },
+      { email: "new@example.test", org_role: "member", send_mail: true },
     ]);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(callsTo(stub, "GET", "/organizations/o1/invitations")).toHaveLength(2);
@@ -189,6 +190,70 @@ describe("inviting to the organization", () => {
     confirm("Send invitation");
     await settle();
     expect(dialog().textContent).toMatch(/already invited/i);
+  });
+});
+
+describe("an organization invitation that shows its link", () => {
+  const shownLink = () => dialog().querySelector<HTMLInputElement>("input[readonly]")?.value;
+
+  it("is the only way with no mail, and stays on screen until Done", async () => {
+    const created = { id: "oi3", email: "new@example.test", org_role: "member", link: SHOWN_LINK };
+    const { host, stub } = await openMembers("owner", {
+      signUpMode: () => json({ data: { open: false, admin: true, mail: false } }),
+      inviteToOrg: () => json({ data: created }, 201),
+    });
+    click(byText(host, "button", "Invite"));
+    await settle();
+    type(dialog().querySelector<HTMLInputElement>('input[name="email"]') as HTMLInputElement, created.email);
+    confirm("Create invitation link");
+    await settle();
+    const [call] = callsTo(stub, "POST", "/organizations/o1/invitations");
+    expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ send_mail: false });
+    expect(shownLink()).toBe(SHOWN_LINK);
+    const anchor = dialog().querySelector('a[href^="https://wa.me/"]') as HTMLAnchorElement;
+    expect(new URL(anchor.href).searchParams.get("text")).toBe(
+      `You are invited to Acme Agency. Join here:\n${SHOWN_LINK}`,
+    );
+    confirm("Done");
+    await settle();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("asks the password for a new link, then shows it", async () => {
+    const answer = () => json({ data: { id: "oi4", link: SHOWN_LINK } }, 201);
+    const { host, stub } = await openMembers("owner", needsPassword("newOrgInvitationLink", answer));
+    click(byText(rowOf(host, "old-org@example.test"), "button", "New link"));
+    await settle();
+    confirm("New link");
+    await settle();
+    await confirmPassword();
+    await settle();
+    expect(callsTo(stub, "POST", "/invitations/oi2/link")).toHaveLength(2);
+    expect(document.body.querySelector<HTMLInputElement>("input[readonly]")?.value).toBe(SHOWN_LINK);
+  });
+});
+
+describe("an organization invitation that ended elsewhere", () => {
+  const ended = () => refusal("conflict", 409, { reason: "already_ended" });
+
+  it.each([
+    ["New link", { newOrgInvitationLink: ended }],
+    ["Revoke", { revokeOrgInvitation: ended }],
+  ])("%s says so and reads the list again", async (label, api) => {
+    const { host, stub } = await openMembers("owner", api);
+    click(byText(rowOf(host, "old-org@example.test"), "button", label));
+    await settle();
+    confirm(label);
+    await settle();
+    expect(dialog().querySelector('[role="alert"]')?.textContent).toMatch(/no longer pending/i);
+    expect(callsTo(stub, "GET", "/organizations/o1/invitations")).toHaveLength(2);
+  });
+
+  it("an expired one is marked so, and can still get a new link", async () => {
+    const { host } = await openMembers("owner");
+    const row = rowOf(host, "old-org@example.test");
+    expect(row.textContent).toContain("Expired");
+    expect(buttons(row)).toHaveLength(2);
   });
 });
 

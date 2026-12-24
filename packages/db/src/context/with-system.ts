@@ -26,6 +26,8 @@ export const SYSTEM_PURPOSES = [
   "erasure",
   "erasure_replay",
   "purge",
+  "restore",
+  "access_ledger",
 ] as const;
 export type SystemPurpose = (typeof SYSTEM_PURPOSES)[number];
 

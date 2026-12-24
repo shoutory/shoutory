@@ -55,10 +55,12 @@ test("the app has a read-only root, a tmpfs /tmp, a /data volume and the all rol
   const app = services.shoutory;
   assert.equal(app.read_only, true);
   assert.ok(app.tmpfs.includes("/tmp"), "no tmpfs on /tmp");
-  assert.ok(
-    app.volumes.some((volume) => volume.split(":")[1] === "/data"),
-    "no /data volume",
-  );
+  for (const folder of ["/data", "/ledger"]) {
+    assert.ok(
+      app.volumes.some((volume) => volume.split(":")[1] === folder),
+      `no ${folder} volume`,
+    );
+  }
   assert.equal(app.environment.SHOUTORY_ROLE, "${SHOUTORY_ROLE:-all}");
 });
 
@@ -74,8 +76,9 @@ test("compose takes every credential from the environment and refuses an unset o
   const entries = Object.values(services).flatMap((service) => Object.entries(service.environment ?? {}));
   const sensitive = entries.filter(([key]) => SENSITIVE.test(key));
   assert.ok(sensitive.length >= 6, "the superuser and the role passwords must be listed");
-  // The optional S3 and mail server settings are passed through unset (no value): the app refuses an empty one.
-  const optional = (key) => key.startsWith("SHOUTORY_S3_") || key === "SHOUTORY_SMTP_URL";
+  // The optional S3, mail server and previous pepper settings are passed through unset (no value).
+  const optional = (key) =>
+    key.startsWith("SHOUTORY_S3_") || ["SHOUTORY_SMTP_URL", "SHOUTORY_HMAC_PEPPER_PREVIOUS"].includes(key);
   for (const [key, value] of sensitive.filter(([name]) => !optional(name)))
     assert.match(String(value), /^\$\{[A-Z0-9_]+:\?[^}]+\}$/, key);
 });
@@ -117,6 +120,18 @@ test("the app passes the OTLP endpoint and headers when they are set where compo
   }
 });
 
+test("the app passes the status token and the worker's health port only when they are set", () => {
+  for (const name of ["SHOUTORY_STATUS_TOKEN", "SHOUTORY_WORKER_HEALTH_PORT"]) {
+    assert.ok(Object.keys(services.shoutory.environment).includes(name), name);
+    assert.equal(services.shoutory.environment[name], null, `${name} is passed through with no value`);
+  }
+});
+
+test("the app's healthcheck asks the port of its role, and the worker's health port is published nowhere", () => {
+  assert.match(services.shoutory.healthcheck.test.at(-1), /SHOUTORY_WORKER_HEALTH_PORT \|\| 3001/);
+  assert.deepEqual(services.shoutory.ports, ["127.0.0.1:3000:3000"]);
+});
+
 // Compose removes a name listed with no value when the host does not set it, so the image's own value goes too.
 test("no name the image sets is listed in an environment without a value", () => {
   const dockerfile = readFileSync(join(root, "docker/Dockerfile"), "utf8");
@@ -139,6 +154,7 @@ test("every README operator variable is in a compose service environment", () =>
     "SHOUTORY_FFPROBE_PATH",
     "SHOUTORY_FFMPEG_PATH",
     "SHOUTORY_DATA_DIR",
+    "SHOUTORY_LEDGER_DIR",
     "SHOUTORY_PORT",
     "SHOUTORY_HOST",
   ]);

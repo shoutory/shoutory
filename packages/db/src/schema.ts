@@ -108,7 +108,7 @@ export const authOauthClient = auth.table("oauth_client", {
   scopes: text("scopes").array(),
   clientCredentialsScopes: text("client_credentials_scopes").array(),
   userId: uuid("user_id").references(() => authUser.id, { onDelete: "set null" }),
-  createdAt: stamp("created_at").defaultNow(),
+  createdAt: stamp("created_at").notNull().defaultNow(),
   updatedAt: stamp("updated_at").defaultNow(),
   name: text("name"),
   uri: text("uri"),
@@ -259,6 +259,7 @@ export const userProfiles = app.table("user_profiles", {
   passwordRecheckAt: stamp("password_recheck_at"),
   avatarAt: stamp("avatar_at"),
   locale: text("locale"),
+  joinedByLinkAt: stamp("joined_by_link_at"),
 });
 
 const xid8 = customType<{ data: string }>({ dataType: () => "xid8" });
@@ -324,6 +325,8 @@ export const adminLinks = app.table("admin_links", {
   userId: uuid("user_id").references(() => authUser.id, { onDelete: "cascade" }),
   expiresAt: stamp("expires_at").notNull(),
   claimedUntil: stamp("claimed_until"),
+  kind: text("kind").notNull().default("admin"),
+  madeBy: uuid("made_by").references(() => authUser.id, { onDelete: "cascade" }),
 });
 
 // The runtime role reads these tables; organization and membership writes come from definer functions.
@@ -388,6 +391,8 @@ export const workspaces = app.table("workspaces", {
   archivedAt: stamp("archived_at"),
   archivedBeforeDeletion: stamp("archived_before_deletion"),
   auditRetentionMonths: integer("audit_retention_months").notNull().default(24),
+  restoreHoldAt: stamp("restore_hold_at"),
+  portalHandedLinks: boolean("portal_handed_links").notNull().default(false),
 });
 
 // workspaceId is NULL for a built-in role.
@@ -508,6 +513,14 @@ export const outbox = app.table(
   (table) => [primaryKey({ columns: [table.createdAt, table.id] })],
 );
 
+// How a restored copy is told apart: one row, reached only through the restore definers.
+export const restoreState = app.table("restore_state", {
+  onlyRow: boolean("only_row").primaryKey().default(true),
+  mark: bigint("mark", { mode: "bigint" }).notNull().default(0n),
+  holding: boolean("holding").notNull().default(false),
+  stored: boolean("stored").notNull().default(false),
+});
+
 export const workerHeartbeats = app.table("worker_heartbeats", {
   workerId: text("worker_id").primaryKey(),
   role: text("role").notNull(),
@@ -517,6 +530,7 @@ export const workerHeartbeats = app.table("worker_heartbeats", {
 
 export const emailSuppressions = app.table("email_suppressions", {
   emailDigest: text("email_digest").primaryKey(),
+  pepperVersion: text("pepper_version").default(sql`NULLIF(current_setting('app.pepper_version', true), '')`),
   reason: text("reason").notNull(),
   createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
 });
@@ -528,6 +542,7 @@ export const retentionClasses = app.table("retention_classes", {
   eventColumn: text("event_column"),
   retain: interval("retain").notNull(),
   partitionUnit: text("partition_unit"),
+  scanFilter: text("scan_filter"),
 });
 
 export const auditHeads = app.table("audit_heads", {
@@ -738,6 +753,7 @@ export const connectChallenges = app.table("connect_challenges", {
 
 export const botClaims = app.table("bot_claims", {
   botDigest: bytea("bot_digest").primaryKey(),
+  pepperVersion: text("pepper_version").default(sql`NULLIF(current_setting('app.pepper_version', true), '')`),
   workspaceId: uuid("workspace_id").notNull(),
   updateOffset: bigint("update_offset", { mode: "number" }).notNull().default(0),
 });
@@ -859,6 +875,7 @@ export const postVariants = app.table("post_variants", {
   resumeCount: integer("resume_count").notNull().default(0),
   heldAt: stamp("held_at"),
   heldByContact: uuid("held_by_contact"),
+  restoreHeldAt: stamp("restore_held_at"),
   admitSkipUntil: stamp("admit_skip_until"),
   publishNow: boolean("publish_now").notNull().default(false),
   frozenVersionId: uuid("frozen_version_id"),
@@ -1209,6 +1226,7 @@ export const approvalDecisions = app.table("approval_decisions", {
   fingerprint: text("fingerprint"),
   createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
   portalGrantId: uuid("portal_grant_id"),
+  handedBy: uuid("handed_by"),
 });
 
 export const approvalGrants = app.table("approval_grants", {
@@ -1278,6 +1296,7 @@ export const portalGrants = app.table("portal_grants", {
   deviceCookieHash: bytea("device_cookie_hash"),
   tokenConsumedAt: stamp("token_consumed_at"),
   createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+  handed: boolean("handed").notNull().default(false),
 });
 
 export const approvalStepPortalContacts = app.table(

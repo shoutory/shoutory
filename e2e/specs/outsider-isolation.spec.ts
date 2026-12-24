@@ -33,7 +33,7 @@ test("an outsider with an account sees no trace of the workspace: not in the lis
   await signUp(seen, outsider);
   await confirmEmail(seen, await waitForLink({ to: outsider.email, path: "/auth/verify" }));
   await signIn(seen, outsider);
-  await seen.goto(await waitForLink({ to: outsider.email, path: "/invite/" }));
+  await seen.goto(await waitForLink({ to: outsider.email, path: "/invite" }));
   await seen.getByTestId("invite-accept").click();
   await expect(seen.getByTestId("workspace-name")).toHaveText(other.name);
 

@@ -617,7 +617,8 @@ BEGIN
      OR p_kinds IS NULL OR NOT (p_kinds <@ ARRAY['create_draft', 'schedule', 'publish_now', 'delete']) THEN
     RAISE EXCEPTION 'agent_policy: a field is outside its bounds' USING ERRCODE = '22023';
   END IF;
-  SELECT array_agg(DISTINCT k ORDER BY k) INTO kinds FROM unnest(p_kinds) AS k;
+  -- A list with nothing in it allows nothing; it is kept as an empty list.
+  SELECT coalesce(array_agg(DISTINCT k ORDER BY k), '{}') INTO kinds FROM unnest(p_kinds) AS k;
   SELECT x.* INTO held FROM app.agent_policies AS x WHERE x.workspace_id = p_ws AND x.id = p_policy FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'agent_policy: refused' USING ERRCODE = '42501';
@@ -626,7 +627,7 @@ BEGIN
     RAISE EXCEPTION 'agent_policy: version_changed' USING ERRCODE = 'SH409';
   END IF;
   changed := held.mode IS DISTINCT FROM p_mode OR held.daily_post_cap IS DISTINCT FROM p_cap
-    OR (SELECT array_agg(k ORDER BY k) FROM unnest(held.allowed_kinds) AS k) IS DISTINCT FROM kinds;
+    OR (SELECT coalesce(array_agg(k ORDER BY k), '{}') FROM unnest(held.allowed_kinds) AS k) IS DISTINCT FROM kinds;
   version := held.version;
   IF changed THEN
     UPDATE app.agent_policies AS x SET mode = p_mode, daily_post_cap = p_cap, allowed_kinds = kinds,
@@ -1037,7 +1038,7 @@ $$;
 
 ALTER FUNCTION app.api_key_list(workspace_id uuid, lim integer, after uuid) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.lookup_api_key(public_id text, presented_hmac bytea, ws uuid DEFAULT NULL) RETURNS TABLE(key_id uuid, organization_id uuid, creator uuid, scopes text[], status text)
+CREATE FUNCTION app.lookup_api_key(public_id text, presented_hmac bytea, ws uuid DEFAULT NULL) RETURNS TABLE(key_id uuid, organization_id uuid, creator uuid, scopes text[], status text, confirmed boolean)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -1056,6 +1057,7 @@ BEGIN
   key_id := k.id;
   organization_id := k.org;
   creator := k.made_by;
+  SELECT u.email_verified INTO confirmed FROM auth."user" AS u WHERE u.id = k.made_by;
   -- A workspace the creator is not in keeps the list: entering it is refused, and that answer is the one to give.
   scopes := CASE WHEN EXISTS (SELECT 1 FROM app.user_access(k.made_by, lookup_api_key.ws))
     AND lookup_api_key.ws IS NOT NULL THEN app.live_scopes(k.granted, lookup_api_key.ws, k.made_by) ELSE k.granted END;
@@ -1077,6 +1079,50 @@ END
 $$;
 
 ALTER FUNCTION app.lookup_api_key(public_id text, presented_hmac bytea, ws uuid) OWNER TO shoutory_definer;
+
+-- A key that matched under a previous pepper is kept under the current one from then on.
+CREATE FUNCTION app.api_key_rehash(p_public_id text, p_old bytea, p_new bytea) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'api_key_rehash', true);
+  UPDATE app.api_keys AS a SET secret_hmac = p_new,
+      pepper_version = nullif(current_setting('app.pepper_version', true), '')
+    WHERE a.public_id = p_public_id AND a.secret_hmac = p_old;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.api_key_rehash(p_public_id text, p_old bytea, p_new bytea) OWNER TO shoutory_definer;
+
+-- Every pepper a stored value that lives long was made with, so that one no longer loaded can be named.
+CREATE FUNCTION app.pepper_versions_held() RETURNS TABLE(version text)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'pepper_versions', true);
+  RETURN QUERY
+    SELECT k.pepper_version FROM app.api_keys AS k
+      WHERE k.pepper_version IS NOT NULL AND k.revoked_at IS NULL
+        AND (k.expires_at IS NULL OR k.expires_at > clock_timestamp())
+    UNION SELECT l.pepper_version FROM app.erasure_ledger AS l WHERE l.pepper_version IS NOT NULL
+    UNION SELECT s.pepper_version FROM app.email_suppressions AS s WHERE s.pepper_version IS NOT NULL
+    UNION SELECT r.pepper_version FROM app.erasure_requests AS r
+      WHERE r.state = 'grace' AND r.pepper_version IS NOT NULL
+    UNION SELECT d.pepper_version FROM app.organization_sso_domains AS d WHERE d.pepper_version IS NOT NULL
+    UNION SELECT b.pepper_version FROM app.bot_claims AS b
+      WHERE b.pepper_version IS NOT NULL AND app.bot_claim_live(b.bot_digest);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.pepper_versions_held() OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.api_keys_revoke_orphaned(p_user uuid, p_ws uuid) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1421,7 +1467,7 @@ $$;
 
 ALTER FUNCTION app.revoke_member_oauth_grants(p_user uuid, p_ws uuid, p_org uuid) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.oauth_access(token_hash text, ws uuid) RETURNS TABLE(outcome text, client_id text, user_id uuid, grant_id uuid, scopes text[], resources text[])
+CREATE FUNCTION app.oauth_access(token_hash text, ws uuid) RETURNS TABLE(outcome text, client_id text, user_id uuid, grant_id uuid, scopes text[], resources text[], confirmed boolean)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -1446,6 +1492,7 @@ BEGIN
     WHERE x.client_id = t.cid AND x.user_id = t.uid AND x.workspace_id = oauth_access.ws AND x.revoked_at IS NULL;
   client_id := t.cid;
   user_id := t.uid;
+  SELECT u.email_verified INTO confirmed FROM auth."user" AS u WHERE u.id = t.uid;
   grant_id := g.gid;
   resources := t.aud;
   scopes := CASE WHEN g.gid IS NULL THEN ARRAY[]::text[]
@@ -1524,7 +1571,7 @@ $$;
 
 ALTER FUNCTION app.media_upload_link_read(link_hmac bytea) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.oauth_token_live(token_hash text) RETURNS TABLE(client_id text, user_id uuid, scopes text[], resources text[])
+CREATE FUNCTION app.oauth_token_live(token_hash text) RETURNS TABLE(client_id text, user_id uuid, scopes text[], resources text[], confirmed boolean)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -1533,9 +1580,10 @@ DECLARE
 BEGIN
   PERFORM set_config('app.job_purpose', 'oauth_token_live', true);
   RETURN QUERY
-    SELECT a.client_id, a.user_id, a.scopes, a.resources
+    SELECT a.client_id, a.user_id, a.scopes, a.resources, u.email_verified
       FROM auth.oauth_access_token AS a
       JOIN auth.oauth_client AS c ON c.client_id = a.client_id
+      JOIN auth."user" AS u ON u.id = a.user_id
       WHERE a.token = oauth_token_live.token_hash AND a.revoked IS NULL
         AND a.expires_at IS NOT NULL AND a.expires_at > clock_timestamp()
         AND a.user_id IS NOT NULL AND c.disabled IS NOT TRUE AND NOT app.user_suspended(a.user_id);
@@ -1715,7 +1763,7 @@ ALTER FUNCTION app.request_log_list(p_ws uuid, p_principal uuid, p_status text, 
 -- or as the person behind a key or an app. The creation and the newest nineteen other entries are answered; nothing
 -- older than the audit retention.
 CREATE FUNCTION app.post_activity(p_ws uuid, p_post uuid, p_now timestamptz)
-    RETURNS TABLE(at timestamp with time zone, action text, actor_type text, actor_name text, decision text, older_removed boolean, has_more boolean)
+    RETURNS TABLE(at timestamp with time zone, action text, actor_type text, actor_name text, decision text, older_removed boolean, has_more boolean, handed boolean, handed_name text)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -1745,27 +1793,28 @@ BEGIN
       SELECT p.id, p.created_at, p.author_kind,
           CASE WHEN p.author_kind = 'service' THEN coalesce(p.origin_principal, p.author_id) ELSE p.author_id END AS author
         FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = p_post AND p.deleted_at IS NULL
-    ), events (at, action, by_kind, by_ref, decision) AS (
-      SELECT v.created_at, 'post.edited', NULL::text, v.created_by::text, NULL::text
+    ), events (at, action, by_kind, by_ref, decision, handed_by) AS (
+      SELECT v.created_at, 'post.edited', NULL::text, v.created_by::text, NULL::text, NULL::text
         FROM app.post_versions AS v JOIN post ON post.id = v.post_id
         WHERE v.workspace_id = p_ws AND v.kind <> 'autosave' AND v.version_no > 1
       UNION ALL
-      SELECT l.at, l.action, l.actor_kind, l.actor_ref, NULL::text
+      SELECT l.at, l.action, l.actor_kind, l.actor_ref, NULL::text, NULL::text
         FROM app.audit_logs AS l JOIN post ON l.resource_id = post.id::text
         WHERE l.workspace_id = p_ws AND l.resource_kind = 'post' AND l.action IN ('post.scheduled', 'post.publish_now',
           'post.queued', 'post.unscheduled', 'post.rescheduled', 'post.discarded', 'post.resumed',
-          'post.held', 'post.released', 'approval.ask_cancelled')
+          'post.held', 'post.released', 'post.went_out', 'approval.ask_cancelled')
       UNION ALL
       SELECT l.at, l.action, l.actor_kind, l.actor_ref,
           CASE WHEN l.action = 'approval.decided' AND l.metadata ->> 'decision' IN ('approve', 'request_changes', 'reject')
-            THEN l.metadata ->> 'decision' END
+            THEN l.metadata ->> 'decision' END,
+          CASE WHEN l.action = 'approval.decided' THEN l.metadata ->> 'handed_by' END
         FROM post
           JOIN app.approval_requests AS r ON r.workspace_id = p_ws AND r.post_id = post.id
           JOIN app.audit_logs AS l ON l.resource_kind = 'approval_request' AND l.resource_id = r.id::text
         WHERE l.workspace_id = p_ws AND l.action IN ('approval.requested',
           'approval.decided', 'approval.undone', 'approval.withdrawn')
       UNION ALL
-      SELECT l.at, l.action, l.actor_kind, l.actor_ref, NULL::text
+      SELECT l.at, l.action, l.actor_kind, l.actor_ref, NULL::text, NULL::text
         FROM post
           JOIN app.post_variants AS t ON t.workspace_id = p_ws AND t.post_id = post.id
           JOIN app.operations AS o ON o.workspace_id = p_ws AND o.variant_id = t.id
@@ -1777,17 +1826,18 @@ BEGIN
         FROM events AS e WHERE e.at >= cut
     ), shown AS (
       SELECT post.created_at AS at, 'post.created' AS action, post.author_kind AS by_kind, post.author::text AS by_ref,
-          NULL::text AS decision
+          NULL::text AS decision, NULL::text AS handed_by
         FROM post
       UNION ALL
-      SELECT k.at, k.action, k.by_kind, k.by_ref, k.decision FROM kept AS k WHERE k.place <= 19
+      SELECT k.at, k.action, k.by_kind, k.by_ref, k.decision, k.handed_by FROM kept AS k WHERE k.place <= 19
     )
     SELECT s.at, s.action,
         CASE WHEN s.by_kind = 'portal' THEN 'client' WHEN u.id IS NOT NULL THEN 'member'
           WHEN k.id IS NOT NULL THEN 'api_key' WHEN g.id IS NOT NULL THEN 'app'
           WHEN s.by_kind = 'user' THEN 'member' ELSE 'removed' END,
         nullif(coalesce(pc.display_name, u.name, k.name, c.name), ''), s.decision,
-        (SELECT post.created_at < cut FROM post), (SELECT count(*) > 19 FROM kept)
+        (SELECT post.created_at < cut FROM post), (SELECT count(*) > 19 FROM kept),
+        s.handed_by IS NOT NULL, nullif(h.name, '')
       FROM shown AS s
       CROSS JOIN LATERAL (SELECT CASE WHEN s.by_ref ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
         THEN s.by_ref::uuid END AS id) AS by
@@ -1797,6 +1847,7 @@ BEGIN
       LEFT JOIN app.oauth_workspace_grants AS g
         ON s.by_kind IS DISTINCT FROM 'portal' AND g.workspace_id = p_ws AND g.id = by.id
       LEFT JOIN auth.oauth_client AS c ON c.client_id = g.client_id
+      LEFT JOIN auth."user" AS h ON h.id = s.handed_by::uuid
       ORDER BY s.at DESC, s.action = 'post.created';
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
@@ -2074,6 +2125,8 @@ CREATE TABLE app.api_keys (
     organization_id uuid NOT NULL,
     public_id text NOT NULL,
     secret_hmac bytea NOT NULL,
+    pepper_version text DEFAULT nullif(current_setting('app.pepper_version', true), '')
+      CONSTRAINT api_keys_pepper_version_check CHECK (pepper_version ~ '^[0-9a-f]{8}$'),
     name text NOT NULL,
     scopes text[] NOT NULL,
     expires_at timestamp with time zone,
@@ -2428,6 +2481,12 @@ GRANT ALL ON FUNCTION app.api_key_list(workspace_id uuid, lim integer, after uui
 
 REVOKE ALL ON FUNCTION app.lookup_api_key(public_id text, presented_hmac bytea, ws uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.lookup_api_key(public_id text, presented_hmac bytea, ws uuid) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.api_key_rehash(p_public_id text, p_old bytea, p_new bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.api_key_rehash(p_public_id text, p_old bytea, p_new bytea) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.pepper_versions_held() FROM PUBLIC;
+GRANT ALL ON FUNCTION app.pepper_versions_held() TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.api_keys_revoke_orphaned(p_user uuid, p_ws uuid) FROM PUBLIC;
 

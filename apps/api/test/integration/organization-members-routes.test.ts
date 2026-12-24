@@ -28,7 +28,7 @@ const rowsOf = async (answer: Response) =>
   ((await answer.json()) as { data: Array<Record<string, unknown>> }).data;
 const tokenOf = async (email: string) => {
   const [mail] = await fx.mails(email);
-  return String(mail?.link).split("/org-invite/")[1] ?? "";
+  return String(mail?.link).split("/org-invite#")[1] ?? "";
 };
 
 describe("organization invitations over the routes", () => {

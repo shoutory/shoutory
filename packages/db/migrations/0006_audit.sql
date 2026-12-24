@@ -35,6 +35,13 @@ DECLARE
   new_hash bytea;
 BEGIN
   PERFORM set_config('app.job_purpose', 'audit_append', true);
+  -- An act that takes access away is also written outside the backups, so that a restore can do it again. Queued before
+  -- the head lock. The row a restore writes when it does one again needs no second entry.
+  IF audit_append.actor_kind IS DISTINCT FROM 'job' OR audit_append.actor_ref IS DISTINCT FROM 'restore' THEN
+    INSERT INTO app.outbox (workspace_id, type, payload)
+      SELECT audit_append.workspace_id, 'access.recorded', jsonb_build_object('audit_id', new_id)
+        FROM app.audit_access_actions AS a WHERE a.action = audit_append.action AND a.answer <> 'none';
+  END IF;
   LOOP
     INSERT INTO app.audit_heads (workspace_id, day, head_hash)
       VALUES (audit_append.workspace_id, chain_day, decode(repeat('00', 32), 'hex'))
@@ -778,6 +785,18 @@ ALTER TABLE ONLY app.audit_exports FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE app.audit_exports OWNER TO shoutory_owner;
 
+-- What a restore does about each audit action: the database's copy of the table the code holds.
+CREATE TABLE app.audit_access_actions (
+    action text NOT NULL,
+    answer text NOT NULL,
+    CONSTRAINT audit_access_actions_pkey PRIMARY KEY (action),
+    CONSTRAINT audit_access_actions_answer_check CHECK ((answer = ANY (ARRAY['replay'::text, 'name'::text, 'none'::text])))
+);
+
+ALTER TABLE ONLY app.audit_access_actions FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE app.audit_access_actions OWNER TO shoutory_owner;
+
 SET ROLE shoutory_definer;
 CREATE TABLE app.audit_heads (
     id uuid DEFAULT uuidv7() NOT NULL,
@@ -861,6 +880,8 @@ ALTER TABLE ONLY app.audit_exports
     ADD CONSTRAINT audit_exports_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES app.workspaces(id) ON DELETE CASCADE;
 
 ALTER TABLE app.audit_exports ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE app.audit_access_actions ENABLE ROW LEVEL SECURITY;
 
 SET ROLE shoutory_definer;
 ALTER TABLE app.audit_heads ENABLE ROW LEVEL SECURITY;
@@ -961,6 +982,8 @@ REVOKE ALL ON FUNCTION app.audit_verify_day(p_workspace uuid, p_day date) FROM P
 GRANT ALL ON FUNCTION app.audit_verify_day(p_workspace uuid, p_day date) TO shoutory_app;
 
 RESET ROLE;
+GRANT SELECT ON TABLE app.audit_access_actions TO shoutory_definer;
+
 GRANT SELECT ON TABLE app.audit_exports TO shoutory_app;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE app.audit_exports TO shoutory_definer;
 

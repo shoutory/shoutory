@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { SealedSecret } from "@shoutory/core/crypto";
+import { pepperVersion } from "@shoutory/core/crypto/digest";
 import { EgressError } from "@shoutory/provider-sdk/egress/errors";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { challengeValue } from "../../src/auth/sso/domains.js";
@@ -50,13 +51,22 @@ async function plant(): Promise<Planted> {
   return { org, domain, owners };
 }
 
-const run = (records: (name: string) => Promise<string[]>) =>
+const run = (records: (name: string) => Promise<string[]>, previousPeppers?: SealedSecret[]) =>
   reverifyDomains({
     pool: fx.db.pool("worker"),
     logger: createLogger({ secrets: [], stream: { write: () => undefined } }),
     pepper,
+    previousPeppers,
     resolveTxt: records,
   });
+const storedPepper = async (planted: Planted) =>
+  (
+    await fx.admin((client) =>
+      client.query("SELECT pepper_version FROM app.organization_sso_domains WHERE organization_id = $1", [
+        planted.org,
+      ]),
+    )
+  ).rows[0]?.pepper_version as string | null;
 const row = (planted: Planted) =>
   fx.admin(
     async (client) =>
@@ -97,6 +107,22 @@ describe("the 30 day look at a verified domain", () => {
     expect(result.lapsed).toBeGreaterThanOrEqual(1);
     expect(await row(planted)).toMatchObject({ verified: false, enforced: false });
     expect((await notices(planted)).sort()).toEqual([...planted.owners].sort());
+  });
+
+  it("a look stores the pepper the record was made with, an older one too, and a lapse empties it", async () => {
+    const older = new SealedSecret("auth-pepper-before-0123456789abcdef");
+    const planted = await plant();
+    const published = challengeValue(older, planted.org, planted.domain);
+    await run(async () => [published], [older]);
+    const proven = await storedPepper(planted);
+    await fx.admin((client) =>
+      client.query(
+        "UPDATE app.organization_sso_domains SET last_reverified_at = now() - interval '31 days' WHERE organization_id = $1",
+        [planted.org],
+      ),
+    );
+    await run(async () => ["v=spf1 -all"], [older]);
+    expect([proven, await storedPepper(planted)]).toEqual([pepperVersion(older), null]);
   });
 
   it.each([

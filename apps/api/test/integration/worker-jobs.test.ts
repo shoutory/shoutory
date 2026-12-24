@@ -7,7 +7,7 @@ import { withAdvisoryLock } from "@shoutory/db/locks";
 import { cloneTemplate, readTestEnv, type TestDatabase, withAdminClient } from "@shoutory/db/testing";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { ensurePartitions, purgeExpired, sweepUploadParts } from "../../src/jobs/maintenance.js";
-import { PARTITION_CLASSES } from "../../src/jobs/registry.js";
+import { PARTITION_CLASSES, RETENTION_CLASSES } from "../../src/jobs/registry.js";
 import { startWorker } from "../../src/jobs/worker.js";
 import { createLogger } from "../../src/logging/logger.js";
 import { enqueueMail } from "../../src/mail/enqueue.js";
@@ -40,6 +40,7 @@ const options = (database: TestDatabase, smtpUrl = "smtp://127.0.0.1:9") => ({
   authPool: database.pool("auth"),
   logger,
   role: "worker" as const,
+  ledger: createFsDriver(join(tmpdir(), "shoutory-worker-jobs-unused")),
   media: {
     storage: createFsDriver(join(tmpdir(), "shoutory-worker-jobs-unused")),
     partsRoot: join(tmpdir(), "shoutory-worker-jobs-unused"),
@@ -67,14 +68,20 @@ const queueClientGone = async (database: TestDatabase) => {
 };
 
 describe("the scheduled upkeep of the worker role", () => {
-  it("registers the polls and sweeps once and purge_expired once per retention class", async () => {
+  it("registers the polls and sweeps once, and one purge_expired in place of the one for each class", async () => {
+    // What a worker of an earlier version left behind.
+    await admin((a) =>
+      a.query(
+        "INSERT INTO pgboss.schedule (name, key, cron) VALUES ('purge_expired', 'outbox', '41 2 * * *')",
+      ),
+    );
     const worker = await startWorker(options(db));
     try {
       const { schedules, classes } = await admin(async (a) => ({
         schedules: (await a.query("SELECT name, key FROM pgboss.schedule ORDER BY name, key")).rows,
         classes: (await a.query("SELECT class, kind FROM app.retention_classes ORDER BY class")).rows,
       }));
-      const wanted = classes.map(({ class: name }) => ({ name: "purge_expired", key: name }));
+      expect(classes.map(({ class: name }) => name)).toEqual([...RETENTION_CLASSES].sort());
       expect(schedules).toEqual([
         { name: "audit_export_sweep", key: "" },
         { name: "audit_head_close", key: "" },
@@ -91,7 +98,7 @@ describe("the scheduled upkeep of the worker role", () => {
         { name: "manifest_fingerprint_recheck", key: "" },
         { name: "media_gc", key: "" },
         { name: "purge", key: "" },
-        ...wanted,
+        { name: "purge_expired", key: "" },
         { name: "recurrence_expand", key: "" },
         { name: "sweep_upload_parts", key: "" },
         { name: "zone_recompute", key: "" },

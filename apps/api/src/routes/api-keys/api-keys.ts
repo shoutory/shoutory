@@ -3,7 +3,7 @@ import { z } from "zod";
 import { generateApiKey } from "../../auth/api-key.js";
 import type { AuthService } from "../../auth/auth.js";
 import { type App, defineRoute } from "../define-route.js";
-import { callDefiner, callDefinerRows } from "../definer-refusal.js";
+import { callDefiner, callDefinerRows, holdSession } from "../definer-refusal.js";
 import { createdAnswer, pageAnswer, pageQuery, printable } from "../input.js";
 
 const uuid = z.uuid().transform((id) => id.toLowerCase());
@@ -53,6 +53,7 @@ function registerCreate(app: App, auth: AuthService): void {
     body: createBody,
     handler: ({ c, params, body, clientAddress, inUserTx }) =>
       inUserTx(async (tx) => {
+        await holdSession(tx, c.get("session").id);
         const made = generateApiKey();
         const row = await callDefiner<{ id: string }>(
           tx,

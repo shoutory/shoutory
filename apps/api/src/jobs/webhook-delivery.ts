@@ -3,12 +3,13 @@ import type { KeyProvider } from "@shoutory/core/keys";
 import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
 import type { Logger } from "../logging/logger.js";
+import { STOP_WAIT_MS } from "../shutdown.js";
 import type { WebhookEgress } from "../webhooks/address.js";
 import { openEndpoint } from "../webhooks/secret.js";
 import { type Attempt, sendWebhook } from "../webhooks/send.js";
 import { secretsAt, signatureHeader } from "../webhooks/sign.js";
 import { inJob } from "./ledger/held.js";
-import { intervalLoop } from "./outbox-relay.js";
+import { intervalLoop, waitUpTo } from "./outbox-relay.js";
 
 export interface WebhookDeliveryOptions {
   readonly pool: AppPool;
@@ -47,7 +48,6 @@ type Outcome =
 
 const MAX_IN_FLIGHT = 32;
 const DEFAULT_INTERVAL_MS = 1_000;
-const DEFAULT_STOP_TIMEOUT_MS = 10_000;
 
 const envelopeOf = (row: Claimed): WebhookEnvelope => ({
   id: row.event_id,
@@ -107,7 +107,7 @@ async function attempt(options: WebhookDeliveryOptions, row: Claimed): Promise<v
 
 export function createWebhookDelivery(options: WebhookDeliveryOptions): WebhookDelivery {
   const { pool, logger, now = Date.now } = options;
-  const { intervalMs = DEFAULT_INTERVAL_MS, stopTimeoutMs = DEFAULT_STOP_TIMEOUT_MS } = options;
+  const { intervalMs = DEFAULT_INTERVAL_MS, stopTimeoutMs = STOP_WAIT_MS } = options;
   const running = new Set<Promise<void>>();
   let reserved = 0;
 
@@ -145,11 +145,11 @@ export function createWebhookDelivery(options: WebhookDeliveryOptions): WebhookD
     tick,
     start: loop.start,
     async stop() {
-      await loop.stop();
-      await Promise.race([
-        Promise.allSettled([...running]),
-        new Promise((resolve) => setTimeout(resolve, stopTimeoutMs).unref()),
-      ]);
+      // One limit for the claim in hand and the requests it started.
+      await waitUpTo(
+        loop.stop().then(() => Promise.allSettled([...running])),
+        stopTimeoutMs,
+      );
     },
   };
 }

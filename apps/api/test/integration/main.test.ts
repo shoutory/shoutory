@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -47,9 +48,17 @@ const urlFor = (role: string, db: TestDatabase) =>
     ? (logins[role] as RoleLogin).url(db.name)
     : `postgres://shoutory_${role}:${role}-test-secret-1@localhost:5432/${db.name}`;
 
+// A worker waits without a ledger folder, and one folder for two databases would make one of them look restored.
+function ledgerOf(db: TestDatabase): string {
+  const folder = join(scratch, "ledger", db.name);
+  mkdirSync(folder, { recursive: true });
+  return folder;
+}
+
 function envFor(db: TestDatabase, extra: Record<string, string>): NodeJS.ProcessEnv {
   return {
     TZ: "UTC",
+    SHOUTORY_LEDGER_DIR: ledgerOf(db),
     SHOUTORY_ACTIVE_KEY_ID: "k1",
     SHOUTORY_KEK_K1: Buffer.alloc(32, 7).toString("base64"),
     SHOUTORY_HMAC_PEPPER: PEPPER,
@@ -112,7 +121,8 @@ describe("process roles", () => {
     const db = await cloneTemplate(testEnv, inject("shoutoryTemplate"));
     const sink = io();
     const port = await freePort();
-    const env = { ...envFor(db, { SHOUTORY_ROLE: role, SHOUTORY_PORT: String(port) }), ...unset };
+    const own = { SHOUTORY_PORT: String(port), SHOUTORY_WORKER_HEALTH_PORT: String(await freePort()) };
+    const env = { ...envFor(db, { SHOUTORY_ROLE: role, ...own }), ...unset };
     const started = await main([], env, sink.io);
     try {
       const beats = await withAdminClient(testEnv, db.name, (admin) =>
@@ -128,6 +138,50 @@ describe("process roles", () => {
     } finally {
       const running = "server" in started ? started.server : "worker" in started ? started.worker : undefined;
       await running?.close();
+      await db.drop();
+    }
+  });
+});
+
+// A worker has no API: what an orchestrator asks it is answered on a port of its own.
+describe("the worker's health port", () => {
+  const ask = (port: number, path: string) => fetch(`http://127.0.0.1:${port}${path}`);
+  const workerEnv = (db: TestDatabase, port: number) =>
+    envFor(db, { SHOUTORY_ROLE: "worker", SHOUTORY_WORKER_HEALTH_PORT: String(port) });
+
+  it("answers /healthz and /readyz and nothing else, and closes with the worker", async () => {
+    const db = await cloneTemplate(testEnv, inject("shoutoryTemplate"));
+    const port = await freePort();
+    const started = await main([], workerEnv(db, port), io().io);
+    try {
+      expect((await ask(port, "/healthz")).status).toBe(200);
+      expect((await ask(port, "/readyz")).status).toBe(200);
+      for (const path of ["/", "/statusz", "/api/v1/instance/signup", "/readyz/x"])
+        expect((await ask(port, path)).status).toBe(404);
+      expect((await fetch(`http://127.0.0.1:${port}/healthz`, { method: "POST" })).status).toBe(404);
+    } finally {
+      await ("worker" in started ? started.worker.close() : undefined);
+      await expect(ask(port, "/healthz")).rejects.toThrow();
+      await db.drop();
+    }
+  });
+
+  it("answers before a restored copy lets the worker start, and says it is not ready", async () => {
+    const db = await cloneTemplate(testEnv, inject("shoutoryTemplate"));
+    const hold = (holding: boolean) =>
+      withAdminClient(testEnv, db.name, (admin) =>
+        admin.query("UPDATE app.restore_state SET holding = $1", [holding]),
+      );
+    await hold(true);
+    const port = await freePort();
+    const started = await main([], workerEnv(db, port), io().io);
+    try {
+      expect((await ask(port, "/healthz")).status).toBe(200);
+      const answer = await ask(port, "/readyz");
+      expect([answer.status, answer.headers.get("retry-after")]).toEqual([503, "5"]);
+      expect(await answer.text()).not.toContain("restore");
+    } finally {
+      await ("worker" in started ? started.worker.close() : undefined);
       await db.drop();
     }
   });
@@ -231,7 +285,8 @@ describe("process entry with a key loader", () => {
       const keys = vi.fn<NonNullable<Composition["keys"]>>(async () => ringOf("cloud-k"));
       const sink = io();
       const port = await freePort();
-      const env = withoutKeys(envFor(db, { SHOUTORY_ROLE: role, SHOUTORY_PORT: String(port) }));
+      const own = { SHOUTORY_PORT: String(port), SHOUTORY_WORKER_HEALTH_PORT: String(await freePort()) };
+      const env = withoutKeys(envFor(db, { SHOUTORY_ROLE: role, ...own }));
       const started = await main([], env, sink.io, { routes: () => undefined, keys });
       try {
         if (!("server" in started) && !("worker" in started)) {

@@ -89,6 +89,7 @@ describe("bucket_take: the connect scopes and every earlier limit", () => {
     ["link_confirm", 20, 45],
     ["invite", 20, 180],
     ["invite_accept", 10, 90],
+    ["invite_peek", 60, 15],
     ["unsubscribe", 20, 45],
     ["tenant_create", 10, 8640],
     ["connect_start", 10, 60],

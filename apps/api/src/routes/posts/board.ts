@@ -17,7 +17,13 @@ import { readPostsPage } from "./posts.js";
 // only move is to draft, through the unschedule action, and only for a post whose every target lists it.
 const boardQuery = pageQuery.extend({ column: z.enum(BOARD_COLUMNS) });
 // What a post that cannot move says, the worst target first.
-const REFUSALS = ["held_by_client", "post_unknown_state", "post_in_flight", "post_published"] as const;
+const REFUSALS = [
+  "held_by_restore",
+  "held_by_client",
+  "post_unknown_state",
+  "post_in_flight",
+  "post_published",
+] as const;
 
 interface ListRow {
   id: string;

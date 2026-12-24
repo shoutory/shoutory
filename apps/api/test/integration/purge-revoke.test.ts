@@ -5,6 +5,7 @@ import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
 import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type ChannelProvider, createCredentialService } from "../../src/channels/credentials.js";
+import { finishRevoking } from "../../src/jobs/ledger/revoking.js";
 import { runPurges } from "../../src/jobs/purge.js";
 import { revokeWorkspaceTokens } from "../../src/jobs/purge-revoke.js";
 import { createLogger } from "../../src/logging/logger.js";
@@ -25,6 +26,8 @@ let owner: { id: string };
 let org: string;
 const revoked: string[] = [];
 let failFor: string | undefined;
+let refusals = 0;
+let onRevoke: () => void = () => undefined;
 
 const providers: Record<string, ChannelProvider> = {
   fixture_oauth: {
@@ -33,9 +36,12 @@ const providers: Record<string, ChannelProvider> = {
       ...base,
       revoke: async (_context, grant) => {
         const token = grant.accessToken.expose();
-        if (failFor !== undefined && token === tokenOfAccount(failFor))
+        if (failFor !== undefined && token === tokenOfAccount(failFor)) {
+          refusals += 1;
           throw new Error("the provider refused");
+        }
         revoked.push(token);
+        onRevoke();
       },
     } as typeof base,
   },
@@ -52,9 +58,10 @@ const credentials = () =>
     logger: createLogger({ secrets: [], stream: { write: () => undefined } }),
     providers,
   });
-const revoke = (ws: string) =>
+const revoke = (ws: string, closing?: AbortSignal) =>
   revokeWorkspaceTokens(
     {
+      ...(closing === undefined ? {} : { closing }),
       pool: fx.db.pool("worker"),
       credentials: credentials(),
       providers,
@@ -143,5 +150,69 @@ describe("a purge ends the provider tokens before the salt goes", () => {
     expect(revoked).toEqual([tokenOfAccount(`acct-ok-${tag}`), tokenOfAccount(`acct-bad-${tag}`)]);
     expect(await workspaceExists(ws)).toBe(false);
     expect(await exists("workspace_key_salts", ws)).toBe(0);
+  });
+});
+
+describe("a provider that never ends a token", () => {
+  it("holds the purge only until the disconnect sweep has asked once more", async () => {
+    const tag = randomUUID().slice(0, 8);
+    const account = `acct-never-${tag}`;
+    const ws = await inGrace([["fixture_oauth", account]]);
+    failFor = account;
+    refusals = 0;
+    try {
+      await purge();
+      expect([refusals, await workspaceExists(ws), await states(ws)]).toEqual([1, true, ["revoking"]]);
+      await fx.admin((a) =>
+        a.query(
+          "UPDATE app.channel_credentials SET revoking_since = now() - interval '11 minutes' WHERE workspace_id = $1",
+          [ws],
+        ),
+      );
+      await finishRevoking({
+        pool: fx.db.pool("worker"),
+        credentials: credentials(),
+        providers,
+        logger: createLogger({ secrets: [], stream: { write: () => undefined } }),
+      });
+      expect([refusals, await states(ws)]).toEqual([2, ["destroyed"]]);
+      await purge();
+    } finally {
+      failFor = undefined;
+    }
+    const left = [await workspaceExists(ws), await exists("workspace_key_salts", ws)];
+    expect([refusals, ...left]).toEqual([2, false, 0]);
+  });
+});
+
+describe("a purge that is stopped", () => {
+  it("on a stop asks no further provider and takes no further workspace", async () => {
+    const tag = randomUUID().slice(0, 8);
+    const due = [
+      await inGrace([
+        ["fixture_oauth", `acct-s1-${tag}`],
+        ["fixture_oauth", `acct-s2-${tag}`],
+      ]),
+      await inGrace([["fixture_oauth", `acct-s3-${tag}`]]),
+    ];
+    const closing = new AbortController();
+    revoked.length = 0;
+    onRevoke = () => closing.abort();
+    try {
+      await runPurges({
+        pool: fx.db.pool("worker"),
+        storage: store.storage,
+        now: new Date(),
+        closing: closing.signal,
+        revoke: (ws) => revoke(ws, closing.signal),
+      });
+      expect(revoked).toHaveLength(1);
+      expect([await workspaceExists(due[0] as string), await workspaceExists(due[1] as string)]).toEqual([
+        true,
+        true,
+      ]);
+    } finally {
+      onRevoke = () => undefined;
+    }
   });
 });

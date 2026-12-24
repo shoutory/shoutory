@@ -4,6 +4,7 @@ import { type Ctx, type Handler, respond, text } from "./forward.js";
 import { AUTH_BASE } from "./paths.js";
 import { allowSignup } from "./signup-gate.js";
 import { ssoRequired } from "./sso/enforcement.js";
+import { onceMore } from "./transaction.js";
 
 // The command and the page name a link by the same keyed digest; the link itself is never stored.
 export const adminLinkDigest = (pepper: Parameters<typeof pepperDigest>[0], token: string): string =>
@@ -97,9 +98,12 @@ function accountFor(ctx: Ctx, bound: string | null): Promise<Used> {
 
 async function spend(ctx: Ctx, digest: string, used: Used): Promise<void> {
   try {
-    const answer = await ctx.auth.sso.pool.query<{ spent: boolean }>(
-      "SELECT app.admin_link_spend($1, $2, $3, $4, $5) AS spent",
-      [digest, used.userId, used.passwordHash ?? null, ctx.c.get("requestId"), ctx.auth.ipHmac(ctx.ip)],
+    // Spending may take an account over, which can deadlock with a password write of the library.
+    const answer = await onceMore(() =>
+      ctx.auth.sso.pool.query<{ spent: boolean }>(
+        "SELECT app.admin_link_spend($1, $2, $3, $4, $5) AS spent",
+        [digest, used.userId, used.passwordHash ?? null, ctx.c.get("requestId"), ctx.auth.ipHmac(ctx.ip)],
+      ),
     );
     if (answer.rows[0]?.spent !== true) throw unusable();
   } catch (error) {

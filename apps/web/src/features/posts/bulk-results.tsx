@@ -25,6 +25,7 @@ function useReasonWords(): Readonly<Record<string, string>> {
       id: "posts.bulk.twice",
       message: "That time happens twice on the new day",
     }),
+    held_by_restore: t({ id: "posts.bulk.restore", message: "It is held after a restore" }),
     held_by_client: t({ id: "posts.bulk.held", message: "A client holds it" }),
     post_in_flight: t({ id: "posts.bulk.in_flight", message: "It is being published" }),
     post_unknown_state: t({

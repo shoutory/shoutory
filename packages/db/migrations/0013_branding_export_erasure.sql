@@ -118,6 +118,8 @@ BEGIN
     RETURN;
   END IF;
   IF r.subject_kind = 'user' THEN
+    -- The person before anything of theirs, as every writer of their row does.
+    PERFORM 1 FROM auth."user" AS u WHERE u.id = r.subject_id FOR NO KEY UPDATE;
     PERFORM app.api_keys_revoke_all(r.subject_id, NULL);
     PERFORM app.revoke_member_oauth_grants(r.subject_id, NULL, NULL);
     -- Rules and pools lock before the requests and posts the closing below takes.
@@ -145,7 +147,8 @@ BEGIN
     DELETE FROM auth."user" AS u WHERE u.id = r.subject_id;
   END IF;
   IF p_replayed_ledger IS NULL THEN
-    INSERT INTO app.erasure_ledger (kind, subject_hmac) VALUES ('person', r.subject_hmac) RETURNING id INTO ledger_id;
+    INSERT INTO app.erasure_ledger (kind, subject_hmac, pepper_version)
+      VALUES ('person', r.subject_hmac, r.pepper_version) RETURNING id INTO ledger_id;
     INSERT INTO app.outbox (type, payload) VALUES ('erasure.ledger_written', jsonb_build_object('ledger_id', ledger_id));
   ELSE
     INSERT INTO app.erasure_ledger (id, kind, subject_hmac, written_at)
@@ -326,7 +329,31 @@ $$;
 
 ALTER FUNCTION app.purge_due(p_now timestamp with time zone, p_limit integer) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.purge_organization(p_organization uuid, p_now timestamp with time zone) RETURNS text
+-- How many subjects a purge should have removed by then. A count alone, so the status address can ask it.
+CREATE FUNCTION app.purge_overdue_count(p_since timestamp with time zone) RETURNS bigint
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  found bigint;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'purge_rows', true);
+  SELECT (SELECT count(*) FROM app.organizations AS o
+      WHERE o.deletion_requested_at + interval '30 days' <= p_since)
+    + (SELECT count(*) FROM app.workspaces AS w
+      WHERE w.deletion_requested_at + interval '30 days' <= p_since
+        AND NOT EXISTS (SELECT 1 FROM app.organizations AS o
+          WHERE o.id = w.organization_id AND o.deletion_requested_at IS NOT NULL))
+    INTO found;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN found;
+END
+$$;
+
+ALTER FUNCTION app.purge_overdue_count(p_since timestamp with time zone) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.purge_organization(p_organization uuid, p_now timestamp with time zone, p_limit integer DEFAULT 2000) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $_$
@@ -334,9 +361,11 @@ DECLARE
   prior text := current_setting('app.job_purpose', true);
   requested timestamptz;
   ws uuid;
+  outcome text;
   waiting boolean := false;
   t text;
   subject bytea;
+  pepper text;
   ledger_id uuid;
 BEGIN
   IF app.principal_kind() IS DISTINCT FROM 'job' OR prior IS DISTINCT FROM 'purge' THEN
@@ -352,15 +381,21 @@ BEGIN
     PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
     RETURN 'not_due';
   END IF;
+  -- One batch of one workspace a call; a workspace that waits does not hold up the ones after it.
   FOR ws IN SELECT x.id FROM app.workspaces AS x WHERE x.organization_id = p_organization ORDER BY x.id LOOP
-    IF app.purge_workspace_rows(ws, p_now, false, false) NOT IN ('purged', 'gone') THEN waiting := true; END IF;
+    outcome := app.purge_workspace_rows(ws, p_now, false, false, p_limit);
+    IF outcome IN ('more', 'purged') THEN
+      PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+      RETURN 'more';
+    END IF;
+    waiting := waiting OR outcome <> 'gone';
   END LOOP;
   PERFORM set_config('app.job_purpose', 'purge_rows', true);
   IF waiting THEN
     PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
     RETURN 'waiting';
   END IF;
-  SELECT e.subject_hmac INTO subject FROM app.erasure_requests AS e
+  SELECT e.subject_hmac, e.pepper_version INTO subject, pepper FROM app.erasure_requests AS e
     WHERE e.subject_kind = 'organization' AND e.subject_id = p_organization AND e.state = 'grace'
     ORDER BY e.id DESC LIMIT 1;
   FOR t IN SELECT c.table_name FROM app.tenant_data_catalog AS c
@@ -373,8 +408,8 @@ BEGIN
   DELETE FROM app.feature_flag_overrides AS f WHERE f.scope = 'organization' AND f.scope_id = p_organization;
   DELETE FROM app.organization_key_salts AS s WHERE s.organization_id = p_organization;
   DELETE FROM app.organizations AS x WHERE x.id = p_organization;
-  INSERT INTO app.erasure_ledger (kind, subject_hmac) VALUES ('organization', coalesce(subject, decode(repeat('00', 32), 'hex')))
-    RETURNING id INTO ledger_id;
+  INSERT INTO app.erasure_ledger (kind, subject_hmac, pepper_version)
+    VALUES ('organization', coalesce(subject, decode(repeat('00', 32), 'hex')), pepper) RETURNING id INTO ledger_id;
   INSERT INTO app.outbox (type, payload) VALUES ('erasure.ledger_written', jsonb_build_object('ledger_id', ledger_id));
   PERFORM app.audit_append(NULL, p_organization, 'job', 'purge', 'organization.purged', 'organization',
     p_organization::text, 'purge-' || p_organization::text, NULL, '{}'::jsonb);
@@ -383,7 +418,7 @@ BEGIN
 END
 $_$;
 
-ALTER FUNCTION app.purge_organization(p_organization uuid, p_now timestamp with time zone) OWNER TO shoutory_definer;
+ALTER FUNCTION app.purge_organization(p_organization uuid, p_now timestamp with time zone, p_limit integer) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.purge_revoke_begin(p_workspace uuid, p_age interval) RETURNS TABLE(channel_id uuid, provider_id text, revoking_since text)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -417,7 +452,7 @@ $$;
 
 ALTER FUNCTION app.purge_revoke_begin(p_workspace uuid, p_age interval) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.purge_workspace(p_workspace uuid, p_now timestamp with time zone) RETURNS text
+CREATE FUNCTION app.purge_workspace(p_workspace uuid, p_now timestamp with time zone, p_limit integer DEFAULT 2000) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -425,21 +460,96 @@ BEGIN
   IF app.principal_kind() IS DISTINCT FROM 'job' OR app.job_purpose() IS DISTINCT FROM 'purge' THEN
     RAISE EXCEPTION 'purge_workspace: refused' USING ERRCODE = '42501';
   END IF;
-  RETURN app.purge_workspace_rows(p_workspace, p_now, true, false);
+  RETURN app.purge_workspace_rows(p_workspace, p_now, true, false, p_limit);
 END
 $$;
 
-ALTER FUNCTION app.purge_workspace(p_workspace uuid, p_now timestamp with time zone) OWNER TO shoutory_definer;
+ALTER FUNCTION app.purge_workspace(p_workspace uuid, p_now timestamp with time zone, p_limit integer) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.purge_workspace_rows(p_workspace uuid, p_now timestamp with time zone, p_ledger boolean, p_probe boolean) RETURNS text
+-- Ends at most this many operations that reached no provider; true while it ended any.
+CREATE FUNCTION app.purge_end_operations(p_workspace uuid, p_limit integer) RETURNS boolean
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  ids uuid[];
+  ended integer;
+BEGIN
+  ids := ARRAY(SELECT o.id FROM app.operations AS o WHERE o.workspace_id = p_workspace AND o.effect = 'none'
+      AND o.state IN ('pending', 'claimed', 'processing', 'retry_wait', 'paused', 'blocked_reconnect')
+    ORDER BY o.id LIMIT p_limit);
+  IF cardinality(ids) = 0 THEN
+    RETURN false;
+  END IF;
+  -- Ending an operation writes its post and variant, so they are locked first, in rank order.
+  PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = p_workspace AND p.id IN (SELECT v.post_id
+      FROM app.operations AS o JOIN app.post_variants AS v ON v.workspace_id = o.workspace_id AND v.id = o.variant_id
+      WHERE o.workspace_id = p_workspace AND o.id = ANY (ids))
+    ORDER BY p.id FOR UPDATE OF p;
+  PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = p_workspace AND v.id IN (SELECT o.variant_id
+      FROM app.operations AS o WHERE o.workspace_id = p_workspace AND o.id = ANY (ids))
+    ORDER BY v.id FOR UPDATE OF v;
+  UPDATE app.operations AS o SET state = 'cancelled', reason_code = 'workspace_deleted', last_actor = 'S'
+    WHERE o.workspace_id = p_workspace AND o.id = ANY (ids) AND o.effect = 'none'
+      AND o.state IN ('pending', 'claimed', 'processing', 'retry_wait', 'paused', 'blocked_reconnect');
+  GET DIAGNOSTICS ended = ROW_COUNT;
+  RETURN ended > 0;
+END
+$$;
+
+ALTER FUNCTION app.purge_end_operations(p_workspace uuid, p_limit integer) OWNER TO shoutory_definer;
+
+-- Removes one batch from the first workspace table of the catalog that still has rows; false once none has. Every
+-- statement names the workspace: a row's place (ctid) repeats across the partitions of a table.
+CREATE FUNCTION app.purge_delete_batch(p_workspace uuid, p_limit integer) RETURNS boolean
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $_$
+DECLARE
+  t text;
+  few constant integer := greatest(p_limit / 10, 1);
+  gone integer;
+BEGIN
+  FOR t IN SELECT c.table_name FROM app.tenant_data_catalog AS c
+      WHERE c.scope = 'workspace' AND c.purged
+        -- Members and their roles go with the workspace itself: while it stands, it keeps exactly one owner.
+        AND c.table_name NOT IN ('workspace_key_salts', 'workspace_members', 'roles')
+      ORDER BY c.purge_rank, c.table_name LOOP
+    IF t = 'operations' THEN
+      -- Operations name one another with no cascade, so all of a variant's go in one statement.
+      DELETE FROM app.operations AS o WHERE o.workspace_id = p_workspace AND o.variant_id = ANY (ARRAY(
+        SELECT x.variant_id FROM app.operations AS x WHERE x.workspace_id = p_workspace LIMIT few));
+    ELSE
+      -- A row that cascades takes its children with it, so such a table goes in the small batch.
+      EXECUTE format('DELETE FROM app.%1$I WHERE workspace_id = $1 AND ctid = ANY (ARRAY(SELECT ctid FROM app.%1$I '
+          'WHERE workspace_id = $1 LIMIT $2))', t)
+        USING p_workspace, CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_constraint AS f
+          WHERE f.confrelid = format('app.%I', t)::regclass AND f.confdeltype = 'c') THEN few ELSE p_limit END;
+    END IF;
+    GET DIAGNOSTICS gone = ROW_COUNT;
+    IF gone > 0 THEN
+      RETURN true;
+    END IF;
+  END LOOP;
+  RETURN false;
+END
+$_$;
+
+ALTER FUNCTION app.purge_delete_batch(p_workspace uuid, p_limit integer) OWNER TO shoutory_definer;
+
+-- One call is one batch of one transaction: `more` while rows remain. The workspace row, its salt, the ledger entry and
+-- the audit row go in the last call only, so a purge cut off half way is found due again.
+CREATE FUNCTION app.purge_workspace_rows(p_workspace uuid, p_now timestamp with time zone, p_ledger boolean, p_probe boolean, p_limit integer DEFAULT 2000) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
-    AS $_$
+    AS $$
 DECLARE
   prior text := current_setting('app.job_purpose', true);
   w record;
-  t text;
+  batch constant integer := least(greatest(p_limit, 1), 2000);
+  more boolean;
   subject bytea;
+  pepper text;
   ledger_id uuid;
 BEGIN
   PERFORM set_config('app.job_purpose', 'purge_rows', true);
@@ -458,15 +568,20 @@ BEGIN
       AND EXISTS (SELECT 1 FROM app.api_key_workspaces AS x WHERE x.api_key_id = k.id AND x.workspace_id = p_workspace)
       AND NOT EXISTS (SELECT 1 FROM app.api_key_workspaces AS x WHERE x.api_key_id = k.id AND x.workspace_id <> p_workspace);
   PERFORM app.agent_close_open_requests(ARRAY[p_workspace], NULL);
-  -- Ending an operation writes its post and variant, so they are locked first, in rank order.
-  PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = p_workspace FOR UPDATE;
-  PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = p_workspace FOR UPDATE;
-  UPDATE app.posts AS p SET recurrence_rule_id = NULL WHERE p.workspace_id = p_workspace AND p.recurrence_rule_id IS NOT NULL;
-  UPDATE app.operations AS o SET state = 'cancelled', reason_code = 'workspace_deleted', last_actor = 'S'
-    WHERE o.workspace_id = p_workspace AND o.effect = 'none'
-      AND o.state IN ('pending', 'claimed', 'processing', 'retry_wait', 'paused', 'blocked_reconnect');
+  more := app.purge_end_operations(p_workspace, greatest(batch / 10, 1));
+  IF NOT more THEN
+    UPDATE app.posts AS p SET recurrence_rule_id = NULL WHERE p.workspace_id = p_workspace AND p.id = ANY (ARRAY(
+      SELECT x.id FROM app.posts AS x
+      WHERE x.workspace_id = p_workspace AND x.recurrence_rule_id IS NOT NULL LIMIT batch));
+    more := FOUND;
+  END IF;
+  IF more THEN
+    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+    RETURN 'more';
+  END IF;
+  -- Only work that may still be with a provider is waited for. A row waiting for a person goes with the others.
   IF EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = p_workspace
-      AND o.state NOT IN ('published', 'failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome')) THEN
+      AND o.state IN ('dispatching', 'provider_accepted', 'unknown_external_state', 'reconciling')) THEN
     PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
     RETURN 'waiting';
   END IF;
@@ -480,23 +595,25 @@ BEGIN
     PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
     RETURN 'waiting';
   END IF;
-  SELECT e.subject_hmac INTO subject FROM app.erasure_requests AS e
+  SELECT e.subject_hmac, e.pepper_version INTO subject, pepper FROM app.erasure_requests AS e
     WHERE e.subject_kind = 'workspace' AND e.subject_id = p_workspace AND e.state = 'grace'
     ORDER BY e.id DESC LIMIT 1;
+  -- The avatar points at a media row that a batch below removes.
   UPDATE app.workspaces AS x SET avatar = NULL WHERE x.id = p_workspace AND x.avatar IS NOT NULL;
-  FOR t IN SELECT c.table_name FROM app.tenant_data_catalog AS c
-      WHERE c.scope = 'workspace' AND c.purged AND c.table_name <> 'workspace_key_salts'
-      ORDER BY c.purge_rank, c.table_name LOOP
-    EXECUTE format('DELETE FROM app.%I WHERE workspace_id = $1', t) USING p_workspace;
-  END LOOP;
+  IF app.purge_delete_batch(p_workspace, batch) THEN
+    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+    RETURN 'more';
+  END IF;
   UPDATE app.erasure_requests AS e SET state = 'purged', ended_at = p_now
     WHERE e.subject_kind = 'workspace' AND e.subject_id = p_workspace AND e.state = 'grace';
   DELETE FROM app.feature_flag_overrides AS f WHERE f.scope = 'workspace' AND f.scope_id = p_workspace;
+  DELETE FROM app.workspace_members AS m WHERE m.workspace_id = p_workspace;
+  DELETE FROM app.roles AS r WHERE r.workspace_id = p_workspace;
   DELETE FROM app.workspace_key_salts AS s WHERE s.workspace_id = p_workspace;
   DELETE FROM app.workspaces AS x WHERE x.id = p_workspace;
   IF p_ledger THEN
-    INSERT INTO app.erasure_ledger (kind, subject_hmac) VALUES ('workspace', coalesce(subject, decode(repeat('00', 32), 'hex')))
-      RETURNING id INTO ledger_id;
+    INSERT INTO app.erasure_ledger (kind, subject_hmac, pepper_version)
+      VALUES ('workspace', coalesce(subject, decode(repeat('00', 32), 'hex')), pepper) RETURNING id INTO ledger_id;
     INSERT INTO app.outbox (type, payload) VALUES ('erasure.ledger_written', jsonb_build_object('ledger_id', ledger_id));
   END IF;
   PERFORM app.audit_append(p_workspace, w.organization_id, 'job', 'purge', 'workspace.purged', 'workspace',
@@ -504,9 +621,9 @@ BEGIN
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN 'purged';
 END
-$_$;
+$$;
 
-ALTER FUNCTION app.purge_workspace_rows(p_workspace uuid, p_now timestamp with time zone, p_ledger boolean, p_probe boolean) OWNER TO shoutory_definer;
+ALTER FUNCTION app.purge_workspace_rows(p_workspace uuid, p_now timestamp with time zone, p_ledger boolean, p_probe boolean, p_limit integer) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.replay_candidates(p_after text, p_limit integer) RETURNS TABLE(sort_key text, kind text, subject_id uuid, workspace_id uuid)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -723,7 +840,7 @@ BEGIN
     INSERT INTO app.erasure_requests (subject_kind, subject_id, requested_by, subject_hmac, state, created_at)
       VALUES ('organization', p_organization, caller, p_subject_hmac, 'grace', p_now);
     PERFORM app.audit_append(NULL, p_organization, 'user', caller::text, 'organization.deletion_requested',
-      'organization', p_organization::text, p_request_id, p_ip_hmac, '{}'::jsonb);
+      'organization', p_organization::text, p_request_id, p_ip_hmac, jsonb_build_object('since', p_now));
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN coalesce(o.deletion_requested_at, p_now) + interval '30 days';
@@ -788,7 +905,7 @@ BEGIN
     INSERT INTO app.erasure_requests (subject_kind, subject_id, workspace_id, requested_by, subject_hmac, state, created_at)
       VALUES ('workspace', p_workspace, p_workspace, caller, p_subject_hmac, 'grace', p_now);
     PERFORM app.audit_append(p_workspace, w.organization_id, 'user', caller::text, 'workspace.deletion_requested',
-      'workspace', p_workspace::text, p_request_id, p_ip_hmac, '{}'::jsonb);
+      'workspace', p_workspace::text, p_request_id, p_ip_hmac, jsonb_build_object('since', p_now));
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN coalesce(w.deletion_requested_at, p_now) + interval '30 days';
@@ -895,6 +1012,8 @@ DECLARE
   w record;
 BEGIN
   PERFORM set_config('app.job_purpose', 'deletion_request', true);
+  -- The organization first: a deletion request beside this one holds it until the workspaces it dates are committed.
+  PERFORM app.tenancy_lock(p_workspace);
   SELECT x.organization_id, x.deletion_requested_at INTO w FROM app.workspaces AS x WHERE x.id = p_workspace FOR UPDATE;
   IF w.deletion_requested_at IS NULL OR p_now >= w.deletion_requested_at + interval '30 days' THEN
     RAISE EXCEPTION 'restore_workspace: not_in_grace' USING ERRCODE = 'SH409';
@@ -1202,6 +1321,8 @@ CREATE TABLE app.erasure_ledger (
     id uuid DEFAULT uuidv7() NOT NULL,
     kind text NOT NULL,
     subject_hmac bytea NOT NULL,
+    pepper_version text DEFAULT nullif(current_setting('app.pepper_version', true), '')
+      CONSTRAINT erasure_ledger_pepper_version_check CHECK (pepper_version ~ '^[0-9a-f]{8}$'),
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     written_at timestamp with time zone,
     CONSTRAINT erasure_ledger_kind_check CHECK ((kind = ANY (ARRAY['person'::text, 'workspace'::text, 'organization'::text]))),
@@ -1219,6 +1340,8 @@ CREATE TABLE app.erasure_requests (
     workspace_id uuid,
     requested_by uuid NOT NULL,
     subject_hmac bytea NOT NULL,
+    pepper_version text DEFAULT nullif(current_setting('app.pepper_version', true), '')
+      CONSTRAINT erasure_requests_pepper_version_check CHECK (pepper_version ~ '^[0-9a-f]{8}$'),
     state text NOT NULL,
     created_at timestamp with time zone NOT NULL,
     ended_at timestamp with time zone,
@@ -1400,16 +1523,21 @@ GRANT ALL ON FUNCTION app.organization_branding_save(organization_id uuid, produ
 REVOKE ALL ON FUNCTION app.purge_due(p_now timestamp with time zone, p_limit integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.purge_due(p_now timestamp with time zone, p_limit integer) TO shoutory_worker;
 
-REVOKE ALL ON FUNCTION app.purge_organization(p_organization uuid, p_now timestamp with time zone) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.purge_organization(p_organization uuid, p_now timestamp with time zone) TO shoutory_worker;
+REVOKE ALL ON FUNCTION app.purge_overdue_count(p_since timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.purge_overdue_count(p_since timestamp with time zone) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.purge_organization(p_organization uuid, p_now timestamp with time zone, p_limit integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.purge_organization(p_organization uuid, p_now timestamp with time zone, p_limit integer) TO shoutory_worker;
+REVOKE ALL ON FUNCTION app.purge_end_operations(p_workspace uuid, p_limit integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.purge_delete_batch(p_workspace uuid, p_limit integer) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.purge_revoke_begin(p_workspace uuid, p_age interval) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.purge_revoke_begin(p_workspace uuid, p_age interval) TO shoutory_worker;
 
-REVOKE ALL ON FUNCTION app.purge_workspace(p_workspace uuid, p_now timestamp with time zone) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.purge_workspace(p_workspace uuid, p_now timestamp with time zone) TO shoutory_worker;
+REVOKE ALL ON FUNCTION app.purge_workspace(p_workspace uuid, p_now timestamp with time zone, p_limit integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.purge_workspace(p_workspace uuid, p_now timestamp with time zone, p_limit integer) TO shoutory_worker;
 
-REVOKE ALL ON FUNCTION app.purge_workspace_rows(p_workspace uuid, p_now timestamp with time zone, p_ledger boolean, p_probe boolean) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.purge_workspace_rows(p_workspace uuid, p_now timestamp with time zone, p_ledger boolean, p_probe boolean, p_limit integer) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.replay_candidates(p_after text, p_limit integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.replay_candidates(p_after text, p_limit integer) TO shoutory_worker;

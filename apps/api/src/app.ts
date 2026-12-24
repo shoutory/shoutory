@@ -20,7 +20,8 @@ import { createHealthChecker, type HealthProvider } from "./channels/health.js";
 import { SecretConnect } from "./channels/secret-connect.js";
 import { errorResponse, Refusal, toRefusal } from "./errors/refusal.js";
 import type { FeedFetch } from "./feeds/read.js";
-import { registerHealth } from "./health/health.js";
+import { appSeesJobTables, registerHealth } from "./health/health.js";
+import { registerStatus } from "./health/status-route.js";
 import type { ShortenerFetch } from "./links/shortener.js";
 import { type Logger, logRequest } from "./logging/logger.js";
 import { registerMcp } from "./mcp/server.js";
@@ -89,6 +90,7 @@ import { registerProviders } from "./routes/providers/providers.js";
 import { registerQueuePost } from "./routes/queues/queue-post.js";
 import { registerQueues } from "./routes/queues/queues.js";
 import { registerRecurrence } from "./routes/recurrence/recurrence.js";
+import { registerRestoreHold } from "./routes/restore-hold/restore-hold.js";
 import { registerRoles } from "./routes/roles/roles.js";
 import { registerRss } from "./routes/rss/rss.js";
 import { registerShareBranding, registerShareBrandingLogo } from "./routes/share/branding.js";
@@ -118,6 +120,10 @@ export interface AppOptions {
   readonly pool: AppPool;
   /** The key ring: `/readyz` is not ready while a sealed row names a key it does not hold. */
   readonly keys: KeyProvider;
+  /** True when this process runs the worker too: `/readyz` then also asks for the job tables. */
+  readonly runsWorker?: boolean;
+  /** The token `/statusz` is read with; absent, the app has no such address. */
+  readonly statusToken?: SealedSecret | undefined;
   readonly logger: Logger;
   readonly auth: AuthService;
   readonly now?: () => number;
@@ -128,6 +134,8 @@ export interface AppOptions {
   /** The live-update hub of the process; absent, the app has no event stream route. */
   readonly events?: EventHub;
   readonly storage?: StorageDriver;
+  /** Where the restore records are kept; absent, the app never checks for a restored database. */
+  readonly ledger?: StorageDriver;
   /** The public keys audit heads are verified against; absent, a signed day cannot be verified. */
   readonly auditKeys?: AuditKeys | undefined;
   /** Signs upload URLs (the S3 driver only); absent, the app has no register or complete routes for uploads. */
@@ -165,6 +173,7 @@ export interface AppOptions {
     /** Reads the TXT records of a name under the operator's egress policy; absent, an adapter cannot resolve names. */
     readonly resolveTxt?: AdapterContext["resolveTxt"];
     readonly pepper: SealedSecret;
+    readonly previousPeppers?: readonly SealedSecret[];
   };
 }
 
@@ -218,6 +227,7 @@ function channelServices(options: AppOptions): ChannelServices | undefined {
     pool: options.pool,
     keys: options.keys,
     pepper,
+    previousPeppers: channels.previousPeppers,
     fetch: channels.fetch,
     ...(fetchFor === undefined ? {} : { fetchFor }),
     resolveTxt,
@@ -236,12 +246,13 @@ const INJECTED_STYLE_HASHES = [
   "'sha256-38RhXrc7EdReTKsOm23ZPOCUgniTUUcjky8QOOrQx6o='",
   "'sha256-gYiS/BvZvRcK27JIXTuwhZ3hs2+VJ1X+2gUlE+farlg='",
 ];
-const cspFor = (scriptSources: string[]) => ({
+const cspFor = (scriptSources: string[], uploadOrigins: readonly string[]) => ({
   defaultSrc: SELF,
   scriptSrc: scriptSources,
   styleSrc: [...SELF, ...INJECTED_STYLE_HASHES],
   imgSrc: ["'self'", "data:", "blob:"],
-  connectSrc: SELF,
+  // With S3 storage the browser sends a file straight to the storage; files are still read through this server.
+  connectSrc: [...SELF, ...uploadOrigins],
   objectSrc: ["'none'"],
   baseUri: ["'none'"],
   formAction: SELF,
@@ -280,6 +291,14 @@ const failureHandler =
     }
     return errorResponse(c, refusal);
   };
+
+// What the load balancer, the orchestrator and the operator's monitor ask.
+function registerProbes(app: App, options: AppOptions): void {
+  const { pool, keys, ledger, auth } = options;
+  const jobsInstalled = options.runsWorker ? () => appSeesJobTables(pool) : undefined;
+  registerHealth(app, { pool, keys, ledger, jobsInstalled });
+  registerStatus(app, { pool, ledger, auth, token: options.statusToken, now: options.now ?? Date.now });
+}
 
 function registerAdminRoutes(app: App, options: AppOptions): void {
   registerAdmin(app, options.auth);
@@ -371,10 +390,10 @@ function registerStorageRoutes(
   if (options.scratchDir) registerUserAvatar(app, storage, options.scratchDir);
 }
 
-// With storage, traffic waits while a restore's erasure ledger replay is due.
+// With a ledger, traffic waits while a restore's replay is due.
 const restoreGuards = (options: AppOptions): MiddlewareHandler<AppEnv>[] =>
-  options.storage
-    ? [restoreGuard({ pool: options.pool, storage: options.storage, logger: options.logger })]
+  options.ledger
+    ? [restoreGuard({ pool: options.pool, ledger: options.ledger, logger: options.logger })]
     : [];
 
 // Deleting an organization and the operator's users and workspaces; the data export and erasure routes need storage.
@@ -419,10 +438,11 @@ export function createApp(options: AppOptions): App {
   const originPolicy = initRouteState(app, options);
   app.use("*", requestContext(options.logger));
   sandboxDownloads(app); // before secureHeaders: it sets the page policy after the handler, this must come after it
-  app.use("*", secureHeaders({ contentSecurityPolicy: cspFor(scriptSources), xFrameOptions: "DENY" }));
+  const contentSecurityPolicy = cspFor(scriptSources, options.presigner?.origins ?? []);
+  app.use("*", secureHeaders({ contentSecurityPolicy, xFrameOptions: "DENY" }));
   app.use("*", clientContext(options.trustedProxies), ...restoreGuards(options));
   app.onError(failureHandler(options.logger));
-  registerHealth(app, options.pool, options.keys);
+  registerProbes(app, options);
   registerAuthRoutes(app, options.auth);
   mountOAuthMetadata(app, options.auth);
   registerOrganizations(app, options.auth);
@@ -448,6 +468,7 @@ export function createApp(options: AppOptions): App {
   registerSso(app, options.auth);
   registerBranding(app, options.auth, options.mail ?? { from: undefined, dkimSelector: undefined });
   registerOperations(app, options.auth.ipHmac);
+  registerRestoreHold(app, options.auth.ipHmac);
   registerAudit(app, auditDeps(options));
   registerNotices(app);
   registerUnsubscribe(app, options.auth, options.pool);

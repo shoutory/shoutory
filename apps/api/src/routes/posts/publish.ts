@@ -130,6 +130,7 @@ function registerSchedule(app: App, deps: Deps, ipHmac: IpHmac): void {
     scope: "posts:schedule",
     publicApi: true,
     idempotent: "store",
+    ifMatch: "optional",
     output: scheduledOutput,
     access: EDIT_SPLIT,
     params: postParams,
@@ -137,7 +138,8 @@ function registerSchedule(app: App, deps: Deps, ipHmac: IpHmac): void {
     handler: async ({ c, scoped, params, body, clientAddress }) => {
       const precheck = (tx: TenantTx, scope: { workspaceId: string }) =>
         refusePastDue(tx, scope.workspaceId, body);
-      const input = { postId: params.post_id, variantIds: body.variant_ids, precheck, ...deps };
+      const sent = sentVersion(c);
+      const input = { postId: params.post_id, variantIds: body.variant_ids, sent, precheck, ...deps };
       const { result } = await withShortLinks(
         scoped,
         deps.links,
@@ -405,6 +407,7 @@ function registerRelease(app: App, ipHmac: IpHmac): void {
 const content = z.unknown().optional().meta({ "x-refused": true });
 const resumeBody = z.strictObject({
   channel_id: uuid,
+  variant_id: uuid.optional(),
   text: content,
   parts: content,
   media: content,
@@ -432,8 +435,8 @@ interface Resumed {
   next_part_index: number;
 }
 
-// A resume continues what the first publish started: it takes the channel and nothing else, and a body that carries
-// content is refused before the ledger is asked.
+// A resume continues what the first publish started: it takes the channel, and the one language to resume where the
+// channel has several. A body that carries content is refused before the ledger is asked.
 function registerResume(app: App): void {
   defineRoute(app, {
     method: "post",
@@ -449,16 +452,18 @@ function registerResume(app: App): void {
     params: postParams,
     body: resumeBody,
     handler: async ({ tx, scope, params, body }) => {
-      if (Object.values({ ...body, channel_id: undefined }).some((value) => value !== undefined)) {
+      const { channel_id: channel, variant_id: named, ...refused } = body;
+      if (Object.values(refused).some((value) => value !== undefined)) {
         throw new Refusal("unprocessable_content", "resume takes no content", {
           details: { reason: "resume_cannot_edit" },
         });
       }
       const done = await tx
-        .query<Resumed>("SELECT * FROM app.resume_target_parts($1, $2, $3)", [
+        .query<Resumed>("SELECT * FROM app.resume_target_parts($1, $2, $3, $4)", [
           scope.workspaceId,
           params.post_id,
-          body.channel_id,
+          channel,
+          named ?? null,
         ])
         .catch((error: unknown) => {
           throw definerRefusal(error) ?? error;

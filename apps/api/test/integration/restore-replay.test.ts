@@ -14,7 +14,10 @@ let store: HeadStore;
 let founder: { id: string; cookie: string };
 let org: string;
 const subjectHmac = (id: string): Buffer => createHash("sha256").update(`replay-${id}`).digest();
-const deps = () => ({ pool: fx.db.pool("worker"), storage: store.storage, subjectHmac, now: new Date() });
+const deps = () => {
+  const stores = { storage: store.storage, ledger: store.storage };
+  return { pool: fx.db.pool("worker"), ...stores, subjectHmac, now: new Date() };
+};
 
 beforeAll(async () => {
   store = await headStore();
@@ -108,6 +111,24 @@ describe("a restore replays what a workspace, an organization or a contact lost 
   });
 });
 
+describe("a replay whose purge takes several batches", () => {
+  it("ends with nothing failed and records the entry", async () => {
+    const ws = await seedWorkspace(fx, org);
+    await addWorkspaceMember(fx, ws, founder.id, "owner");
+    await fx.admin((a) =>
+      a.query(
+        `INSERT INTO app.posts (workspace_id, author_kind, author_id)
+         SELECT $1, 'user', $2 FROM generate_series(1, 450)`,
+        [ws, founder.id],
+      ),
+    );
+    const ledger = await ledgerObject("workspace", ws);
+    expect((await replayLedger(deps())).failed).toEqual([]);
+    expect(await one("SELECT 1 FROM app.workspaces WHERE id = $1", [ws])).toEqual([]);
+    expect(await ledgerRow(ledger)).toEqual([{ kind: "workspace", written: true }]);
+  });
+});
+
 describe("a replay of a person who owned a workspace", () => {
   it("erases a person the backup shows as a workspace's sole Owner, and lists the workspace left without an Owner", async () => {
     const owner = await signedUser(fx, "replay-sole");
@@ -132,7 +153,7 @@ describe("the API refuses traffic until the replay has finished", () => {
     const user = await signedUser(fx, "replay-guard");
     const ledger = await ledgerObject("person", user.id);
     const app = new Hono();
-    app.use("*", restoreGuard({ pool: fx.db.pool("app"), storage: store.storage, checkMs: 0 }));
+    app.use("*", restoreGuard({ pool: fx.db.pool("app"), ledger: store.storage, checkMs: 0 }));
     app.get("/route", (c) => c.text("ok"));
     app.get("/healthz", (c) => c.text("ok"));
     app.onError((error, c) => c.text(String((error as Error).message), 503));
@@ -151,7 +172,7 @@ const keyOf = (id: string) => `erasure-ledger/${id}.json`;
 async function guardedApp(list: StorageDriver["list"]) {
   const spy: StorageDriver = { ...store.storage, list };
   const app = new Hono();
-  app.use("*", restoreGuard({ pool: fx.db.pool("app"), storage: spy, checkMs: 0 }));
+  app.use("*", restoreGuard({ pool: fx.db.pool("app"), ledger: spy, checkMs: 0 }));
   app.get("/route", (c) => c.text("ok"));
   app.onError((error, c) =>
     error instanceof Refusal
@@ -207,7 +228,8 @@ describe("the restore guard reads only what is new and one check at a time", () 
     expect(await ledgerRow(known)).toHaveLength(1);
     const listed: (string | undefined)[] = [];
     const app = await guardedApp((prefix, options) => {
-      listed.push(options?.after);
+      // The guard also lists the restore numbers; only the erasure entries are counted here.
+      if (prefix === "erasure-ledger/") listed.push(options?.after);
       return store.storage.list(prefix, options);
     });
     expect((await app.request("/route")).status).toBe(200);
@@ -221,7 +243,7 @@ describe("the restore guard reads only what is new and one check at a time", () 
     await ledgerObject("person", (await signedUser(fx, "guard-flight")).id, orderedId(3));
     let lists = 0;
     const app = await guardedApp((prefix, options) => {
-      lists += 1;
+      if (prefix === "erasure-ledger/") lists += 1;
       return store.storage.list(prefix, options);
     });
     const answers = await Promise.all(Array.from({ length: 5 }, () => app.request("/route")));

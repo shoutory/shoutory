@@ -63,7 +63,7 @@ afterAll(() => db.drop());
 
 const nameOf = (id: string) => (Object.entries(people).find(([, value]) => value === id) ?? ["nobody"])[0];
 
-type Target = "published" | "scheduled" | "blocked" | "parts" | "unknown" | "held";
+type Target = "published" | "scheduled" | "blocked" | "parts" | "unknown" | "held" | "restored";
 const STATE: Record<Target, string> = {
   published: "settled",
   scheduled: "scheduled",
@@ -72,6 +72,8 @@ const STATE: Record<Target, string> = {
   unknown: "in_progress",
   // A client's hold leaves the variant scheduled and stamps when it was held.
   held: "scheduled",
+  // So does a hold a restore of an older backup sets.
+  restored: "scheduled",
 };
 
 interface Post {
@@ -103,8 +105,9 @@ async function plantPost(targets: Target[], o: Post = {}): Promise<string> {
   for (const [at, target] of targets.entries())
     await rows(
       `INSERT INTO app.post_variants (workspace_id, post_id, channel_id, text, schedule_state, due_at,
-         published_at, held_at)
-       VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $7 THEN $6::timestamptz END, CASE WHEN $8 THEN now() END)`,
+         published_at, held_at, restore_held_at)
+       VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $7 THEN $6::timestamptz END, CASE WHEN $8 THEN now() END,
+         CASE WHEN $9 THEN now() END)`,
       [
         ws,
         post?.id,
@@ -115,6 +118,7 @@ async function plantPost(targets: Target[], o: Post = {}): Promise<string> {
         // The first part of a thread has gone out while the variant is still in progress.
         target === "published" || target === "parts",
         target === "held",
+        target === "restored",
       ],
     );
   return post?.id as string;
@@ -218,6 +222,12 @@ describe("the published notice beside a hold, a lost seat and a second sweep", (
     const post = await plantPost(["published", "published", "held"]);
     await run();
     expect(await toldAbout(post)).toEqual([["editor", 2, 3]]);
+  });
+
+  it("does not wait for a target a restore holds, and counts its channel", async () => {
+    const post = await plantPost(["published", "restored"]);
+    await run();
+    expect(await toldAbout(post)).toEqual([["editor", 1, 2]]);
   });
 
   // Every role holds posts.view, so a member loses it only with their seat.

@@ -26,7 +26,8 @@ function useUser(): Fixture {
     db = await cloneTemplate(env, inject("shoutoryTemplate"));
     auth = db.pool("auth");
     await auth.query(
-      `INSERT INTO auth."user" (id, name, email) VALUES ($1, 'behaviour-1', 'behaviour-1@example.test')`,
+      `INSERT INTO auth."user" (id, name, email, email_verified)
+         VALUES ($1, 'behaviour-1', 'behaviour-1@example.test', true)`,
       [user],
     );
   });
@@ -165,7 +166,8 @@ async function seedOwnerOfWorkspace(
   workspace: string,
 ): Promise<void> {
   await admin.query(
-    `INSERT INTO auth."user" (id, name, email) VALUES ($1, 'behaviour-3', 'behaviour-3@example.test')`,
+    `INSERT INTO auth."user" (id, name, email, email_verified)
+       VALUES ($1, 'behaviour-3', 'behaviour-3@example.test', true)`,
     [user],
   );
   await admin.query(

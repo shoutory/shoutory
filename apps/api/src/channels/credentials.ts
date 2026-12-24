@@ -833,9 +833,11 @@ export interface SweepDeps {
   readonly credentials: CredentialService;
   readonly logger: Logger;
   readonly limit: number;
+  readonly closing?: AbortSignal | undefined;
 }
 
-export async function sweepCredentials({ pool, credentials, logger, limit }: SweepDeps): Promise<void> {
+export async function sweepCredentials(deps: SweepDeps): Promise<void> {
+  const { pool, credentials, logger, limit, closing } = deps;
   // A passed token with nothing to refresh it can send nothing more, so its channel waits for a reconnect.
   await withSystem(pool, "credential_refresh", (tx) =>
     tx.query("SELECT app.channels_expire_tokens($1)", [limit]),
@@ -846,6 +848,7 @@ export async function sweepCredentials({ pool, credentials, logger, limit }: Swe
   for (const { workspace_id: workspaceId, channel_id: channelId } of due.rows.map((row) =>
     dueSchema.parse(row),
   )) {
+    if (closing?.aborted) return;
     try {
       await credentials.refresh(workspaceId, channelId);
     } catch (error) {

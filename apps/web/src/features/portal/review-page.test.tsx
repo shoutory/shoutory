@@ -107,6 +107,35 @@ describe("the review landing page: a link that cannot be opened", () => {
   });
 });
 
+describe("the review landing page with no mail server", () => {
+  const ASK_TEAM = "Ask the team that sent it for a new link.";
+  const noButton = () => document.querySelector('[data-testid="review-new-link"]') === null;
+  const noMail = () => json({ data: { open: true, admin: true, mail: false } });
+
+  it.each(["dead", "consumed"])("says to ask the team about a %s link, with no button", async (state) => {
+    stubApi({ portalOpen: () => json({ data: { state } }), signUpMode: noMail });
+    const { host } = await openApp(REVIEW);
+    click(openButton(host));
+    await settle();
+    expect([host.textContent?.includes(ASK_TEAM), noButton()]).toEqual([true, true]);
+  });
+
+  it("turns to the same words when a page that could not read the mode is refused for mail", async () => {
+    stubApi({
+      portalOpen: () => json({ data: { state: "dead" } }),
+      signUpMode: () => refusal("service_unavailable", 503),
+      portalNewLink: () => refusal("conflict", 409, { reason: "mail_not_set_up" }),
+    });
+    const { host } = await openApp(REVIEW);
+    click(openButton(host));
+    await settle();
+    click(byText(host, "button", "Request a new link"));
+    await settle();
+    expect([host.textContent?.includes(ASK_TEAM), noButton()]).toEqual([true, true]);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+  });
+});
+
 describe("the review landing page: a stale page and a failed load", () => {
   it("an open refused for its nonce says the page was open too long and the reload button reads the page again", async () => {
     let refused = true;
@@ -139,7 +168,7 @@ describe("the review landing page: a stale page and a failed load", () => {
     });
     const { host } = await openApp(path);
     expect(host.textContent).toContain("We could not load this page. Try again.");
-    expect(host.textContent).not.toContain("Check your email again");
+    expect(host.textContent).not.toContain("Open your link again");
     working = true;
     click(byText(host, "button", "Try again"));
     await settle();
@@ -170,7 +199,7 @@ describe("the review landing page: throttle and no token", () => {
   });
 
   it.each([
-    ["no session on this device", { state: "none" }, "Check your email again"],
+    ["no session on this device", { state: "none" }, "ask the person who sent it for a new one"],
     ["a live session", { state: "ready", expires_at: "2099-12-01T00:00:00.000Z" }, "Your review is open"],
   ])("without a token in the address, %s", async (_name, answer, words) => {
     const stub = stubApi({ portalSession: () => json({ data: answer }) });

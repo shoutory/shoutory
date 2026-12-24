@@ -2820,9 +2820,15 @@ DECLARE
   state text;
   sent timestamptz;
   client_hold timestamptz;
+  restore_hold timestamptz;
 BEGIN
-  SELECT v.schedule_state, v.published_at, v.held_at INTO state, sent, client_hold FROM app.post_variants AS v
+  SELECT v.schedule_state, v.published_at, v.held_at, v.restore_held_at
+    INTO state, sent, client_hold, restore_hold FROM app.post_variants AS v
     WHERE v.workspace_id = post_guard_variant.workspace_id AND v.id = post_guard_variant.variant_id;
+  -- A target that may have gone out keeps its mark: dropping it would lose that.
+  IF dropped AND restore_hold IS NOT NULL THEN
+    RAISE EXCEPTION 'post: held_by_restore' USING ERRCODE = 'SH409';
+  END IF;
   IF dropped AND client_hold IS NOT NULL THEN
     RAISE EXCEPTION 'post: held_by_client' USING ERRCODE = 'SH409';
   END IF;
@@ -3298,10 +3304,11 @@ BEGIN
       AND app.approval_coverage(post_schedule.workspace_id, post_schedule.post_id, 'publish', saver) = 'none';
   END IF;
   IF post_schedule.ask OR held THEN
-    -- One request is asked for the whole post, so no channel that is still to go out may be left beside it.
+    -- One request is asked for the whole post, so no channel that is still to go out may be left beside it. One a
+    -- restore holds is not going out: it is asked for when it is answered.
     IF EXISTS (SELECT 1 FROM app.post_variants AS v WHERE v.workspace_id = post_schedule.workspace_id
         AND v.post_id = post_schedule.post_id AND v.schedule_state IN ('scheduled', 'needs_approval')
-        AND v.id <> ALL (picked)) THEN
+        AND v.restore_held_at IS NULL AND v.id <> ALL (picked)) THEN
       RAISE EXCEPTION 'post: approval_whole_post' USING ERRCODE = 'SH409';
     END IF;
     PERFORM app.approval_ask_set(post_schedule.workspace_id, post_schedule.post_id, post_schedule.ask);
@@ -3310,7 +3317,7 @@ BEGIN
     'superseded_by_new_version', 'publish');
   SELECT coalesce(array_agg(v.id ORDER BY v.id), '{}') INTO everyone FROM app.post_variants AS v
     WHERE v.workspace_id = post_schedule.workspace_id AND v.post_id = post_schedule.post_id
-      AND (v.id = ANY (picked) OR v.schedule_state = 'needs_approval');
+      AND (v.id = ANY (picked) OR (v.schedule_state = 'needs_approval' AND v.restore_held_at IS NULL));
   PERFORM app.approval_revoke_live(post_schedule.workspace_id, everyone, 'publish', 'resubmitted');
   made := app.approval_submit(post_schedule.workspace_id, post_schedule.post_id, post_schedule.expected_version,
     'publish', everyone, app.principal_id());
@@ -3335,6 +3342,11 @@ DECLARE
   held_queue uuid;
   held_slot timestamptz;
   picked uuid[];
+  -- Only a signed-in member lifts a hold, and only by saying so.
+  lifts constant boolean := coalesce(post_schedule_apply.confirm_hold_release, false)
+    AND coalesce(app.principal_kind() = 'user', false);
+  by_client boolean;
+  by_restore boolean;
   r record;
 BEGIN
   PERFORM set_config('app.job_purpose', 'post_schedule', true);
@@ -3370,19 +3382,27 @@ BEGIN
   PERFORM 1 FROM app.post_variants AS v
     WHERE v.workspace_id = post_schedule_apply.workspace_id AND v.id = ANY (picked)
     ORDER BY v.id FOR NO KEY UPDATE;
+  -- What a restore holds may already have gone out, so it is answered first, with a client's hold named beside it.
+  -- The one confirmation lifts both, but a restore's only on a target the request names: one press never sends to a
+  -- channel nobody looked at.
+  SELECT bool_or(v.held_at IS NOT NULL), bool_or(v.restore_held_at IS NOT NULL) INTO by_client, by_restore
+    FROM app.post_variants AS v
+    WHERE v.workspace_id = post_schedule_apply.workspace_id AND v.id = ANY (picked);
+  IF by_restore AND (NOT lifts OR post_schedule_apply.chosen_variants IS NULL) THEN
+    RAISE EXCEPTION 'post: held_by_restore'
+      USING ERRCODE = 'SH409', DETAIL = CASE WHEN by_client THEN 'held_by_client' ELSE '' END;
+  ELSIF by_client AND NOT lifts THEN
+    RAISE EXCEPTION 'post: held_by_client' USING ERRCODE = 'SH409';
+  END IF;
   FOR r IN
-    SELECT v.id, v.schedule_state, v.published_at, v.held_at, c.connection_state,
+    SELECT v.id, v.schedule_state, v.published_at, c.connection_state,
         EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id
           AND o.state NOT IN ('published', 'failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome')) AS busy
       FROM app.post_variants AS v
       JOIN app.channels AS c ON c.workspace_id = v.workspace_id AND c.id = v.channel_id
       WHERE v.workspace_id = post_schedule_apply.workspace_id AND v.id = ANY (picked) ORDER BY v.id
   LOOP
-    -- Only a signed-in member lifts a client's hold, and only by saying so.
-    IF r.held_at IS NOT NULL AND NOT (coalesce(post_schedule_apply.confirm_hold_release, false)
-        AND coalesce(app.principal_kind() = 'user', false)) THEN
-      RAISE EXCEPTION 'post: held_by_client' USING ERRCODE = 'SH409';
-    ELSIF r.busy OR r.schedule_state IN ('held', 'in_progress') THEN
+    IF r.busy OR r.schedule_state IN ('held', 'in_progress') THEN
       RAISE EXCEPTION 'post: post_in_flight' USING ERRCODE = 'SH409';
     ELSIF r.published_at IS NOT NULL THEN
       RAISE EXCEPTION 'post: use_edit' USING ERRCODE = 'SH409';
@@ -3399,7 +3419,7 @@ BEGIN
   UPDATE app.post_variants AS v SET schedule_state = 'scheduled', frozen_version_id = current_version,
       local_due = post_schedule_apply.local_due, due_tz = post_schedule_apply.due_tz,
       due_at = post_schedule_apply.due_at, due_disambiguation = post_schedule_apply.due_disambiguation,
-      publish_now = coalesce(post_schedule_apply.publish_now, false), admit_skip_until = NULL,
+      publish_now = coalesce(post_schedule_apply.publish_now, false), admit_skip_until = NULL, restore_held_at = NULL,
       updated_at = clock_timestamp()
     WHERE v.workspace_id = post_schedule_apply.workspace_id AND v.id = ANY (picked);
   UPDATE app.posts AS p SET status = 'scheduled', updated_at = clock_timestamp()
@@ -3560,6 +3580,33 @@ $$;
 
 ALTER FUNCTION app.post_variant_changed(p_ws uuid, p_channel uuid, p_locale text, p_frozen uuid, p_current uuid) OWNER TO shoutory_definer;
 
+-- Whether anything still points at a saved version. Such a version outlives the autosave limit and its age: removing
+-- it would break the reference, or take an approval request with it.
+CREATE FUNCTION app.post_version_named(p_ws uuid, p_post uuid, p_version uuid) RETURNS boolean
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+  RETURN EXISTS (SELECT 1 FROM app.posts AS p
+      WHERE p.workspace_id = p_ws AND p.id = p_post AND p.current_version_id = p_version)
+    OR EXISTS (SELECT 1 FROM app.post_variants AS v
+      WHERE v.workspace_id = p_ws AND v.post_id = p_post AND v.frozen_version_id = p_version)
+    OR EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = p_ws AND o.frozen_version_id = p_version)
+    OR EXISTS (SELECT 1 FROM app.content_comments AS c
+      WHERE c.workspace_id = p_ws AND c.post_id = p_post AND c.version_id = p_version)
+    OR EXISTS (SELECT 1 FROM app.approval_requests AS r
+      WHERE r.workspace_id = p_ws AND r.post_id = p_post AND r.version_id = p_version)
+    OR EXISTS (SELECT 1 FROM app.share_link_items AS s
+      WHERE s.workspace_id = p_ws AND s.post_id = p_post AND s.version_id = p_version)
+    OR EXISTS (SELECT 1 FROM app.client_review_items AS i
+      WHERE i.workspace_id = p_ws AND i.post_id = p_post AND i.version_id = p_version)
+    OR EXISTS (SELECT 1 FROM app.evergreen_items AS e
+      WHERE e.workspace_id = p_ws AND e.post_id = p_post AND e.source_version_id = p_version);
+END
+$$;
+
+ALTER FUNCTION app.post_version_named(p_ws uuid, p_post uuid, p_version uuid) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.post_write_version(workspace_id uuid, post_id uuid, expected_version uuid, snapshot jsonb, snapshot_hash bytea, kind text) RETURNS TABLE(outcome text, version_id uuid, pending_changes uuid[])
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog', 'pg_temp'
@@ -3596,6 +3643,14 @@ BEGIN
     post_write_version.snapshot -> 'draft');
   UPDATE app.posts AS p SET current_version_id = new_version, updated_at = clock_timestamp()
     WHERE p.id = post_write_version.post_id;
+  IF post_write_version.kind = 'autosave' THEN
+    DELETE FROM app.post_versions AS v
+      WHERE v.workspace_id = post_write_version.workspace_id AND v.post_id = post_write_version.post_id
+        AND v.id IN (SELECT a.id FROM app.post_versions AS a
+          WHERE a.workspace_id = post_write_version.workspace_id AND a.post_id = post_write_version.post_id
+            AND a.kind = 'autosave' ORDER BY a.version_no DESC OFFSET 50)
+        AND NOT app.post_version_named(v.workspace_id, v.post_id, v.id);
+  END IF;
   SELECT coalesce(array_agg(v.id ORDER BY v.id), '{}') INTO pending_changes FROM app.post_variants AS v
     WHERE v.workspace_id = post_write_version.workspace_id AND v.post_id = post_write_version.post_id
       AND v.schedule_state IN ('needs_approval', 'approved', 'scheduled')
@@ -3669,6 +3724,12 @@ BEGIN
     JOIN app.posts AS p ON p.workspace_id = p_ws AND p.id = x.id AND p.deleted_at IS NULL;
   IF coalesce(cardinality(held), 0) <> cardinality(posts) THEN
     RAISE EXCEPTION 'queue: refused' USING ERRCODE = '42501';
+  END IF;
+  SELECT v.post_id INTO blocked FROM app.post_variants AS v
+    WHERE v.workspace_id = p_ws AND v.post_id = ANY (posts) AND v.restore_held_at IS NOT NULL
+    ORDER BY array_position(posts, v.post_id) LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION 'post: held_by_restore' USING ERRCODE = 'SH409', DETAIL = blocked::text;
   END IF;
   SELECT v.post_id INTO blocked FROM app.post_variants AS v
     WHERE v.workspace_id = p_ws AND v.post_id = ANY (posts) AND v.held_at IS NOT NULL
@@ -4561,6 +4622,7 @@ DECLARE
   vstate text;
   vdue timestamptz;
   client_hold timestamptz;
+  restore_hold timestamptz;
   root record;
   cancels boolean := false;
   shown text;
@@ -4583,10 +4645,12 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'post: refused' USING ERRCODE = '42501';
   END IF;
-  SELECT v.schedule_state, v.due_at, v.held_at INTO vstate, vdue, client_hold FROM app.post_variants AS v
-    WHERE v.workspace_id = p_ws AND v.id = p_variant FOR NO KEY UPDATE;
+  SELECT v.schedule_state, v.due_at, v.held_at, v.restore_held_at INTO vstate, vdue, client_hold, restore_hold
+    FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.id = p_variant FOR NO KEY UPDATE;
   IF post_state = 'archived' THEN
     RAISE EXCEPTION 'post: post_archived' USING ERRCODE = 'SH409';
+  ELSIF restore_hold IS NOT NULL THEN
+    RAISE EXCEPTION 'post: held_by_restore' USING ERRCODE = 'SH409';
   ELSIF client_hold IS NOT NULL THEN
     RAISE EXCEPTION 'post: held_by_client' USING ERRCODE = 'SH409';
   END IF;
@@ -5459,6 +5523,8 @@ CREATE TABLE app.post_variants (
     resume_count integer DEFAULT 0 NOT NULL,
     held_at timestamp with time zone,
     held_by_contact uuid,
+    -- Set by a restore on what may already have gone out: it waits for a person.
+    restore_held_at timestamp with time zone,
     search_text text GENERATED ALWAYS AS (app.variant_search_text(text, parts)) STORED,
     card jsonb,
     CONSTRAINT post_variants_card_check CHECK ((octet_length((card)::text) <= 16384)),
@@ -6970,6 +7036,7 @@ REVOKE ALL ON FUNCTION app.post_variant_changed(p_ws uuid, p_channel uuid, p_loc
 REVOKE ALL ON FUNCTION app.post_variant_stored(workspace_id uuid, variant_id uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.post_write_version(workspace_id uuid, post_id uuid, expected_version uuid, snapshot jsonb, snapshot_hash bytea, kind text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.post_version_named(p_ws uuid, p_post uuid, p_version uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.queue_delete(workspace_id uuid, queue_id uuid, expected_version integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.queue_delete(workspace_id uuid, queue_id uuid, expected_version integer) TO shoutory_app;
@@ -7154,6 +7221,7 @@ GRANT UPDATE(due_disambiguation) ON TABLE app.post_variants TO shoutory_definer;
 GRANT UPDATE(held_at) ON TABLE app.post_variants TO shoutory_definer;
 
 GRANT UPDATE(held_by_contact) ON TABLE app.post_variants TO shoutory_definer;
+GRANT UPDATE(restore_held_at) ON TABLE app.post_variants TO shoutory_definer;
 
 GRANT SELECT ON TABLE app.post_versions TO shoutory_app;
 GRANT SELECT ON TABLE app.post_versions TO shoutory_worker;

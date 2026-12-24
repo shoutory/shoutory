@@ -55,7 +55,7 @@ const reasonOf = async (answer: Response) => {
 };
 const tokenOf = async (email: string) => {
   const [mail] = await fx.mails(email);
-  return String(mail?.link).split("/invite/")[1] ?? "";
+  return String(mail?.link).split("/invite#")[1] ?? "";
 };
 const rowOf = (email: string) =>
   fx.admin(
@@ -101,15 +101,6 @@ describe("the token", () => {
     });
     expect(answer.status).toBe(201);
     expect((await fx.mails(email)).map((mail) => mail.locale)).toEqual(["ar"]);
-  });
-
-  it("a GET and a HEAD on /invite/{token} leave the invitation pending", async () => {
-    const email = newEmail();
-    await invite(admin, email);
-    const token = await tokenOf(email);
-    for (const method of ["GET", "HEAD"]) await fx.request(`/invite/${token}`, { method });
-    const after = await rowOf(email);
-    expect([after.accepted_at, after.revoked_at]).toEqual([null, null]);
   });
 
   it.each([
@@ -210,17 +201,14 @@ describe("the invitation list", () => {
 });
 
 describe("accept, an unverified address", () => {
-  it("gives 403 email_unverified to the invited account and leaves the row pending", async () => {
+  // With mail set the session ends before the route; the database's own refusal has its rows beside the functions.
+  it("ends the session of an account nobody confirmed and leaves the row pending", async () => {
     const { email, who, token } = await invited();
     await fx.admin((client) =>
       client.query('UPDATE auth."user" SET email_verified = false WHERE email = $1', [email]),
     );
     const answer = await send(who, "POST", ACCEPT, { token });
-    expect(await errorOf(answer)).toEqual({
-      status: 403,
-      code: "forbidden",
-      details: { reason: "email_unverified" },
-    });
+    expect(await errorOf(answer)).toMatchObject({ status: 401, code: "unauthenticated" });
     const after = await rowOf(email);
     expect([after.accepted_at, after.revoked_at]).toEqual([null, null]);
   });

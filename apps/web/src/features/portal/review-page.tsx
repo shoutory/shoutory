@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { z } from "zod";
 import { authCopy } from "../../auth/auth-copy";
 import { AuthFrame, useActions } from "../../auth/auth-frame";
+import { useInstanceMode } from "../../auth/instance-mode";
 import { useMailedToken } from "../../auth/link-token";
 import { ApiError, request } from "../../http/client";
 import { Button } from "../../ui/button";
@@ -34,8 +35,11 @@ function useReview(token: string | null) {
   const [phase, setPhase] = useState<Phase>("loading");
   const [nonce, setNonce] = useState("");
   const [remember, setRemember] = useState(false);
+  const [noMail, setNoMail] = useState(false);
+  const mode = useInstanceMode();
   const actions = useActions((error) => {
     if (error.details?.reason === "no_nonce") setPhase("stale");
+    if (error.details?.reason === "mail_not_set_up") setNoMail(true);
   });
   const load = useCallback(async () => {
     setPhase("loading");
@@ -59,21 +63,28 @@ function useReview(token: string | null) {
     actions.run("open", async () => setPhase(await post("/api/portal/open", { token, nonce, remember })));
   const askForNewLink = () =>
     actions.run("new-link", async () => setPhase(await post("/api/portal/new-link", { token, nonce })));
-  return { phase, remember, setRemember, actions, load, open, askForNewLink };
+  return { phase, remember, setRemember, actions, load, open, askForNewLink, noMail: noMail || !mode.mail };
 }
 
 type Review = ReturnType<typeof useReview>;
 
 function Heading({ phase }: { phase: Phase }): ReactNode {
   if (phase === "opened") return <Trans id="portal.review.opened_title">Your review is open</Trans>;
-  if (phase === "wrong_device") return <Trans id="portal.review.wrong_title">Check your email again</Trans>;
+  if (phase === "wrong_device") return <Trans id="portal.review.again_title">Open your link again</Trans>;
   if (phase === "ready" || phase === "loading")
     return <Trans id="portal.review.title">Open your review</Trans>;
   return <Trans id="portal.review.link_title">Your review link</Trans>;
 }
 
+// A new link goes out by mail, so with no mail server there is nothing to press: the team makes the link.
 function NewLinkButton({ review }: { review: Review }) {
   const { actions } = review;
+  if (review.noMail)
+    return (
+      <p>
+        <Trans id="portal.review.ask_team">Ask the team that sent it for a new link.</Trans>
+      </p>
+    );
   return (
     <div>
       <Button
@@ -159,9 +170,9 @@ function Body({ review }: { review: Review }) {
     case "wrong_device":
       return (
         <p>
-          <Trans id="portal.review.wrong_body">
-            This device has no open review. Open the link from your email in this browser, or ask the person
-            who sent it for a new one.
+          <Trans id="portal.review.again_body">
+            This device has no open review. Open the link you were sent in this browser, or ask the person who
+            sent it for a new one.
           </Trans>
         </p>
       );
@@ -204,9 +215,13 @@ function Body({ review }: { review: Review }) {
       return (
         <div className="flex flex-col gap-5">
           <p>
-            <Trans id="portal.review.dead">
-              This link no longer works. Ask the person who sent it to send a new one.
-            </Trans>
+            {review.noMail ? (
+              <Trans id="portal.review.dead_short">This link no longer works.</Trans>
+            ) : (
+              <Trans id="portal.review.dead">
+                This link no longer works. Ask the person who sent it to send a new one.
+              </Trans>
+            )}
           </p>
           <NewLinkButton review={review} />
         </div>
@@ -214,8 +229,9 @@ function Body({ review }: { review: Review }) {
   }
 }
 
+// Both of these change what the page itself says, so no error panel repeats them.
 function Failure({ error }: { error: ApiError }) {
-  if (error.details?.reason === "no_nonce") return null;
+  if (error.details?.reason === "no_nonce" || error.details?.reason === "mail_not_set_up") return null;
   if (error.code === "too_many_requests")
     return (
       <ErrorPanel

@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { listenLoopback } from "@shoutory/provider-sdk/loopback";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeServer, closeTogether, drain, firstOnly } from "./shutdown.js";
 
 const servers: Server[] = [];
@@ -93,5 +93,27 @@ describe("the bound and the parts of a stop", () => {
       timeoutMs: 2_000,
     });
     expect(outcome).toEqual({ code: 1, reason: "failed" });
+  });
+});
+
+const after = (ms: number) => () => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+describe("the limit of the process", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  // The loops give up at 105 seconds; the pools then still have to close before the process gives up.
+  it.each([
+    ["a close that ends the pools 4 s after the inner limit", 109_000, 109_000, { code: 0 }],
+    ["a close that never ends", 200_000, 110_000, { code: 1, reason: "timeout" }],
+  ] as const)("is longer than the inner limit: %s", async (_name, closing, ends, outcome) => {
+    let seen: unknown;
+    void drain(after(closing)).then((result) => {
+      seen = result;
+    });
+    await vi.advanceTimersByTimeAsync(ends - 1);
+    expect(seen).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(seen).toEqual(outcome);
   });
 });

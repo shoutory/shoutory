@@ -131,7 +131,32 @@ describe("an instance with no mail server", { timeout: 30_000 }, () => {
   });
 });
 
+const INVITES = [
+  ["a workspace", () => `/api/v1/workspaces/${ws}/invitations`, { role_key: "editor" }, "invite"],
+  [
+    "an organization",
+    () => `/api/v1/organizations/${organization}/invitations`,
+    { org_role: "member" },
+    "org-invite",
+  ],
+] as const;
+
 describe("what needs no mail", { timeout: 30_000 }, () => {
+  it.each(INVITES)(
+    "makes %s invitation that shows its link, and a new link for it",
+    async (_name, path, role, page) => {
+      const linkOf = async (answer: Response) => {
+        expect(answer.status).toBe(201);
+        return ((await answer.json()) as { data: { id: string; link: string } }).data;
+      };
+      const before = await rows();
+      const made = await linkOf(await asOwner(path(), { email: address(), ...role, send_mail: false }));
+      const again = await linkOf(await asOwner(`${path()}/${made.id}/link`));
+      for (const { link } of [made, again]) expect(link).toContain(`/${page}#`);
+      expect((await rows()).mails).toBe(before.mails);
+    },
+  );
+
   it("an invited person signs up with a provider", async () => {
     fx.social.install();
     fx.social.google.set("code-no-mail", { sub: "sub-no-mail", email: invited, email_verified: true });

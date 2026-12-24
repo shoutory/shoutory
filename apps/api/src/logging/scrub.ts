@@ -82,7 +82,8 @@ export function collectSecrets(env: NodeJS.ProcessEnv, keys?: KeyProvider): stri
     const value = env[name];
     return value ? [value, decodedPassword(value)] : [];
   });
-  const usable = [...values, ...headers, ...loadedKeks(keys)].filter(
+  const previous = (env.SHOUTORY_HMAC_PEPPER_PREVIOUS ?? "").split(",").map((value) => value.trim());
+  const usable = [...values, ...previous, ...headers, ...loadedKeks(keys)].filter(
     (v): v is string => v !== undefined && v.length >= MIN_SECRET_LENGTH,
   );
   return [...new Set(usable)];

@@ -4,11 +4,18 @@ import { Link } from "react-router";
 import { z } from "zod";
 import { readZone } from "../account/prefs";
 import { useLoad } from "../account/use-load";
-import { HeldClientWords, HeldMediaWords, HeldQueueWords, TargetLabel } from "../features/posts/post-words";
+import {
+  HeldClientWords,
+  HeldMediaWords,
+  HeldQueueWords,
+  HeldRestoreWords,
+  TargetLabel,
+} from "../features/posts/post-words";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { LoadingStatus } from "../ui/loading-status";
 import { LocalizedDateTime } from "../ui/localized";
+import { useCan } from "./shell-data";
 
 const schema = z.object({
   items: z.array(
@@ -20,7 +27,7 @@ const schema = z.object({
       excerpt: z.string(),
       at: z.iso.datetime(),
       zone: z.string().nullable(),
-      hold_reason: z.enum(["held_client", "held_media", "held_queue_paused"]).nullable(),
+      hold_reason: z.enum(["held_restore", "held_client", "held_media", "held_queue_paused"]).nullable(),
     }),
   ),
 });
@@ -48,16 +55,18 @@ function When({ row }: { row: Row }) {
 }
 
 const HOLD_WORDS = {
+  held_restore: HeldRestoreWords,
   held_client: HeldClientWords,
   held_media: HeldMediaWords,
   held_queue_paused: HeldQueueWords,
 };
 
-function HoldLine({ reason }: { reason: keyof typeof HOLD_WORDS }) {
-  const Words = HOLD_WORDS[reason];
+function HoldLine(props: { ws: string; reason: keyof typeof HOLD_WORDS; channel: string }) {
+  const resolves = useCan(props.ws, "publish.resolve");
+  const Words = HOLD_WORDS[props.reason];
   return (
     <p className="text-sm">
-      <Words />
+      <Words channel={props.channel} resolves={resolves} />
     </p>
   );
 }
@@ -81,7 +90,9 @@ function PostRow({ ws, row }: { ws: string; row: Row }) {
       <span className="text-sm">
         <When row={row} />
       </span>
-      {row.hold_reason === null ? null : <HoldLine reason={row.hold_reason} />}
+      {row.hold_reason === null ? null : (
+        <HoldLine ws={ws} reason={row.hold_reason} channel={row.channel_name ?? ""} />
+      )}
     </li>
   );
 }

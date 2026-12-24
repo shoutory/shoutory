@@ -47,6 +47,7 @@ const TITLES = {
   forgot: msg({ id: "auth.forgot.title", message: "Reset your password" }),
   verify: msg({ id: "auth.verify.title", message: "Confirm your email" }),
   reset: msg({ id: "auth.reset.title", message: "Choose a new password" }),
+  choosePassword: msg({ id: "auth.choose_password.title", message: "Choose your password" }),
   link: msg({ id: "auth.link.title", message: "Sign in from your link" }),
   emailChange: msg({ id: "auth.email_change.title", message: "Confirm your new email" }),
   adminLink: msg({ id: "auth.admin_link.title", message: "Make an admin account" }),
@@ -72,6 +73,7 @@ const TITLES = {
   notices: msg({ id: "notices.title", message: "Notifications" }),
   posts: msg({ id: "posts.title", message: "Posts" }),
   post: msg({ id: "posts.detail.title", message: "Post" }),
+  restoreHold: msg({ id: "restore.title", message: "Coming posts" }),
   media: msg({ id: "media.title", message: "Media" }),
   queues: msg({ id: "queues.title", message: "Queues" }),
   calendar: msg({ id: "calendar.title", message: "Calendar" }),
@@ -273,6 +275,11 @@ export const routes: RouteObject[] = [
         lazy: lazyPage(() => import("./auth/reset"), "ResetPage"),
       },
       {
+        path: "auth/choose-password",
+        handle: handle(TITLES.choosePassword),
+        lazy: lazyPage(() => import("./auth/choose-password"), "ChoosePasswordPage"),
+      },
+      {
         path: "auth/email-change",
         handle: handle(TITLES.emailChange),
         lazy: lazyPage(() => import("./auth/email-change"), "EmailChangePage"),
@@ -359,14 +366,14 @@ export const routes: RouteObject[] = [
       { path: "auth/sign-in", loader: () => replace("/sign-in") },
       // The invitation page reads the session itself: a signed-out visitor must see it, not be sent away.
       {
-        path: "invite/:token",
+        path: "invite",
         handle: handle(TITLES.invite),
         loader: inviteLoader,
         hydrateFallbackElement: <Pending />,
         lazy: lazyPage(() => import("./auth/invite"), "InvitePage"),
       },
       {
-        path: "org-invite/:token",
+        path: "org-invite",
         handle: handle(TITLES.invite),
         loader: inviteLoader,
         hydrateFallbackElement: <Pending />,
@@ -466,6 +473,11 @@ export const routes: RouteObject[] = [
                 path: "w/:ws/posts/:postId",
                 handle: titled(TITLES.post, (shell, params) => isUnknownWorkspace(shell, params.ws)),
                 lazy: lazyPage(() => import("./features/posts/post-detail"), "PostDetailPage"),
+              },
+              {
+                path: "w/:ws/restore-hold",
+                handle: titled(TITLES.restoreHold, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                lazy: lazyPage(() => import("./features/posts/restore-hold"), "RestoreHoldPage"),
               },
               {
                 path: "w/:ws/posts/new",

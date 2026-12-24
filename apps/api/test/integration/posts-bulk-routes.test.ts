@@ -481,6 +481,12 @@ describe("arranging a queue over HTTP", () => {
       409,
       { error: { details: { reason: "held_by_client", post_id: post } } },
     ]);
+    await query("UPDATE app.post_variants SET restore_held_at = now() WHERE post_id = $1", [post]);
+    const both = await arrange(2, "09");
+    expect([both.status, await both.json()]).toMatchObject([
+      409,
+      { error: { details: { reason: "held_by_restore", post_id: post } } },
+    ]);
   });
 });
 

@@ -12,6 +12,7 @@ import {
   seat,
 } from "../support/approval-seed.js";
 import { asUser, U, WB } from "../support/members-seed.js";
+import { plantContact } from "../support/portal-seed.js";
 
 const t = approvalDb();
 
@@ -65,6 +66,7 @@ interface View {
   stale: boolean;
   successor_request_id: string | null;
   can_withdraw: boolean;
+  decisions: Record<string, unknown>[];
   steps: { approvers: { name: string | null; former_member: boolean }[] }[];
 }
 const viewOf = async (who: string, h: Home, request = h.request): Promise<View> => {
@@ -266,6 +268,28 @@ describe("the view shows a removed member as former member and returns no email 
     const text = JSON.stringify(view);
     expect(text).not.toContain("@");
     for (const id of Object.values(U)) expect(text).not.toContain(id);
+  });
+});
+
+describe("the view reads a client's decision by the name the contact holds, never by their address", () => {
+  it.each([
+    ["a contact with a name", "Nour Client", "Nour Client"],
+    ["a contact with none", null, null],
+    ["a contact with an empty one", "", null],
+  ])("%s", async (_label, held, name) => {
+    const h = await home();
+    await t.admin(async (client) => {
+      const contact = await plantContact(client, h.ws, { email: "never-shown@example.test" });
+      await client.query("UPDATE app.portal_contacts SET display_name = $2 WHERE id = $1", [contact, held]);
+      await client.query(
+        `INSERT INTO app.approval_decisions (workspace_id, request_id, step_no, decider_kind, decider_id, decision, cycle)
+         SELECT $1, r.id, 1, 'portal', $3, 'approve', r.cycle FROM app.approval_requests AS r WHERE r.id = $2`,
+        [h.ws, h.request, contact],
+      );
+    });
+    const view = await viewOf(U.viewer, h);
+    expect(view.decisions[0]).toMatchObject({ client: true, name, former_member: false, handed_by: null });
+    expect(JSON.stringify(view)).not.toContain("never-shown");
   });
 });
 

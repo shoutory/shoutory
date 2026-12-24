@@ -39,7 +39,7 @@ left out or is `null`. The test event (`webhook.test`) holds `endpoint_id`.
 | `operation.unknown_external_state` | `operation_id`, `kind`, `from`, `to`, `post_id`, `variant_id`, `channel_id`, `reason` |
 | `operation.unverified` | `operation_id`, `kind`, `from`, `to`, `post_id`, `variant_id`, `channel_id`, `reason` |
 | `approval.requested` | `request_id`, `post_id`, `kind`, `outcome`, `reason`, `variant_id` |
-| `approval.decided` | `request_id`, `post_id`, `kind`, `outcome`, `reason`, `variant_id` |
+| `approval.decided` | `request_id`, `post_id`, `kind`, `outcome`, `reason`, `variant_id`, `handed_by` |
 | `post.created` | `post_id`, `variant_id`, `operation_id`, `channel_id`, `state`, `reason` |
 | `post.scheduled` | `post_id`, `variant_id`, `operation_id`, `channel_id`, `state`, `reason` |
 | `post.partially_published` | `post_id`, `variant_id`, `operation_id`, `channel_id`, `state`, `reason` |

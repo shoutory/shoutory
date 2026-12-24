@@ -495,6 +495,20 @@ const LINK_TEMPLATES = {
       },
     },
   }),
+  choose_password: template({
+    class: "transactional",
+    vars: NO_VARS,
+    copy: {
+      en: {
+        subject: () => "Choose your password",
+        text: ({ link }) => `Open this link to choose your password:\n\n${link}\n\n${IGNORE}\n`,
+      },
+      ar: {
+        subject: () => "اختر كلمة مرورك",
+        text: ({ link }) => `افتح هذا الرابط لاختيار كلمة المرور:\n\n${link}\n\n${IGNORE_AR}\n`,
+      },
+    },
+  }),
   existing_account_notice: template({
     class: "transactional",
     vars: NO_VARS,

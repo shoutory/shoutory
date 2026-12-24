@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { API_KEY_PATTERN, parseApiKey } from "../../src/auth/api-key.js";
+import { sendAsSessionsEnd } from "../support/session-ends.js";
 import {
   addOrganizationMember,
   addWorkspaceMember,
@@ -65,6 +66,20 @@ describe("creating a key", () => {
     const row = rows.find((r) => r.id === made.data.id);
     expect(row?.public_id).toBe(made.data.public_id);
     expect(JSON.stringify(rows)).not.toContain(parseApiKey(made.data.key)?.secret);
+  });
+
+  it("makes no key for a session that ends while the request is under way", async () => {
+    const who = await signedUser(fx, "key-routes-ended");
+    await addWorkspaceMember(fx, ws, who.id, "admin");
+    await addOrganizationMember(fx, org, who.id, "member");
+    const answer = await sendAsSessionsEnd(fx, who.id, () =>
+      create(who, { name: "route-too-late", scopes: ["posts:read"] }),
+    );
+    expect(answer.status).toBe(401);
+    const made = await fx.admin(
+      async (a) => (await a.query("SELECT 1 FROM app.api_keys WHERE name = 'route-too-late'")).rows,
+    );
+    expect(made).toEqual([]);
   });
 
   it.each([

@@ -148,8 +148,15 @@ export async function frozenFacts(pool: AppPool, held: Held): Promise<Frozen> {
   };
 }
 
-export function contextFor(deps: Caller, held: Held, timeoutMs: number, media?: MediaReader): AdapterContext {
-  const own = AbortSignal.any([held.signal, AbortSignal.timeout(Math.max(1, Math.floor(timeoutMs)))]);
+export function contextFor(
+  deps: Caller,
+  held: Held,
+  timeoutMs: number,
+  media?: MediaReader,
+  stop?: AbortSignal,
+): AdapterContext {
+  const timed = AbortSignal.timeout(Math.max(1, Math.floor(timeoutMs)));
+  const own = AbortSignal.any([held.signal, timed, ...(stop === undefined ? [] : [stop])]);
   return {
     fetch: (input, init) =>
       deps.fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, own]) : own }),
@@ -261,7 +268,6 @@ const keeping = (deps: Dispatcher, held: Held, externalId: string | undefined) =
     workspace: held.claim.workspaceId,
     ...(externalId === undefined ? {} : { externalId }),
   },
-  closing: deps.closing,
 });
 
 // The answer of a send is written however long the database is away: by the turn while it holds the lease, and after
@@ -410,15 +416,20 @@ async function uploadStep(
     startAttempt(sqlOf(tx), { ...call(deps, held), step: "prepare" }),
   );
   if (started.outcome !== "started") return lostTurn(held);
-  const result = await deps.adapter.prepare(contextFor(deps, held, timeout, input.media), {
+  // A stop aborts an upload: a cut one makes nothing, and a large file would not be done in time.
+  const stop = uploading ? deps.closing : undefined;
+  const result = await deps.adapter.prepare(contextFor(deps, held, timeout, input.media, stop), {
     idempotencyKey: held.operation.idempotency_marker,
     text: input.text,
     account: deps.account,
     mediaIds: input.refs.map((ref) => ref.id),
   });
   if (held.signal.aborted) return lostTurn(held);
-  const attempt = { id: started.attemptId, from: "claimed" };
-  if (!result.ok) return settle(deps, held, channel, attempt, result);
+  if (!result.ok) {
+    if (stop?.aborted && result.errorClass === "retryable_before_send")
+      return handBackUnsent(deps, held, started.attemptId);
+    return settle(deps, held, channel, { id: started.attemptId, from: "claimed" }, result);
+  }
   const refs = result.upload
     ? [...input.refs, { id: result.upload.mediaId, processing: result.upload.processing !== undefined }]
     : input.refs;
@@ -438,6 +449,19 @@ async function uploadStep(
   });
   if (recorded !== "recorded") return lostTurn(held);
   return { refs, checkInSeconds: result.upload?.processing?.checkInSeconds };
+}
+
+// Nothing was made, so the row goes back with no wait and nothing held against it: the next start sends it.
+async function handBackUnsent(deps: Dispatcher, held: Held, attemptId: string): Promise<TurnResult> {
+  const finished = await inJob(deps.pool, held.claim.workspaceId, (tx) =>
+    finishAttempt(sqlOf(tx), {
+      workspaceId: held.claim.workspaceId,
+      attemptId,
+      token: held.claim.fencingToken,
+      result: { effect: "none", error_class: "retryable_before_send" },
+    }),
+  );
+  return finished === "finished" ? handBack(deps.pool, held, "handed_back") : lostTurn(held);
 }
 
 const isTurn = (value: object): value is TurnResult => "kind" in value;

@@ -1,5 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { SealedSecret } from "@shoutory/core/crypto";
+import { pepperVersion } from "@shoutory/core/crypto/digest";
+import { LABELLED_BY_FIRST } from "@shoutory/db/context/pepper";
 import type { AppPool } from "@shoutory/db/pool";
 import { z } from "zod";
 import type { AuthService } from "../auth/auth.js";
@@ -27,6 +29,15 @@ function digestOfToken(pepper: SealedSecret, token: string): string | undefined 
   return given.length === expected.length && timingSafeEqual(given, expected) ? digest : undefined;
 }
 
+// The digest a link carries and the pepper that signed it, the one in use tried first.
+function signerOf(peppers: readonly SealedSecret[], token: string) {
+  for (const pepper of peppers) {
+    const digest = digestOfToken(pepper, token);
+    if (digest !== undefined) return { digest, pepper };
+  }
+  return undefined;
+}
+
 // A bad token is a 404, not a validation error: the path says nothing a client could correct.
 const params = z.strictObject({ token: z.string().max(256) });
 
@@ -42,12 +53,16 @@ export function registerUnsubscribe(app: App, auth: AuthService, pool: AppPool):
     csrf: "token",
     params,
     handler: async ({ params: { token }, clientAddress }) => {
-      const digest = digestOfToken(auth.mail.pepper, token);
-      if (!digest) {
+      const found = signerOf([auth.mail.pepper, ...(auth.mail.previousPeppers ?? [])], token);
+      if (!found) {
         await auth.throttle.spendIp("unsubscribe", clientAddress);
         throw new Refusal("not_found", "no such unsubscribe link");
       }
-      await pool.query("SELECT app.email_suppression_add($1, 'unsubscribe')", [digest]);
+      // The row is labelled with the pepper the link's digest was made with, which may be a previous one.
+      await pool.query(`SELECT app.email_suppression_add($2, 'unsubscribe') ${LABELLED_BY_FIRST}`, [
+        pepperVersion(found.pepper),
+        found.digest,
+      ]);
       return null;
     },
   });

@@ -1,21 +1,33 @@
 # Backing up and restoring Shoutory
 
-This guide covers the self-host stack of `docker/compose.yml`: PostgreSQL, the app and the media volume. Run every
-command from the `docker` folder, with the same environment the stack runs with. A backup is a database dump plus the
-secrets that open it; one without the other restores nothing you can use.
+This guide covers the self-host stack of `docker/compose.yml`: PostgreSQL, the app, the media volume and the ledger
+volume. Run every command from the `docker` folder, with the same environment the stack runs with. A backup is a
+database dump, a copy of the two volumes and the settings that open them.
+
+In the volume commands, `<project>` is the name of the compose project: the folder's name (`docker`) unless you set
+another. `docker volume ls` shows the full names.
 
 ## What to keep
 
-Keep these, and keep them **apart from the dump** (a dump next to its keys gives both to whoever finds one place):
+Keep these, and keep the settings **apart from the rest** (a dump next to its keys gives both to whoever finds one
+place):
 
-- **The whole environment file** you start the stack with: the key-encryption keys (`SHOUTORY_KEK_*`) and the active
-  key id, `SHOUTORY_SESSION_SECRET`, `SHOUTORY_HMAC_PEPPER` and every database password
+- **The two settings files** that `init` writes, `docker/.env` and `docker/keys.env`, or whatever environment you start
+  the stack with instead. `keys.env` holds the key-encryption keys (`SHOUTORY_KEK_*`) and the active key id; `.env`
+  holds `SHOUTORY_SESSION_SECRET`, `SHOUTORY_HMAC_PEPPER` and every database password
   (`SHOUTORY_DATABASE_PASSWORD_*`, `SHOUTORY_POSTGRES_PASSWORD`). Without the session secret a stored second factor
   cannot be read; without the pepper stored digests no longer match; without a key, the sealed values it protects are
-  lost for good.
+  lost for good. If you have changed the pepper, keep the old one in `SHOUTORY_HMAC_PEPPER_PREVIOUS` for as long as
+  unsubscribed addresses, deletions still in their grace period or verified company domains made with it exist, and for
+  35 days after the change in any case: `restore` checks each access entry under the pepper it was written with.
 - **The media volume** (`shoutory-data`, mounted at `/data`) when the storage driver is the filesystem. It is not in
-  the dump. With S3-compatible storage the bucket is your provider's to back up.
+  the dump.
+- **The ledger volume** (`shoutory-ledger`, mounted at `/ledger`). It records what happened after a backup was taken:
+  erasures, access taken away, and how far the database had got. A copy of it is for the day the volume itself is
+  lost. Never put an older copy over a volume you still have.
 - **The dump**, taken as described next.
+
+With S3-compatible storage the media and the ledger are in your bucket, which is your provider's to back up.
 
 ## Take a backup
 
@@ -31,13 +43,22 @@ docker compose exec -T postgres rm /tmp/shoutory.dump
 
 Write the file with `-f` and copy it out, as above; piping the dump through a shell redirect can corrupt a binary
 file on some systems. The last command removes the copy inside the container, which would otherwise sit in its
-writable layer. Store `shoutory.dump` and the media volume where the environment file is not.
+writable layer.
 
-Delete your own backups after 35 days; an older one may hold data erased since.
+With the filesystem driver, then copy the two volumes:
+
+```
+docker run --rm -v <project>_shoutory-data:/from:ro -v "${PWD}:/to" --entrypoint tar postgres:18.6-alpine -czf /to/shoutory-data.tar.gz -C /from .
+docker run --rm -v <project>_shoutory-ledger:/from:ro -v "${PWD}:/to" --entrypoint tar postgres:18.6-alpine -czf /to/shoutory-ledger.tar.gz -C /from .
+```
+
+Store `shoutory.dump` and the two archives where the settings files are not. Delete your own backups after 35 days; an
+older one may hold data erased since, and the ledger no longer holds the access taken away before that.
 
 ## Restore
 
-1. Have the environment file ready. The database passwords in it are the ones the restored roles will have.
+1. Put `docker/.env` and `docker/keys.env` back if they are gone. The database passwords in them are the ones the
+   restored roles will have.
 2. Check the dump you copied out before anything is removed. Put the file back under another name and list it; a
    damaged or cut-off file fails here, while the old database is still there:
 
@@ -63,13 +84,82 @@ Delete your own backups after 35 days; an older one may hold data erased since.
    docker compose exec -T postgres rm /tmp/shoutory.dump
    ```
 
-7. Restore the media volume if you use the filesystem driver; the app must find its files when it starts.
-8. Replay the erasures made after the backup (below) and check the secrets (below), then start everything:
-   `docker compose up --detach --wait`.
-9. Sign in as an administrator with your password and second-factor code and look at your workspaces and members.
-   Once that works, delete the aside copy with `docker volume rm <project>_postgres-old`.
+7. With the filesystem driver, put the media back. The first command makes the volumes that are gone:
+
+   ```
+   docker compose create shoutory
+   docker run --rm -v <project>_shoutory-data:/to -v "${PWD}:/from:ro" --entrypoint tar postgres:18.6-alpine -xzf /from/shoutory-data.tar.gz -C /to
+   ```
+
+   **Keep the ledger volume you have**: it is newer than your backup. Only when the volume itself is gone, put its
+   newest copy back; what happened after that copy is then unknown:
+
+   ```
+   docker run --rm -v <project>_shoutory-ledger:/to -v "${PWD}:/from:ro" --entrypoint tar postgres:18.6-alpine -xzf /from/shoutory-ledger.tar.gz -C /to
+   ```
+
+8. Run `restore` before the app starts, after every restore. The first command brings an older backup to the schema of
+   the version you run:
+
+   ```
+   docker compose run --rm -T migrate
+   docker compose run --rm --no-deps -T shoutory restore
+   ```
+
+   Read what it prints (below), check the secrets (below), then start everything: `docker compose up --detach --wait`.
+9. Sign in again as an administrator with your password and second-factor code, and look at your workspaces and
+   members. Once that works, delete the aside copy with `docker volume rm <project>_postgres-old`.
+10. Nothing is posted yet. In each workspace a banner leads an Owner or Admin to the coming posts. Check at each
+    network what has already gone out, then start posting. A post that was due before the restore stays held: open it
+    and answer whether it was posted.
 
 Row security survives a restore: the dump records it with each table, and the restored roles are the same roles.
+
+## What `restore` does
+
+- Erases again what was erased after the backup: a person, a client contact, a workspace or an organization, with its
+  files. The ledger names each by a keyed digest of its id, so it needs your `SHOUTORY_HMAC_PEPPER`.
+- Takes away again the access taken away after the backup, such as a revoked key or app, a removed member, a changed
+  role, a suspension or a disconnected channel. A password or second factor changed after the backup is removed, and
+  the person sets it again.
+- Ends every session, pending invitation, share link, portal grant, upload link, connect link, device code, sign-in
+  and reset link and admin link.
+- Drops the mail, notifications, chat messages and webhook events the backup still had waiting: they may have gone
+  already.
+- Holds every workspace, so that nothing is posted until someone has checked (step 10).
+- Starts every RSS feed from a new baseline, so items published between the backup and the restore are not posted.
+
+It prints one JSON line (`replayed`, `failed`, `access_replayed`, `workspaces_without_owner`) and then one line for
+each thing it leaves to you:
+
+- **"changed since the backup, check it"**: it cannot do this again by itself. Look at it and set it by hand.
+- **A suspended account.** Someone whose sign-in address changed after the backup is suspended, because the copy still
+  holds the old one. You find them under Admin, Users. Check the address, then lift the suspension. Someone whose old
+  address is no longer theirs stays suspended: invite them again at the new one. The only instance admin is named and
+  not suspended: check that address at once.
+- **A removed password or second factor.** The person sets a new password by mail. An only admin on an install with no
+  mail sets it with `docker compose run --rm shoutory admin link --email <address>`.
+- **A workspace with no Owner.** A person erased again may have been its Owner. Make an existing member the Owner, as
+  the database owner role:
+
+  ```
+  UPDATE app.workspace_members SET role_id = (SELECT id FROM app.roles WHERE workspace_id IS NULL AND key = 'owner')
+   WHERE workspace_id = '<workspace id>' AND user_id = '<member id>';
+  ```
+
+The command exits 1 when it could not finish, and names each entry it could not replay. Fix the cause and run it again;
+what it already did is not done twice. Until it has finished, the app answers 503 to every request except `/healthz`.
+With `SHOUTORY_STATUS_TOKEN` set, `/statusz` answers its 503 with `restored_copy` as the cause.
+
+- An entry made with a pepper that is not loaded: add that pepper to `SHOUTORY_HMAC_PEPPER_PREVIOUS`.
+- An entry it cannot read, or one that is not as it was written, is named by its key, such as
+  `access-ledger/....json`. Look at it, move it away and run the command again. What it held is then not done again, so
+  check that by hand. With the filesystem driver:
+
+  ```
+  docker run --rm -v <project>_shoutory-ledger:/ledger --entrypoint cat postgres:18.6-alpine /ledger/<key>
+  docker run --rm -v <project>_shoutory-ledger:/ledger --entrypoint mv postgres:18.6-alpine /ledger/<key> /ledger/set-aside.json
+  ```
 
 ## Check the secrets
 
@@ -77,50 +167,31 @@ Row security survives a restore: the dump records it with each table, and the re
 docker compose run --rm --no-deps -T shoutory secrets check
 ```
 
-It exits 0 when every sealed value the database still holds is under a key id your environment has loaded and
-active, and 1 and names the ids otherwise. It is a partial check. It reads only the mail links that were sealed and
-not yet sent, so on a quiet instance it finds nothing to compare and passes. It compares key ids, not key values: a
-wrong key under the same key id passes. Keep each key value exactly as it was, and never reuse a key id for a new
-value.
+It exits 0 when every sealed value the database holds is under a key id your environment has loaded and active, and
+every pepper a stored digest names is loaded; it exits 1 and names what is missing otherwise. It compares ids, not key
+values: a wrong key under the same key id passes. Keep each key value exactly as it was, and never reuse a key id for a
+new value.
 
-## Replay the erasures
+## Before you rely on a restore
 
-A restored backup can bring back a person, a client contact, a workspace or an organization that was erased after the
-backup was taken. Each erasure is also written as a small object in storage, outside the dump, that holds no name or
-email: the kind of erasure and a keyed digest of the id. Run the replay once after every restore:
-
-```
-docker compose run --rm --no-deps -T shoutory restore
-```
-
-It finds each subject the objects name that the restored database still holds, by the digest of its id made with
-your `SHOUTORY_HMAC_PEPPER`, and erases it again; a workspace or organization is purged with its files. It prints how
-many entries it replayed. A person erased again may have been the Owner of a workspace in the backup: the erasure was
-owed and is done, and the report names each workspace left without an Owner (`workspaces_without_owner`). Give each one
-an Owner by making an existing member the Owner, as the database owner role, with the id of the workspace and of the
-member:
-
-```
-UPDATE app.workspace_members SET role_id = (SELECT id FROM app.roles WHERE workspace_id IS NULL AND key = 'owner')
- WHERE workspace_id = '<workspace id>' AND user_id = '<member id>';
-```
-
-The command exits 1 and names the entries it could not replay (a storage object that could not be deleted, or a purge
-that failed, for example); run it again after fixing that. Until every entry is in the database the app answers 503 to
-every request except `/healthz` and `/readyz`, so no one sees an erased person in the meantime. Restart the app when
-you restore a database: it remembers how far it has read the ledger, and an app that kept running through the restore
-would not look again at the entries before that point. Without the same pepper the digests match nothing, so keep it
-with the environment file.
-
-## What a restore cannot do yet
-
-- Only the database and the files you keep are restored. Nothing here replays the write-ahead log, so a restore
-  returns to the moment of the dump, not to the moment of the failure.
+- A restore returns to the moment of the dump, not to the moment of the failure. Nothing replays the write-ahead log.
+- After a restored machine snapshot or copied storage, start no worker before `restore` has run. A copy of the instance
+  must never share the original's volumes or bucket.
+- Moving to a new bucket, take the `marks/`, `access-ledger/` and `erasure-ledger/` objects along.
+- The app notices an older database by itself, but not one from a backup under a minute old. Run `restore` anyway.
+- Access taken away in the last seconds before the failure may not have reached the ledger. Check it.
+- An edit, a delete or a client hold made after the backup is not in the copy.
+- A program that repeats an old request can make its post again.
+- Look at the network before you post a failed or missed post again.
+- A channel whose access was renewed after the backup may ask to be connected again.
+- Do not load a dump into a running database. A database swapped under a running app is served for up to 10 seconds,
+  so stop the app first.
 
 ## Test your backups
 
-The repository has a drill that does all of the above on a throwaway stack: it makes the first administrator with `admin link`,
-takes the dump, deletes the database volume, restores, and signs in again with a second-factor code. Run it with
+The repository has a drill that does this on a throwaway stack: a scheduled post goes out after the backup, the
+database, media and ledger volumes are deleted, and everything is put back from the dump, the copies and the kept
+settings. It then signs in with a second-factor code and answers the held post. Run it with
 
 ```
 SHOUTORY_E2E_RESTORE=true pnpm e2e --project restore

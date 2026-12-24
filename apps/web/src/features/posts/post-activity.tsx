@@ -26,6 +26,7 @@ const ACTIONS: Record<ActivityEntry["action"], MessageDescriptor> = {
   }),
   "post.held": msg({ id: "activity.post_held", message: "Put the post on hold" }),
   "post.released": msg({ id: "activity.post_released", message: "Released the hold" }),
+  "post.went_out": msg({ id: "activity.post_went_out", message: "Recorded that the post had gone out" }),
   "approval.requested": msg({ id: "activity.approval_requested", message: "Sent the post for approval" }),
   "approval.decided": msg({ id: "activity.approval_decided", message: "Decided on the post" }),
   "approval.undone": msg({ id: "activity.approval_undone", message: "Undid a decision" }),
@@ -56,12 +57,20 @@ const NAMELESS: Record<ActivityEntry["actor"]["type"], MessageDescriptor> = {
 function Entry({ entry }: { entry: ActivityEntry }) {
   const { i18n } = useLingui();
   const words = entry.decision === undefined ? ACTIONS[entry.action] : DECISIONS[entry.decision];
+  const member = entry.handed_by?.name ?? i18n._(NAMELESS.member);
   return (
     <li data-testid="activity-entry" className="flex flex-col border-s-2 border-border ps-3 text-sm">
       <span className="font-medium">{i18n._(words)}</span>
       <span>
         <DirText>{entry.actor.name ?? i18n._(NAMELESS[entry.actor.type])}</DirText>
       </span>
+      {entry.handed_by ? (
+        <span>
+          <Trans id="activity.handed">
+            through a link <DirText>{member}</DirText> handed over
+          </Trans>
+        </span>
+      ) : null}
       <span className="text-text-muted">
         <LocalizedDateTime value={new Date(entry.at)} timeZone={readZone()} />
       </span>

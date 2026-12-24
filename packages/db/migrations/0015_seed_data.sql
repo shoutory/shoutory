@@ -124,8 +124,89 @@ INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, 
 INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (53, 'cancelled', 'published', 'E', 'late_proof', true);
 INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (53, 'failed', 'published', 'E', 'late_proof', true);
 INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (53, 'missed', 'published', 'E', 'late_proof', true);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (54, 'pending', 'needs_human', 'S', 'restored', true);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (54, 'claimed', 'needs_human', 'S', 'restored', true);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (54, 'processing', 'needs_human', 'S', 'restored', true);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (54, 'dispatching', 'needs_human', 'S', 'restored', true);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (54, 'provider_accepted', 'needs_human', 'S', 'restored', true);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (54, 'retry_wait', 'needs_human', 'S', 'restored', true);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (54, 'paused', 'needs_human', 'S', 'restored', true);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (54, 'blocked_reconnect', 'needs_human', 'S', 'restored', true);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (54, 'unknown_external_state', 'needs_human', 'S', 'restored', true);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (54, 'reconciling', 'needs_human', 'S', 'restored', true);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (55, 'none', 'published', 'U', 'went_out', false);
 
 ALTER TABLE ONLY app.ledger_transitions FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE ONLY app.audit_access_actions NO FORCE ROW LEVEL SECURITY;
+
+-- A test holds these rows equal to the table in core.
+INSERT INTO app.audit_access_actions (action, answer) VALUES
+  ('agent_policy.saved', 'replay'), ('api_key.created', 'none'), ('api_key.reassigned', 'replay'),
+  ('api_key.revoked', 'replay'), ('oauth.client_refused', 'none'), ('oauth.client_deleted', 'replay'),
+  ('oauth.client_registered', 'none'), ('oauth.client_updated', 'name'), ('oauth.grant_created', 'none'),
+  ('oauth.grant_revoked', 'replay'), ('oauth.grant_scopes_changed', 'replay'), ('approval.ask_cancelled', 'none'),
+  ('approval.decided', 'none'), ('approval.policy_deactivated', 'name'), ('approval.policy_saved', 'name'),
+  ('approval.requested', 'none'), ('approval.undone', 'none'), ('approval.withdrawn', 'none'),
+  ('audit.export_requested', 'none'), ('audit.retention_changed', 'none'), ('auth.admin_link_printed', 'none'),
+  ('auth.account_handover', 'replay'), ('auth.admin_link_used', 'none'), ('auth.password_link_used', 'none'), ('auth.email_change', 'replay'),
+  ('auth.factor_change', 'replay'),
+  ('auth.password_change', 'replay'), ('auth.recovery_codes_change', 'replay'), ('auth.sign_in', 'none'),
+  ('auth.social_link', 'none'), ('auth.social_unlink', 'replay'), ('auth.sso_link', 'none'),
+  ('auth.step_up', 'none'), ('branding.organization_saved', 'none'), ('branding.sender_checked', 'none'),
+  ('branding.workspace_saved', 'none'), ('campaign.archived', 'none'), ('campaign.created', 'none'),
+  ('campaign.updated', 'none'), ('channel.connect_refused', 'none'), ('channel.confirmed', 'none'),
+  ('channel.defaults_set', 'none'), ('channel.connected', 'none'), ('channel.disabled', 'name'),
+  ('channel.disconnected', 'replay'), ('channel.enabled', 'none'), ('channel.reconnect_needed', 'none'),
+  ('comment.visibility_changed', 'none'), ('comment.deleted', 'none'), ('erasure.applied', 'none'),
+  ('erasure.requested', 'none'), ('evergreen.item_added', 'none'), ('evergreen.item_removed', 'none'),
+  ('evergreen.pool_created', 'none'), ('evergreen.pool_deleted', 'none'), ('evergreen.pool_updated', 'none'),
+  ('export.requested', 'none'), ('feed.created', 'none'), ('feed.deleted', 'name'), ('feed.paused', 'name'),
+  ('feed.resumed', 'none'), ('feed.updated', 'none'), ('flag.override_set', 'none'),
+  ('hashtag.group_created', 'none'), ('hashtag.group_deleted', 'none'), ('hashtag.group_updated', 'none'),
+  ('idea.converted', 'none'), ('idea.created', 'none'), ('idea.deleted', 'none'), ('idea.updated', 'none'),
+  ('import.cancelled', 'none'), ('import.committed', 'none'), ('import.staged', 'none'),
+  ('import.validated', 'none'), ('instance.app_replaced', 'name'), ('instance.app_stored', 'none'),
+  ('instance.setting_set', 'name'), ('instance.social_provider_set', 'name'), ('invitation.accepted', 'none'),
+  ('invitation.created', 'none'), ('invitation.revoked', 'none'), ('label.created', 'none'),
+  ('label.deleted', 'none'), ('label.updated', 'none'), ('member.left', 'replay'),
+  ('member.approval_requirement_changed', 'replay'), ('member.removed', 'replay'),
+  ('member.role_changed', 'replay'), ('operation.cancelled', 'none'), ('operation.resolved', 'none'),
+  ('organization.created', 'none'), ('organization.deletion_requested', 'replay'),
+  ('organization.deletion_restored', 'replay'), ('organization.invitation_accepted', 'none'),
+  ('organization.invitation_created', 'none'), ('organization.invitation_revoked', 'none'),
+  ('organization.member_removed', 'replay'), ('organization.purged', 'none'), ('portal.comment_created', 'none'),
+  ('portal.contact_added', 'none'), ('portal.grant_issued', 'none'), ('portal.grant_revoked', 'none'),
+  ('portal.handed_links_off', 'replay'), ('portal.handed_links_on', 'none'),
+  ('portal.link_locked', 'none'), ('portal.link_opened', 'none'), ('portal.new_link_requested', 'none'),
+  ('post.campaign_set', 'none'), ('post.delete_requested', 'none'), ('post.discarded', 'none'),
+  ('post.edit_requested', 'none'), ('post.held', 'none'), ('post.labels_set', 'none'),
+  ('post.publish_now', 'none'), ('post.queued', 'none'), ('post.released', 'none'), ('post.rescheduled', 'none'),
+  ('post.resumed', 'none'), ('post.scheduled', 'none'), ('post.undiscarded', 'none'),
+  ('post.unscheduled', 'none'), ('post.went_out', 'none'), ('queue.created', 'none'), ('queue.deleted', 'none'),
+  ('queue.paused', 'name'), ('queue.resumed', 'none'), ('queue.updated', 'none'),
+  ('notification.target_created', 'none'), ('notification.target_deleted', 'replay'),
+  ('notification.target_rotated', 'replay'), ('recurrence.created', 'none'), ('recurrence.deleted', 'name'),
+  ('recurrence.paused', 'name'), ('recurrence.resumed', 'none'), ('recurrence.updated', 'none'),
+  ('restore.confirmed', 'none'), ('restore.held', 'none'), ('role.archived', 'none'), ('role.created', 'none'),
+  ('role.updated', 'replay'), ('share.commented', 'none'), ('share.created', 'none'),
+  ('share.link_locked', 'none'), ('share.opened', 'none'), ('share.revoked', 'none'),
+  ('shortener.deleted', 'none'), ('shortener.saved', 'none'), ('snippet.created', 'none'),
+  ('snippet.deleted', 'none'), ('snippet.updated', 'none'), ('sso.break_glass_set', 'replay'),
+  ('sso.break_glass_used', 'none'), ('sso.domain_added', 'none'), ('sso.domain_lapsed', 'none'),
+  ('sso.domain_verified', 'none'), ('sso.enforcement_changed', 'replay'), ('sso.mapping_changed', 'name'),
+  ('sso.provider_saved', 'name'), ('sso.session_lifetime_changed', 'name'), ('template.applied', 'none'),
+  ('template.created', 'none'), ('template.deleted', 'none'), ('template.updated', 'none'),
+  ('user.password_link_created', 'none'), ('user.reinstated', 'replay'), ('user.suspended', 'replay'), ('utm.preset_deleted', 'none'),
+  ('utm.preset_saved', 'none'), ('webhook_delivery.redelivered', 'none'), ('webhook_endpoint.changed', 'replay'),
+  ('webhook_endpoint.created', 'none'), ('webhook_endpoint.disabled', 'replay'),
+  ('webhook_endpoint.reenabled', 'replay'), ('webhook_endpoint.secret_rotated', 'replay'),
+  ('webhook_endpoint.tested', 'none'), ('workspace.archived', 'replay'), ('workspace.created', 'none'),
+  ('workspace.deletion_requested', 'replay'), ('workspace.deletion_restored', 'replay'),
+  ('workspace.notes_saved', 'none'), ('workspace.owner_transferred', 'replay'), ('workspace.purged', 'none'),
+  ('workspace.restored', 'replay');
+
+ALTER TABLE ONLY app.audit_access_actions FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE ONLY app.notification_kind_groups NO FORCE ROW LEVEL SECURITY;
 
@@ -186,82 +267,86 @@ INSERT INTO app.permission_codes (code, tier, owner_only) VALUES ('data.export',
 
 ALTER TABLE ONLY app.permission_codes FORCE ROW LEVEL SECURITY;
 
+ALTER TABLE ONLY app.restore_state NO FORCE ROW LEVEL SECURITY;
+
+INSERT INTO app.restore_state DEFAULT VALUES;
+
+ALTER TABLE ONLY app.restore_state FORCE ROW LEVEL SECURITY;
+
 ALTER TABLE ONLY app.retention_classes NO FORCE ROW LEVEL SECURITY;
 
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('audit_logs', 'app.audit_logs', 'partition', NULL, '2 years', 'month');
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('outbox', 'app.outbox', 'partition', NULL, '7 days', 'day');
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('email_outbox', 'app.email_outbox', 'window', 'CASE WHEN state IN (''sent'', ''failed'') THEN created_at END', '30 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.session', 'auth.session', 'window', 'expires_at', '7 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.verification', 'auth.verification', 'window', 'expires_at', '1 day', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.session_step_ups', 'app.session_step_ups', 'window', 'at', '1 day', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.post_undo', 'app.post_undo', 'window', 'expires_at', '1 hour', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.admin_links', 'app.admin_links', 'window', 'expires_at', '1 day', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.api_keys', 'app.api_keys', 'window', 'LEAST(revoked_at, expires_at)', '90 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.oauth_workspace_grants', 'app.oauth_workspace_grants', 'window', 'revoked_at', '90 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.agent_budget_counters', 'app.agent_budget_counters', 'window', 'day', '90 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.oauth_access_token', 'auth.oauth_access_token', 'window', 'expires_at', '7 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.oauth_refresh_token', 'auth.oauth_refresh_token', 'window', 'expires_at', '7 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.device_code', 'auth.device_code', 'window', 'expires_at', '1 day', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.invitations','app.invitations', 'window', 'LEAST(accepted_at, revoked_at, expires_at)', '30 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.rate_buckets', 'app.rate_buckets', 'window', 'refilled_at', '30 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.worker_heartbeats', 'app.worker_heartbeats', 'window', 'seen_at', '7 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.user_unverified', 'auth.user', 'window', 'CASE WHEN NOT email_verified
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('email_outbox', 'app.email_outbox', 'window', 'CASE WHEN state IN (''sent'', ''failed'') THEN created_at END', '30 days', 'state IN (''sent'', ''failed'') AND created_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('auth.session', 'auth.session', 'window', 'expires_at', '7 days', 'expires_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('auth.verification', 'auth.verification', 'window', 'expires_at', '1 day', 'expires_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.session_step_ups', 'app.session_step_ups', 'window', 'at', '1 day', 'at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.post_undo', 'app.post_undo', 'window', 'expires_at', '1 hour', 'expires_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.admin_links', 'app.admin_links', 'window', 'expires_at', '1 day', 'expires_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.api_keys', 'app.api_keys', 'window', 'LEAST(revoked_at, expires_at)', '90 days', 'LEAST(revoked_at, expires_at) < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.oauth_workspace_grants', 'app.oauth_workspace_grants', 'window', 'revoked_at', '90 days', 'revoked_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.agent_budget_counters', 'app.agent_budget_counters', 'window', 'day', '90 days', 'day <= ($1)::date');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('auth.oauth_access_token', 'auth.oauth_access_token', 'window', 'expires_at', '7 days', 'expires_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('auth.oauth_refresh_token', 'auth.oauth_refresh_token', 'window', 'expires_at', '7 days', 'expires_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('auth.device_code', 'auth.device_code', 'window', 'expires_at', '1 day', 'expires_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.invitations','app.invitations', 'window', 'LEAST(accepted_at, revoked_at, expires_at)', '30 days', 'LEAST(accepted_at, revoked_at, expires_at) < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.rate_buckets', 'app.rate_buckets', 'window', 'refilled_at', '30 days', 'refilled_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.worker_heartbeats', 'app.worker_heartbeats', 'window', 'seen_at', '7 days', 'seen_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('auth.user_unverified', 'auth.user', 'window', 'CASE WHEN NOT email_verified
     AND NOT EXISTS (SELECT 1 FROM app.workspace_members AS m WHERE m.user_id = auth."user".id)
     AND NOT EXISTS (SELECT 1 FROM app.organization_members AS o WHERE o.user_id = auth."user".id)
+    AND NOT EXISTS (SELECT 1 FROM app.user_profiles AS p
+      WHERE p.user_id = auth."user".id AND p.joined_by_link_at IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM app.invitations AS i
-      WHERE i.invited_by = auth."user".id OR i.accepted_by = auth."user".id)
-    THEN created_at END', '7 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.oauth_client_never_granted', 'auth.oauth_client', 'window', 'CASE WHEN registration_kind IN (''cimd'', ''dcr'')
+      WHERE i.invited_by = auth."user".id OR i.accepted_by = auth."user".id
+        OR (i.email = lower(auth."user".email) AND i.accepted_at IS NULL AND i.revoked_at IS NULL
+          AND i.expires_at > now()))
+    AND NOT EXISTS (SELECT 1 FROM app.organization_invitations AS i
+      WHERE i.invited_by = auth."user".id OR i.accepted_by = auth."user".id
+        OR (i.email = lower(auth."user".email) AND i.accepted_at IS NULL AND i.revoked_at IS NULL
+          AND i.expires_at > now()))
+    THEN created_at END', '7 days', 'NOT email_verified AND created_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('auth.oauth_client_never_granted', 'auth.oauth_client', 'window', 'CASE WHEN registration_kind IN (''cimd'', ''dcr'')
     AND NOT EXISTS (SELECT 1 FROM app.oauth_workspace_grants AS g
       WHERE g.client_id = oauth_client.client_id)
-    THEN created_at END', '7 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.oauth_client_ended', 'auth.oauth_client', 'window', 'CASE WHEN registration_kind IN (''cimd'', ''dcr'')
+    THEN created_at END', '7 days', 'registration_kind IN (''cimd'', ''dcr'') AND created_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('auth.oauth_client_ended', 'auth.oauth_client', 'window', 'CASE WHEN registration_kind IN (''cimd'', ''dcr'')
     AND EXISTS (SELECT 1 FROM app.oauth_workspace_grants AS g
       WHERE g.client_id = oauth_client.client_id)
     AND NOT EXISTS (SELECT 1 FROM app.oauth_workspace_grants AS g
       WHERE g.client_id = oauth_client.client_id AND g.revoked_at IS NULL)
     THEN GREATEST(created_at, (SELECT max(g.last_used_at) FROM app.oauth_workspace_grants AS g
       WHERE g.client_id = oauth_client.client_id), (SELECT max(g.revoked_at) FROM app.oauth_workspace_grants AS g
-      WHERE g.client_id = oauth_client.client_id)) END', '30 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.oauth_flows','app.oauth_flows', 'window', 'expires_at', '1 day', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.connect_challenges', 'app.connect_challenges', 'window', 'expires_at', '1 day', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.media_uploads', 'app.media_uploads', 'window', 'GREATEST(completed_at, expires_at)', '7 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.media_upload_links', 'app.media_upload_links', 'window', 'expires_at', '7 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.idempotency_keys', 'app.idempotency_keys', 'window', 'expires_at', '01:00:00', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.operation_attempts', 'app.operation_attempts', 'window', '(SELECT o.settled_at FROM app.operations AS o WHERE o.workspace_id = operation_attempts.workspace_id AND o.id = operation_attempts.operation_id)', '1 year', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.usage_reservations', 'app.usage_reservations', 'window', 'created_at', '1 year 1 mon', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.provider_quota_ledger', 'app.provider_quota_ledger', 'window', 'at', '7 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.provider_instance_apps', 'app.provider_instance_apps', 'window', 'CASE WHEN scopes IS NULL THEN created_at WHEN
+      WHERE g.client_id = oauth_client.client_id)) END', '30 days', 'registration_kind IN (''cimd'', ''dcr'') AND created_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.oauth_flows','app.oauth_flows', 'window', 'expires_at', '1 day', 'expires_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.connect_challenges', 'app.connect_challenges', 'window', 'expires_at', '1 day', 'expires_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.media_uploads', 'app.media_uploads', 'window', 'GREATEST(completed_at, expires_at)', '7 days', 'GREATEST(completed_at, expires_at) < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.media_upload_links', 'app.media_upload_links', 'window', 'expires_at', '7 days', 'expires_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.idempotency_keys', 'app.idempotency_keys', 'window', 'expires_at', '01:00:00', 'expires_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.operation_attempts', 'app.operation_attempts', 'window', '(SELECT o.settled_at FROM app.operations AS o WHERE o.workspace_id = operation_attempts.workspace_id AND o.id = operation_attempts.operation_id)', '1 year', 'started_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.usage_reservations', 'app.usage_reservations', 'window', 'created_at', '1 year 1 mon', 'created_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.provider_quota_ledger', 'app.provider_quota_ledger', 'window', 'at', '7 days', 'at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.provider_instance_apps', 'app.provider_instance_apps', 'window', 'CASE WHEN scopes IS NULL THEN created_at WHEN
     NOT EXISTS (SELECT 1 FROM app.oauth_flows AS f WHERE f.provider_id = provider_instance_apps.provider_id
       AND f.instance_host = provider_instance_apps.instance_host)
     AND NOT EXISTS (SELECT 1 FROM app.channels AS c WHERE c.provider_id = provider_instance_apps.provider_id
       AND c.instance_host = provider_instance_apps.instance_host)
-    THEN created_at END', '1 day', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.notifications', 'app.notifications', 'window', 'created_at', '90 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.import_jobs', 'app.import_jobs', 'window', 'updated_at', '30 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.rss_items', 'app.rss_items', 'window', 'last_seen_at', '180 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.mention_cache', 'app.mention_cache', 'window', 'fetched_at', '30 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.post_versions_autosave', 'app.post_versions', 'window', 'CASE WHEN kind = ''autosave''
-    AND NOT EXISTS (SELECT 1 FROM app.posts AS p WHERE p.id = post_versions.post_id
-      AND p.current_version_id = post_versions.id)
-    AND NOT EXISTS (SELECT 1 FROM app.post_variants AS v WHERE v.workspace_id = post_versions.workspace_id
-      AND v.post_id = post_versions.post_id AND v.frozen_version_id = post_versions.id)
-    AND NOT EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = post_versions.workspace_id
-      AND o.frozen_version_id = post_versions.id)
-    AND NOT EXISTS (SELECT 1 FROM app.content_comments AS cc WHERE cc.workspace_id = post_versions.workspace_id
-      AND cc.version_id = post_versions.id)
-    THEN CASE WHEN EXISTS (SELECT 1 FROM app.post_versions AS n WHERE n.workspace_id = post_versions.workspace_id
-      AND n.post_id = post_versions.post_id AND n.kind = ''autosave'' AND n.version_no > post_versions.version_no
-      ORDER BY n.version_no OFFSET 49 LIMIT 1)
-      THEN ''-infinity''::timestamptz ELSE created_at END END', '30 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.posts_discarded', 'app.posts', 'window', 'CASE WHEN NOT EXISTS (SELECT 1 FROM app.post_variants AS v
+    THEN created_at END', '1 day', 'created_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.notifications', 'app.notifications', 'window', 'created_at', '90 days', 'created_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.import_jobs', 'app.import_jobs', 'window', 'updated_at', '30 days', 'updated_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.rss_items', 'app.rss_items', 'window', 'last_seen_at', '180 days', 'last_seen_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.mention_cache', 'app.mention_cache', 'window', 'fetched_at', '30 days', 'fetched_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.post_versions_autosave', 'app.post_versions', 'window', 'CASE WHEN kind = ''autosave''
+    AND NOT app.post_version_named(post_versions.workspace_id, post_versions.post_id, post_versions.id)
+    THEN created_at END', '30 days', 'kind = ''autosave'' AND created_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.posts_discarded', 'app.posts', 'window', 'CASE WHEN NOT EXISTS (SELECT 1 FROM app.post_variants AS v
       JOIN app.operations AS o ON o.workspace_id = v.workspace_id AND o.variant_id = v.id
-      WHERE v.workspace_id = posts.workspace_id AND v.post_id = posts.id) THEN deleted_at END', '30 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.portal_decision_ips', 'app.portal_decision_ips', 'window', 'created_at', '30 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.share_links', 'app.share_links', 'window', 'expires_at', '90 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.digest_runs', 'app.digest_runs', 'window', 'created_at', '90 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.notification_deliveries', 'app.notification_deliveries', 'window', 'created_at', '90 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.organization_invitations', 'app.organization_invitations', 'window', 'LEAST(accepted_at, revoked_at, expires_at)', '30 days', NULL);
+      WHERE v.workspace_id = posts.workspace_id AND v.post_id = posts.id) THEN deleted_at END', '30 days', 'deleted_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.portal_decision_ips', 'app.portal_decision_ips', 'window', 'created_at', '30 days', 'created_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.share_links', 'app.share_links', 'window', 'expires_at', '90 days', 'expires_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.digest_runs', 'app.digest_runs', 'window', 'created_at', '90 days', 'created_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.notification_deliveries', 'app.notification_deliveries', 'window', 'created_at', '90 days', 'created_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.organization_invitations', 'app.organization_invitations', 'window', 'LEAST(accepted_at, revoked_at, expires_at)', '30 days', 'LEAST(accepted_at, revoked_at, expires_at) < $1');
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('api_request_log', 'app.api_request_log', 'partition', NULL, '30 days', 'day');
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('api_request_log_instance', 'app.api_request_log_instance', 'partition', NULL, '30 days', 'day');
 
@@ -287,9 +372,9 @@ INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('digest_runs', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('email_outbox', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('idempotency_keys', 'workspace', false, true, NULL, NULL, 0);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('approval_decisions', 'workspace', true, true, NULL, '{id,workspace_id,request_id,step_no,decider_kind,decider_id,decision,cycle,claimed_identity_id,comment,fingerprint,created_at,portal_grant_id}', 0);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('approval_policy_steps', 'workspace', true, true, NULL, '{id,workspace_id,policy_id,step_no,kind,role_key,min_approvals}', 0);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('approval_requests', 'workspace', true, true, NULL, '{id,workspace_id,post_id,version_id,kind,policy_id,policy_version,step_plan,state,closed_reason,current_step,cycle,variant_fingerprints,requested_by,created_at,updated_at}', 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('approval_decisions', 'workspace', true, true, NULL, '{id,workspace_id,request_id,step_no,decider_kind,decider_id,decision,cycle,claimed_identity_id,comment,fingerprint,created_at,portal_grant_id,handed_by}', 1);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('approval_policy_steps', 'workspace', true, true, NULL, '{id,workspace_id,policy_id,step_no,kind,role_key,min_approvals}', 1);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('approval_requests', 'workspace', true, true, NULL, '{id,workspace_id,post_id,version_id,kind,policy_id,policy_version,step_plan,state,closed_reason,current_step,cycle,variant_fingerprints,requested_by,created_at,updated_at}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('approval_step_approvers', 'workspace', true, true, NULL, '{workspace_id,step_id,user_id}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('approval_step_portal_contacts', 'workspace', true, true, NULL, '{workspace_id,step_id,portal_contact_id}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('audit_exports', 'workspace', false, true, NULL, NULL, 0);
@@ -307,7 +392,7 @@ INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('ideas', 'workspace', true, true, NULL, '{id,workspace_id,title,body,status,version,created_by,created_at,updated_at}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('import_rows', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('invitations', 'workspace', true, true, NULL, '{id,workspace_id,email,role_id,expires_at,accepted_at,accepted_by,revoked_at,invited_by}', 0);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('labels', 'workspace', true, true, NULL, '{id,workspace_id,name,colour,version,created_at,updated_at}', 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('labels', 'workspace', true, true, NULL, '{id,workspace_id,name,colour,version,created_at,updated_at}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('link_shortener_configs', 'workspace', true, true, NULL, '{id,workspace_id,kind,endpoint,url_field,auth_header,response_path,generation,created_by,created_at,updated_at}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('media_uploads', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('media_upload_links', 'workspace', false, true, NULL, NULL, 0);
@@ -319,9 +404,9 @@ INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('oauth_flows', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('operation_attempts', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('operation_media', 'workspace', false, true, NULL, NULL, 0);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('operation_resolutions', 'workspace', false, true, NULL, NULL, 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('operation_resolutions', 'workspace', false, true, NULL, NULL, -1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('operations', 'workspace', true, true, NULL, '{id,workspace_id,target_kind,variant_id,reply_target_id,moderation_target_id,channel_id,provider_id,queue,kind,part_index,depends_on_operation_id,state,effect,reason_code,due_at,lateness_deadline,blocked_since,blocked_total,frozen_version_id,approval_grant_id,heartbeat_at,lease_seconds,step_cursor,provider_refs,next_attempt_at,next_check_at,poll_deadline,processing_deadline,unverified_until,next_escalation_at,attempt_count,external_id,supersedes_operation_id,superseded_by_operation_id,requested_by,created_at,updated_at,settled_at,sweep_skip_until,priority}', 0);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('import_jobs', 'workspace', true, true, NULL, '{id,workspace_id,created_by,file_name,file_sha256,state,total_rows,valid_rows,invalid_rows,imported_rows,failed_rows,created_at,updated_at,mode}', 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('import_jobs', 'workspace', true, true, NULL, '{id,workspace_id,created_by,file_name,file_sha256,state,total_rows,valid_rows,invalid_rows,imported_rows,failed_rows,created_at,updated_at,mode}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('organization_branding', 'organization', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('organization_invitations', 'organization', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('organization_key_salts', 'organization', false, true, NULL, NULL, 0);
@@ -329,56 +414,56 @@ INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('organization_sso_domains', 'organization', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('outbox', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('portal_contact_identities', 'workspace', false, true, NULL, NULL, 0);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('portal_contacts', 'workspace', true, true, NULL, '{id,workspace_id,email,display_name,locale,status,created_at}', 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('portal_contacts', 'workspace', true, true, NULL, '{id,workspace_id,email,display_name,locale,status,created_at}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('portal_decision_ips', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('portal_grants', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('post_labels', 'workspace', true, true, NULL, '{workspace_id,post_id,label_id,created_at}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('post_media', 'workspace', true, true, NULL, '{workspace_id,variant_id,position,media_id,alt_text,crop,role}', 0);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('provider_quota_ledger', 'workspace', false, true, NULL, NULL, 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('provider_quota_ledger', 'workspace', false, true, NULL, NULL, -1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('queue_channels', 'workspace', true, true, NULL, '{workspace_id,queue_id,channel_id}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('queue_slot_claims', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('post_undo', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('queue_slots', 'workspace', true, true, NULL, '{id,workspace_id,queue_id,weekday,local_time}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('recurrence_rules', 'workspace', true, true, NULL, '{id,workspace_id,template_post_id,name,rule,local_time,tz,starts_on,active,pause_reason,last_expanded_local,version,created_by,created_at,updated_at}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('rss_feed_channels', 'workspace', true, true, NULL, '{workspace_id,feed_id,channel_id}', 0);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('rss_feeds', 'workspace', true, true, NULL, '{id,workspace_id,url,mode,interval_minutes,etag,last_modified,failures,next_fetch_at,last_fetched_at,last_status,last_counts,active,pause_reason,notice_streak,created_by,version,created_at,updated_at,queue_id,daily_cap,add_signature}', 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('rss_feeds', 'workspace', true, true, NULL, '{id,workspace_id,url,mode,interval_minutes,etag,last_modified,failures,next_fetch_at,last_fetched_at,last_status,last_counts,active,pause_reason,notice_streak,created_by,version,created_at,updated_at,queue_id,daily_cap,add_signature}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('rss_items', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('share_link_connect', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('share_link_devices', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('share_link_items', 'workspace', false, true, NULL, NULL, 0);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('share_links', 'workspace', false, true, NULL, NULL, 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('share_links', 'workspace', false, true, NULL, NULL, 2);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('short_links', 'workspace', true, true, NULL, '{id,workspace_id,post_id,variant_id,original,shortened,created_at}', 0);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('snippets', 'workspace', true, true, NULL, '{id,workspace_id,kind,name,body,version,created_by,created_at,updated_at}', 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('snippets', 'workspace', true, true, NULL, '{id,workspace_id,kind,name,body,version,created_by,created_at,updated_at}', 2);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('sso_group_mappings', 'organization', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('sso_identity', 'organization', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('sso_providers', 'organization', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('sso_session_tokens', 'organization', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('sync_cursors', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('templates', 'workspace', true, true, NULL, '{id,workspace_id,name,snapshot,version,created_by,created_at,updated_at}', 0);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('usage_reservations', 'workspace', false, true, NULL, NULL, 0);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('utm_presets', 'workspace', true, true, NULL, '{id,workspace_id,name,source,medium,campaign,content,term,created_by,created_at,updated_at}', 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('usage_reservations', 'workspace', false, true, NULL, NULL, -1);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('utm_presets', 'workspace', true, true, NULL, '{id,workspace_id,name,source,medium,campaign,content,term,created_by,created_at,updated_at}', 2);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('workspace_branding', 'workspace', true, true, NULL, '{workspace_id,logo_media_id,primary_light,on_primary_light,primary_dark,on_primary_dark,created_at,updated_at}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('workspace_key_salts', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('workspace_members', 'workspace', true, true, NULL, '{id,workspace_id,user_id,role_id,status,needs_approval}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('approval_grants', 'workspace', false, true, NULL, NULL, 1);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('approval_policies', 'workspace', true, true, NULL, '{id,workspace_id,active,deletes_need_approval,covered_origins,version,created_at,updated_at}', 1);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('channels', 'workspace', true, true, NULL, '{id,workspace_id,provider_id,account_kind,provider_account_id,instance_host,display_name,handle,nickname,avatar,connection_state,state_reason,health,health_checked_at,disconnected_at,reconnect_deadline,token_expires_at,capability_epoch,disabled_from_state,connected_via_share_link_id,default_signature_id,default_utm_preset_id,health_episode,health_refused}', 1);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('media_assets', 'workspace', true, true, NULL, '{id,workspace_id,object_key,file_name,mime,byte_size,width,height,duration_ms,codec_facts,sha256,state,reject_reason,in_library,tags,source,source_ref,created_by,created_at,deleted_at,object_removed_at,unreferenced_since,alt_text}', 1);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('approval_policies', 'workspace', true, true, NULL, '{id,workspace_id,active,deletes_need_approval,covered_origins,version,created_at,updated_at}', 2);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('channels', 'workspace', true, true, NULL, '{id,workspace_id,provider_id,account_kind,provider_account_id,instance_host,display_name,handle,nickname,avatar,connection_state,state_reason,health,health_checked_at,disconnected_at,reconnect_deadline,token_expires_at,capability_epoch,disabled_from_state,connected_via_share_link_id,default_signature_id,default_utm_preset_id,health_episode,health_refused}', 2);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('media_assets', 'workspace', true, true, NULL, '{id,workspace_id,object_key,file_name,mime,byte_size,width,height,duration_ms,codec_facts,sha256,state,reject_reason,in_library,tags,source,source_ref,created_by,created_at,deleted_at,object_removed_at,unreferenced_since,alt_text}', 2);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('media_derivatives', 'workspace', false, true, NULL, NULL, 1);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('operation_evidence', 'workspace', true, true, NULL, '{id,workspace_id,operation_id,part_index,kind,level,outcome_kind,external_id,permalink,observed_at,source}', 1);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('operation_evidence', 'workspace', true, true, NULL, '{id,workspace_id,operation_id,part_index,kind,level,outcome_kind,external_id,permalink,observed_at,source}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('post_variants', 'workspace', true, true, NULL, '{id,workspace_id,post_id,channel_id,locale,post_type,text,parts,settings,schedule_state,local_due,due_tz,due_at,frozen_version_id,presence,external_id,permalink,published_at,created_at,updated_at,publish_now,due_disambiguation,card,held_at,held_by_contact}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('posts', 'workspace', true, true, NULL, '{id,workspace_id,author_kind,author_id,origin,status,targets_total,targets_published,targets_published_not_live,current_version_id,first_due_at,published_at,deleted_at,created_at,updated_at,queue_id,queue_slot_at,recurrence_rule_id,occurrence_local,campaign_id,evergreen_item_id,approval_asked_by}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('roles', 'workspace', true, true, NULL, '{id,workspace_id,key,name,permissions,archived_at}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('campaigns', 'workspace', true, true, NULL, '{id,workspace_id,name,colour,archived_at,version,created_at,updated_at}', 2);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('post_versions', 'workspace', true, true, NULL, '{id,workspace_id,post_id,version_no,kind,snapshot,snapshot_hash,created_by,created_at}', 2);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('queues', 'workspace', true, true, NULL, '{id,workspace_id,name,tz,paused_at,version,created_at,updated_at}', 2);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('workspaces', 'organization', true, true, NULL, '{id,organization_id,name,slug,colour,avatar,default_tz,lateness_tolerance,region,deletion_requested_at,archived_at,week_start,weekend_days,portal_default_locale,audit_retention_months}', 3);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('workspaces', 'organization', true, true, NULL, '{id,organization_id,name,slug,colour,avatar,default_tz,lateness_tolerance,region,deletion_requested_at,archived_at,week_start,weekend_days,portal_default_locale,audit_retention_months,portal_handed_links}', 3);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('import_media', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('api_keys', 'organization', false, true, NULL, NULL, 0);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('api_key_workspaces', 'workspace', false, true, NULL, NULL, 0);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('oauth_workspace_grants', 'workspace', false, true, NULL, NULL, 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('api_key_workspaces', 'workspace', false, true, NULL, NULL, 2);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('oauth_workspace_grants', 'workspace', false, true, NULL, NULL, 2);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('workspace_notes', 'workspace', true, true, NULL, '{workspace_id,body,version,updated_at}', 0);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('agent_policies', 'workspace', true, true, NULL, '{id,workspace_id,api_key_id,oauth_grant_id,mode,daily_post_cap,allowed_kinds,version,created_at,updated_at}', 1);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('agent_policies', 'workspace', true, true, NULL, '{id,workspace_id,api_key_id,oauth_grant_id,mode,daily_post_cap,allowed_kinds,version,created_at,updated_at}', 2);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('agent_budget_counters', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('api_request_log', 'workspace', false, false, 'kept: thirty-day retention drops its leaves, never a purge', NULL, NULL);
 
@@ -435,6 +520,8 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('approval_requests', 'select', 'notification_fan_out', false),
   ('approval_requests', 'select', 'portal_grant_admin', false),
   ('approval_requests', 'select', 'portal_session', false),
+  ('approval_requests', 'select', 'post_autosave', false),
+  ('approval_requests', 'select', 'purge_expired', false),
   ('approval_requests', 'select', 'purge_rows', false),
   ('approval_requests', 'select', 'role_named_in_approvals', false),
   ('approval_requests', 'insert', 'approval_core', false),
@@ -647,6 +734,8 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('channels', 'delete', 'purge_rows', false),
   ('client_review_items', 'select', 'portal_grant_admin', false),
   ('client_review_items', 'select', 'portal_session', false),
+  ('client_review_items', 'select', 'post_autosave', false),
+  ('client_review_items', 'select', 'purge_expired', false),
   ('client_review_items', 'select', 'purge_rows', false),
   ('client_review_items', 'insert', 'approval_core', false),
   ('client_review_items', 'insert', 'portal_grant_admin', false),
@@ -682,6 +771,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('content_comments', 'select', 'comment_visibility', false),
   ('content_comments', 'select', 'export_run', false),
   ('content_comments', 'select', 'portal_session', false),
+  ('content_comments', 'select', 'post_autosave', false),
   ('content_comments', 'select', 'purge_expired', false),
   ('content_comments', 'select', 'purge_rows', false),
   ('content_comments', 'select', 'recurrence_delete', false),
@@ -759,6 +849,8 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('evergreen_items', 'select', 'evergreen_pool_preview', false),
   ('evergreen_items', 'select', 'evergreen_pools_page', false),
   ('evergreen_items', 'select', 'export_run', false),
+  ('evergreen_items', 'select', 'post_autosave', false),
+  ('evergreen_items', 'select', 'purge_expired', false),
   ('evergreen_items', 'select', 'purge_rows', false),
   ('evergreen_items', 'insert', 'evergreen_item_add', false),
   ('evergreen_items', 'update', 'evergreen_fill_apply', true),
@@ -906,6 +998,8 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('instance_settings', 'select', 'instance_settings_read', false),
   ('instance_settings', 'select', 'instance_settings_reseal_batch', false),
   ('instance_settings', 'select', 'instance_settings_reseal_write', false),
+  ('instance_settings', 'select', 'job_note_read', false),
+  ('instance_settings', 'select', 'job_note_write', false),
   ('instance_settings', 'select', 'sealed_key_ids', false),
   ('instance_settings', 'select', 'signup_gate', false),
   ('instance_settings', 'select', 'signup_open', false),
@@ -913,9 +1007,11 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('instance_settings', 'select', 'social_providers_runtime', false),
   ('instance_settings', 'select', 'social_secret_generation', false),
   ('instance_settings', 'insert', 'instance_setting_set', false),
+  ('instance_settings', 'insert', 'job_note_write', false),
   ('instance_settings', 'insert', 'social_provider_set', false),
   ('instance_settings', 'update', 'instance_setting_set', true),
   ('instance_settings', 'update', 'instance_settings_reseal_write', true),
+  ('instance_settings', 'update', 'job_note_write', true),
   ('instance_settings', 'update', 'social_provider_set', true),
   ('instance_settings', 'update', 'social_secret_generation', true),
   ('instance_settings', 'delete', 'instance_setting_set', false),
@@ -924,6 +1020,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('invitations', 'select', 'export_run', false),
   ('invitations', 'select', 'invitation_accept', false),
   ('invitations', 'select', 'invitation_create', false),
+  ('invitations', 'select', 'invitation_peek', false),
   ('invitations', 'select', 'invitation_revoke', false),
   ('invitations', 'select', 'purge_expired', false),
   ('invitations', 'select', 'purge_rows', false),
@@ -1272,9 +1369,11 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('organization_branding', 'update', 'organization_sender_mark', true),
   ('organization_branding', 'delete', 'purge_rows', false),
   ('organization_invitations', 'select', 'erasure_apply', false),
+  ('organization_invitations', 'select', 'invitation_peek', false),
   ('organization_invitations', 'select', 'organization_invitation_accept', false),
   ('organization_invitations', 'select', 'organization_invitation_create', false),
   ('organization_invitations', 'select', 'organization_invitation_list', false),
+  ('organization_invitations', 'select', 'organization_invitation_reissue', false),
   ('organization_invitations', 'select', 'organization_invitation_revoke', false),
   ('organization_invitations', 'select', 'purge_expired', false),
   ('organization_invitations', 'select', 'purge_rows', false),
@@ -1362,6 +1461,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('organization_members', 'select', 'instance_app_get', false),
   ('organization_members', 'select', 'instance_app_put', false),
   ('organization_members', 'select', 'invitation_accept', false),
+  ('organization_members', 'select', 'invitation_peek', false),
   ('organization_members', 'select', 'invitation_create', false),
   ('organization_members', 'select', 'invitation_revoke', false),
   ('organization_members', 'select', 'label_delete', false),
@@ -1480,6 +1580,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('organization_members', 'delete', 'erasure_apply', false),
   ('organization_members', 'delete', 'organization_member_remove', false),
   ('organization_members', 'delete', 'purge_rows', false),
+  ('organization_sso_domains', 'select', 'invitation_peek', false),
   ('organization_sso_domains', 'select', 'organization_member_remove', false),
   ('organization_sso_domains', 'select', 'purge_rows', false),
   ('organization_sso_domains', 'select', 'sso_break_glass_set', false),
@@ -1523,6 +1624,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('organizations', 'select', 'erasure_request', false),
   ('organizations', 'select', 'export_request', false),
   ('organizations', 'select', 'invitation_accept', false),
+  ('organizations', 'select', 'invitation_peek', false),
   ('organizations', 'select', 'invitation_create', false),
   ('organizations', 'select', 'invitation_revoke', false),
   ('organizations', 'select', 'member_remove', false),
@@ -1888,6 +1990,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('post_versions', 'update', 'portal_session', true),
   ('post_versions', 'update', 'post_schedule', true),
   ('post_versions', 'update', 'post_unschedule', true),
+  ('post_versions', 'delete', 'post_autosave', false),
   ('post_versions', 'delete', 'purge_expired', false),
   ('post_versions', 'delete', 'purge_rows', false),
   ('post_versions', 'delete', 'recurrence_delete', false),
@@ -2109,6 +2212,130 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('recurrence_rules', 'update', 'recurrence_save', true),
   ('recurrence_rules', 'delete', 'purge_rows', false),
   ('recurrence_rules', 'delete', 'recurrence_delete', false),
+  ('restore_state', 'select', 'restore_begin', false),
+  ('restore_state', 'select', 'restore_finish', false),
+  ('restore_state', 'select', 'restore_mark_raise', false),
+  ('restore_state', 'select', 'restore_mark_stored', false),
+  ('restore_state', 'select', 'restore_state_read', false),
+  ('restore_state', 'update', 'restore_begin', true),
+  ('restore_state', 'update', 'restore_finish', true),
+  ('restore_state', 'update', 'restore_mark_raise', true),
+  ('restore_state', 'update', 'restore_mark_stored', true),
+  ('channels', 'select', 'restore_hold', false),
+  ('channels', 'update', 'restore_hold', false),
+  ('operations', 'select', 'restore_hold', false),
+  ('operations', 'update', 'restore_hold', true),
+  ('outbox', 'insert', 'restore_hold', false),
+  ('post_variants', 'select', 'restore_hold', false),
+  ('post_variants', 'update', 'restore_hold', true),
+  ('posts', 'select', 'restore_hold', false),
+  ('posts', 'update', 'restore_hold', false),
+  ('rss_feeds', 'select', 'restore_feeds', false),
+  ('rss_feeds', 'update', 'restore_feeds', true),
+  ('workspaces', 'select', 'restore_hold', false),
+  ('workspaces', 'select', 'restore_workspaces', false),
+  ('workspaces', 'update', 'restore_hold', true),
+  ('channels', 'select', 'restore_went_out', false),
+  ('operation_evidence', 'insert', 'restore_went_out', false),
+  ('operation_resolutions', 'insert', 'restore_went_out', false),
+  ('operations', 'insert', 'restore_went_out', false),
+  ('operations', 'select', 'restore_went_out', false),
+  ('operations', 'update', 'restore_went_out', false),
+  ('outbox', 'insert', 'restore_went_out', false),
+  ('post_variants', 'select', 'restore_went_out', false),
+  ('post_variants', 'update', 'restore_went_out', true),
+  ('post_versions', 'select', 'restore_went_out', false),
+  ('posts', 'select', 'restore_went_out', false),
+  ('posts', 'update', 'restore_went_out', false),
+  ('workspaces', 'select', 'restore_confirm', false),
+  ('workspaces', 'update', 'restore_confirm', true),
+  ('organization_members', 'select', 'restore_confirm', false),
+  ('roles', 'select', 'restore_confirm', false),
+  ('workspace_members', 'select', 'restore_confirm', false),
+  ('organization_members', 'select', 'restore_went_out', false),
+  ('roles', 'select', 'restore_went_out', false),
+  ('workspace_members', 'select', 'restore_went_out', false),
+  ('workspaces', 'select', 'restore_went_out', false),
+  ('digest_runs', 'select', 'restore_digest', false),
+  ('digest_runs', 'insert', 'restore_digest', false),
+  ('audit_access_actions', 'select', 'audit_append', false),
+  ('outbox', 'insert', 'audit_append', false),
+  ('audit_logs', 'select', 'access_ledger_read', false),
+  ('agent_policies', 'select', 'restore_access', false),
+  ('agent_policies', 'update', 'restore_access', true),
+  ('api_key_workspaces', 'select', 'restore_access', false),
+  ('api_keys', 'select', 'restore_access', false),
+  ('api_keys', 'update', 'restore_access', true),
+  ('audit_logs', 'select', 'restore_access', false),
+  ('channel_credentials', 'select', 'restore_access', false),
+  ('channel_credentials', 'update', 'restore_access', true),
+  ('channels', 'select', 'restore_access', false),
+  ('channels', 'update', 'restore_access', true),
+  ('erasure_requests', 'select', 'restore_access', false),
+  ('erasure_requests', 'insert', 'restore_access', false),
+  ('erasure_requests', 'update', 'restore_access', true),
+  ('instance_admins', 'select', 'restore_access', false),
+  ('notification_targets', 'select', 'restore_access', false),
+  ('notification_targets', 'update', 'restore_access', true),
+  ('notification_targets', 'delete', 'restore_access', false),
+  ('oauth_workspace_grants', 'select', 'restore_access', false),
+  ('oauth_workspace_grants', 'update', 'restore_access', true),
+  ('operations', 'select', 'restore_access', false),
+  ('operations', 'update', 'restore_access', true),
+  ('organization_members', 'select', 'restore_access', false),
+  ('organization_members', 'update', 'restore_access', true),
+  ('organization_members', 'delete', 'restore_access', false),
+  ('organization_sso_domains', 'select', 'restore_access', false),
+  ('organization_sso_domains', 'update', 'restore_access', true),
+  ('organizations', 'select', 'restore_access', false),
+  ('organizations', 'update', 'restore_access', true),
+  ('post_variants', 'select', 'restore_access', false),
+  ('post_variants', 'update', 'restore_access', true),
+  ('posts', 'select', 'restore_access', false),
+  ('posts', 'update', 'restore_access', true),
+  ('roles', 'select', 'restore_access', false),
+  ('roles', 'update', 'restore_access', true),
+  ('sso_providers', 'select', 'restore_access', false),
+  ('workspace_members', 'select', 'restore_access', false),
+  ('workspace_members', 'update', 'restore_access', true),
+  ('workspace_members', 'delete', 'restore_access', false),
+  ('workspaces', 'select', 'restore_access', false),
+  ('workspaces', 'update', 'restore_access', true),
+  ('api_keys', 'select', 'api_key_rehash', false),
+  ('api_keys', 'update', 'api_key_rehash', true),
+  ('bot_claims', 'select', 'bot_claim_older', false),
+  ('channel_credentials', 'select', 'bot_claim_older', false),
+  ('connect_challenges', 'select', 'bot_claim_older', false),
+  ('organization_members', 'select', 'bot_claim_older', false),
+  ('roles', 'select', 'bot_claim_older', false),
+  ('workspace_members', 'select', 'bot_claim_older', false),
+  ('workspaces', 'select', 'bot_claim_older', false),
+  ('api_keys', 'select', 'pepper_versions', false),
+  ('bot_claims', 'select', 'pepper_versions', false),
+  ('channel_credentials', 'select', 'pepper_versions', false),
+  ('connect_challenges', 'select', 'pepper_versions', false),
+  ('email_suppressions', 'select', 'pepper_versions', false),
+  ('erasure_ledger', 'select', 'pepper_versions', false),
+  ('erasure_requests', 'select', 'pepper_versions', false),
+  ('organization_sso_domains', 'select', 'pepper_versions', false),
+  ('outbox', 'select', 'restore_drop_unsent', false),
+  ('outbox', 'delete', 'restore_drop_unsent', false),
+  ('email_outbox', 'select', 'restore_drop_unsent', false),
+  ('email_outbox', 'update', 'restore_drop_unsent', true),
+  ('notification_deliveries', 'select', 'restore_drop_unsent', false),
+  ('notification_deliveries', 'update', 'restore_drop_unsent', true),
+  ('admin_links', 'select', 'restore_revoke', false),
+  ('admin_links', 'delete', 'restore_revoke', false),
+  ('invitations', 'select', 'restore_revoke', false),
+  ('invitations', 'update', 'restore_revoke', true),
+  ('media_upload_links', 'select', 'restore_revoke', false),
+  ('media_upload_links', 'delete', 'restore_revoke', false),
+  ('organization_invitations', 'select', 'restore_revoke', false),
+  ('organization_invitations', 'update', 'restore_revoke', true),
+  ('portal_grants', 'select', 'restore_revoke', false),
+  ('portal_grants', 'update', 'restore_revoke', true),
+  ('share_links', 'select', 'restore_revoke', false),
+  ('share_links', 'update', 'restore_revoke', true),
   ('retention_classes', 'select', 'ensure_partitions', false),
   ('retention_classes', 'select', 'purge_expired', false),
   ('roles', 'select', 'allocate_queue_slot', false),
@@ -2176,6 +2403,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('roles', 'select', 'instance_app_get', false),
   ('roles', 'select', 'instance_app_put', false),
   ('roles', 'select', 'invitation_accept', false),
+  ('roles', 'select', 'invitation_peek', false),
   ('roles', 'select', 'invitation_create', false),
   ('roles', 'select', 'invitation_revoke', false),
   ('roles', 'select', 'label_delete', false),
@@ -2336,6 +2564,8 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('share_link_devices', 'insert', 'share_open', false),
   ('share_link_devices', 'delete', 'purge_rows', false),
   ('share_link_devices', 'delete', 'share_open', false),
+  ('share_link_items', 'select', 'post_autosave', false),
+  ('share_link_items', 'select', 'purge_expired', false),
   ('share_link_items', 'select', 'purge_rows', false),
   ('share_link_items', 'select', 'share_admin', false),
   ('share_link_items', 'select', 'share_session', false),
@@ -2447,7 +2677,12 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('usage_reservations', 'update', 'operation_usage', true),
   ('usage_reservations', 'delete', 'purge_expired', false),
   ('usage_reservations', 'delete', 'purge_rows', false),
+  ('user_profiles', 'select', 'account_joined_by_link', false),
   ('user_profiles', 'select', 'digest_claim', false),
+  ('user_profiles', 'select', 'invitation_accept', false),
+  ('user_profiles', 'select', 'organization_create', false),
+  ('user_profiles', 'select', 'organization_invitation_accept', false),
+  ('user_profiles', 'select', 'purge_expired', false),
   ('user_profiles', 'select', 'notice_create', false),
   ('user_profiles', 'select', 'notice_recipients', false),
   ('user_profiles', 'select', 'notification_fan_out', false),
@@ -2457,9 +2692,13 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('user_profiles', 'select', 'user_avatar_set', false),
   ('user_profiles', 'select', 'user_locale_of', false),
   ('user_profiles', 'select', 'user_locale_set', false),
+  ('user_profiles', 'insert', 'invitation_accept', false),
+  ('user_profiles', 'insert', 'organization_invitation_accept', false),
   ('user_profiles', 'insert', 'password_recheck_set', false),
   ('user_profiles', 'insert', 'user_avatar_set', false),
   ('user_profiles', 'insert', 'user_locale_set', false),
+  ('user_profiles', 'update', 'invitation_accept', true),
+  ('user_profiles', 'update', 'organization_invitation_accept', true),
   ('user_profiles', 'update', 'password_recheck_set', true),
   ('user_profiles', 'update', 'user_avatar_set', true),
   ('user_profiles', 'update', 'user_locale_set', true),
@@ -2576,6 +2815,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('workspace_members', 'select', 'instance_app_get', false),
   ('workspace_members', 'select', 'instance_app_put', false),
   ('workspace_members', 'select', 'invitation_accept', false),
+  ('workspace_members', 'select', 'invitation_peek', false),
   ('workspace_members', 'select', 'invitation_create', false),
   ('workspace_members', 'select', 'invitation_revoke', false),
   ('workspace_members', 'select', 'label_delete', false),
@@ -2747,6 +2987,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('workspaces', 'select', 'instance_app_get', false),
   ('workspaces', 'select', 'instance_app_put', false),
   ('workspaces', 'select', 'invitation_accept', false),
+  ('workspaces', 'select', 'invitation_peek', false),
   ('workspaces', 'select', 'invitation_create', false),
   ('workspaces', 'select', 'invitation_revoke', false),
   ('workspaces', 'select', 'label_delete', false),
@@ -3099,6 +3340,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('post_variants', 'select', 'resume_target_parts', false),
   ('post_variants', 'update', 'resume_target_parts', true),
   ('post_versions', 'select', 'resume_target_parts', false),
+  ('post_versions', 'select', 'resolve_operation', false),
   ('posts', 'select', 'resume_target_parts', false),
   ('posts', 'update', 'resume_target_parts', true),
   ('roles', 'select', 'resume_target_parts', false),
@@ -3152,6 +3394,29 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('post_variants', 'select', 'portal_grant_admin', false)
   ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
 
+-- The switch of copied review links and what turning it off ends, the maker's right behind such a link, and the lock a
+-- make takes on the switch: a row lock needs the update policy to admit the row, though nothing is written.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
+  SELECT t.name, 'select', 'portal_handed_links_set', false
+    FROM unnest(ARRAY['organizations', 'workspaces', 'workspace_members', 'roles', 'organization_members',
+      'approval_policies', 'portal_contacts', 'portal_grants', 'client_review_items']) AS t (name)
+  UNION ALL
+  SELECT t.name, 'update', 'portal_handed_links_set', true
+    FROM unnest(ARRAY['organizations', 'workspaces', 'approval_policies', 'portal_contacts', 'portal_grants',
+      'client_review_items']) AS t (name)
+  UNION ALL
+  SELECT t.name, 'select', 'portal_maker', false
+    FROM unnest(ARRAY['workspaces', 'workspace_members', 'roles', 'organization_members']) AS t (name)
+  UNION ALL
+  SELECT 'workspaces', 'update', 'portal_grant_admin', false
+  UNION ALL
+  SELECT t.name, 'select', 'account_handover', false
+    FROM unnest(ARRAY['portal_contacts', 'portal_grants', 'client_review_items']) AS t (name)
+  UNION ALL
+  SELECT t.name, 'update', 'account_handover', t.name <> 'portal_contacts'
+    FROM unnest(ARRAY['portal_contacts', 'portal_grants', 'client_review_items']) AS t (name)
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
 -- The workspace notes and the workspace expiry check: the rows each reads and writes.
 INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
   SELECT t.name, 'select', p.name, false
@@ -3196,6 +3461,11 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
       'oauth_workspace_grants', 'agent_budget_counters']) AS t (name)
   ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
 
+-- The take-over of an account nobody confirmed: it stands aside for an erasure already asked.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
+  ('erasure_requests', 'select', 'account_handover', false)
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
 -- The change of a sign-in address: the domains it asks about, and what a confirmed change voids.
 INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
   ('organization_sso_domains', 'select', 'email_change_held', false),
@@ -3210,11 +3480,21 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
 
 -- The link that makes an instance admin: the command that prints it, its one use, and the admins it reads and adds.
 INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
+  ('admin_links', 'select', 'account_handover', false),
+  ('admin_links', 'delete', 'account_handover', false),
+  ('admin_links', 'select', 'password_written', false),
+  ('admin_links', 'delete', 'password_written', false),
   ('admin_links', 'select', 'admin_link_create', false),
   ('admin_links', 'insert', 'admin_link_create', false),
   ('admin_links', 'delete', 'admin_link_create', false),
   ('admin_links', 'select', 'admin_link_claim', false),
   ('admin_links', 'update', 'admin_link_claim', true),
+  ('instance_admins', 'select', 'admin_link_claim', false),
+  ('admin_links', 'select', 'password_link_create', false),
+  ('admin_links', 'insert', 'password_link_create', false),
+  ('admin_links', 'update', 'password_link_create', true),
+  ('instance_admins', 'select', 'password_link_create', false),
+  ('erasure_requests', 'select', 'password_link_create', false),
   ('admin_links', 'select', 'admin_link_release', false),
   ('admin_links', 'update', 'admin_link_release', true),
   ('admin_links', 'select', 'admin_link_spend', false),
@@ -3243,6 +3523,7 @@ CALL app.rebuild_definer_policies('approval_policy_steps');
 CALL app.rebuild_definer_policies('approval_requests');
 CALL app.rebuild_definer_policies('approval_step_approvers');
 CALL app.rebuild_definer_policies('approval_step_portal_contacts');
+CALL app.rebuild_definer_policies('audit_access_actions');
 CALL app.rebuild_definer_policies('audit_exports');
 CALL app.rebuild_definer_policies('audit_heads');
 CALL app.rebuild_definer_policies('audit_logs');
@@ -3321,6 +3602,7 @@ CALL app.rebuild_definer_policies('queue_slots');
 CALL app.rebuild_definer_policies('queues');
 CALL app.rebuild_definer_policies('rate_buckets');
 CALL app.rebuild_definer_policies('recurrence_rules');
+CALL app.rebuild_definer_policies('restore_state');
 CALL app.rebuild_definer_policies('retention_classes');
 CALL app.rebuild_definer_policies('roles');
 CALL app.rebuild_definer_policies('rss_feed_channels');

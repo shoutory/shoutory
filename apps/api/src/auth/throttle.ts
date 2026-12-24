@@ -15,6 +15,8 @@ type Scope =
   | "email_change"
   | "invite"
   | "invite_accept"
+  | "invite_peek"
+  | "invite_join"
   | "unsubscribe"
   | "connect_start"
   | "connect_callback"

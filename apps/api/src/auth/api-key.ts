@@ -101,6 +101,43 @@ interface KeyRow {
   readonly creator: string;
   readonly scopes: Scope[];
   readonly status: "active" | "revoked" | "expired";
+  readonly confirmed: boolean;
+}
+
+/**
+ * With mail set, nothing acts for an account nobody confirmed, as no session does: whoever confirms the address takes
+ * the account over. `confirmedOnly` says whether mail is set.
+ */
+export function requireConfirmed(confirmedOnly: boolean, confirmed: boolean): void {
+  if (confirmedOnly && !confirmed) {
+    throw new Refusal("email_not_verified", "the account of this credential has not confirmed its address");
+  }
+}
+
+/** What a secret may be stored as: under the pepper in use first, then under each previous one. */
+export type KeyDigests = (secret: string) => readonly Buffer[];
+
+// A key found under a previous pepper is stored under the current one, so it outlives that pepper.
+async function keyRow(
+  pool: AppPool,
+  digests: readonly Buffer[],
+  publicId: string,
+  workspaceId: string | null,
+): Promise<KeyRow | undefined> {
+  const [current] = digests;
+  for (const digest of digests) {
+    const found = await pool.query<KeyRow>("SELECT * FROM app.lookup_api_key($1, $2, $3)", [
+      publicId,
+      digest,
+      workspaceId,
+    ]);
+    const row = found.rows[0];
+    if (row === undefined) continue;
+    if (digest !== current)
+      await pool.query("SELECT app.api_key_rehash($1, $2, $3)", [publicId, digest, current]);
+    return row;
+  }
+  return undefined;
 }
 
 /**
@@ -108,7 +145,7 @@ interface KeyRow {
  * when it is well formed. An unknown key and a wrong secret are one answer; a revoked or expired key is named only after
  * its secret matched.
  */
-export function createKeyResolver(pool: AppPool, digest: (secret: string) => Buffer): KeyResolver {
+export function createKeyResolver(pool: AppPool, digests: KeyDigests, confirmedOnly: boolean): KeyResolver {
   return async (headers, { none, invalid }, workspaceId) => {
     const header = headers.get("authorization");
     if (header === null) throw new Refusal("unauthenticated", "no credential", { challenge: none });
@@ -116,16 +153,13 @@ export function createKeyResolver(pool: AppPool, digest: (secret: string) => Buf
     if (token === null) throw new Refusal("unauthenticated", "not a bearer credential", { challenge: none });
     const parsed = parseApiKey((token[1] ?? "").trim());
     if (parsed === undefined) throw new Refusal("unauthenticated", "malformed key", { challenge: invalid });
-    const found = await pool.query<KeyRow>("SELECT * FROM app.lookup_api_key($1, $2, $3)", [
-      parsed.publicId,
-      digest(parsed.secret),
-      // Anything else is no workspace's id; the route's own parameter check answers it.
-      z.guid().safeParse(workspaceId).data ?? null,
-    ]);
-    const row = found.rows[0];
+    // Anything else is no workspace's id; the route's own parameter check answers it.
+    const space = z.guid().safeParse(workspaceId).data ?? null;
+    const row = await keyRow(pool, digests(parsed.secret), parsed.publicId, space);
     if (row === undefined) throw new Refusal("unauthenticated", "unknown key", { challenge: invalid });
     const dead = DEAD[row.status];
     if (dead !== undefined) throw new Refusal(dead.code, dead.text, { challenge: invalid });
+    requireConfirmed(confirmedOnly, row.confirmed);
     return { kind: "api_key", keyId: row.key_id, creatorId: row.creator, scopes: row.scopes };
   };
 }

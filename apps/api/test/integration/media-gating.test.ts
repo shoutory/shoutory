@@ -60,6 +60,7 @@ beforeEach(async () => {
       from: "noreply@mail.example.test",
     },
     media: { storage, scratchDir: join(tmpdir(), "shoutory-media-gating-scratch") },
+    ledger: storage,
     relayIntervalMs: 10,
   });
   stop = () => worker.close();

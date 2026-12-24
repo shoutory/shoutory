@@ -29,8 +29,9 @@ this installation; running the last line again with `--email <address>` is how a
   reverse proxy with TLS in front, give `init` that address, and see [Self-hosting](#self-hosting).
 - A database volume left from an earlier try keeps its old passwords, which the new files do not match. When there is
   nothing to keep, `docker compose -f docker/compose.yml down --volumes` removes it.
-- Without a mail server, password sign-up, invitations and the other mail actions say that mail is not set up; set
-  `SHOUTORY_SMTP_URL` and `SHOUTORY_MAIL_FROM` in `docker/.env` and run the `up` line again to turn them on.
+- Without a mail server you can still [invite people by link](#without-a-mail-server). Password sign-up and the other
+  mail actions say that mail is not set up; set `SHOUTORY_SMTP_URL` and `SHOUTORY_MAIL_FROM` in `docker/.env` and run
+  the `up` line again to turn them on.
 - A hosting panel with a console inside the app's container, and no Compose, runs the command as
   `/nodejs/bin/node /app/apps/api/dist/main.js admin link`.
 
@@ -110,8 +111,40 @@ example the compose network's); while it is empty no `X-Forwarded-For` is believ
 the proxy. The optional settings (`SHOUTORY_MAIL_MARKETING_FROM`, `SHOUTORY_MAIL_DKIM_SELECTOR`, `SHOUTORY_STORAGE_DRIVER`
 and the `SHOUTORY_S3_*` ones) reach the app when they are set where you run compose. The listen port and address are fixed
 by the published `127.0.0.1:3000` port, so `SHOUTORY_PORT` and `SHOUTORY_HOST` are not passed.
-The container runs as a non-root user with a read-only filesystem, keeps uploads in the `/data` volume, and `pnpm verify
---only image-smoke` (needs Docker) checks the built image end to end.
+The container runs as a non-root user with a read-only filesystem, keeps uploads in the `/data` volume and the records
+a restore needs in the `/ledger` volume, and `pnpm verify --only image-smoke` (needs Docker) checks the built image end
+to end.
+
+### Without a mail server
+
+- Invite someone as usual: the app shows the invitation's link once, for you to copy or send through your own chat or
+  mail. Whoever opens it chooses a name and a password and joins.
+- You can open your own link too, and would then hold the account of that address. Give a link only to the person it
+  names.
+- Someone who forgot their password gets a one-hour link from an instance admin, on the Users page. It sets a new
+  password and keeps the second factor.
+- Once you set up mail, an account made from an invitation link cannot sign in, and its API keys and connected apps
+  stop, until its person asks for a link on the sign-in page. The link lets them choose the password again, and they
+  keep what they belong to. Their keys, connected apps, second factor and the review links they copied are ended then.
+- After such a take-over, look at the pending invitations and the audit log for what was done in that name before.
+- A client's approval link can be copied too. An Owner turns on "The team may copy approval links and send them" on
+  the share links page, and a member who manages the client page then shows a link and sends it. It opens once, on one
+  device, and lasts 14 days.
+- Whoever holds a copied link acts as the client. Each approval through it names the member who made the link, and that
+  member cannot use it to approve work of theirs that needs another person.
+- One member may make links for two contacts, so a step that needs two approvals can be met through them. The record
+  then names that member twice.
+- Turning the switch off stops every copied link at once. So does the maker losing the right or being suspended. Mailed
+  links are not touched.
+
+On `SIGTERM` the app finishes the posts it is sending before it ends, for up to 110 seconds, so that none is left for
+a person to check. The compose file gives it 120 seconds. Anywhere else, give the container as long: on Kubernetes set
+`terminationGracePeriodSeconds: 120`, on Amazon ECS `stopTimeout: 120`, with plain Docker `docker stop --time 120`.
+
+The compose healthcheck calls `/readyz`. To watch the installation from outside, set `SHOUTORY_STATUS_TOKEN` and have
+your monitor read `/statusz` with it, which answers 503 when something is wrong: a stopped worker shows there and nowhere
+else ([Running the API](#running-the-api)).
+`SHOUTORY_WORKER_HEALTH_PORT` matters only where the worker runs as a container of its own.
 
 The image carries `ffprobe` and `ffmpeg` (LGPL-2.1-or-later, no GPL or nonfree options) in `/usr/local/bin`. They are
 built from the unmodified FFmpeg 9.0.2 source in the `ffmpeg` stage of [`docker/Dockerfile`](docker/Dockerfile), which
@@ -189,6 +222,7 @@ requires `TZ=UTC`.
 | `SHOUTORY_ACTIVE_KEY_ID`                                                    | The id of the key that seals new secrets: 1-32 characters from `a-z`, `0-9` and `-`                                                                                                                                                                    |
 | `SHOUTORY_KEK_<ID>`                                                         | A key-encryption key: base64 of exactly 32 random bytes; the id in uppercase with `-` as `_`                                                                                                                                                           |
 | `SHOUTORY_HMAC_PEPPER`                                                      | The pepper for API-key and token digests: at least 32 bytes                                                                                                                                                                                            |
+| `SHOUTORY_HMAC_PEPPER_PREVIOUS`                                             | Peppers used before, separated by commas: what was made under one still works. `shoutory secrets check` names one that is still needed                                                                                                                 |
 | `SHOUTORY_AUDIT_SIGNING_KEY`, `SHOUTORY_AUDIT_SIGNING_KEY_ID`               | Optional, no default. The Ed25519 key that signs each closed audit day: base64 of a PKCS#8 DER key, with its id (1-32 characters from `a-z`, `0-9` and `-`). The start refuses a key of the wrong size, an all-zero key, or one that repeats the pepper, the session secret or a key-encryption key. Without it audit days stay "unsigned" |
 | `SHOUTORY_AUDIT_PUBLIC_KEY_<ID>`                                            | A public key that audit heads are verified against: base64 of an SPKI DER key, the id in uppercase with `-` as `_`. The signing key's own public half is always known; keep the public keys of retired signing keys here so old days still verify |
 | `SHOUTORY_SESSION_SECRET`                                                   | The session and two-factor secret: at least 32 bytes                                                                                                                                                                                                   |
@@ -205,9 +239,12 @@ requires `TZ=UTC`.
 | `SHOUTORY_TRUSTED_PROXIES`                                                  | Comma-separated CIDR ranges of the reverse proxies whose `X-Forwarded-For` is believed; empty (the default) trusts none                                                                                                                                |
 | `SHOUTORY_EGRESS_ALLOW_CIDRS` | Comma-separated CIDR ranges of private addresses that user-supplied URLs may reach (self-host only); metadata and link-local ranges are always refused and a listed one stops the start; empty (the default) allows none |
 | `SHOUTORY_HOST`                                                             | The IPv4 or IPv6 address to listen on; unset (the default) listens on all interfaces                                                                                                                                                                   |
-| `SHOUTORY_ROLE`                                                             | `api` (HTTP only), `worker` (background jobs, no HTTP) or `all` (both, default)                                                                                                                                                                        |
+| `SHOUTORY_ROLE`                                                             | `api` (HTTP only), `worker` (background jobs, no API) or `all` (both, default)                                                                                                                                                                         |
+| `SHOUTORY_WORKER_HEALTH_PORT`                                               | The port a process with the role `worker` answers `/healthz` and `/readyz` on, 1-65535; default 3001. Compose publishes it nowhere                                                                                                                     |
+| `SHOUTORY_STATUS_TOKEN`                                                     | Optional, no default: at least 32 bytes. With it, `GET /statusz` answers a caller that sends it as `Authorization: Bearer <token>`; without it there is no such address. It must differ from every other secret                                         |
 | `SHOUTORY_STORAGE_DRIVER`                                                   | `fs` (the filesystem, default) or `s3` (an S3-compatible server; its settings below are then all required)                                                                                                                                             |
 | `SHOUTORY_DATA_DIR`                                                         | The absolute folder the `fs` driver stores objects in; default `/data`; it must exist and be writable (`shoutory storage check`)                                                                                                                       |
+| `SHOUTORY_LEDGER_DIR`                                                       | With driver `fs`: the absolute folder of the records a restore needs (the erasure ledger); default `/ledger`. It must exist, be writable, be shared by the `api` and the `worker`, and stay out of the media backup                                   |
 | `SHOUTORY_S3_ENDPOINT`                                                      | With driver `s3`: the S3-compatible endpoint, `http` or `https`, no userinfo, no metadata or link-local address                                                                                                                                        |
 | `SHOUTORY_S3_PUBLIC_ENDPOINT`                                               | With driver `s3`: the address browsers upload to through presigned URLs, with the same rules as the endpoint; default the endpoint itself. Set it when the server reaches the bucket at an internal address                                           |
 | `SHOUTORY_MEDIA_SCAN`                                                       | `off` (default) or `warn`: with `warn` each uploaded image or video is scanned by your own ClamAV (`clamd`) and a finding or a failed scan is logged; the upload goes on either way |
@@ -375,12 +412,26 @@ export SHOUTORY_SESSION_SECRET=example-session-secret-do-not-use-in-production-0
 ### Running the API
 
 `pnpm build` compiles every package, then `node apps/api/dist/main.js` starts the server for the configured role. It checks the
-time zone, the configuration and the applied migrations before it listens, and answers `/healthz` and `/readyz`.
+time zone, the configuration and the applied migrations before it listens.
 
 `shoutory migrate` applies the migrations and installs the job queue's schema as the owner role; run it again after a
 job queue upgrade. A `worker` or `all` process then runs the scheduled upkeep, a 30-second heartbeat and the outbox relay
-as the worker role. `/readyz` is not ready while the outbox or the job queue is behind (60 s and 120 s), while no worker
-has beaten within 90 s, or before the job queue is installed; these limits are defaults to confirm.
+as the worker role.
+
+Three addresses say how an installation is, each for its own reader:
+
+- `/healthz`: the process runs. It asks nothing else.
+- `/readyz`: this process can do its own work, so a load balancer may send it requests. It is not ready while a migration
+  is missing, the database cannot be reached or is older than the storage, a key is not loaded or, for a process that
+  runs the worker, the job queue is not installed. What another process leaves undone does not change it.
+- `/statusz`: for your monitoring, with `SHOUTORY_STATUS_TOKEN`. It lists every cause there is now, and names no
+  workspace or person: `no_worker` (no worker has beaten within 90 s), `outbox_lag` (60 s behind), `job_lag` (a job
+  other than daily upkeep or a purge due for 120 s), `jobs_not_installed`, `partitions_short`, `purge_overdue` (with how
+  many deletions are more than a day past their date), `restored_copy` and `ledger_unreadable`. It answers 503 when
+  there is a cause and 200 when the list is empty, with the same body, so a monitor may read the status code alone.
+  These limits are defaults to confirm.
+
+A process with the role `worker` alone answers the first two on `SHOUTORY_WORKER_HEALTH_PORT`; the API answers all three.
 
 `pnpm build` also builds the web application (`apps/web`) into `apps/web/dist/client`; `pnpm --filter @shoutory/web exec vite`
 serves it for development.
@@ -557,7 +608,8 @@ The signing secret is shown once. Rotating it keeps the old one valid for 24 hou
 address gets a new secret and the old one stops at once. A signed request carries `shoutory-signature: t=<unix time>,v1=<hex>`,
 an HMAC-SHA-256 over `<t>.<body>`. A signed-in person confirms their identity before rotating a secret or changing an
 address. A test event (at most 10 per endpoint in 5 minutes) makes one attempt and reports what happened: the status code,
-or the reason no answer came. This release sends only test events; delivery of the chosen events is not part of it yet.
+or the reason no answer came. The events an endpoint lists are delivered to it, signed the same way; a restore of a backup
+drops those still waiting.
 
 ### Team chat
 
@@ -576,13 +628,20 @@ object, reads it back, deletes it and prints one JSON line: `driver`, `writable`
 unknown) and `failure` (null, or `write_failed`, `read_failed`, `delete_failed` or `timeout`). It exits 0 only when
 `failure` is null. The answer never names a path.
 
+The records a restore needs are kept apart, in `SHOUTORY_LEDGER_DIR`, which the operator creates and mounts as well. A
+restore puts back an older database, and often an older media folder, and these records are how the server learns what
+happened since; so keep this folder when you restore. With driver `s3` they are in the same bucket under their own
+prefixes.
+
 The line also holds `warnings`, a list of codes (empty when there is nothing to say, and when the probe failed). With driver
 `s3` the command reads the bucket's lifecycle rules, and each warning is also printed as one `warning:` line on stderr; the
 exit code and the JSON line are not changed by it. The codes: `no_abort_rule` (no enabled rule aborts incomplete multipart
 uploads), `abort_rule_too_long` (the fastest rule that covers the app's keys waits more than 7 days),
 `abort_rule_excludes_uploads` (the rules that abort uploads have a tag filter or a prefix that leaves out the keys under
 `ws/`) and `abort_rule_unreadable` (the server refused the read or has no lifecycle API, as some S3-compatible servers do:
-check the rule by hand). The admin screen's storage test returns the same `warnings`.
+check the rule by hand). With either driver, `conditional_write_ignored` says the store replaced an object it was told not
+to replace; the command writes its probe object twice to see this. The admin screen's storage test returns the same
+`warnings`.
 
 The `worker` role (so also `all`) removes the objects of media nobody needs, every night, with either driver. It collects a
 pending upload 24 hours after it was registered (an upload in parts included, however far it got), a ready or a rejected asset 30 days after it was created, and a deleted

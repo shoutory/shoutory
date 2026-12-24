@@ -37,9 +37,8 @@ const run = (t: Fixture, ctx: TenantCtx, sql: string, params: unknown[] = []) =>
 const byId = (key: string) => (a: Record<string, unknown>, b: Record<string, unknown>) =>
   String(a[key]).localeCompare(String(b[key]));
 const addUser = (id: string, label: string, image: string | null = null) =>
-  `INSERT INTO auth."user" (id, name, email, image) VALUES ('${id}', '${label}', '${label}@example.test', ${
-    image === null ? "NULL" : `'${image}'`
-  })`;
+  `INSERT INTO auth."user" (id, name, email, email_verified, image)
+     VALUES ('${id}', '${label}', '${label}@example.test', true, ${image === null ? "NULL" : `'${image}'`})`;
 
 const COUNTS = `SELECT (SELECT count(*)::int FROM app.organizations) AS organizations,
   (SELECT count(*)::int FROM app.organization_members) AS organization_members,

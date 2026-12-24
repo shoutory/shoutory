@@ -68,6 +68,7 @@ describe("the list routes answer the caller's own role", () => {
         "organization_id",
         "organization_type",
         "permissions",
+        "restore_hold_at",
         "role",
         "role_name",
         "slug",

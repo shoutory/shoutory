@@ -22,6 +22,7 @@ export interface ChannelCheckJob {
   readonly providers: Readonly<Record<string, HealthProvider>>;
   readonly limit: number;
   readonly inspectMs?: number | undefined;
+  readonly closing?: AbortSignal | undefined;
 }
 
 function asJob<T>(pool: AppPool, workspaceId: string, run: (tx: TenantTx) => Promise<T>): Promise<T> {
@@ -94,7 +95,10 @@ export async function checkDueChannels(job: ChannelCheckJob): Promise<void> {
   const waiting = claimed.rows.map((row) => dueSchema.parse(row)).values();
   await Promise.all(
     Array.from({ length: AT_ONCE }, async () => {
-      for (const due of waiting) await checkLogged(job, due);
+      for (const due of waiting) {
+        if (job.closing?.aborted) break;
+        await checkLogged(job, due);
+      }
     }),
   );
 }

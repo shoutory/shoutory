@@ -20,6 +20,7 @@ const base = (role: keyof typeof ROLE_PERMISSIONS, over: Partial<ActionFacts> = 
   provider: { capabilities: ["text", "edit", "delete"], editWindowSeconds: 3600 },
   requesters: [],
   onHold: false,
+  restoreHeld: false,
   person: true,
   now: NOW,
   ...over,
@@ -53,6 +54,11 @@ const CASES: [string, ActionFacts, string[]][] = [
     ["schedule", "duplicate"],
   ],
   ["a viewer of a held target", base("viewer", { scheduleState: "scheduled", onHold: true }), []],
+  [
+    "a scheduled target a restore holds",
+    base("editor", { scheduleState: "scheduled", restoreHeld: true }),
+    ["schedule", "unschedule", "duplicate"],
+  ],
   [
     "a waiting operation to a non-author editor",
     base("editor", { scheduleState: "in_progress", operation: { state: "pending", effect: "none" } }),
@@ -246,6 +252,31 @@ const RESOLUTIONS: [string, ResolutionFacts, boolean, { kind: string; step_up: b
   ["an unverified publish", op("unverified"), true, [STEPPED("attest_published"), STEPPED("supersede")]],
   ["an unverified delete", op("unverified", { kind: "delete" }), true, []],
   ["a pending operation", op("pending", { effect: "none" }), true, []],
+  [
+    "a publish a restore handed over",
+    op("needs_human", { reason_code: "restored" }),
+    true,
+    [
+      STEPPED("attest_published"),
+      STEPPED("attest_not_executed"),
+      STEPPED("supersede"),
+      PLAIN("reschedule"),
+      PLAIN("drop"),
+      PLAIN("dismiss"),
+    ],
+  ],
+  [
+    "a second part of a thread a restore handed over",
+    op("needs_human", { reason_code: "restored", part_index: 1 }),
+    true,
+    [
+      STEPPED("attest_published"),
+      STEPPED("attest_not_executed"),
+      STEPPED("supersede"),
+      PLAIN("drop"),
+      PLAIN("dismiss"),
+    ],
+  ],
 ];
 
 describe("resolutionsOf", () => {
@@ -311,6 +342,12 @@ const MOVES: [string, ActionFacts, boolean, string | null][] = [
     base("editor", { scheduleState: "scheduled", onHold: true }),
     false,
     "held_by_client",
+  ],
+  [
+    "a target a restore holds, over a client's hold",
+    base("editor", { scheduleState: "scheduled", onHold: true, restoreHeld: true }),
+    false,
+    "held_by_restore",
   ],
 ];
 

@@ -44,7 +44,7 @@ describe("a role the Owner chose by invitation", () => {
       body: { email, org_role: "billing" },
     });
     const [mail] = await fx.mails(email);
-    const token = String(mail?.link).split("/org-invite/")[1] ?? "";
+    const token = String(mail?.link).split("/org-invite#")[1] ?? "";
     const cookie = await fx.signedIn(email);
     const accepted = await fx.request("/api/v1/organization-invitations/accept", {
       method: "POST",

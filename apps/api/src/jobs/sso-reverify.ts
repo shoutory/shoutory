@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { SealedSecret } from "@shoutory/core/crypto";
 import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
-import { challengeValue, domainVerified } from "../auth/sso/domains.js";
+import { provingPepper } from "../auth/sso/domains.js";
 import { SsoRefusal } from "../auth/sso/refusal.js";
 import type { Logger } from "../logging/logger.js";
 
@@ -14,6 +14,7 @@ export interface ReverifyDeps {
   readonly pool: AppPool;
   readonly logger: Logger;
   readonly pepper: SealedSecret;
+  readonly previousPeppers?: readonly SealedSecret[] | undefined;
   /** The TXT records of a name, read through the egress client. */
   readonly resolveTxt: (name: string) => Promise<string[]>;
 }
@@ -26,11 +27,12 @@ export interface ReverifyResult {
 type Due = { organization_id: string; domain: string };
 
 // A failed look is not a lapse: an answer too large to read, or a resolver that did not answer, leaves the domain as it
-// is for the next run. Only a name that answers without the record ends the verification.
-async function stillVerified(deps: ReverifyDeps, due: Due): Promise<boolean | undefined> {
-  const token = challengeValue(deps.pepper, due.organization_id, due.domain);
+// is for the next run, answered with null. Only a name that answers without the record ends the verification.
+async function proof(deps: ReverifyDeps, due: Due): Promise<{ pepper: string | undefined } | null> {
+  const peppers = [deps.pepper, ...(deps.previousPeppers ?? [])];
+  const asked = { organizationId: due.organization_id, domain: due.domain, peppers };
   try {
-    return await domainVerified({ domain: due.domain, token, resolveTxt: deps.resolveTxt });
+    return { pepper: await provingPepper({ ...asked, resolveTxt: deps.resolveTxt }) };
   } catch (error) {
     deps.logger.warn(
       {
@@ -39,7 +41,7 @@ async function stillVerified(deps: ReverifyDeps, due: Due): Promise<boolean | un
       },
       "a company sign-in domain could not be checked",
     );
-    return undefined;
+    return null;
   }
 }
 
@@ -58,18 +60,23 @@ export async function reverifyDomains(deps: ReverifyDeps): Promise<ReverifyResul
   );
   let lapsed = 0;
   for (const row of due) {
-    const found = await stillVerified(deps, row);
-    if (found === undefined) continue;
+    const found = await proof(deps, row);
+    if (found === null) continue;
+    const { pepper } = found;
     await withSystem(deps.pool, "sso_domain_reverify", (tx) =>
-      found
-        ? tx.query("SELECT app.sso_domain_reverify_ok($1, $2)", [row.organization_id, row.domain])
-        : tx.query("SELECT app.sso_domain_reverify_fail($1, $2, $3)", [
+      pepper === undefined
+        ? tx.query("SELECT app.sso_domain_reverify_fail($1, $2, $3)", [
             row.organization_id,
             row.domain,
             randomUUID(),
+          ])
+        : tx.query("SELECT app.sso_domain_reverify_ok($1, $2, $3)", [
+            row.organization_id,
+            row.domain,
+            pepper,
           ]),
     );
-    if (!found) lapsed += 1;
+    if (pepper === undefined) lapsed += 1;
   }
   return { checked: due.length, lapsed };
 }

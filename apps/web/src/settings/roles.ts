@@ -32,6 +32,14 @@ export function roleLabel(i18n: I18n, key: string, name: string): string {
   return Object.hasOwn(ROLES, key) ? i18n._(ROLES[key as keyof typeof ROLES]) : name;
 }
 
+/** The roles of an organization; three of them share their names with workspace roles. */
+export const ORG_ROLES = {
+  owner: ROLES.owner,
+  admin: ROLES.admin,
+  member: ROLES.member,
+  billing: msg({ id: "org.members.role.billing", message: "Billing" }),
+} as const;
+
 // The server decides every change; the codes only limit what the pages offer.
 const holdsAll = (held: readonly string[], wanted: readonly string[]): boolean =>
   wanted.every((code) => held.includes(code));

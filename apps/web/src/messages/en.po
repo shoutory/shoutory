@@ -316,6 +316,22 @@ msgid "auth.invite.title"
 msgstr "Accept your invitation"
 
 #. js-lingui-explicit-id
+msgid "auth.invite.loading"
+msgstr "Opening the invitation"
+
+#. js-lingui-explicit-id
+msgid "auth.invite.join"
+msgstr "Create account and join"
+
+#. js-lingui-explicit-id
+msgid "auth.invite.into"
+msgstr "You are invited to join <0>{name}</0> as <1>{role}</1>."
+
+#. js-lingui-explicit-id
+msgid "auth.invite.for"
+msgstr "The invitation is for <0>{email}</0>."
+
+#. js-lingui-explicit-id
 msgid "posts.target.accepted"
 msgstr "Accepted by {platform}, finishing"
 
@@ -1845,6 +1861,82 @@ msgstr "Invite a person by email and they appear here until they join."
 #. js-lingui-explicit-id
 msgid "invite.title"
 msgstr "Invite someone"
+
+#. js-lingui-explicit-id
+msgid "invite.send_mail"
+msgstr "Send the invitation by mail"
+
+#. js-lingui-explicit-id
+msgid "invite.no_mail"
+msgstr "This server sends no mail. You get a link to send yourself."
+
+#. js-lingui-explicit-id
+msgid "invite.create_link"
+msgstr "Create invitation link"
+
+#. js-lingui-explicit-id
+msgid "invite.link.title"
+msgstr "Invitation link"
+
+#. js-lingui-explicit-id
+msgid "invite.link.confirms"
+msgstr "They confirm <0>{email}</0> by mail before they join. You see this link only once."
+
+#. js-lingui-explicit-id
+msgid "invite.link.anyone"
+msgstr "Anyone with this link can join as <0>{email}</0>. You see it only once."
+
+#. js-lingui-explicit-id
+msgid "invite.link.lost"
+msgstr "If it gets lost, choose “New link” under Pending invitations."
+
+#. js-lingui-explicit-id
+msgid "invite.link.done"
+msgstr "Done"
+
+#. js-lingui-explicit-id
+msgid "invite.new_link.title"
+msgstr "New link for <0>{address}</0>"
+
+#. js-lingui-explicit-id
+msgid "invite.new_link.body"
+msgstr "The link they have now stops working."
+
+#. js-lingui-explicit-id
+msgid "invitations.new_link"
+msgstr "New link"
+
+#. js-lingui-explicit-id
+msgid "send_link.field"
+msgstr "Link"
+
+#. js-lingui-explicit-id
+msgid "send_link.share"
+msgstr "Share"
+
+#. js-lingui-explicit-id
+msgid "send_link.through"
+msgstr "Send with {name}"
+
+#. js-lingui-explicit-id
+msgid "send_link.mail"
+msgstr "Send by email"
+
+#. js-lingui-explicit-id
+msgid "send_link.invitation"
+msgstr "You are invited to {name}. Join here:"
+
+#. js-lingui-explicit-id
+msgid "send_link.calendar"
+msgstr "See the calendar of {name}:"
+
+#. js-lingui-explicit-id
+msgid "send_link.preview"
+msgstr "See the post before it goes out:"
+
+#. js-lingui-explicit-id
+msgid "send_link.connect"
+msgstr "Connect your account here:"
 
 #. js-lingui-explicit-id
 msgid "posts.meaning.removed_there"
@@ -4483,6 +4575,14 @@ msgid "invite.limit.meaning"
 msgstr "This workspace already has 100 pending invitations, the most it can hold. Revoke some first. Nothing was changed."
 
 #. js-lingui-explicit-id
+msgid "auth.copy.org_deletion.what"
+msgstr "This organization is being deleted"
+
+#. js-lingui-explicit-id
+msgid "auth.copy.org_deletion.meaning"
+msgstr "Nothing was changed. Restore the organization first, then try again."
+
+#. js-lingui-explicit-id
 msgid "auth.copy.archived.what"
 msgstr "This workspace is archived"
 
@@ -5120,7 +5220,11 @@ msgstr "We sent the link again."
 
 #. js-lingui-explicit-id
 msgid "auth.copy.unverified.meaning"
-msgstr "We sent you a link when you signed up."
+msgstr "Your address is not confirmed yet. Ask for a link."
+
+#. js-lingui-explicit-id
+msgid "auth.copy.unverified.below"
+msgstr "Your address is not confirmed yet. Ask for a link below."
 
 #. js-lingui-explicit-id
 msgid "posts.resolve.intro.unverified"
@@ -5377,6 +5481,18 @@ msgstr "Your email is confirmed."
 #. js-lingui-explicit-id
 msgid "auth.reset.done"
 msgstr "Your password was changed. Other devices were signed out."
+
+#. js-lingui-explicit-id
+msgid "auth.choose_password.title"
+msgstr "Choose your password"
+
+#. js-lingui-explicit-id
+msgid "auth.choose_password.ends"
+msgstr "This signs you out everywhere and turns off two-step sign-in, API keys and connected apps of this account."
+
+#. js-lingui-explicit-id
+msgid "auth.choose_password.done"
+msgstr "Your password is set. You can sign in with it."
 
 #. js-lingui-explicit-id
 msgid "account.security.changed"
@@ -10750,8 +10866,8 @@ msgid "portal.review.opened_title"
 msgstr "Your review is open"
 
 #. js-lingui-explicit-id
-msgid "portal.review.wrong_title"
-msgstr "Check your email again"
+msgid "portal.review.again_title"
+msgstr "Open your link again"
 
 #. js-lingui-explicit-id
 msgid "portal.review.link_title"
@@ -10782,8 +10898,100 @@ msgid "portal.review.sent"
 msgstr "If that link was ever valid, we sent a new one to the address it belongs to. Check your email."
 
 #. js-lingui-explicit-id
-msgid "portal.review.wrong_body"
-msgstr "This device has no open review. Open the link from your email in this browser, or ask the person who sent it for a new one."
+msgid "portal.review.again_body"
+msgstr "This device has no open review. Open the link you were sent in this browser, or ask the person who sent it for a new one."
+
+#. js-lingui-explicit-id
+msgid "portal.review.ask_team"
+msgstr "Ask the team that sent it for a new link."
+
+#. js-lingui-explicit-id
+msgid "portal.review.dead_short"
+msgstr "This link no longer works."
+
+#. js-lingui-explicit-id
+msgid "portal.own_post.what"
+msgstr "You cannot decide this post with this link."
+
+#. js-lingui-explicit-id
+msgid "portal.own_post.meaning"
+msgstr "The person who made this link worked on this post and needs someone else to approve it. Ask another person in the team for a link."
+
+#. js-lingui-explicit-id
+msgid "activity.handed"
+msgstr "through a link <0>{member}</0> handed over"
+
+#. js-lingui-explicit-id
+msgid "approval.handed_by"
+msgstr ", handed over by <0/>"
+
+#. js-lingui-explicit-id
+msgid "send_link.review"
+msgstr "Review the posts of {name}:"
+
+#. js-lingui-explicit-id
+msgid "share_links.status.stopped"
+msgstr "Stopped"
+
+#. js-lingui-explicit-id
+msgid "share_links.status.handed"
+msgstr "Handed over"
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.label"
+msgstr "The team may copy approval links and send them"
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.saving"
+msgstr "Saving…"
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.effect"
+msgstr "Whoever holds a copied link can open it and approve as the client. Each approval through it names who made it."
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.off_title"
+msgstr "Stop copying approval links?"
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.off_body"
+msgstr "Links copied by hand stop working at once."
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.off"
+msgstr "Stop and end them"
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.no_mail"
+msgstr "This server sends no mail. An Owner can turn on \"The team may copy approval links and send them\"."
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.show"
+msgstr "Show a link"
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.show_new"
+msgstr "Show a new link"
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.show_the"
+msgstr "Show the link"
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.title"
+msgstr "A link for <0>{contact}</0>"
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.before"
+msgstr "Send it only to the client: whoever holds it can approve as them, and the approval is recorded as handed over by you. It opens once, on one device, and works for 14 days. If you open it yourself, the client sees it as already opened. The link the client has now stops working."
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.spent"
+msgstr "The link was already made. It was shown only once: show a new one if you did not copy it."
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.once"
+msgstr "You see this link only once."
 
 #. js-lingui-explicit-id
 msgid "portal.review.stale"
@@ -11127,10 +11335,6 @@ msgid "client_links.once"
 msgstr "This link is shown only now. Copy it and send it to your client; it cannot be shown again."
 
 #. js-lingui-explicit-id
-msgid "client_links.address"
-msgstr "Link"
-
-#. js-lingui-explicit-id
 msgid "client_links.copy"
 msgstr "Copy link"
 
@@ -11392,7 +11596,15 @@ msgstr "Actions"
 
 #. js-lingui-explicit-id
 msgid "share_links.revoke_title"
-msgstr "Revoke the link sent to <0>{email}</0>?"
+msgstr "Revoke the link for <0>{email}</0>?"
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.turned_off.what"
+msgstr "Copying links is turned off"
+
+#. js-lingui-explicit-id
+msgid "share_links.handed.turned_off.meaning"
+msgstr "An Owner can turn it on."
 
 #. js-lingui-explicit-id
 msgid "share_links.revoke_body"
@@ -14228,6 +14440,66 @@ msgid "admin.users.suspend_title"
 msgstr "Suspend <0>{0}</0>?"
 
 #. js-lingui-explicit-id
+msgid "admin.users.password_link"
+msgstr "New password link"
+
+#. js-lingui-explicit-id
+msgid "admin.password_link.title"
+msgstr "New password link for <0>{0}</0>"
+
+#. js-lingui-explicit-id
+msgid "admin.password_link.once"
+msgstr "You see this link only once."
+
+#. js-lingui-explicit-id
+msgid "admin.password_link.self.what"
+msgstr "This is your own account"
+
+#. js-lingui-explicit-id
+msgid "admin.password_link.self.meaning"
+msgstr "Change your password on your account page."
+
+#. js-lingui-explicit-id
+msgid "admin.password_link.admin.what"
+msgstr "This person is an instance admin"
+
+#. js-lingui-explicit-id
+msgid "admin.password_link.admin.meaning"
+msgstr "Run the admin link command on the server with their address."
+
+#. js-lingui-explicit-id
+msgid "admin.password_link.suspended.what"
+msgstr "This account is suspended"
+
+#. js-lingui-explicit-id
+msgid "admin.password_link.suspended.meaning"
+msgstr "Lift the suspension first."
+
+#. js-lingui-explicit-id
+msgid "admin.password_link.sso.meaning"
+msgstr "They sign in through their company, so there is no password to set."
+
+#. js-lingui-explicit-id
+msgid "admin.password_link.mail.what"
+msgstr "This server sends mail"
+
+#. js-lingui-explicit-id
+msgid "admin.password_link.mail.meaning"
+msgstr "They can set a new password from the sign-in page."
+
+#. js-lingui-explicit-id
+msgid "send_link.password"
+msgstr "Set your new password here:"
+
+#. js-lingui-explicit-id
+msgid "auth.password_link.what"
+msgstr "This link sets a new password for one account and signs it out everywhere."
+
+#. js-lingui-explicit-id
+msgid "auth.password_link.dead"
+msgstr "It may have expired, been used, or been replaced by a newer link. Ask the admin who sent it for a new one."
+
+#. js-lingui-explicit-id
 msgid "admin.users.suspend_effect"
 msgstr "They are signed out everywhere and cannot sign in again until you lift the suspension. Their data stays."
 
@@ -16657,6 +16929,10 @@ msgid "activity.post_released"
 msgstr "Released the hold"
 
 #. js-lingui-explicit-id
+msgid "activity.post_went_out"
+msgstr "Recorded that the post had gone out"
+
+#. js-lingui-explicit-id
 msgid "today.next.title"
 msgstr "Next posts"
 
@@ -17027,3 +17303,183 @@ msgstr "Add this channel's signature"
 #. js-lingui-explicit-id
 msgid "composer.variant.layer.utm"
 msgstr "Add this channel's UTM"
+
+#. js-lingui-explicit-id
+msgid "restore.title"
+msgstr "Coming posts"
+
+#. js-lingui-explicit-id
+msgid "restore.banner"
+msgstr "Restored from a backup. Nothing is posted until you check the coming posts."
+
+#. js-lingui-explicit-id
+msgid "restore.banner_member"
+msgstr "Restored from a backup. Nothing is posted until an admin checks the coming posts."
+
+#. js-lingui-explicit-id
+msgid "restore.banner_link"
+msgstr "See the coming posts"
+
+#. js-lingui-explicit-id
+msgid "restore.intro"
+msgstr "Check that none of these posts has gone out already. Once you start, each one is posted at its time. A held post is not posted until you say what happened to it."
+
+#. js-lingui-explicit-id
+msgid "restore.start"
+msgstr "None of these has gone out. Start posting"
+
+#. js-lingui-explicit-id
+msgid "restore.started"
+msgstr "Posting has started."
+
+#. js-lingui-explicit-id
+msgid "restore.not_held"
+msgstr "Posting is running. Nothing waits for your check."
+
+#. js-lingui-explicit-id
+msgid "restore.empty"
+msgstr "No post is waiting to go out."
+
+#. js-lingui-explicit-id
+msgid "restore.loading"
+msgstr "Loading the coming posts"
+
+#. js-lingui-explicit-id
+msgid "restore.failed.what"
+msgstr "We could not load the coming posts"
+
+#. js-lingui-explicit-id
+msgid "restore.failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "restore.more"
+msgstr "Show more"
+
+#. js-lingui-explicit-id
+msgid "restore.more_failed.what"
+msgstr "We could not load more posts"
+
+#. js-lingui-explicit-id
+msgid "restore.more_failed.meaning"
+msgstr "The ones above are still here."
+
+#. js-lingui-explicit-id
+msgid "restore.series"
+msgstr "What will keep making posts"
+
+#. js-lingui-explicit-id
+msgid "restore.series.repeat"
+msgstr "Repeating post: {name}"
+
+#. js-lingui-explicit-id
+msgid "restore.series.pool"
+msgstr "Evergreen pool: {name}"
+
+#. js-lingui-explicit-id
+msgid "restore.series.feed"
+msgstr "Feed: {name}"
+
+#. js-lingui-explicit-id
+msgid "restore.more_follows"
+msgstr "More posts follow. Show them all before you start."
+
+#. js-lingui-explicit-id
+msgid "restore.start_empty"
+msgstr "Start posting"
+
+#. js-lingui-explicit-id
+msgid "restore.start.failed.what"
+msgstr "Posting has not started"
+
+#. js-lingui-explicit-id
+msgid "restore.start.failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "restore.start.unknown.what"
+msgstr "We could not tell whether posting started"
+
+#. js-lingui-explicit-id
+msgid "restore.start.unknown.meaning"
+msgstr "Reload this page before you try again."
+
+#. js-lingui-explicit-id
+msgid "restore.posted"
+msgstr "It was posted"
+
+#. js-lingui-explicit-id
+msgid "restore.posted_impact"
+msgstr "It is recorded as published. Nothing is sent."
+
+#. js-lingui-explicit-id
+msgid "restore.not_posted"
+msgstr "It was not posted"
+
+#. js-lingui-explicit-id
+msgid "restore.new_time_impact"
+msgstr "Pick a new time for it."
+
+#. js-lingui-explicit-id
+msgid "restore.resume_impact"
+msgstr "The rest of the thread is posted now."
+
+#. js-lingui-explicit-id
+msgid "restore.resumed"
+msgstr "The rest of the thread is being posted."
+
+#. js-lingui-explicit-id
+msgid "posts.target.held_restore"
+msgstr "Held after a restore"
+
+#. js-lingui-explicit-id
+msgid "posts.hold.restore"
+msgstr "Held after a restore. Check <0>{channel}</0> first."
+
+#. js-lingui-explicit-id
+msgid "posts.hold.restore_unnamed"
+msgstr "Held after a restore. Check the channel first."
+
+#. js-lingui-explicit-id
+msgid "posts.hold.restore_waiting"
+msgstr "Held after a restore until an admin checks it."
+
+#. js-lingui-explicit-id
+msgid "restore.look_first"
+msgstr "Look at {channel} first."
+
+#. js-lingui-explicit-id
+msgid "restore.client_held"
+msgstr "A client put this post on hold too. Saving the new time lifts it."
+
+#. js-lingui-explicit-id
+msgid "composer.publish.restore_left_out"
+msgstr "{channel} is held after a restore. <0>Say on the post page</0> whether it was posted."
+
+#. js-lingui-explicit-id
+msgid "posts.refused.restore.what"
+msgstr "This post is held after a restore"
+
+#. js-lingui-explicit-id
+msgid "posts.refused.restore.meaning"
+msgstr "Check the channel, then say on the post page whether it was posted. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "posts.meaning.restored"
+msgstr "A backup was restored, so we cannot tell whether this was posted."
+
+#. js-lingui-explicit-id
+msgid "posts.resolve.intro.restored"
+msgstr "A backup was restored, so we cannot tell whether this was posted to {place}. Open {place} and look for the post before you choose."
+
+#. js-lingui-explicit-id
+msgid "calendar.move.restore"
+msgstr "This post is held after a restore. Open it and say whether it was posted."
+
+#. js-lingui-explicit-id
+msgid "queues.move.restore"
+msgstr "A restore holds one of these posts. Nothing was moved."
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.restore"
+msgstr "It is held after a restore"
