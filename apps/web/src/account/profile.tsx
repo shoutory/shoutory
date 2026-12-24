@@ -64,6 +64,7 @@ function NameForm({ current }: { current: string }) {
         onChange={(value) => {
           setName(value);
           setDone(false);
+          setInvalid(false);
         }}
         {...(invalid
           ? { errorMessage: t({ id: "account.profile.name_length", message: "Use 1 to 100 characters." }) }

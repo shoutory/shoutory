@@ -648,7 +648,10 @@ function Lifetime({ org, data, reload }: { org: Organization; data: Config; relo
         inputMode="numeric"
         inputRef={field}
         value={hours}
-        onChange={setHours}
+        onChange={(next) => {
+          setHours(next);
+          setInvalid(false);
+        }}
         {...(invalid
           ? {
               errorMessage: t({

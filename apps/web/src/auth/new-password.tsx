@@ -20,7 +20,15 @@ export function useNewPassword() {
       setShort(tooShort);
       return !tooShort;
     },
-    props: { value, onChange: setValue, short },
+    props: {
+      value,
+      // A field still marked invalid stops the next submit in the browser, so the mark goes with the old text.
+      onChange: (next: string) => {
+        setValue(next);
+        setShort(false);
+      },
+      short,
+    },
   };
 }
 

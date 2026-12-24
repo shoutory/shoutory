@@ -1,4 +1,10 @@
+import { once } from "node:events";
+import { type IncomingMessage, request, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { text } from "node:stream/consumers";
+import { serve } from "@hono/node-server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { requestLogSettled } from "../../../src/routes/define-route.js";
 import {
   call,
   keyFor,
@@ -187,6 +193,73 @@ describe("the protocol surface", () => {
     expect(typeof found?.ttlMs).toBe("number");
     expect(found?.cacheScope).toBeDefined();
     expect(names(await tools())).toEqual(names(found?.tools ?? []));
+  });
+});
+
+const legacyBody = (name: string, args: Record<string, unknown>) =>
+  JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+const legacyHeaders = { "mcp-protocol-version": "2025-11-25" };
+
+// Over a real socket: only the server's own reading of an answer meets a header set on it afterwards.
+async function overSocket(body: string): Promise<Response> {
+  const server = serve({ fetch: w.fx.app.fetch, port: 0, hostname: "127.0.0.1" }) as Server;
+  try {
+    await once(server, "listening");
+    const sent = request({
+      port: (server.address() as AddressInfo).port,
+      method: "POST",
+      path: "/mcp",
+      headers: {
+        ...legacyHeaders,
+        host: "app.example.test",
+        authorization: `Bearer ${reader}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+    }).end(body);
+    const [answer] = (await once(sent, "response")) as [IncomingMessage];
+    const read = await text(answer);
+    // A `Response` made of a string names a content type the server never sent.
+    return new Response(read === "" ? null : read, {
+      status: answer.statusCode ?? 0,
+      headers: answer.headers as Record<string, string>,
+    });
+  } finally {
+    await new Promise((closed) => server.close(closed));
+  }
+}
+
+async function lastTool(): Promise<string | undefined> {
+  await requestLogSettled(w.fx.app);
+  const found = await w.fx.admin((c) =>
+    c.query("SELECT tool FROM app.api_request_log WHERE route = '/mcp' ORDER BY at DESC LIMIT 1"),
+  );
+  return found.rows[0]?.tool as string | undefined;
+}
+
+describe("a tool call of a client on 2025-11-25", () => {
+  it("answers a read tool with its data and rate limits, and logs the tool", async () => {
+    const answer = await overSocket(legacyBody("list_channels", { workspace_id: w.ws }));
+    const data = (await answer.text()).split("\n").find((line) => line.startsWith("data: {"));
+    const result = (JSON.parse(data?.slice(6) ?? "{}") as { result?: Record<string, unknown> }).result;
+    expect([answer.status, result?.isError ?? false]).toEqual([200, false]);
+    expect(result?.structuredContent).toHaveProperty("channels");
+    expect(answer.headers.get("x-ratelimit-remaining")).toMatch(/^\d+$/);
+    expect(answer.headers.get("cache-control")).toContain("no-store");
+    expect(await lastTool()).toBe("list_channels");
+  });
+
+  it("answers a notification with a 202 that has no body and no content type", async () => {
+    const answer = await overSocket(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }));
+    const sent = [answer.status, await answer.text(), answer.headers.get("content-type")];
+    expect(sent).toEqual([202, "", null]);
+  });
+
+  it("answers 403 with the challenge when the scope of the tool is missing", async () => {
+    const raw = legacyBody("list_webhooks", { workspace_id: w.ws });
+    const answer = await rpc(w, "tools/call", {}, { auth: reader, headers: legacyHeaders, raw });
+    expect(answer.status).toBe(403);
+    expect(answer.headers.get("www-authenticate")).toContain('error="insufficient_scope"');
   });
 });
 

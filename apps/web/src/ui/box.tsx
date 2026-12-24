@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 
-const OPEN =
+export const OPEN =
   "border-border-control bg-surface group-data-selected:bg-primary group-data-selected:text-on-primary";
 const LOCKED =
   "border-border bg-border group-data-selected:border-text-muted group-data-selected:bg-text-muted group-data-selected:text-surface";

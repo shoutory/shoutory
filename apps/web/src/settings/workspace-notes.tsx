@@ -38,6 +38,7 @@ function useNotes(workspace: string, first: Notes, canEdit: boolean) {
     const answer = await request(notesSchema, path);
     setSaved(answer);
     setText(answer.text);
+    setTooLong(false);
     setAsking(false);
     save.reset();
   });

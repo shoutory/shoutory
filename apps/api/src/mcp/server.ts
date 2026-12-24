@@ -1,5 +1,6 @@
 import { createMcpHandler, McpServer, type StandardSchemaWithJSON } from "@modelcontextprotocol/server";
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
+import type { StatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { challengesOf } from "../auth/oauth-provider/verify.js";
 import { Refusal, toRefusal } from "../errors/refusal.js";
@@ -226,12 +227,28 @@ function mcpServe(deps: McpDeps): (endpoint: Endpoint) => MiddlewareHandler<AppE
       responseMode: "json",
       onerror: (error) => endpoint.logger.warn({ err: error }, "an MCP request was refused"),
     });
-    const answer = await handler.fetch(c.req.raw);
-    c.set("tool", call.tool);
-    c.set("workspaceId", call.workspaceId);
-    if (call.missing === undefined) return answer;
-    const headers = new Headers(answer.headers);
-    headers.set("www-authenticate", insufficient(endpoint.publicOrigin, call.missing));
-    return new Response(answer.body, { status: 403, headers });
+    return finished(c, endpoint, call, await handler.fetch(c.req.raw));
   };
+}
+
+// The 2025 leg streams, so its tool runs while the answer is read: it is read to its end before anything is taken from
+// the call and before the server starts to send it.
+async function finished(
+  c: Context<AppEnv>,
+  endpoint: Endpoint,
+  call: Call,
+  answer: Response,
+): Promise<Response> {
+  // No body stays no body: an empty one is served with a content type.
+  const body = answer.body === null ? null : await answer.text();
+  c.set("tool", call.tool);
+  c.set("workspaceId", call.workspaceId);
+  const headers = new Headers(answer.headers);
+  // They describe the library's stream, and its `cache-control` would replace this endpoint's `no-store`.
+  for (const name of ["cache-control", "connection", "x-accel-buffering"]) headers.delete(name);
+  if (call.missing !== undefined)
+    headers.set("www-authenticate", insufficient(endpoint.publicOrigin, call.missing));
+  const status = call.missing === undefined ? (answer.status as StatusCode) : 403;
+  // `newResponse` keeps the headers set on this request, the rate limits among them.
+  return c.newResponse(body, { status, headers });
 }
