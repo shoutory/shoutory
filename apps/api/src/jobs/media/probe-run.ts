@@ -265,7 +265,7 @@ const hasCode = (error: unknown, ...codes: string[]) =>
   error instanceof Error && codes.includes((error as NodeJS.ErrnoException).code ?? "");
 
 // A wrong program at the path would otherwise reject every video as corrupt.
-async function checkToolPath(tool: Tool, variable: string, path: string): Promise<void> {
+async function checkToolPath(tool: Tool, variable: string, path: string): Promise<string> {
   const refused = (why: string) => new Error(`${variable} ${why}`);
   try {
     if (!(await stat(path)).isFile()) throw refused("is not a file");
@@ -278,7 +278,11 @@ async function checkToolPath(tool: Tool, variable: string, path: string): Promis
   const ended = await runBounded(tool, path, ["-version"], TIME_LIMIT_MS);
   const firstLine = ended.stdout.toString("utf8").split("\n", 1)[0] ?? "";
   if (ended.code !== 0 || !firstLine.startsWith(`${tool} version`)) throw refused(`is not a working ${tool}`);
+  // "ffmpeg version 7.1.1 Copyright ...": the third word, as long as the database holds.
+  return (firstLine.trim().split(" ")[2] ?? "unknown").slice(0, 64);
 }
 
-export const checkFfprobePath = (path: string) => checkToolPath("ffprobe", "SHOUTORY_FFPROBE_PATH", path);
+export const checkFfprobePath = async (path: string): Promise<void> => {
+  await checkToolPath("ffprobe", "SHOUTORY_FFPROBE_PATH", path);
+};
 export const checkFfmpegPath = (path: string) => checkToolPath("ffmpeg", "SHOUTORY_FFMPEG_PATH", path);

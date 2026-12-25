@@ -135,10 +135,6 @@ msgid "posts.pause.cooldown"
 msgstr "{provider} cooldown"
 
 #. js-lingui-explicit-id
-msgid "admin.queue.seconds"
-msgstr "{seconds} s"
-
-#. js-lingui-explicit-id
 msgid "billing.used_of"
 msgstr "{used} of {limit}"
 
@@ -1642,10 +1638,6 @@ msgid "auth.step_up.title_code"
 msgstr "Enter your authentication code"
 
 #. js-lingui-explicit-id
-msgid "admin.queue.outbox_lag"
-msgstr "Event outbox lag"
-
-#. js-lingui-explicit-id
 msgid "channels.hub.no_match_meaning"
 msgstr "Every channel loaded so far is connected."
 
@@ -1991,10 +1983,6 @@ msgid "posts.meaning.missed"
 msgstr "Its time passed; we never send late"
 
 #. js-lingui-explicit-id
-msgid "admin.queue.job_lag"
-msgstr "Job queue lag"
-
-#. js-lingui-explicit-id
 msgid "onboarding.type_personal"
 msgstr "Just me"
 
@@ -2025,10 +2013,6 @@ msgstr "Keyboard shortcuts"
 #. js-lingui-explicit-id
 msgid "account.profile.language"
 msgstr "Language"
-
-#. js-lingui-explicit-id
-msgid "admin.queue.col_seen"
-msgstr "Last seen"
 
 #. js-lingui-explicit-id
 msgid "settings.general.lateness"
@@ -2363,10 +2347,6 @@ msgid "posts.row.no_text"
 msgstr "No text yet"
 
 #. js-lingui-explicit-id
-msgid "admin.queue.no_worker"
-msgstr "No worker has reported"
-
-#. js-lingui-explicit-id
 msgid "admin.releases.behind"
 msgstr "Not applied yet: this instance is behind its build ({applied} of {shipped} applied)."
 
@@ -2465,10 +2445,6 @@ msgstr "Nothing is wrong; {platform} will publish it at that time and we will co
 #. js-lingui-explicit-id
 msgid "posts.empty.cleared"
 msgstr "Nothing needs you"
-
-#. js-lingui-explicit-id
-msgid "admin.queue.no_worker_body"
-msgstr "Nothing processes mail or jobs until a worker starts and reports."
 
 #. js-lingui-explicit-id
 msgid "composer.checks.ok"
@@ -3088,14 +3064,6 @@ msgid "auth.setup.qr_alt"
 msgstr "QR code for your authenticator app"
 
 #. js-lingui-explicit-id
-msgid "admin.queue.title"
-msgstr "Queue health"
-
-#. js-lingui-explicit-id
-msgid "admin.nav.queue"
-msgstr "Queue health"
-
-#. js-lingui-explicit-id
 msgid "admin.system.queued"
 msgstr "Queued. Whether it left the installation shows only as the message arriving in your inbox."
 
@@ -3114,10 +3082,6 @@ msgstr "Ready"
 #. js-lingui-explicit-id
 msgid "media.copy_state.ready"
 msgstr "Ready"
-
-#. js-lingui-explicit-id
-msgid "admin.queue.reconciler"
-msgstr "Reconciler backlog"
 
 #. js-lingui-explicit-id
 msgid "composer.picker.reconnect"
@@ -3392,16 +3356,8 @@ msgid "invite.roles_loading"
 msgstr "Loading roles…"
 
 #. js-lingui-explicit-id
-msgid "admin.queue.col_role"
-msgstr "Role"
-
-#. js-lingui-explicit-id
 msgid "members.role_of"
 msgstr "Role of {name}"
-
-#. js-lingui-explicit-id
-msgid "admin.queue.running"
-msgstr "Running"
 
 #. js-lingui-explicit-id
 msgid "admin.system.running"
@@ -3813,10 +3769,6 @@ msgid "admin.providers.col_stage"
 msgstr "Stage"
 
 #. js-lingui-explicit-id
-msgid "admin.queue.stale"
-msgstr "Stale (worker silent)"
-
-#. js-lingui-explicit-id
 msgid "auth.mfa.start_again"
 msgstr "Start again"
 
@@ -3834,10 +3786,6 @@ msgstr "State"
 
 #. js-lingui-explicit-id
 msgid "admin.flags.col_state"
-msgstr "State"
-
-#. js-lingui-explicit-id
-msgid "admin.queue.col_state"
 msgstr "State"
 
 #. js-lingui-explicit-id
@@ -3895,10 +3843,6 @@ msgstr "Stopping after the current file."
 #. js-lingui-explicit-id
 msgid "admin.system.storage"
 msgstr "Storage"
-
-#. js-lingui-explicit-id
-msgid "admin.queue.stuck"
-msgstr "Stuck operations"
 
 #. js-lingui-explicit-id
 msgid "composer.versions.kind.submitted"
@@ -4103,10 +4047,6 @@ msgstr "The first sign-up on an empty instance is always open, and an invited ad
 #. js-lingui-explicit-id
 msgid "media.reason.pixel_limit"
 msgstr "The image has more pixels than allowed."
-
-#. js-lingui-explicit-id
-msgid "admin.queue.jobs_missing"
-msgstr "The job queue is not installed"
 
 #. js-lingui-explicit-id
 msgid "members.last_owner.meaning"
@@ -5283,14 +5223,6 @@ msgid "posts.target.retry_wait"
 msgstr "Will retry"
 
 #. js-lingui-explicit-id
-msgid "admin.queue.col_worker"
-msgstr "Worker"
-
-#. js-lingui-explicit-id
-msgid "admin.queue.workers"
-msgstr "Workers"
-
-#. js-lingui-explicit-id
 msgid "shell.workspace.title"
 msgstr "Workspace"
 
@@ -5611,8 +5543,16 @@ msgid "posts.attempt.error.retryable_before_send"
 msgstr "failed before sending, will retry"
 
 #. js-lingui-explicit-id
+msgid "posts.attempt.error.retryable_before_send.closed"
+msgstr "failed before sending, will not retry"
+
+#. js-lingui-explicit-id
 msgid "posts.attempt.error.retryable_after_send"
 msgstr "failed after sending, will retry"
+
+#. js-lingui-explicit-id
+msgid "posts.attempt.error.retryable_after_send.closed"
+msgstr "failed after sending, will not retry"
 
 #. js-lingui-explicit-id
 msgid "posts.attempt.error.rate_limited"
@@ -17483,3 +17423,1145 @@ msgstr "A restore holds one of these posts. Nothing was moved."
 #. js-lingui-explicit-id
 msgid "posts.bulk.restore"
 msgstr "It is held after a restore"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.title"
+msgstr "Monitoring"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state_unread"
+msgstr "(state could not be read)"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.needs_you"
+msgstr "Needs you"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: <LocalizedDateTime value={new Date(answer.now)} timeZone={readZone()} />
+msgid "admin.monitoring.refresh_failed"
+msgstr "The last refresh did not work. What is below was read at <0/>."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.as_of"
+msgstr "As of <0>{time}</0>"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: <LocalizedDateTime value={new Date(at)} timeZone={readZone()} />
+msgid "admin.monitoring.old_as_of"
+msgstr "Old, as of <0/>"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.first_step"
+msgstr "First step: {0}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.causes_unread"
+msgstr "The causes could not be read, so this page cannot say whether something needs you."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.nothing"
+msgstr "Nothing needs you."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.unchecked"
+msgstr "These could not be checked: {list}."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.stuck_operation"
+msgstr "{count, plural, one {{shown} publish stopped part way and nothing took it over.} other {{shown} publishes stopped part way and nothing took them over.}}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.reconcile_overdue"
+msgstr "{count, plural, one {{shown} unclear publish is late for its check.} other {{shown} unclear publishes are late for their check.}}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.copy_vanished"
+msgstr "{count, plural, one {{shown} server stopped reporting without signing off.} other {{shown} servers stopped reporting without signing off.}}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.figures_old"
+msgstr "{count, plural, one {{shown} server reports figures over two minutes old.} other {{shown} servers report figures over two minutes old.}}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.purge_overdue"
+msgstr "{count, plural, one {{shown} deletion is over a day late.} other {{shown} deletions are over a day late.}}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.restored_copy"
+msgstr "This database is older than what the storage records: it is a restored copy."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.ledger_unreadable"
+msgstr "The storage that holds the restore records cannot be read."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.no_worker"
+msgstr "No worker was heard for 90 seconds."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.storage_low"
+msgstr "Disk space is low."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.memory_high"
+msgstr "A server is short of memory."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.connections_high"
+msgstr "80% or more of the database connections are in use."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.ledger_unreadable_guide"
+msgstr "Run the storage check, as the guide says."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.jobs_not_installed_guide"
+msgstr "Run the migration, as the guide says."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.up_since"
+msgstr "Up since <0/>"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.overdue_none"
+msgstr "None"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.restored_copy"
+msgstr "restored copy"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.ledger_unreadable"
+msgstr "restore records"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.no_worker"
+msgstr "workers"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.copy_vanished"
+msgstr "servers that stopped"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.figures_old"
+msgstr "server figures"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.storage_low"
+msgstr "disk space"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.memory_high"
+msgstr "memory"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.outbox_lag"
+msgstr "waiting events"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.jobs_not_installed"
+msgstr "job queue"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.job_lag"
+msgstr "late jobs"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.partitions_short"
+msgstr "table parts"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.purge_overdue"
+msgstr "late deletions"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.post_overdue"
+msgstr "late posts"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.stuck_operation"
+msgstr "stalled publishes"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.reconcile_overdue"
+msgstr "late checks"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.connections_high"
+msgstr "database connections"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.network_failing"
+msgstr "failing networks"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.outbox_lag"
+msgstr "Events have waited over a minute."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.jobs_not_installed"
+msgstr "The job queue's tables are missing."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.job_lag"
+msgstr "A job has been due for over two minutes."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.partitions_short"
+msgstr "A table split by time has too few parts for the time ahead."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.post_overdue"
+msgstr "A due post has waited over 5 minutes with nothing taking it."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.network_failing"
+msgstr "Most of the last posts to {provider} failed."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.other"
+msgstr "A problem this page has no words for: {code}."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.worker_log"
+msgstr "Read the worker's log."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.see_worker"
+msgstr "See that a worker runs, and read its log."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.reconcile_overdue"
+msgstr "Read the worker's log, and see whether the network answers."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.copy_vanished"
+msgstr "Read its log and whether it was killed for memory, then dismiss it under Servers."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.figures_old"
+msgstr "Read that server's log for a failed report."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.purge_overdue"
+msgstr "Read the worker's log. A post that may have gone out holds its deletion until a person settles it."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.restored_copy"
+msgstr "Finish the restore, as the backup guide says."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.ledger_unreadable"
+msgstr "Run {storageCheck} in the {folder} folder."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.no_worker"
+msgstr "Start the worker, or read its log."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.storage_low"
+msgstr "Free or add disk space."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.memory_high"
+msgstr "Give the container more memory."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.connections_high"
+msgstr "Raise {maxConnections}, or see in the README what holds them."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.jobs_not_installed"
+msgstr "Run {migrate} in the {folder} folder."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.partitions_short"
+msgstr "Read the worker's log for {ensurePartitions}."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.network_failing"
+msgstr "Read the reasons under Publishing, and the status page of {provider}."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.other"
+msgstr "Read the server's log."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.servers"
+msgstr "Servers"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.server"
+msgstr "Server"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.state"
+msgstr "State"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.running"
+msgstr "Running"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.cpu"
+msgstr "Cores in use"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.memory"
+msgstr "Peak memory"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.storage"
+msgstr "Free storage"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.requests"
+msgstr "Requests, last hour"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.video"
+msgstr "Video tool"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.heard"
+msgstr "Last heard"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.all_servers"
+msgstr "All running servers"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.versions"
+msgstr "The servers run different versions: {listed}."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.servers_full"
+msgstr "These are the first 200 servers; there may be more that are not listed."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.no_server"
+msgstr "No server has reported yet."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.role.api"
+msgstr "API"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.role.worker"
+msgstr "Worker"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.role.all"
+msgstr "API and worker"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cores_of"
+msgstr "{cores} of {limit}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.memory_of"
+msgstr "{used} of {ceiling}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.memory_of_machine"
+msgstr "{used} of the machine's {whole}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.storage_of"
+msgstr "{left} of {whole}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.failed_refused"
+msgstr "failed {failed}, refused {refused}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.video_unused"
+msgstr "Not used"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.video_off"
+msgstr "Video is off"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.vanished"
+msgstr "Stopped reporting"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.figures_old"
+msgstr "Figures are old"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.kills"
+msgstr "{kills, plural, one {Killed for memory {shown} time in 24 hours} other {Killed for memory {shown} times in 24 hours}}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.dismiss"
+msgstr "Dismiss"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.requests"
+msgstr "Requests"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.span"
+msgstr "Time"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.total"
+msgstr "Requests"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.failed_requests"
+msgstr "Failed in the server"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.refused"
+msgstr "Refused"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.p95"
+msgstr "95 in 100 answered"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.last_hour"
+msgstr "Last hour"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.last_day"
+msgstr "Last 24 hours"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.last_week"
+msgstr "Last 7 days"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.no_requests"
+msgstr "No requests"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.over"
+msgstr "over {time}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.within"
+msgstr "within {time}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.no_report"
+msgstr "Not available: no server reported in this time"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.publishing"
+msgstr "Publishing"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.network"
+msgstr "Network"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.published"
+msgstr "Published"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.partly"
+msgstr "Partly published"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.failed"
+msgstr "Failed"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.missed"
+msgstr "Missed"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.recorded"
+msgstr "Recorded by a person"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.late"
+msgstr "Sent late"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.reason"
+msgstr "Reason"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.posts"
+msgstr "Posts"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.outcomes"
+msgstr "Posts that finished"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.none_failed_or_paused"
+msgstr "No failure with a known reason in the last 7 days, and no post is paused."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.none_finished_span"
+msgstr "No post finished in this time."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.none_finished"
+msgstr "No post has finished in the last 7 days."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.counted_as_now"
+msgstr "Each channel's copy of a post counts as it stands now: a failed post that is edited counts again when it ends."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.reasons"
+msgstr "Why posts failed (of the last 7 days, where the reason is known)"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.no_failure"
+msgstr "No failure with a known reason."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.no_reason"
+msgstr "No reason recorded"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.paused"
+msgstr "Paused now"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.none_paused"
+msgstr "No post is paused."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.api_versions"
+msgstr "End of each network's API version"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.no_date"
+msgstr "No date announced: {networks}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.queue"
+msgstr "Queue"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.worker"
+msgstr "Worker"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.worker_never"
+msgstr "None has reported"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.worker_running"
+msgstr "Running, heard {ago}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.worker_silent"
+msgstr "Silent, last heard {ago}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.job_lag"
+msgstr "Job queue lag"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.jobs_missing"
+msgstr "Not available: the job queue is not installed"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.outbox_lag"
+msgstr "Event outbox lag"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.jobs_waiting"
+msgstr "Jobs waiting"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.overdue"
+msgstr "Oldest overdue post"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.stuck"
+msgstr "Stalled publishes"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.reconcile_backlog"
+msgstr "Unclear publishes to check"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.reconcile_overdue"
+msgstr "Checks overdue"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.open"
+msgstr "Publishes under way"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.none_open"
+msgstr "No publish is under way."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.pending"
+msgstr "Waiting for its time"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.claimed"
+msgstr "Getting ready"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.processing"
+msgstr "Preparing media"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.dispatching"
+msgstr "Sending"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.accepted"
+msgstr "Accepted, finishing"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.retry_wait"
+msgstr "Will retry"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.paused"
+msgstr "Paused"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.blocked"
+msgstr "Waiting for a reconnect"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.unknown"
+msgstr "Checking"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.reconciling"
+msgstr "Checking now"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.needs_human"
+msgstr "Needs a person"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.unverified"
+msgstr "Could not be confirmed"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.work"
+msgstr "Other work"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.mail"
+msgstr "Mail"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.webhooks"
+msgstr "Webhooks"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.media"
+msgstr "Media processing"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.reconnect"
+msgstr "Channels to reconnect"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.waiting_failed"
+msgstr "{waiting} waiting, {failed} failed in 24 hours"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.databases"
+msgstr "Databases"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.db_version"
+msgstr "Version"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.db_size"
+msgstr "Size"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.connections"
+msgstr "Connections in use"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.connections_about"
+msgstr "about {used} of {most}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.connections_of"
+msgstr "{used} of {most}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.connections_split"
+msgstr "Shoutory {own}, other programs {other}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.longest"
+msgstr "Longest open transaction"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.standbys"
+msgstr "Standby copies"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.no_standby"
+msgstr "None"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.caught_up"
+msgstr "Caught up"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.behind"
+msgstr "Behind by {delay}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.grant"
+msgstr "Some figures need the database's statistics permission. A database administrator gives it with this line:"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.copy"
+msgstr "Copy diagnostics"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.copied"
+msgstr "Copied. It holds versions, figures and codes, with no name, address or secret."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.copy_by_hand"
+msgstr "The browser did not copy it. Select the text below and copy it."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.diagnostics"
+msgstr "Diagnostics"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.col_channels"
+msgstr "Channels"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.col_stored"
+msgstr "Stored"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.col_published"
+msgstr "Published in 30 days"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.col_last"
+msgstr "Last published"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.never_published"
+msgstr "Nothing published yet"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.title"
+msgstr "Platform numbers"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.window"
+msgstr "Time shown"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.last_30"
+msgstr "Last 30 days"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.since_start"
+msgstr "Since the start"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.posts"
+msgstr "Posts that finished"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.nothing_yet"
+msgstr "Nothing published yet. Figures of posts appear here once the first post has finished."
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.success_rate"
+msgstr "Success rate"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.counted"
+msgstr "Each channel's copy of a post counts once, as it stands now. The success rate is published out of published, partly published and failed."
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.organizations"
+msgstr "Organizations"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.active"
+msgstr "Active"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.idle"
+msgstr "Idle"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.active_means"
+msgstr "Active: at least one post was published in the time shown, in full, in part, or as recorded by a person."
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.now"
+msgstr "On the server now"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.new"
+msgstr "New in the time shown"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.people"
+msgstr "People"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.workspaces"
+msgstr "Workspaces"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.channels"
+msgstr "Channels"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.reconnect"
+msgstr "Channels to reconnect"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.scheduled"
+msgstr "Scheduled ahead"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.files"
+msgstr "Files"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.storage"
+msgstr "Storage used"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.new_people"
+msgstr "New people"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.new_workspaces"
+msgstr "New workspaces"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.new_channels"
+msgstr "New channels"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.first_post"
+msgstr "First post"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.first_post_organizations"
+msgstr "Organizations with a first post confirmed by the network"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.first_post_median"
+msgstr "Median time from a new organization to that post"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.first_post_means"
+msgstr "A post is confirmed when it is read back from the network. A network that cannot be read back confirms none."
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.by_network"
+msgstr "By network"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.by_origin"
+msgstr "By where the post was made"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.col.origin"
+msgstr "Made in"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.origin.app"
+msgstr "App"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.origin.api"
+msgstr "API and connected apps"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.origin.agents"
+msgstr "Agents"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.origin.imports"
+msgstr "Imports"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.origin.automatic"
+msgstr "Automatic"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.by_day"
+msgstr "By day"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.col.day"
+msgstr "Day (UTC)"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.col.bar"
+msgstr "Chart"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.part_day"
+msgstr "Part of the day"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.just_now"
+msgstr "just now"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.so_far_today"
+msgstr "So far today"
+
+#. js-lingui-explicit-id
+msgid "shell.notice.label"
+msgstr "Notice"
+
+#. js-lingui-explicit-id
+msgid "admin.notice.title"
+msgstr "Notice to everyone"
+
+#. js-lingui-explicit-id
+msgid "admin.notice.what"
+msgstr "One line at the top of the app for everyone signed in, until the time you give. Use it before a step that stops the service."
+
+#. js-lingui-explicit-id
+msgid "admin.notice.text"
+msgstr "Words of the notice"
+
+#. js-lingui-explicit-id
+msgid "admin.notice.ends"
+msgstr "Shows until (Time zone: {city})"
+
+#. js-lingui-explicit-id
+msgid "admin.notice.out_of_range"
+msgstr "Pick a time ahead, within the next 30 days."
+
+#. js-lingui-explicit-id
+msgid "admin.notice.save"
+msgstr "Show to everyone"
+
+#. js-lingui-explicit-id
+msgid "admin.notice.remove"
+msgstr "Remove the notice"
+
+#. js-lingui-explicit-id
+msgid "admin.notice.saved"
+msgstr "Everyone signed in sees it now."
+
+#. js-lingui-explicit-id
+msgid "admin.notice.removed"
+msgstr "The notice is gone."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.title"
+msgstr "Grow"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.worker"
+msgstr "Another worker"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.worker.gives"
+msgstr "Takes more posts, media and other jobs at once."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.worker.needs"
+msgstr "Needs one more copy with the role worker, with the same keys, secrets and storage."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.web"
+msgstr "Another web copy"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.web.gives"
+msgstr "Answers more requests at once, and one copy keeps serving while another restarts."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.web.needs"
+msgstr "Needs a load balancer of your own in front of the copies."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.machine"
+msgstr "More processors or memory"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.machine.gives"
+msgstr "Gives every copy more room."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.machine.needs"
+msgstr "Needs a bigger machine, or a higher container limit where you set one."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.connections"
+msgstr "More database connections"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.connections.gives"
+msgstr "Lets more copies run."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.connections.needs"
+msgstr "Needs a higher max_connections on the database, which restarts it."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.database"
+msgstr "A bigger or separate database"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.database.gives"
+msgstr "Gives the database its own processors, memory and disk."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.database.needs"
+msgstr "Needs a backup and a restore, as the guide says."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.s3"
+msgstr "Files on S3"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.s3.gives"
+msgstr "Takes uploads off this machine's disk and lets a second machine share them."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.s3.needs"
+msgstr "Needs a bucket and its keys in the S3 settings."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.workers_now"
+msgstr "Workers now: {count}"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.web_now"
+msgstr "Web copies now: {count}"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.connections_now"
+msgstr "Usable connections now: {count}"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.no_room"
+msgstr "A worker needs {needed} free database connections and {free} are free. Allow more connections first."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.room_unknown"
+msgstr "Whether this is safe is not known: the database figures are not complete."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.tightest_server"
+msgstr "Tightest server now: {name}, cores in use {cores}, peak memory {memory}."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.database_now"
+msgstr "Database now: version {version}, size {size}."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.files_on_disk"
+msgstr "Files are on this disk now."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.connections.compose_only"
+msgstr "This line changes only the database that this compose file runs."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.worker.one_more"
+msgstr "To add one, raise {variable} in this machine's {file} by one, then run this in the {folder} folder:"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.s3.guide"
+msgstr "How to move files to S3"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.already"
+msgstr "Files are on S3 already."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.tight.connections"
+msgstr "The database is close to its connection limit. Allow more connections."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.tight.memory"
+msgstr "A server is short of memory. Give it more memory."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.tight.storage"
+msgstr "Disk space is low. Free or add disk space, or keep files on S3."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.tight.worker_busy"
+msgstr "Jobs are late and the workers are busy. Add a worker."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.tight.waiting_elsewhere"
+msgstr "Jobs are late while the workers have time: a network is slow or limiting. More workers will not help."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.tight.jobs_late"
+msgstr "Jobs are late. How busy the workers are is not known yet, so no step is named."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.tight.web_busy"
+msgstr "Answers are slow and the web server is busy. Add processors or another web copy."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.tight.none"
+msgstr "Nothing needs growing."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.tight.unknown"
+msgstr "Some figures could not be checked, so what is tight is not known."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.suggested"
+msgstr "This answers the tight spot."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.stops"
+msgstr "Stops the service for a short while."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.no_stop"
+msgstr "Does not stop the service."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.put"
+msgstr "Put this in {file}:"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.copy"
+msgstr "Copy"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.copied"
+msgstr "Copied."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.copy_by_hand"
+msgstr "The browser did not copy it. Select the text and copy it."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.run"
+msgstr "Then run this in the {folder} folder:"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.not_compose"
+msgstr "This server is not run by the shipped compose file, so no line is given: each step says what it needs."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.guide"
+msgstr "The guide to growing, step by step"

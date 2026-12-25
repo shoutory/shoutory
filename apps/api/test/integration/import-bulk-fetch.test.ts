@@ -262,6 +262,30 @@ describe("the bounds of a row's links", () => {
   });
 });
 
+describe("a bulk import at the workspace byte cap", () => {
+  it("accepts a file that reaches the cap exactly and refuses one byte more", async () => {
+    const job = await plantJob(ws, "https://cdn.example.test/at-the-cap.png");
+    const held = Number(
+      (await fx.admin((client) => client.query("SELECT app.stored_bytes($1) AS n", [ws]))).rows[0].n,
+    );
+    const register = (digest: number, declared: number) =>
+      withTenant(
+        fx.db.pool("worker"),
+        { principalKind: "job", jobPurpose: "import_fetch", workspaceIds: [ws] },
+        (tx) =>
+          tx.query("SELECT app.import_media_register($1, $2, 1, $3, 'cap.png', 'image/png', $4, $5)", [
+            ws,
+            job,
+            Buffer.alloc(32, digest),
+            declared,
+            held + 100,
+          ]),
+      );
+    await expect(register(8, 101)).rejects.toMatchObject({ message: "import: storage_full" });
+    expect((await register(9, 100)).rowCount).toBe(1);
+  });
+});
+
 describe("a row of ten links at the cap of pending uploads", () => {
   it("gives pending_uploads_full when the workspace holds a hundred pending uploads", async () => {
     const urls = Array.from({ length: 10 }, (_, at) => `https://cdn.example.test/pending-${at}.png`);

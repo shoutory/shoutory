@@ -19,7 +19,7 @@ import {
   subjectHmac,
   untilPurged,
 } from "../support/erasure-seed.js";
-import { holdThenRace, openTx } from "../support/race.js";
+import { holdThenRace, openTx, waitsForLock } from "../support/race.js";
 
 const t = approvalDb();
 
@@ -239,6 +239,150 @@ const askOrgDeletion = (org: string, who: string, typed: string) =>
     IP,
     subjectHmac(org),
   ]);
+
+const dbNow = async () => (await t.rows("SELECT clock_timestamp() AS at"))[0]?.at as Date;
+
+// Dates the open requests of an organization back by hand, so that their 30 days end `lead` seconds from now.
+const endGraceIn = (org: string, lead: number, only?: string) =>
+  t.admin(async (client) => {
+    await client.query("SET session_replication_role = replica");
+    const end = "clock_timestamp() - interval '30 days' + make_interval(secs => $2)";
+    await client.query(
+      `WITH at AS (SELECT ${end} AS value),
+        dated AS (UPDATE app.workspaces SET deletion_requested_at = at.value, archived_at = at.value FROM at
+          WHERE organization_id = $1 AND deletion_requested_at IS NOT NULL AND ($3::uuid IS NULL OR id = $3))
+      UPDATE app.organizations SET deletion_requested_at = at.value FROM at
+        WHERE id = $1 AND deletion_requested_at IS NOT NULL AND $3::uuid IS NULL`,
+      [org, lead, only ?? null],
+    );
+  });
+
+interface Cancel {
+  s: Scene;
+  owner: string;
+  kind: "workspace" | "organization";
+}
+const cancelSeat = ({ s, owner, kind }: Cancel) =>
+  kind === "workspace"
+    ? seatIn(s, s.owner)
+    : { principalKind: "user" as const, principalId: owner, organizationId: s.org };
+const cancelCall = ({ s, kind }: Cancel, now: Date): [string, unknown[]] => [
+  kind === "workspace" ? SQL.restore : SQL.restoreOrg,
+  [kind === "workspace" ? s.ws : s.org, now, requestId(), IP],
+];
+
+async function asked(label: string, kind: Cancel["kind"]): Promise<Cancel> {
+  const s = await t.admin((client) => plantScene(client, label));
+  const owner = await orgOwnerOf(s.org);
+  if (kind === "workspace") await requestDeletion(s, s.owner);
+  else await askOrgDeletion(s.org, owner, await orgNameOf(s.org));
+  return { s, owner, kind };
+}
+
+// Runs every step of a purge that removes nothing yet, so that the next call is its first delete.
+async function probeUntilReady(kind: Cancel["kind"], id: string, now: Date): Promise<void> {
+  const probe = "SELECT outcome FROM app.purge_probe($1, $2, $3, 100)";
+  for (let calls = 0; calls < 100; calls += 1) {
+    const { rows, error } = await t.exec(jobAs("purge"), probe, [kind, id, now], "worker");
+    expect(error).toBeUndefined();
+    if (rows.every((row) => row.outcome !== "more")) return;
+  }
+  throw new Error("the purge never became ready");
+}
+
+// Holds the purge's first batch open, then asks for the cancel, which has to wait for it.
+async function cancelBehindPurge(cancel: Cancel, purge: [string, unknown[]]) {
+  const answers: unknown[] = [];
+  const result = await holdThenRace(
+    t.rows,
+    await openTx(t.pool("worker"), jobAs("purge")),
+    await openTx(t.pool("app"), cancelSeat(cancel)),
+    async (client, n) => {
+      if (n === 1) answers.push((await client.query(...purge)).rows[0]?.outcome);
+      else await client.query(...cancelCall(cancel, await dbNow()));
+    },
+    3_000,
+  );
+  expect(answers).toEqual(["more"]);
+  return result.secondError as Error | undefined;
+}
+
+const countedOf = (ws: string) =>
+  t.rows("SELECT outcomes_counted_at IS NOT NULL AS counted FROM app.workspaces WHERE id = $1", [ws]);
+
+describe("cancelling a deletion behind a purge's first batch", () => {
+  it.each(["workspace", "organization"] as const)(
+    "of a %s is refused, though the request's 30 days are not over",
+    async (kind) => {
+      const cancel = await asked(`cancel-behind-${kind}`, kind);
+      const id = kind === "workspace" ? cancel.s.ws : cancel.s.org;
+      await endGraceIn(cancel.s.org, 3600);
+      const due = new Date((await dbNow()).getTime() + 2 * 3600 * 1000);
+      await probeUntilReady(kind, id, due);
+      const purgeSql = `SELECT app.purge_${kind}($1, $2, 1) AS outcome`;
+      const refused = await cancelBehindPurge(cancel, [purgeSql, [id, due]]);
+      expect(refused?.message).toBe(`restore_${kind}: not_in_grace`);
+      expect(await countedOf(cancel.s.ws)).toEqual([{ counted: true }]);
+    },
+  );
+
+  it("of an organization goes through while a workspace of it is purged for its own deletion, which stays", async () => {
+    const own = await asked("cancel-behind-own", "workspace");
+    const cancel: Cancel = { ...own, kind: "organization" };
+    await askOrgDeletion(own.s.org, own.owner, await orgNameOf(own.s.org));
+    await endGraceIn(own.s.org, 3600, own.s.ws);
+    const due = new Date((await dbNow()).getTime() + 2 * 3600 * 1000);
+    await probeUntilReady("workspace", own.s.ws, due);
+    const purgeSql = "SELECT app.purge_workspace($1, $2, 1) AS outcome";
+    expect(await cancelBehindPurge(cancel, [purgeSql, [own.s.ws, due]])).toBeUndefined();
+    const dated = "SELECT deletion_requested_at IS NOT NULL AS dated FROM app.";
+    expect(await t.rows(`${dated}organizations WHERE id = $1`, [own.s.org])).toEqual([{ dated: false }]);
+    expect(await t.rows(`${dated}workspaces WHERE id = $1`, [own.s.ws])).toEqual([{ dated: true }]);
+    expect((await purge(own.s.ws, due)).rows[0]?.outcome).toBe("purged");
+  });
+});
+
+// The cancel waits for a row another writer holds, and the 30 days end while it waits.
+async function cancelAcrossTheEnd(cancel: Cancel): Promise<unknown> {
+  const table = cancel.kind === "workspace" ? "workspaces" : "organizations";
+  const id = cancel.kind === "workspace" ? cancel.s.ws : cancel.s.org;
+  await endGraceIn(cancel.s.org, 3);
+  const asking = await dbNow();
+  const holder = await openTx(t.adminPool(), null);
+  const second = await openTx(t.pool("app"), cancelSeat(cancel));
+  try {
+    await holder.query(`SELECT 1 FROM app.${table} WHERE id = $1 FOR UPDATE`, [id]);
+    const pid = (await second.query("SELECT pg_backend_pid() AS pid")).rows[0].pid as number;
+    const pending = second.query(...cancelCall(cancel, asking)).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    await waitsForLock(t.rows, pid, 2_000);
+    await t.rows(
+      `SELECT pg_sleep_until(deletion_requested_at + interval '30 days') FROM app.${table} WHERE id = $1`,
+      [id],
+    );
+    await holder.query("COMMIT");
+    return await pending;
+  } finally {
+    for (const client of [holder, second]) {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+  }
+}
+
+// Each row waits out the last seconds of a grace.
+describe("cancelling a deletion that waited past the end of its 30 days", { timeout: 20_000 }, () => {
+  it.each(["workspace", "organization"] as const)(
+    "of a %s is refused by the database's clock",
+    async (kind) => {
+      const cancel = await asked(`cancel-late-${kind}`, kind);
+      const refused = (await cancelAcrossTheEnd(cancel)) as Error | undefined;
+      expect(refused?.message).toBe(`restore_${kind}: not_in_grace`);
+    },
+  );
+});
 
 describe("an organization purge removes its workspaces, then itself, and nothing of another organization", () => {
   it("purges the workspaces, then the organization rows and salt, and leaves another organization byte-identical", async () => {

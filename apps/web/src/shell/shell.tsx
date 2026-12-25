@@ -24,11 +24,13 @@ import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
 import { AccountMenu } from "./account-menu";
+import { AttentionDot, AttentionProvider } from "./attention";
 import { AttentionList } from "./attention-list";
 import { lastWorkspace, rememberWorkspace } from "./last-workspace";
 import { type MoreLink, MoreMenu } from "./more-menu";
+import { NoticeLine, NoticeProvider } from "./notice";
 import { OfflineBanner } from "./offline-banner";
-import { type ShellData, useCan, useCanEditPosts, useShellData } from "./shell-data";
+import { type ShellData, useCan, useCanEditPosts, useCanOpenShareLinks, useShellData } from "./shell-data";
 import { Switchers } from "./switcher";
 import { TodayCard } from "./today-cards";
 
@@ -141,8 +143,12 @@ function workspaceLinks(
 }
 
 // Approval is for workspaces of a shared organization: whoever can read posts sees the inbox, whoever manages settings
-// the policy, the share links and the roles.
-function approvalLinks(ws: string, can: { canView: boolean; canManage: boolean }, t: Say): RailLink[] {
+// the policy and the roles, and whoever manages the portal or the client links the share links.
+function approvalLinks(
+  ws: string,
+  can: { canView: boolean; canManage: boolean; canShare: boolean },
+  t: Say,
+): RailLink[] {
   return [
     ...(can.canView
       ? [own(`/w/${ws}/approvals`, "approvals", t({ id: "approval.inbox.title", message: "Approvals" }))]
@@ -154,13 +160,19 @@ function approvalLinks(ws: string, can: { canView: boolean; canManage: boolean }
             "approval-policy",
             t({ id: "approval.title", message: "Approval policy" }),
           ),
+        ]
+      : []),
+    ...(can.canShare
+      ? [
           own(
             `/w/${ws}/settings/share-links`,
             "share-links",
             t({ id: "share_links.title", message: "Share links" }),
           ),
-          own(`/w/${ws}/settings/roles`, "roles", t({ id: "roles.title", message: "Roles" })),
         ]
+      : []),
+    ...(can.canManage
+      ? [own(`/w/${ws}/settings/roles`, "roles", t({ id: "roles.title", message: "Roles" }))]
       : []),
   ];
 }
@@ -264,6 +276,7 @@ function useRailLinks(): RailLink[] {
   const canCompose = useCanEditPosts(ws ?? "");
   const canManage = useCan(ws ?? "", "settings.manage");
   const canView = useCan(ws ?? "", "posts.view");
+  const canShare = useCanOpenShareLinks(ws ?? "");
   const canAudit = useCanAudit();
   const tail = useWorkspaceTailLinks(ws, t);
   const lists = "error" in data ? undefined : data;
@@ -276,7 +289,7 @@ function useRailLinks(): RailLink[] {
       ? [own(`/w/${ws}/settings/members`, "members", t({ id: "shell.nav.members", message: "Members" }))]
       : []),
     ...(lists?.admin === true
-      ? [own("/admin", "admin", t({ id: "shell.nav.admin", message: "Admin" }))]
+      ? [own("/admin", "admin", t({ id: "shell.nav.admin", message: "Admin" }), { mark: <AttentionDot /> })]
       : []),
     ...(ws && canManage
       ? [
@@ -288,7 +301,7 @@ function useRailLinks(): RailLink[] {
         ]
       : []),
     ...(ws && current && current.organization_type !== "personal"
-      ? approvalLinks(ws, { canView, canManage }, t)
+      ? approvalLinks(ws, { canView, canManage, canShare }, t)
       : []),
     ...tail,
   ];
@@ -330,6 +343,7 @@ function Rail() {
           className={link.bar ? NAV_LINK : `${NAV_LINK} max-md:hidden`}
         >
           {link.label}
+          {link.mark}
         </NavLink>
       ))}
       <MoreMenu links={links.filter((link) => !link.bar)} />
@@ -342,31 +356,37 @@ function Rail() {
 export function Shell() {
   const { ws } = useParams();
   const canFollow = useCan(ws ?? "", "posts.view");
+  const data = useShellData();
   return (
     <LiveStreamProvider workspace={ws} enabled={canFollow}>
-      <div className="flex min-h-dvh flex-col md:grid md:grid-cols-[auto_1fr] md:grid-rows-[auto_1fr]">
-        <AriaLink
-          href="#main"
-          onPress={focusMain}
-          className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-surface focus:p-3"
-        >
-          <Trans id="shell.skip">Skip to main content</Trans>
-        </AriaLink>
-        <div className="md:col-span-2">
-          <TopBar />
-        </div>
-        <Rail />
-        <main
-          id="main"
-          tabIndex={-1}
-          className="flex min-w-0 flex-col gap-5 px-5 py-8 pb-20 outline-none md:pb-8"
-        >
-          <OfflineBanner />
-          <WorkspaceBanners />
-          <RestoreBanner />
-          <Outlet />
-        </main>
-      </div>
+      <AttentionProvider asked={!("error" in data) && data.admin === true}>
+        <NoticeProvider initial={"error" in data ? null : data.notice}>
+          <div className="flex min-h-dvh flex-col md:grid md:grid-cols-[auto_1fr] md:grid-rows-[auto_1fr]">
+            <AriaLink
+              href="#main"
+              onPress={focusMain}
+              className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-surface focus:p-3"
+            >
+              <Trans id="shell.skip">Skip to main content</Trans>
+            </AriaLink>
+            <div className="md:col-span-2">
+              <TopBar />
+            </div>
+            <Rail />
+            <main
+              id="main"
+              tabIndex={-1}
+              className="flex min-w-0 flex-col gap-5 px-5 py-8 pb-20 outline-none md:pb-8"
+            >
+              <NoticeLine />
+              <OfflineBanner />
+              <WorkspaceBanners />
+              <RestoreBanner />
+              <Outlet />
+            </main>
+          </div>
+        </NoticeProvider>
+      </AttentionProvider>
     </LiveStreamProvider>
   );
 }

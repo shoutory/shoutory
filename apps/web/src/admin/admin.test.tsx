@@ -20,6 +20,11 @@ const NOT_ADMIN = { admin: () => json({ data: { admin: false } }) };
 const FAILED = { admin: () => refusal("service_unavailable", 503) };
 const adminCalls = (stub: ReturnType<typeof stubApi>) =>
   stub.mock.calls.filter(([url]) => url.includes("/api/v1/admin/"));
+// The shell's dot reads on every page an instance admin opens, so it is none of a screen's own calls.
+const screenCalls = (stub: ReturnType<typeof stubApi>) =>
+  adminCalls(stub)
+    .map(([url]) => url)
+    .filter((url) => !url.endsWith("/monitoring/attention"));
 
 describe("the Admin entry and frame", () => {
   it.each([
@@ -60,7 +65,7 @@ describe("the Admin entry and frame", () => {
     expect(adminCalls(stub)).toHaveLength(0);
   });
 
-  it("an instance admin sees the entry, /admin lands on the flags, and the nav lists the eight screens", async () => {
+  it("an instance admin sees the entry, /admin lands on the flags, and the nav lists the nine screens", async () => {
     const { host, router } = await openAdmin("/admin");
     expect(host.querySelector('nav a[href="/admin"]')?.textContent).toBe("Admin");
     expect(router.state.location.pathname).toBe("/admin/flags");
@@ -70,7 +75,7 @@ describe("the Admin entry and frame", () => {
       "/admin/signup",
       "/admin/users",
       "/admin/workspaces",
-      "/admin/queue",
+      ...["/admin/monitoring", "/admin/numbers"],
       "/admin/system",
       "/admin/releases",
       "/admin/providers",
@@ -81,7 +86,8 @@ describe("the Admin entry and frame", () => {
 describe("a failed read of an admin screen", () => {
   it.each([
     ["/admin/flags", "adminFlags"],
-    ["/admin/queue", "adminQueue"],
+    ["/admin/monitoring", "adminMonitoring"],
+    ["/admin/numbers", "adminNumbers"],
     ["/admin/releases", "adminSystem"],
     ["/admin/signup", "adminSettings"],
   ])("%s shows the error panel with Retry and keeps the admin frame", async (path, key) => {
@@ -103,10 +109,7 @@ describe("the provider apps screen", () => {
     expect(rowOf(host, "Instance Network").textContent).toMatch(/registers itself on each server/i);
     expect(host.querySelector('[data-testid="providers-scroll"] :is(button, input)')).toBeNull();
     // The channel-provider table is read-only; the sign-in credentials above it read their own list.
-    expect(adminCalls(stub).map(([url]) => url)).toEqual([
-      "/api/v1/admin/social-providers",
-      "/api/v1/admin/providers",
-    ]);
+    expect(screenCalls(stub)).toEqual(["/api/v1/admin/social-providers", "/api/v1/admin/providers"]);
   });
 
   it("scrolls inside a named region that takes focus, so a keyboard can reach a table wider than the screen", async () => {

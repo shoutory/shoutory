@@ -25,6 +25,7 @@ import {
   detailSchema,
   evidenceLine,
   factsOfDetail,
+  hasEnded,
   headlineOf,
   permalinkOf,
   pollDelayMs,
@@ -197,7 +198,8 @@ function Settings({ settings }: { settings: Readonly<Record<string, unknown>> })
   );
 }
 
-function Attempts({ attempts }: { attempts: NonNullable<Target["attempts"]> }) {
+// The attempts come newest first: once the operation is over, the newest is the one nothing retries.
+function Attempts({ attempts, ended }: { attempts: NonNullable<Target["attempts"]>; ended: boolean }) {
   const wordsOf = useAttemptWords();
   return (
     <details data-testid="target-attempts" className="text-sm">
@@ -205,13 +207,13 @@ function Attempts({ attempts }: { attempts: NonNullable<Target["attempts"]> }) {
         <Trans id="posts.attempts.title">Attempts</Trans>
       </summary>
       <ul className="flex flex-col gap-1 pt-2">
-        {attempts.map((one) => {
+        {attempts.map((one, index) => {
           const started = dateOf(one.started_at);
           return (
             <li key={one.attempt_no} data-testid="attempt">
               <Trans id="posts.attempts.number">Attempt {one.attempt_no}</Trans>
               {": "}
-              {wordsOf(one).join(" · ")}
+              {wordsOf(one, ended && index === 0).join(" · ")}
               {started === null ? null : (
                 <>
                   {" · "}
@@ -299,7 +301,12 @@ function TargetRow({ target, variant, named, place, covered, onCommentSent }: Ro
         />
       )}
       <Settings settings={target.settings} />
-      {target.attempts === undefined ? null : <Attempts attempts={target.attempts} />}
+      {target.attempts === undefined ? null : (
+        <Attempts
+          attempts={target.attempts}
+          ended={target.operation !== null && hasEnded(target.operation.state)}
+        />
+      )}
       <RestoreAnswers place={rowPlace} target={target} channel={named.channel} covered={covered} />
       <TargetActions place={rowPlace} target={target} named={named} parts={threadParts(variant)} />
     </li>

@@ -161,12 +161,13 @@ INSERT INTO app.audit_access_actions (action, answer) VALUES
   ('comment.visibility_changed', 'none'), ('comment.deleted', 'none'), ('erasure.applied', 'none'),
   ('erasure.requested', 'none'), ('evergreen.item_added', 'none'), ('evergreen.item_removed', 'none'),
   ('evergreen.pool_created', 'none'), ('evergreen.pool_deleted', 'none'), ('evergreen.pool_updated', 'none'),
-  ('export.requested', 'none'), ('feed.created', 'none'), ('feed.deleted', 'name'), ('feed.paused', 'name'),
+  ('export.requested', 'none'), ('instance.copy_dismissed', 'none'), ('feed.created', 'none'), ('feed.deleted', 'name'), ('feed.paused', 'name'),
   ('feed.resumed', 'none'), ('feed.updated', 'none'), ('flag.override_set', 'none'),
   ('hashtag.group_created', 'none'), ('hashtag.group_deleted', 'none'), ('hashtag.group_updated', 'none'),
   ('idea.converted', 'none'), ('idea.created', 'none'), ('idea.deleted', 'none'), ('idea.updated', 'none'),
   ('import.cancelled', 'none'), ('import.committed', 'none'), ('import.staged', 'none'),
   ('import.validated', 'none'), ('instance.app_replaced', 'name'), ('instance.app_stored', 'none'),
+  ('instance.notice_cleared', 'none'), ('instance.notice_set', 'none'),
   ('instance.setting_set', 'name'), ('instance.social_provider_set', 'name'), ('invitation.accepted', 'none'),
   ('invitation.created', 'none'), ('invitation.revoked', 'none'), ('label.created', 'none'),
   ('label.deleted', 'none'), ('label.updated', 'none'), ('member.left', 'replay'),
@@ -273,6 +274,12 @@ INSERT INTO app.restore_state DEFAULT VALUES;
 
 ALTER TABLE ONLY app.restore_state FORCE ROW LEVEL SECURITY;
 
+ALTER TABLE ONLY app.status_causes NO FORCE ROW LEVEL SECURITY;
+
+INSERT INTO app.status_causes DEFAULT VALUES;
+
+ALTER TABLE ONLY app.status_causes FORCE ROW LEVEL SECURITY;
+
 ALTER TABLE ONLY app.retention_classes NO FORCE ROW LEVEL SECURITY;
 
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('audit_logs', 'app.audit_logs', 'partition', NULL, '2 years', 'month');
@@ -292,6 +299,7 @@ INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.invitations','app.invitations', 'window', 'LEAST(accepted_at, revoked_at, expires_at)', '30 days', 'LEAST(accepted_at, revoked_at, expires_at) < $1');
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.rate_buckets', 'app.rate_buckets', 'window', 'refilled_at', '30 days', 'refilled_at < $1');
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.worker_heartbeats', 'app.worker_heartbeats', 'window', 'seen_at', '7 days', 'seen_at < $1');
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('app.copy_minutes', 'app.copy_minutes', 'window', 'minute', '7 days', 'minute < $1');
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, scan_filter) VALUES ('auth.user_unverified', 'auth.user', 'window', 'CASE WHEN NOT email_verified
     AND NOT EXISTS (SELECT 1 FROM app.workspace_members AS m WHERE m.user_id = auth."user".id)
     AND NOT EXISTS (SELECT 1 FROM app.organization_members AS o WHERE o.user_id = auth."user".id)
@@ -990,6 +998,11 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('instance_admins', 'select', 'instance_admin_check', false),
   ('instance_admins', 'select', 'instance_setting_set', false),
   ('instance_admins', 'select', 'instance_settings_read', false),
+  ('instance_settings', 'select', 'instance_notice_read', false),
+  ('instance_settings', 'select', 'instance_notice_set', false),
+  ('instance_settings', 'insert', 'instance_notice_set', false),
+  ('instance_settings', 'update', 'instance_notice_set', true),
+  ('instance_settings', 'delete', 'instance_notice_set', false),
   ('instance_admins', 'select', 'signup_gate', false),
   ('instance_admins', 'select', 'signup_open', false),
   ('instance_admins', 'select', 'social_provider_set', false),
@@ -1117,11 +1130,9 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('media_assets', 'update', 'workspace_branding_save', false),
   ('media_assets', 'delete', 'purge_rows', false),
   ('media_derivatives', 'select', 'admit_due_targets', false),
-  ('media_derivatives', 'select', 'import_media_register', false),
   ('media_derivatives', 'select', 'mail_branding', false),
   ('media_derivatives', 'select', 'media_derivative_put', false),
   ('media_derivatives', 'select', 'media_gc_take', false),
-  ('media_derivatives', 'select', 'media_register', false),
   ('media_derivatives', 'select', 'notice_candidates', false),
   ('media_derivatives', 'select', 'operation_media_lock', false),
   ('media_derivatives', 'select', 'operation_media_pin', false),
@@ -1140,7 +1151,6 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('media_uploads', 'select', 'import_media_mark', false),
   ('media_uploads', 'select', 'import_media_register', false),
   ('media_uploads', 'select', 'media_mark_uploaded', false),
-  ('media_uploads', 'select', 'media_register', false),
   ('media_uploads', 'select', 'media_set_multipart', false),
   ('media_uploads', 'select', 'media_upload_link_take', false),
   ('media_upload_links', 'insert', 'media_upload_link_set', false),
@@ -2714,11 +2724,20 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('utm_presets', 'delete', 'purge_rows', false),
   ('utm_presets', 'delete', 'utm_preset_delete', false),
   ('worker_heartbeats', 'select', 'purge_expired', false),
-  ('worker_heartbeats', 'select', 'worker_heartbeat', false),
+  ('worker_heartbeats', 'select', 'copy_report', false),
+  ('worker_heartbeats', 'select', 'copy_status', false),
+  ('worker_heartbeats', 'select', 'copy_dismiss', false),
   ('worker_heartbeats', 'select', 'worker_status', false),
-  ('worker_heartbeats', 'insert', 'worker_heartbeat', false),
-  ('worker_heartbeats', 'update', 'worker_heartbeat', true),
+  ('worker_heartbeats', 'insert', 'copy_report', false),
+  ('worker_heartbeats', 'update', 'copy_report', true),
+  ('worker_heartbeats', 'update', 'copy_dismiss', true),
   ('worker_heartbeats', 'delete', 'purge_expired', false),
+  ('copy_minutes', 'select', 'purge_expired', false),
+  ('copy_minutes', 'select', 'copy_report', false),
+  ('copy_minutes', 'select', 'copy_status', false),
+  ('copy_minutes', 'insert', 'copy_report', false),
+  ('copy_minutes', 'update', 'copy_report', true),
+  ('copy_minutes', 'delete', 'purge_expired', false),
   ('workspace_branding', 'select', 'export_run', false),
   ('workspace_branding', 'select', 'mail_branding', false),
   ('workspace_branding', 'select', 'media_delete', false),
@@ -3411,10 +3430,10 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
   SELECT 'workspaces', 'update', 'portal_grant_admin', false
   UNION ALL
   SELECT t.name, 'select', 'account_handover', false
-    FROM unnest(ARRAY['portal_contacts', 'portal_grants', 'client_review_items']) AS t (name)
+    FROM unnest(ARRAY['portal_contacts', 'portal_grants', 'client_review_items', 'share_links']) AS t (name)
   UNION ALL
   SELECT t.name, 'update', 'account_handover', t.name <> 'portal_contacts'
-    FROM unnest(ARRAY['portal_contacts', 'portal_grants', 'client_review_items']) AS t (name)
+    FROM unnest(ARRAY['portal_contacts', 'portal_grants', 'client_review_items', 'share_links']) AS t (name)
   ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
 
 -- The workspace notes and the workspace expiry check: the rows each reads and writes.
@@ -3507,6 +3526,60 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('instance_admins', 'insert', 'admin_link_spend', false),
   ('instance_admins', 'select', 'instance_admin_exists', false),
   ('instance_admins', 'select', 'erasure_request', false)
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
+-- The one outcome of each published or failed target, which the operator's figures count.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
+  ('operations', 'select', 'target_outcomes', false),
+  ('operation_attempts', 'select', 'target_outcomes', false),
+  ('operation_resolutions', 'select', 'target_outcomes', false),
+  ('post_variants', 'select', 'target_outcomes', false),
+  ('posts', 'select', 'target_outcomes', false),
+  ('operations', 'select', 'publish_figures', false),
+  ('operation_attempts', 'select', 'publish_figures', false),
+  ('operation_resolutions', 'select', 'publish_figures', false),
+  ('post_variants', 'select', 'publish_figures', false),
+  ('operations', 'select', 'stuck_figures', false),
+  ('operations', 'select', 'overdue_oldest', false),
+  ('channels', 'select', 'overdue_oldest', false),
+  ('workspaces', 'select', 'overdue_oldest', false),
+  ('post_variants', 'select', 'overdue_oldest', false),
+  ('posts', 'select', 'overdue_oldest', false),
+  ('queues', 'select', 'overdue_oldest', false),
+  ('approval_grants', 'select', 'overdue_oldest', false),
+  ('post_versions', 'select', 'overdue_oldest', false),
+  ('media_assets', 'select', 'overdue_oldest', false),
+  ('media_derivatives', 'select', 'overdue_oldest', false),
+  ('copy_minutes', 'select', 'request_figures', false),
+  ('email_outbox', 'select', 'work_figures', false),
+  ('webhook_deliveries', 'select', 'work_figures', false),
+  ('media_assets', 'select', 'work_figures', false),
+  ('channels', 'select', 'work_figures', false),
+  ('media_assets', 'select', 'stored_bytes', false),
+  ('media_uploads', 'select', 'stored_bytes', false),
+  ('media_derivatives', 'select', 'stored_bytes', false),
+  ('channels', 'select', 'instance_admin', false),
+  ('status_causes', 'select', 'causes_claim', false),
+  ('status_causes', 'select', 'causes_store', false),
+  ('status_causes', 'select', 'causes_read', false),
+  ('status_causes', 'update', 'causes_claim', true),
+  ('status_causes', 'update', 'causes_store', true),
+  ('post_variants', 'select', 'failing_networks', false),
+  ('channels', 'select', 'failing_networks', false),
+  ('channels', 'select', 'platform_figures', false),
+  ('media_assets', 'select', 'platform_figures', false),
+  ('operations', 'select', 'platform_figures', false),
+  ('organization_members', 'select', 'platform_figures', false),
+  ('organizations', 'select', 'platform_figures', false),
+  ('post_variants', 'select', 'platform_figures', false),
+  ('posts', 'select', 'platform_figures', false),
+  ('removed_totals', 'select', 'platform_figures', false),
+  ('workspace_members', 'select', 'platform_figures', false),
+  ('workspaces', 'select', 'platform_figures', false),
+  -- A purge keeps the totals of what it removes.
+  ('removed_totals', 'select', 'purge_rows', false),
+  ('removed_totals', 'insert', 'purge_rows', false),
+  ('removed_totals', 'update', 'purge_rows', true)
   ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
 
 CALL app.rebuild_definer_policies('admin_links');
@@ -3609,6 +3682,8 @@ CALL app.rebuild_definer_policies('rss_feed_channels');
 CALL app.rebuild_definer_policies('rss_feeds');
 CALL app.rebuild_definer_policies('rss_items');
 CALL app.rebuild_definer_policies('session_step_ups');
+CALL app.rebuild_definer_policies('status_causes');
+CALL app.rebuild_definer_policies('removed_totals');
 CALL app.rebuild_definer_policies('share_link_connect');
 CALL app.rebuild_definer_policies('share_link_devices');
 CALL app.rebuild_definer_policies('share_link_items');
@@ -3626,6 +3701,7 @@ CALL app.rebuild_definer_policies('usage_reservations');
 CALL app.rebuild_definer_policies('user_profiles');
 CALL app.rebuild_definer_policies('utm_presets');
 CALL app.rebuild_definer_policies('worker_heartbeats');
+CALL app.rebuild_definer_policies('copy_minutes');
 CALL app.rebuild_definer_policies('workspace_branding');
 CALL app.rebuild_definer_policies('workspace_key_salts');
 CALL app.rebuild_definer_policies('workspace_members');

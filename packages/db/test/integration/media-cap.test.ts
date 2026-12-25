@@ -204,8 +204,6 @@ describe("what media_register may read (grants pin)", () => {
         "media_register_insert on media_assets",
         "media_register_insert on media_uploads",
         "media_register_select on media_assets",
-        "media_register_select on media_derivatives",
-        "media_register_select on media_uploads",
         "media_register_select on organization_members",
         "media_register_select on roles",
         "media_register_select on workspace_members",

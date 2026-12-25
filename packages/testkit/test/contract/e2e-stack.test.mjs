@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { parse } from "yaml";
+import { isMap, parse, parseDocument } from "yaml";
 import { STEPS } from "../../../../scripts/verify.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -38,7 +38,7 @@ test("the e2e override pins the mail catcher by digest, publishes only to 127.0.
   }
 });
 
-test("the DNS sidecar is pinned by digest, logs every query, forwards none, and only the app uses it", () => {
+test("the DNS sidecar is pinned by digest, logs every query, forwards none, and only the app and its workers use it", () => {
   const text = readFileSync(join(root, OVERRIDE), "utf8");
   const { services, configs } = parse(text);
   assert.match(services.dns?.image ?? "", /^coredns\/coredns:1\.15\.0@sha256:[0-9a-f]{64}$/);
@@ -54,7 +54,15 @@ test("the DNS sidecar is pinned by digest, logs every query, forwards none, and 
     Object.entries(parse(readFileSync(join(root, file), "utf8")).services)
       .filter(([, service]) => service.dns !== undefined)
       .map(([name]) => name);
-  assert.deepEqual(withDns(OVERRIDE), ["shoutory"], "only the app is pointed at the sidecar");
+  assert.deepEqual(withDns(OVERRIDE), ["shoutory", "worker"], "only what calls a network is pointed at it");
+  assert.deepEqual(services.worker, services.shoutory, "a worker is run as the app is");
+  // Compose 2.38 drops a tagged entry from a shared node, so a second service reaching it by alias keeps the base value.
+  const document = parseDocument(text);
+  for (const name of ["shoutory", "worker"]) {
+    const service = document.getIn(["services", name], true);
+    assert.ok(isMap(service), `${name} is not written out as a map`);
+    assert.equal(service.get("env_file", true)?.tag, "!reset", `${name} does not reset env_file itself`);
+  }
   assert.deepEqual(withDns("docker/compose.yml"), [], "the self-host file sets no resolver");
 });
 

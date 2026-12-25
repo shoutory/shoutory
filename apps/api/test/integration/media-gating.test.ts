@@ -52,7 +52,6 @@ beforeEach(async () => {
     pool: db.pool("worker"),
     authPool: db.pool("auth"),
     logger,
-    role: "worker",
     mail: {
       keys,
       pepper,

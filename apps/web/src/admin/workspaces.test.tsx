@@ -12,6 +12,11 @@ const row = (change: Record<string, unknown>) => ({
   deletion_requested_at: null,
   purge_due_at: null,
   archived_at: null,
+  channels: 3,
+  stored_bytes: 5_242_880,
+  published_30d: 12,
+  // The page shows the viewer's own day: at this hour it is still the 18th as far east as GMT+13:45.
+  last_published_at: "2026-11-18T10:00:00.000Z",
   ...change,
 });
 const withRows = (rows: unknown[]) => ({ lifecycle: { adminWorkspaces: pageOf(rows) } });
@@ -32,6 +37,17 @@ describe("the operator's workspaces", () => {
     expect(kept.textContent).toMatch(/4.*120.*Active/);
     expect(deleting.getAttribute("data-state")).toBe("deleting");
     expect(deleting.textContent).toMatch(/purged after December 31, 2099.*UTC/);
+  });
+
+  it("shows each workspace's channels, stored bytes and publishing, and has words for never", async () => {
+    const never = row({ workspace_id: "w8", stored_bytes: 0, published_30d: 0, last_published_at: null });
+    const { host } = await openAdmin("/admin/workspaces", withRows([row({}), never]));
+    const cells = (id: string) =>
+      [...host.querySelectorAll(`[data-testid="workspace-${id}"] [data-size]`)].map(
+        (cell) => cell.querySelector("[data-value]")?.textContent,
+      );
+    expect(cells("w9")).toEqual(["3", "5 MB", "12", expect.stringContaining("November 18, 2026")]);
+    expect(cells("w8")).toEqual(["3", "0 byte", "0", "Nothing published yet"]);
   });
 
   it("says a workspace past its grace is held by operations, and offers no restore for it", async () => {

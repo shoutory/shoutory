@@ -50,6 +50,17 @@ FROM (VALUES ('shoutory_owner'), ('shoutory_app'), ('shoutory_worker'), ('shouto
 -- The owner may switch to the definer role to hand it functions, but never inherits its privileges.
 GRANT shoutory_definer TO shoutory_owner WITH INHERIT FALSE, SET TRUE;
 
+-- The operator's figures count every session and see its open transactions through this one built-in role, read
+-- only inside the definer's own function. Where the server does not let the user running this grant it, the figures
+-- are marked as approximate instead.
+DO $$
+BEGIN
+  GRANT pg_read_all_stats TO shoutory_definer WITH INHERIT TRUE, SET FALSE;
+EXCEPTION WHEN insufficient_privilege THEN
+  RAISE WARNING 'pg_read_all_stats was not granted to shoutory_definer';
+END
+$$;
+
 -- The owner creates the schemas, so it owns the database.
 SELECT format('ALTER DATABASE %I OWNER TO shoutory_owner', current_database())
 \gexec

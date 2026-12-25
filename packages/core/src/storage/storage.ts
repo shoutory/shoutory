@@ -58,6 +58,8 @@ export type StorageWarning =
 
 export interface StorageCheckInfo {
   readonly freeBytes: number | null;
+  /** The size of the whole; absent or null where the storage cannot say. */
+  readonly totalBytes?: number | null;
   readonly warnings?: readonly StorageWarning[];
 }
 

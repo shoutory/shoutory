@@ -1,6 +1,7 @@
 import { SealedSecret } from "@shoutory/core/crypto";
 import { pepperDigest } from "@shoutory/core/crypto/digest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { sendBeforeSessionInsert, takeOver } from "../../support/session-insert-gate.js";
 import { type Enrolled, type Fixture, Jar, PASSWORD, PEPPER, startFixture, totpAt } from "./harness.js";
 
 let fx: Fixture;
@@ -344,4 +345,34 @@ describe("the mail that tells a person their sign-in factors changed", () => {
       await down.close();
     }
   }, 40_000);
+});
+
+const PLANT_FACTOR = `INSERT INTO auth.two_factor (secret, backup_codes, user_id)
+  VALUES ('new-secret', 'new-codes', $1)`;
+
+describe("a second-factor sign-in under way while the account is taken over", () => {
+  it.each([
+    ["and left without a factor", false],
+    ["and given a factor again by its owner", true],
+  ])(
+    "makes no session when the account is taken over %s",
+    async (_name, again) => {
+      const email = `overtaken-factor-${again}@example.test`;
+      const enrolled = await fx.enrolled(email);
+      await fx.admin((client) => client.query("DELETE FROM auth.session"));
+      const { jar } = await fx.challenged(email);
+      const id = await userId(email);
+      const change = async (client: Parameters<typeof takeOver>[0]) => {
+        await takeOver(client, id);
+        if (!again) return;
+        await client.query(PLANT_FACTOR, [id]);
+        await client.query('UPDATE auth."user" SET two_factor_enabled = true WHERE id = $1', [id]);
+      };
+      const answer = await sendBeforeSessionInsert(fx, change, () =>
+        verifyTotp(jar, totpAt(enrolled.secret, 1)),
+      );
+      expect([answer.status, await fx.sessionCount(email)]).toEqual([401, 0]);
+    },
+    30_000,
+  );
 });

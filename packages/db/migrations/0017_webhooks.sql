@@ -675,6 +675,8 @@ CREATE INDEX webhook_deliveries_leased_idx ON app.webhook_deliveries (endpoint_i
 
 CREATE INDEX webhook_deliveries_endpoint_idx ON app.webhook_deliveries (endpoint_id, event_created_at, id);
 
+CREATE INDEX webhook_deliveries_failed_idx ON app.webhook_deliveries (attempted_at) WHERE (status = 'failed'::text);
+
 -- An endpoint's last answer.
 CREATE INDEX webhook_deliveries_answered_idx ON app.webhook_deliveries (endpoint_id, attempted_at, id) WHERE (class IS NOT NULL);
 

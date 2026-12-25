@@ -4,23 +4,18 @@ import { seedFrozenVersion } from "../support/ledger-seed.js";
 import { seedChannel, seedOrganization, seedWorkspace, signedUser, unique } from "../support/tenancy.js";
 import { cookieOf, type Fixture, PASSWORD, startFixture } from "./auth/harness.js";
 
-const QUEUE = "/api/v1/admin/queue";
+const MONITORING = "/api/v1/admin/monitoring";
 const STATES = [
   "blocked_reconnect",
-  "cancelled",
   "claimed",
   "dispatching",
-  "failed",
-  "missed",
   "needs_human",
   "paused",
   "pending",
   "processing",
   "provider_accepted",
-  "published",
   "reconciling",
   "retry_wait",
-  "superseded_after_unknown_outcome",
   "unknown_external_state",
   "unverified",
 ];
@@ -85,22 +80,23 @@ const queue = async () => {
   const cookie = cookieOf(
     await fx.request("/api/auth/sign-in/email", { body: { email: adminEmail, password: PASSWORD } }),
   );
-  const answer = await fx.request(QUEUE, { headers: { cookie } });
+  const answer = await fx.request(MONITORING, { headers: { cookie } });
   return { status: answer.status, text: await answer.text() };
 };
 
-describe("the ledger counts of the admin queue route", () => {
-  it("are exactly the 17 {state, total} pairs and hold no workspace id, post text or channel name", async () => {
+describe("the ledger counts of the monitoring route", () => {
+  it("are exactly the 12 open {state, total} pairs and hold no workspace id, post text or channel name", async () => {
     const { status, text } = await queue();
     expect(status).toBe(200);
-    const { ledger } = (JSON.parse(text) as { data: { ledger?: Record<string, unknown>[] } }).data;
-    expect(ledger?.map((row) => Object.keys(row).sort())).toEqual(Array(17).fill(["state", "total"]));
+    const read = JSON.parse(text) as { data: { queue: { open_states?: Record<string, unknown>[] } } };
+    const ledger = read.data.queue.open_states;
+    expect(ledger?.map((row) => Object.keys(row).sort())).toEqual(Array(12).fill(["state", "total"]));
     expect(ledger?.map((row) => row.state).sort()).toEqual([...STATES].sort());
     expect(Object.fromEntries((ledger ?? []).map((row) => [row.state, row.total]))).toMatchObject({
       pending: 3,
       paused: 1,
       needs_human: 1,
-      published: 0,
+      unverified: 0,
     });
     const answer = JSON.stringify(ledger);
     for (const secret of [...workspaces.flatMap((w) => [w.id, w.channel]), "hello dispatch", "fixture"])

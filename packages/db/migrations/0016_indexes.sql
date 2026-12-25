@@ -115,6 +115,10 @@ CREATE INDEX media_assets_deleted_idx ON app.media_assets USING btree (deleted_a
 
 CREATE INDEX media_assets_pending_idx ON app.media_assets USING btree (state, created_at) WHERE (state = 'pending_upload'::text);
 
+CREATE INDEX media_assets_rejected_idx ON app.media_assets USING btree (created_at) WHERE (state = 'rejected'::text);
+
+CREATE INDEX media_assets_working_idx ON app.media_assets USING btree (state) WHERE (state = ANY (ARRAY['uploaded'::text, 'scanning'::text, 'processing'::text]));
+
 CREATE INDEX media_assets_tags_idx ON app.media_assets USING gin (tags);
 
 CREATE INDEX media_uploads_asset_idx ON app.media_uploads USING btree (workspace_id, media_id);
@@ -165,9 +169,17 @@ CREATE INDEX operations_frozen_version_idx ON app.operations USING btree (worksp
 
 CREATE INDEX operations_lease_idx ON app.operations USING btree (lease_expires_at) WHERE (lease_owner IS NOT NULL);
 
+CREATE INDEX operations_settled_idx ON app.operations USING btree (settled_at) WHERE (kind = 'publish'::text);
+
+CREATE INDEX operations_provider_settled_idx ON app.operations USING btree (provider_id, settled_at) WHERE (kind = 'publish'::text);
+
 CREATE INDEX operations_published_delete_idx ON app.operations USING btree (id) WHERE ((kind = 'delete'::text) AND (state = 'published'::text) AND (part_index > 0));
 
 CREATE INDEX operations_variant_idx ON app.operations USING btree (workspace_id, variant_id);
+
+-- The last condition keeps it away from a lookup by target: before the table is analyzed, such a lookup took this
+-- index and read every operation of the workspace each time.
+CREATE INDEX operations_workspace_settled_idx ON app.operations USING btree (workspace_id, settled_at) WHERE ((kind = 'publish'::text) AND (settled_at IS NOT NULL));
 -- Removing an operation asks whether another one names it: without these, each removed row reads all of them.
 CREATE INDEX operations_superseded_by_idx ON app.operations USING btree (workspace_id, superseded_by_operation_id) WHERE (superseded_by_operation_id IS NOT NULL);
 CREATE INDEX operations_supersedes_idx ON app.operations USING btree (workspace_id, supersedes_operation_id) WHERE (supersedes_operation_id IS NOT NULL);
@@ -312,6 +324,7 @@ CREATE INDEX session_step_ups_at_idx ON app.session_step_ups USING btree (at);
 CREATE INDEX share_links_expires_idx ON app.share_links USING btree (expires_at);
 CREATE INDEX usage_reservations_created_idx ON app.usage_reservations USING btree (created_at);
 CREATE INDEX worker_heartbeats_seen_idx ON app.worker_heartbeats USING btree (seen_at);
+CREATE INDEX copy_minutes_minute_idx ON app.copy_minutes USING btree (minute);
 CREATE INDEX oauth_client_registered_idx ON auth.oauth_client USING btree (created_at) WHERE (registration_kind = ANY (ARRAY['cimd'::text, 'dcr'::text]));
 CREATE INDEX session_expires_idx ON auth.session USING btree (expires_at);
 CREATE INDEX user_unverified_idx ON auth."user" USING btree (created_at) WHERE (NOT email_verified);

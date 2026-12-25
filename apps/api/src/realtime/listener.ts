@@ -4,6 +4,7 @@ import type { Logger } from "../logging/logger.js";
 // One LISTEN connection for the process, outside the shared app pool: it is held for the life of the process, so it would
 // otherwise take a slot of the pool for good. A lost connection is made again with a bounded backoff, and the reader's
 // safety read covers the gap, so a notification missed meanwhile only delays an event.
+export const LISTENER_CONNECTIONS = 1;
 const CHANNEL = "shoutory_events";
 const FIRST_RETRY_MS = 500;
 const LONGEST_RETRY_MS = 30_000;
@@ -23,7 +24,7 @@ async function open(
   hooks: { onLost: (error?: Error) => void; onWake: () => void },
   logger: Logger,
 ): Promise<Held> {
-  const pool = createAppPool(url, (error) => hooks.onLost(error), 1, "shoutory-api");
+  const pool = createAppPool(url, (error) => hooks.onLost(error), LISTENER_CONNECTIONS, "shoutory-api");
   // The pool takes its own error listener off a client as it acquires it, and this code resumes only later: a connection
   // the server ends in between would be an uncaught exception, so the listener is added in the acquiring step itself.
   pool.on("connect", (client) => client.on("error", hooks.onLost));

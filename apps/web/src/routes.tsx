@@ -119,7 +119,8 @@ const TITLES = {
   members: msg({ id: "members.title", message: "Members" }),
   admin: msg({ id: "admin.title", message: "Admin" }),
   adminFlags: msg({ id: "admin.flags.title", message: "Feature flags" }),
-  adminQueue: msg({ id: "admin.queue.title", message: "Queue health" }),
+  adminMonitoring: msg({ id: "admin.monitoring.title", message: "Monitoring" }),
+  adminNumbers: msg({ id: "admin.numbers.title", message: "Platform numbers" }),
   adminSystem: msg({ id: "admin.system.title", message: "Mail and storage" }),
   adminReleases: msg({ id: "admin.releases.title", message: "Releases" }),
   adminProviders: msg({ id: "admin.providers.title", message: "Provider apps" }),
@@ -577,10 +578,17 @@ export const routes: RouteObject[] = [
                     lazy: lazyPage(() => import("./admin/flags"), "FlagsPage"),
                   },
                   {
-                    path: "queue",
-                    handle: handle(TITLES.adminQueue),
-                    lazy: lazyPage(() => import("./admin/queue"), "QueuePage"),
+                    path: "monitoring",
+                    handle: handle(TITLES.adminMonitoring),
+                    lazy: lazyPage(() => import("./admin/monitoring"), "MonitoringPage"),
                   },
+                  {
+                    path: "numbers",
+                    handle: handle(TITLES.adminNumbers),
+                    lazy: lazyPage(() => import("./admin/platform-numbers"), "PlatformNumbersPage"),
+                  },
+                  // The page's earlier address, which a bookmark may still hold.
+                  { path: "queue", loader: () => replace("/admin/monitoring") },
                   {
                     path: "system",
                     handle: handle(TITLES.adminSystem),

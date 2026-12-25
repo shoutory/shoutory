@@ -31,9 +31,13 @@ const workspace = z.object({
 export type Organization = z.infer<typeof organization>;
 export type Workspace = z.infer<typeof workspace>;
 
+// The notice to everyone, or null: its words and when it ends.
+const notice = z.object({ text: z.string(), ends_at: z.iso.datetime() }).nullable();
+export type Notice = z.infer<typeof notice>;
+
 // A failed admin read is kept as the error, never taken as "not an admin".
 export type ShellData =
-  | { organizations: Organization[]; workspaces: Workspace[]; admin: boolean | ApiError }
+  | { organizations: Organization[]; workspaces: Workspace[]; admin: boolean | ApiError; notice: Notice }
   | { error: ApiError };
 
 export const isUnknownWorkspace = (data: ShellData, id: string | undefined): boolean =>
@@ -50,27 +54,27 @@ export const SHELL_ROUTE_ID = "shell";
 
 const LIMIT = "?limit=100";
 
-const adminAnswer = z.object({ admin: z.boolean() });
+export const adminAnswer = z.object({ admin: z.boolean(), notice: notice.default(null) });
 
 // The admin read never fails the shell: the error is kept for the admin screens to show.
-async function readAdmin(): Promise<boolean | ApiError> {
+async function readAdmin(): Promise<{ admin: boolean | ApiError; notice: Notice }> {
   try {
-    return (await request(adminAnswer, "/api/v1/instance/admin")).admin;
+    return await request(adminAnswer, "/api/v1/instance/admin");
   } catch (error) {
     if (error instanceof ApiError && error.state === "session_expired") throw error;
-    if (error instanceof ApiError) return error;
+    if (error instanceof ApiError) return { admin: error, notice: null };
     throw error;
   }
 }
 
 export async function shellLoader(): Promise<ShellData> {
   try {
-    const [organizations, workspaces, admin] = await Promise.all([
+    const [organizations, workspaces, instance] = await Promise.all([
       requestPages(z.array(organization), `/api/v1/organizations${LIMIT}`),
       requestPages(z.array(workspace), `/api/v1/workspaces${LIMIT}`),
       readAdmin(),
     ]);
-    return { organizations, workspaces, admin };
+    return { organizations, workspaces, ...instance };
   } catch (error) {
     if (error instanceof ApiError && error.state !== "session_expired") return { error };
     throw error;
@@ -88,6 +92,12 @@ export function useCan(workspace: string, permission: string): boolean {
   const data = useShellData();
   const held = "error" in data ? undefined : data.workspaces.find((one) => one.id === workspace)?.permissions;
   return held?.includes(permission) ?? false;
+}
+
+/** The share links page holds the review links and the client links, each with its own permission. */
+export function useCanOpenShareLinks(workspace: string): boolean {
+  const portal = useCan(workspace, "portal.manage");
+  return useCan(workspace, "share.manage") || portal;
 }
 
 /** Whether the workspace belongs to an organization that has clients: a personal one has none. */

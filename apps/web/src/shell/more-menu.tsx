@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import type { ReactNode } from "react";
 import { Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 import { useNavigate } from "react-router";
 import { Button } from "../ui/button";
@@ -8,6 +9,8 @@ export interface MoreLink {
   readonly key: string;
   readonly to: string;
   readonly label: string;
+  /** What stands beside the label, such as the dot of something that needs the person. */
+  readonly mark?: ReactNode;
 }
 
 // Below 768 px the bottom bar keeps three links and this menu, so it stays one row; the rest of the links are here.
@@ -19,6 +22,7 @@ export function MoreMenu({ links }: { links: readonly MoreLink[] }) {
     <MenuTrigger>
       <Button data-testid="nav-more" className="md:hidden">
         {t({ id: "shell.nav.more", message: "More" })}
+        {links.find((link) => link.mark)?.mark}
       </Button>
       <Popover
         placement="top end"
@@ -38,6 +42,7 @@ export function MoreMenu({ links }: { links: readonly MoreLink[] }) {
               className="flex min-h-11 items-center rounded-sm px-3 text-md text-text outline-none data-[focused]:bg-surface-2"
             >
               {link.label}
+              {link.mark}
             </MenuItem>
           ))}
         </Menu>

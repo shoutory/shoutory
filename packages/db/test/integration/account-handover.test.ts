@@ -211,3 +211,29 @@ describe("what a hand-over ends of a person's doing", () => {
     expect(await t.rows(ended, [mailed])).toEqual([{ ended: false }]);
   });
 });
+
+describe("what a hand-over ends of the links a person made", () => {
+  it("the connect links, in every workspace; other kinds and other people's stay", async () => {
+    const s = await unconfirmed("handover-connect");
+    const other = await t.admin((client) => plantScene(client, "handover-connect-elsewhere"));
+    const link = async (ws: string, kind: string, maker: string) => {
+      const [made] = await t.rows(
+        `INSERT INTO app.share_links (workspace_id, kind, token_hash, created_by)
+         VALUES ($1, $2, sha256(convert_to(gen_random_uuid()::text, 'UTF8')), $3) RETURNING id`,
+        [ws, kind, maker],
+      );
+      return made?.id;
+    };
+    const theirs = [await link(s.ws, "connect", s.editor), await link(other.ws, "connect", s.editor)];
+    const kept = [await link(s.ws, "preview", s.editor), await link(other.ws, "connect", other.editor)];
+    expect((await t.exec(null, CONFIRM, confirmArgs(s.editor), "auth")).error).toBeUndefined();
+    const ended = async (ids: unknown[]) =>
+      (
+        await t.rows("SELECT revoked_at IS NOT NULL AS ended FROM app.share_links WHERE id = ANY ($1)", [ids])
+      ).map((row) => row.ended);
+    expect([await ended(theirs), await ended(kept)]).toEqual([
+      [true, true],
+      [false, false],
+    ]);
+  });
+});

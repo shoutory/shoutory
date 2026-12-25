@@ -88,6 +88,7 @@ export const RETENTION_CLASSES = [
   "app.provider_quota_ledger",
   "app.rate_buckets",
   "app.worker_heartbeats",
+  "app.copy_minutes",
   "app.notifications",
   "app.notification_deliveries",
   "app.digest_runs",

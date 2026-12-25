@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { listenLoopback } from "@shoutory/provider-sdk/loopback";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeServer, closeTogether, drain, firstOnly } from "./shutdown.js";
+import { closeServer, closeTogether, drain, firstOnly, stopInOrder } from "./shutdown.js";
 
 const servers: Server[] = [];
 afterEach(() => {
@@ -65,7 +65,32 @@ describe("the bound and the parts of a stop", () => {
     await expect(closeTogether([first, second])).rejects.toThrow();
     expect(finished).toEqual(["second"]);
   });
+});
 
+describe("the steps of a stop", () => {
+  it.each([
+    ["every role drains", false],
+    ["one role fails to drain", true],
+  ])("signs the copy off after the work and before the pools end when %s", async (_name, fails) => {
+    const done: string[] = [];
+    const step = (name: string) => async () => {
+      done.push(name);
+    };
+    const role = (name: string, broken: boolean) => ({
+      drain: broken ? () => Promise.reject(new Error("did not drain")) : step(`${name} drained`),
+      end: step(`${name} ended`),
+    });
+    const copy = { pause: () => void done.push("paused"), signOff: step("signed off") };
+    const stopping = stopInOrder([role("api", false), role("worker", fails)], copy);
+    if (fails) await expect(stopping).rejects.toThrow();
+    else await stopping;
+    const drained = fails ? ["api drained"] : ["api drained", "worker drained"];
+    // A copy that stopped reporting at the start of a long drain would be taken for one that vanished.
+    expect(done).toEqual([...drained, "paused", "signed off", "api ended", "worker ended"]);
+  });
+});
+
+describe("the signals of a stop", () => {
   it("starts one drain however many signals arrive", () => {
     let drains = 0;
     const onSignal = firstOnly(() => {

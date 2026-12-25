@@ -107,7 +107,7 @@ export interface Fixture {
   /** The live-update hub of the app; absent unless the fixture was started with `events`. */
   readonly hub: EventHub | undefined;
   /** Builds an app whose library runs on the given pool URL (a dead URL simulates its database failing). */
-  appOn(authUrl: string): ReturnType<typeof createApp>;
+  appOn(authUrl: string | undefined, over?: FixtureOptions): ReturnType<typeof createApp>;
   /** A second app on the same database, as an instance with no mail server runs it. */
   appNoMail(): ReturnType<typeof createApp>;
   readonly app: ReturnType<typeof createApp>;
@@ -394,12 +394,18 @@ export interface FixtureOptions {
   readonly originPolicy?: AppOptions["originPolicy"];
   /** Proxies whose forwarded address is believed; absent, none is. */
   readonly trustedProxies?: readonly string[];
+  /** Where the app counts the requests it answers; absent, none is counted. */
+  readonly requests?: AppOptions["requests"];
   /** The limiter of the public API in place of the one on the sign-in pool, for an outage of its own. */
   readonly limiter?: RateLimiter;
   /** The plan limits of the app; absent, the app answers the core self-host value. */
   readonly entitlements?: Entitlements;
   /** The providers and egress client of the channel check; absent, the app has no check route. */
   readonly channels?: AppOptions["channels"];
+  /** The bearer of `/statusz`; absent, it answers as if it were not there. */
+  readonly statusToken?: string;
+  /** As the shipped compose file runs the app. */
+  readonly compose?: boolean;
   /** The live-update stream: how often a stream is re-checked and the outbox read again, in ms. Absent, 15 s and 5 s. */
   readonly events?: {
     readonly tickMs?: number;
@@ -506,6 +512,7 @@ function egressOptions(options: FixtureOptions) {
     ...(options.webhooks ? { webhooks: options.webhooks } : {}),
     ...(options.mail ? { mail: options.mail } : {}),
     ...(options.originPolicy ? { originPolicy: options.originPolicy } : {}),
+    ...(options.requests ? { requests: options.requests } : {}),
   };
 }
 
@@ -523,6 +530,8 @@ const boundOptions = (options: FixtureOptions) => ({
   ...(options.mediaWorkspaceMaxBytes ? { mediaWorkspaceMaxBytes: options.mediaWorkspaceMaxBytes } : {}),
   ...(options.scratchDir ? { scratchDir: options.scratchDir } : {}),
   ...(options.mcpDeadlineMs ? { mcpDeadlineMs: options.mcpDeadlineMs } : {}),
+  ...(options.statusToken ? { statusToken: new SealedSecret(options.statusToken) } : {}),
+  ...(options.compose ? { compose: true } : {}),
 });
 
 function buildOn(
@@ -582,7 +591,7 @@ function buildOn(
 type Make = (libraryUrl: string | undefined, over?: FixtureOptions) => ReturnType<typeof buildOn>;
 
 const otherAppsOf = (make: Make, options: FixtureOptions): Pick<Fixture, "appOn" | "appNoMail"> => ({
-  appOn: (libraryUrl) => make(libraryUrl).app,
+  appOn: (libraryUrl, over) => make(libraryUrl, { ...options, ...over }).app,
   appNoMail: () => make(undefined, { ...options, mailConfigured: false }).app,
 });
 

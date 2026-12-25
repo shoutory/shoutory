@@ -135,10 +135,6 @@ msgid "posts.pause.cooldown"
 msgstr "فترة انتظار {provider}"
 
 #. js-lingui-explicit-id
-msgid "admin.queue.seconds"
-msgstr "{seconds} ث"
-
-#. js-lingui-explicit-id
 msgid "billing.used_of"
 msgstr "{used} من {limit}"
 
@@ -1634,10 +1630,6 @@ msgid "auth.step_up.title_code"
 msgstr "أدخل رمز التحقق"
 
 #. js-lingui-explicit-id
-msgid "admin.queue.outbox_lag"
-msgstr "تأخر صندوق الأحداث"
-
-#. js-lingui-explicit-id
 msgid "channels.hub.no_match_meaning"
 msgstr "كل القنوات المحمّلة حتى الآن متصلة."
 
@@ -1983,10 +1975,6 @@ msgid "posts.meaning.missed"
 msgstr "مضى وقته ولا نرسل متأخرًا"
 
 #. js-lingui-explicit-id
-msgid "admin.queue.job_lag"
-msgstr "تأخر طابور المهام"
-
-#. js-lingui-explicit-id
 msgid "onboarding.type_personal"
 msgstr "لي وحدي"
 
@@ -2017,10 +2005,6 @@ msgstr "اختصارات لوحة المفاتيح"
 #. js-lingui-explicit-id
 msgid "account.profile.language"
 msgstr "اللغة"
-
-#. js-lingui-explicit-id
-msgid "admin.queue.col_seen"
-msgstr "آخر ظهور"
 
 #. js-lingui-explicit-id
 msgid "settings.general.lateness"
@@ -2355,10 +2339,6 @@ msgid "posts.row.no_text"
 msgstr "لا يوجد نص بعد"
 
 #. js-lingui-explicit-id
-msgid "admin.queue.no_worker"
-msgstr "لم يبلّغ أي عامل"
-
-#. js-lingui-explicit-id
 msgid "admin.releases.behind"
 msgstr "لم تُطبَّق بعد: هذا التثبيت متأخر عن إصداره ({applied} من {shipped} مطبّقة)."
 
@@ -2457,10 +2437,6 @@ msgstr "لا مشكلة؛ ستنشره {platform} في ذلك الوقت ونت�
 #. js-lingui-explicit-id
 msgid "posts.empty.cleared"
 msgstr "لا شيء يحتاج إليك"
-
-#. js-lingui-explicit-id
-msgid "admin.queue.no_worker_body"
-msgstr "لا شيء يعالج البريد أو المهام حتى يبدأ عامل ويبلّغ."
 
 #. js-lingui-explicit-id
 msgid "composer.checks.ok"
@@ -3080,14 +3056,6 @@ msgid "auth.setup.qr_alt"
 msgstr "رمز QR لتطبيق المصادقة"
 
 #. js-lingui-explicit-id
-msgid "admin.queue.title"
-msgstr "حالة الطوابير"
-
-#. js-lingui-explicit-id
-msgid "admin.nav.queue"
-msgstr "حالة الطوابير"
-
-#. js-lingui-explicit-id
 msgid "admin.system.queued"
 msgstr "في الطابور. لا يظهر إن كانت غادرت التثبيت إلا بوصول الرسالة إلى بريدك."
 
@@ -3106,10 +3074,6 @@ msgstr "جاهز"
 #. js-lingui-explicit-id
 msgid "media.copy_state.ready"
 msgstr "جاهزة"
-
-#. js-lingui-explicit-id
-msgid "admin.queue.reconciler"
-msgstr "متأخرات المطابقة"
 
 #. js-lingui-explicit-id
 msgid "composer.picker.reconnect"
@@ -3384,16 +3348,8 @@ msgid "invite.roles_loading"
 msgstr "جارٍ تحميل الأدوار…"
 
 #. js-lingui-explicit-id
-msgid "admin.queue.col_role"
-msgstr "الدور"
-
-#. js-lingui-explicit-id
 msgid "members.role_of"
 msgstr "دور {name}"
-
-#. js-lingui-explicit-id
-msgid "admin.queue.running"
-msgstr "يعمل"
 
 #. js-lingui-explicit-id
 msgid "admin.system.running"
@@ -3805,10 +3761,6 @@ msgid "admin.providers.col_stage"
 msgstr "المرحلة"
 
 #. js-lingui-explicit-id
-msgid "admin.queue.stale"
-msgstr "متوقف (العامل صامت)"
-
-#. js-lingui-explicit-id
 msgid "auth.mfa.start_again"
 msgstr "ابدأ من جديد"
 
@@ -3826,10 +3778,6 @@ msgstr "الحالة"
 
 #. js-lingui-explicit-id
 msgid "admin.flags.col_state"
-msgstr "الحالة"
-
-#. js-lingui-explicit-id
-msgid "admin.queue.col_state"
 msgstr "الحالة"
 
 #. js-lingui-explicit-id
@@ -3887,10 +3835,6 @@ msgstr "يتوقف بعد الملف الحالي."
 #. js-lingui-explicit-id
 msgid "admin.system.storage"
 msgstr "التخزين"
-
-#. js-lingui-explicit-id
-msgid "admin.queue.stuck"
-msgstr "العمليات العالقة"
 
 #. js-lingui-explicit-id
 msgid "composer.versions.kind.submitted"
@@ -4095,10 +4039,6 @@ msgstr "أول تسجيل على تثبيت فارغ يكون مفتوحًا د�
 #. js-lingui-explicit-id
 msgid "media.reason.pixel_limit"
 msgstr "أبعاد الصورة أكبر من المسموح."
-
-#. js-lingui-explicit-id
-msgid "admin.queue.jobs_missing"
-msgstr "طابور المهام غير مثبّت"
 
 #. js-lingui-explicit-id
 msgid "members.last_owner.meaning"
@@ -5283,14 +5223,6 @@ msgid "posts.target.retry_wait"
 msgstr "ستُعاد المحاولة"
 
 #. js-lingui-explicit-id
-msgid "admin.queue.col_worker"
-msgstr "العامل"
-
-#. js-lingui-explicit-id
-msgid "admin.queue.workers"
-msgstr "العمّال"
-
-#. js-lingui-explicit-id
 msgid "shell.workspace.title"
 msgstr "مساحة العمل"
 
@@ -5611,8 +5543,16 @@ msgid "posts.attempt.error.retryable_before_send"
 msgstr "فشل قبل الإرسال وستُعاد المحاولة"
 
 #. js-lingui-explicit-id
+msgid "posts.attempt.error.retryable_before_send.closed"
+msgstr "فشل قبل الإرسال ولن تُعاد المحاولة"
+
+#. js-lingui-explicit-id
 msgid "posts.attempt.error.retryable_after_send"
 msgstr "فشل بعد الإرسال وستُعاد المحاولة"
+
+#. js-lingui-explicit-id
+msgid "posts.attempt.error.retryable_after_send.closed"
+msgstr "فشل بعد الإرسال ولن تُعاد المحاولة"
 
 #. js-lingui-explicit-id
 msgid "posts.attempt.error.rate_limited"
@@ -17481,3 +17421,1145 @@ msgstr "أحد هذه المنشورات موقوف بعد استعادة الن
 #. js-lingui-explicit-id
 msgid "posts.bulk.restore"
 msgstr "موقوف بعد استعادة النسخة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.title"
+msgstr "المراقبة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state_unread"
+msgstr "(تعذّرت قراءة الحالة)"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.needs_you"
+msgstr "يحتاج إليك"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: <LocalizedDateTime value={new Date(answer.now)} timeZone={readZone()} />
+msgid "admin.monitoring.refresh_failed"
+msgstr "تعذّر التحديث الأخير. ما يظهر أدناه قُرئ في <0/>."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.as_of"
+msgstr "حتى <0>{time}</0>"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: <LocalizedDateTime value={new Date(at)} timeZone={readZone()} />
+msgid "admin.monitoring.old_as_of"
+msgstr "قديم، يعود إلى <0/>"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.first_step"
+msgstr "الخطوة الأولى: {0}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.causes_unread"
+msgstr "تعذّرت قراءة الأسباب، فلا تستطيع هذه الصفحة أن تقول إن كان هناك ما يحتاج إليك."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.nothing"
+msgstr "لا شيء يحتاج إليك."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.unchecked"
+msgstr "تعذّر فحص ما يلي: {list}."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.stuck_operation"
+msgstr "{count, plural, zero {توقف {shown} عملية نشر في منتصفها ولم يتولّها شيء.} one {توقفت عملية نشر واحدة في منتصفها ولم يتولّها شيء.} two {توقفت عمليتا نشر في منتصفهما ولم يتولّهما شيء.} few {توقفت {shown} عمليات نشر في منتصفها ولم يتولّها شيء.} many {توقفت {shown} عملية نشر في منتصفها ولم يتولّها شيء.} other {توقفت {shown} عملية نشر في منتصفها ولم يتولّها شيء.}}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.reconcile_overdue"
+msgstr "{count, plural, zero {تأخر فحص {shown} عملية نشر غير واضحة.} one {تأخر فحص عملية نشر واحدة غير واضحة.} two {تأخر فحص عمليتي نشر غير واضحتين.} few {تأخر فحص {shown} عمليات نشر غير واضحة.} many {تأخر فحص {shown} عملية نشر غير واضحة.} other {تأخر فحص {shown} عملية نشر غير واضحة.}}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.copy_vanished"
+msgstr "{count, plural, zero {توقف {shown} خادم عن الإبلاغ دون أن يعلن إيقافه.} one {توقف خادم واحد عن الإبلاغ دون أن يعلن إيقافه.} two {توقف خادمان عن الإبلاغ دون أن يعلنا إيقافهما.} few {توقفت {shown} خوادم عن الإبلاغ دون أن تعلن إيقافها.} many {توقف {shown} خادمًا عن الإبلاغ دون أن يعلن إيقافه.} other {توقف {shown} خادم عن الإبلاغ دون أن يعلن إيقافه.}}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.figures_old"
+msgstr "{count, plural, zero {يرسل {shown} خادم أرقامًا مضى عليها أكثر من دقيقتين.} one {يرسل خادم واحد أرقامًا مضى عليها أكثر من دقيقتين.} two {يرسل خادمان أرقامًا مضى عليها أكثر من دقيقتين.} few {ترسل {shown} خوادم أرقامًا مضى عليها أكثر من دقيقتين.} many {يرسل {shown} خادمًا أرقامًا مضى عليها أكثر من دقيقتين.} other {يرسل {shown} خادم أرقامًا مضى عليها أكثر من دقيقتين.}}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.purge_overdue"
+msgstr "{count, plural, zero {تأخرت {shown} عملية حذف أكثر من يوم.} one {تأخرت عملية حذف واحدة أكثر من يوم.} two {تأخرت عمليتا حذف أكثر من يوم.} few {تأخرت {shown} عمليات حذف أكثر من يوم.} many {تأخرت {shown} عملية حذف أكثر من يوم.} other {تأخرت {shown} عملية حذف أكثر من يوم.}}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.restored_copy"
+msgstr "قاعدة البيانات هذه أقدم مما يسجله التخزين: إنها نسخة مستعادة."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.ledger_unreadable"
+msgstr "تعذّرت قراءة التخزين الذي يحفظ سجلات الاستعادة."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.no_worker"
+msgstr "لم يصل أي خبر من عامل منذ 90 ثانية."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.storage_low"
+msgstr "مساحة القرص قليلة."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.memory_high"
+msgstr "أحد الخوادم تنقصه الذاكرة."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.connections_high"
+msgstr "80% أو أكثر من اتصالات قاعدة البيانات مستخدمة."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.ledger_unreadable_guide"
+msgstr "شغّل فحص التخزين كما يقول الدليل."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.jobs_not_installed_guide"
+msgstr "شغّل الترحيل كما يقول الدليل."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.up_since"
+msgstr "يعمل منذ <0/>"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.overdue_none"
+msgstr "لا يوجد"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.restored_copy"
+msgstr "النسخة المستعادة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.ledger_unreadable"
+msgstr "سجلات الاستعادة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.no_worker"
+msgstr "العمّال"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.copy_vanished"
+msgstr "الخوادم المتوقفة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.figures_old"
+msgstr "أرقام الخوادم"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.storage_low"
+msgstr "مساحة القرص"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.memory_high"
+msgstr "الذاكرة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.outbox_lag"
+msgstr "الأحداث المنتظرة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.jobs_not_installed"
+msgstr "طابور المهام"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.job_lag"
+msgstr "المهام المتأخرة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.partitions_short"
+msgstr "أقسام الجداول"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.purge_overdue"
+msgstr "عمليات الحذف المتأخرة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.post_overdue"
+msgstr "المنشورات المتأخرة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.stuck_operation"
+msgstr "عمليات النشر المتعطّلة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.reconcile_overdue"
+msgstr "الفحوص المتأخرة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.connections_high"
+msgstr "اتصالات قاعدة البيانات"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.name.network_failing"
+msgstr "الشبكات التي يفشل النشر إليها"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.outbox_lag"
+msgstr "أحداث تنتظر منذ أكثر من دقيقة."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.jobs_not_installed"
+msgstr "جداول طابور المهام مفقودة."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.job_lag"
+msgstr "مهمة حان وقتها منذ أكثر من دقيقتين ولم تُنفَّذ."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.partitions_short"
+msgstr "جدول مقسّم زمنيًا لا تكفي أقسامه للمدة القادمة."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.post_overdue"
+msgstr "منشور حان موعده منذ أكثر من 5 دقائق ولم يتولّه شيء."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.network_failing"
+msgstr "فشل معظم المنشورات الأخيرة على {provider}."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.other"
+msgstr "مشكلة ليس لهذه الصفحة وصف لها: {code}."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.worker_log"
+msgstr "اقرأ سجل العامل."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.see_worker"
+msgstr "تأكد من أن عاملًا يعمل، واقرأ سجله."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.reconcile_overdue"
+msgstr "اقرأ سجل العامل، وتأكد من أن الشبكة ترد."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.copy_vanished"
+msgstr "اقرأ سجله وانظر هل أُوقف بسبب الذاكرة، ثم أزله من قائمة الخوادم."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.figures_old"
+msgstr "ابحث في سجل ذلك الخادم عن إبلاغ فاشل."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.purge_overdue"
+msgstr "اقرأ سجل العامل. المنشور الذي ربما نُشر يوقف حذفه حتى يبتّ شخص في أمره."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.restored_copy"
+msgstr "أكمل الاستعادة كما يشرح دليل النسخ الاحتياطي."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.ledger_unreadable"
+msgstr "شغّل {storageCheck} في المجلد {folder}."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.no_worker"
+msgstr "شغّل العامل، أو اقرأ سجله."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.storage_low"
+msgstr "أفرغ مساحة على القرص أو أضف إليها."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.memory_high"
+msgstr "امنح الحاوية ذاكرة أكبر."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.connections_high"
+msgstr "ارفع {maxConnections}، أو راجع في ملف README ما يشغلها."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.jobs_not_installed"
+msgstr "شغّل {migrate} في المجلد {folder}."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.partitions_short"
+msgstr "ابحث في سجل العامل عن {ensurePartitions}."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.network_failing"
+msgstr "اقرأ الأسباب في قسم النشر، وراجع صفحة حالة {provider}."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.other"
+msgstr "اقرأ سجل الخادم."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.servers"
+msgstr "الخوادم"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.server"
+msgstr "الخادم"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.state"
+msgstr "الحالة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.running"
+msgstr "يعمل"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.cpu"
+msgstr "الأنوية المستخدمة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.memory"
+msgstr "أعلى استهلاك للذاكرة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.storage"
+msgstr "التخزين المتاح"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.requests"
+msgstr "طلبات الساعة الأخيرة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.video"
+msgstr "أداة الفيديو"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.heard"
+msgstr "آخر إبلاغ"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.all_servers"
+msgstr "كل الخوادم العاملة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.versions"
+msgstr "تعمل الخوادم بإصدارات مختلفة: {listed}."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.servers_full"
+msgstr "هذه أول 200 خادم، وقد توجد خوادم أخرى غير مدرجة."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.no_server"
+msgstr "لم يبلّغ أي خادم بعد."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.role.api"
+msgstr "واجهة API"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.role.worker"
+msgstr "عامل"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.role.all"
+msgstr "واجهة API وعامل"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cores_of"
+msgstr "{cores} من {limit}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.memory_of"
+msgstr "{used} من {ceiling}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.memory_of_machine"
+msgstr "{used} من ذاكرة الجهاز البالغة {whole}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.storage_of"
+msgstr "{left} من {whole}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.failed_refused"
+msgstr "الفاشلة {failed}، المرفوضة {refused}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.video_unused"
+msgstr "لا تُستخدم"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.video_off"
+msgstr "الفيديو متوقف"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.vanished"
+msgstr "توقف عن الإبلاغ"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.figures_old"
+msgstr "الأرقام قديمة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.kills"
+msgstr "{kills, plural, zero {أُوقف بسبب الذاكرة {shown} مرة خلال 24 ساعة} one {أُوقف بسبب الذاكرة مرة واحدة خلال 24 ساعة} two {أُوقف بسبب الذاكرة مرتين خلال 24 ساعة} few {أُوقف بسبب الذاكرة {shown} مرات خلال 24 ساعة} many {أُوقف بسبب الذاكرة {shown} مرة خلال 24 ساعة} other {أُوقف بسبب الذاكرة {shown} مرة خلال 24 ساعة}}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.dismiss"
+msgstr "إزالة من القائمة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.requests"
+msgstr "الطلبات"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.span"
+msgstr "المدة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.total"
+msgstr "الطلبات"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.failed_requests"
+msgstr "فشلت في الخادم"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.refused"
+msgstr "مرفوضة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.p95"
+msgstr "الرد على 95 من كل 100"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.last_hour"
+msgstr "الساعة الأخيرة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.last_day"
+msgstr "آخر 24 ساعة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.last_week"
+msgstr "آخر 7 أيام"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.no_requests"
+msgstr "لا طلبات"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.over"
+msgstr "أكثر من {time}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.within"
+msgstr "خلال {time}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.no_report"
+msgstr "غير متاح: لم يبلّغ أي خادم خلال هذه المدة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.publishing"
+msgstr "النشر"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.network"
+msgstr "الشبكة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.published"
+msgstr "نُشر"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.partly"
+msgstr "نُشر جزئيًا"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.failed"
+msgstr "فشل"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.missed"
+msgstr "فات موعده"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.recorded"
+msgstr "سجّله شخص"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.late"
+msgstr "أُرسل متأخرًا"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.reason"
+msgstr "السبب"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.col.posts"
+msgstr "المنشورات"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.outcomes"
+msgstr "المنشورات المنتهية"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.none_failed_or_paused"
+msgstr "لا فشل معروف السبب خلال آخر 7 أيام، ولا منشور متوقف مؤقتًا."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.none_finished_span"
+msgstr "لم ينتهِ أي منشور خلال هذه المدة."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.none_finished"
+msgstr "لم ينتهِ أي منشور خلال آخر 7 أيام."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.counted_as_now"
+msgstr "تُحسب نسخة المنشور في كل قناة بحالتها الآن: المنشور الفاشل الذي يُعدَّل يُحسب مرة أخرى عند انتهائه."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.reasons"
+msgstr "أسباب فشل المنشورات (خلال آخر 7 أيام، حيث يُعرف السبب)"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.no_failure"
+msgstr "لا فشل معروف السبب."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.no_reason"
+msgstr "لم يُسجَّل سبب"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.paused"
+msgstr "المتوقفة مؤقتًا الآن"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.none_paused"
+msgstr "لا منشور متوقف مؤقتًا."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.api_versions"
+msgstr "نهاية إصدار API لكل شبكة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.no_date"
+msgstr "لم يُعلن تاريخ: {networks}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.queue"
+msgstr "الطابور"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.worker"
+msgstr "العامل"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.worker_never"
+msgstr "لم يبلّغ أي عامل"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.worker_running"
+msgstr "يعمل، آخر إبلاغ {ago}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.worker_silent"
+msgstr "صامت، آخر إبلاغ {ago}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.job_lag"
+msgstr "تأخر طابور المهام"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.jobs_missing"
+msgstr "غير متاح: طابور المهام غير مثبّت"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.outbox_lag"
+msgstr "تأخر صندوق الأحداث"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.jobs_waiting"
+msgstr "المهام المنتظرة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.overdue"
+msgstr "أقدم منشور متأخر"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.stuck"
+msgstr "عمليات النشر المتعثرة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.reconcile_backlog"
+msgstr "عمليات نشر غير واضحة تنتظر الفحص"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.reconcile_overdue"
+msgstr "فحوص متأخرة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.open"
+msgstr "عمليات النشر الجارية"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.none_open"
+msgstr "لا عملية نشر جارية."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.pending"
+msgstr "بانتظار موعده"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.claimed"
+msgstr "جارٍ التحضير"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.processing"
+msgstr "جارٍ تجهيز الوسائط"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.dispatching"
+msgstr "جارٍ الإرسال"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.accepted"
+msgstr "قُبل ويجري إنهاؤه"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.retry_wait"
+msgstr "ستُعاد المحاولة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.paused"
+msgstr "متوقف مؤقتًا"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.blocked"
+msgstr "بانتظار إعادة الربط"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.unknown"
+msgstr "قيد التحقق"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.reconciling"
+msgstr "تجري المراجعة الآن"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.needs_human"
+msgstr "يحتاج إلى من يتحقق"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.state.unverified"
+msgstr "تعذّر التأكد"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.work"
+msgstr "أعمال أخرى"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.mail"
+msgstr "البريد"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.webhooks"
+msgstr "ويبهوك (webhook)"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.media"
+msgstr "معالجة الوسائط"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.reconnect"
+msgstr "قنوات تحتاج إلى إعادة ربط"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.waiting_failed"
+msgstr "المنتظرة {waiting}، والفاشلة خلال 24 ساعة {failed}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.databases"
+msgstr "قواعد البيانات"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.db_version"
+msgstr "الإصدار"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.db_size"
+msgstr "الحجم"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.connections"
+msgstr "الاتصالات المستخدمة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.connections_about"
+msgstr "نحو {used} من {most}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.connections_of"
+msgstr "{used} من {most}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.connections_split"
+msgstr "Shoutory: {own}، برامج أخرى: {other}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.longest"
+msgstr "أطول معاملة مفتوحة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.standbys"
+msgstr "نسخ الاستعداد"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.no_standby"
+msgstr "لا توجد"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.caught_up"
+msgstr "محدَّثة"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.behind"
+msgstr "متأخرة بمقدار {delay}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.grant"
+msgstr "تحتاج بعض الأرقام إلى صلاحية الإحصاءات في قاعدة البيانات. يمنحها مسؤول قاعدة البيانات بهذا السطر:"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.copy"
+msgstr "نسخ بيانات التشخيص"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.copied"
+msgstr "نُسخت. تحوي الإصدارات والأرقام والرموز، دون أي اسم أو عنوان أو سر."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.copy_by_hand"
+msgstr "لم ينسخها المتصفح. حدد النص أدناه وانسخه."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.diagnostics"
+msgstr "بيانات التشخيص"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.col_channels"
+msgstr "القنوات"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.col_stored"
+msgstr "المساحة المستخدمة"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.col_published"
+msgstr "ما نُشر في 30 يومًا"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.col_last"
+msgstr "آخر نشر"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.never_published"
+msgstr "لم يُنشر شيء بعد"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.title"
+msgstr "أرقام المنصة"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.window"
+msgstr "الفترة المعروضة"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.last_30"
+msgstr "آخر 30 يومًا"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.since_start"
+msgstr "منذ البداية"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.posts"
+msgstr "المنشورات المنتهية"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.nothing_yet"
+msgstr "لم يُنشر شيء بعد. تظهر أرقام المنشورات هنا بعد أن ينتهي أول منشور."
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.success_rate"
+msgstr "نسبة النجاح"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.counted"
+msgstr "تُحسب نسخة كل قناة من المنشور مرة واحدة بحسب حالتها الآن. نسبة النجاح هي نصيب «نُشر» من مجموع «نُشر» و«نُشر جزئيًا» و«فشل»."
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.organizations"
+msgstr "المؤسسات"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.active"
+msgstr "نشطة"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.idle"
+msgstr "غير نشطة"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.active_means"
+msgstr "النشطة هي التي نُشر لها منشور واحد على الأقل في الفترة المعروضة، كله أو بعضه، أو سجّل شخص أنه نُشر."
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.now"
+msgstr "على الخادم الآن"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.new"
+msgstr "الجديد في المدة المعروضة"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.people"
+msgstr "الأشخاص"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.workspaces"
+msgstr "مساحات العمل"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.channels"
+msgstr "القنوات"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.reconnect"
+msgstr "قنوات تحتاج إلى إعادة ربط"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.scheduled"
+msgstr "مجدولة للنشر"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.files"
+msgstr "الملفات"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.storage"
+msgstr "التخزين المستخدم"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.new_people"
+msgstr "أشخاص جدد"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.new_workspaces"
+msgstr "مساحات عمل جديدة"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.new_channels"
+msgstr "قنوات جديدة"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.first_post"
+msgstr "أول منشور"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.first_post_organizations"
+msgstr "مؤسسات أكدت الشبكة أول منشور لها"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.first_post_median"
+msgstr "الوقت الوسيط من إنشاء المؤسسة إلى ذلك المنشور"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.first_post_means"
+msgstr "يتأكد المنشور حين يُقرأ من الشبكة بعد نشره. الشبكة التي لا تتيح قراءته لا تؤكد أي منشور."
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.by_network"
+msgstr "حسب الشبكة"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.by_origin"
+msgstr "حسب مكان إنشاء المنشور"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.col.origin"
+msgstr "مكان الإنشاء"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.origin.app"
+msgstr "التطبيق"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.origin.api"
+msgstr "واجهة API والتطبيقات المتصلة"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.origin.agents"
+msgstr "الوكلاء"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.origin.imports"
+msgstr "الاستيراد"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.origin.automatic"
+msgstr "النشر التلقائي"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.by_day"
+msgstr "حسب اليوم"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.col.day"
+msgstr "اليوم (UTC)"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.col.bar"
+msgstr "الرسم البياني"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.part_day"
+msgstr "جزء من اليوم"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.just_now"
+msgstr "الآن"
+
+#. js-lingui-explicit-id
+msgid "admin.numbers.so_far_today"
+msgstr "اليوم حتى الآن"
+
+#. js-lingui-explicit-id
+msgid "shell.notice.label"
+msgstr "تنويه"
+
+#. js-lingui-explicit-id
+msgid "admin.notice.title"
+msgstr "تنويه للجميع"
+
+#. js-lingui-explicit-id
+msgid "admin.notice.what"
+msgstr "سطر واحد أعلى التطبيق يراه كل من سجّل الدخول، حتى الوقت الذي تحدده. استخدمه قبل خطوة توقف الخدمة."
+
+#. js-lingui-explicit-id
+msgid "admin.notice.text"
+msgstr "نص التنويه"
+
+#. js-lingui-explicit-id
+msgid "admin.notice.ends"
+msgstr "يظهر حتى (المنطقة الزمنية: {city})"
+
+#. js-lingui-explicit-id
+msgid "admin.notice.out_of_range"
+msgstr "اختر وقتًا لاحقًا لا يتجاوز 30 يومًا من الآن."
+
+#. js-lingui-explicit-id
+msgid "admin.notice.save"
+msgstr "إظهار التنويه للجميع"
+
+#. js-lingui-explicit-id
+msgid "admin.notice.remove"
+msgstr "إزالة التنويه"
+
+#. js-lingui-explicit-id
+msgid "admin.notice.saved"
+msgstr "يراه الآن كل من سجّل الدخول."
+
+#. js-lingui-explicit-id
+msgid "admin.notice.removed"
+msgstr "أُزيل التنويه."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.title"
+msgstr "التوسعة"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.worker"
+msgstr "عامل إضافي"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.worker.gives"
+msgstr "ينجز مزيدًا من المنشورات والوسائط والمهام الأخرى في الوقت نفسه."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.worker.needs"
+msgstr "يحتاج إلى نسخة أخرى بدور العامل، بالمفاتيح والأسرار والتخزين نفسها."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.web"
+msgstr "نسخة ويب أخرى"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.web.gives"
+msgstr "تستقبل مزيدًا من الطلبات في الوقت نفسه، وتبقى نسخة تعمل أثناء إعادة تشغيل أخرى."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.web.needs"
+msgstr "تحتاج إلى موازن أحمال من عندك أمام النسخ."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.machine"
+msgstr "معالجات أو ذاكرة أكثر"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.machine.gives"
+msgstr "تتيح لكل نسخة موارد أكثر."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.machine.needs"
+msgstr "تحتاج إلى جهاز أكبر، أو إلى حد أعلى للحاوية إن كنت قد ضبطت حدًّا."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.connections"
+msgstr "اتصالات أكثر بقاعدة البيانات"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.connections.gives"
+msgstr "تسمح بتشغيل نسخ أكثر."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.connections.needs"
+msgstr "تحتاج إلى رفع max_connections في قاعدة البيانات، ورفعه يعيد تشغيلها."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.database"
+msgstr "قاعدة بيانات أكبر أو منفصلة"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.database.gives"
+msgstr "تمنح قاعدة البيانات معالجات وذاكرة وقرصًا خاصة بها."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.database.needs"
+msgstr "تحتاج إلى نسخ احتياطي ثم استعادة، كما في الدليل."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.s3"
+msgstr "الملفات على S3"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.s3.gives"
+msgstr "تنقل الملفات المرفوعة عن قرص هذا الجهاز، وتتيح لجهاز ثانٍ مشاركتها."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.s3.needs"
+msgstr "تحتاج إلى مستودع تخزين (bucket) ومفاتيحه في إعدادات S3."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.workers_now"
+msgstr "العمال الآن: {count}"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.web_now"
+msgstr "نسخ الويب الآن: {count}"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.connections_now"
+msgstr "الاتصالات القابلة للاستخدام الآن: {count}"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.no_room"
+msgstr "يحتاج العامل إلى {needed} اتصالًا متاحًا بقاعدة البيانات، والمتاح {free}. اسمح باتصالات أكثر أولًا."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.room_unknown"
+msgstr "لا يُعرف هل هذه الخطوة آمنة: أرقام قاعدة البيانات غير مكتملة."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.tightest_server"
+msgstr "أضيق الخوادم الآن: {name}، الأنوية المستخدمة {cores}، وأعلى استهلاك للذاكرة {memory}."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.database_now"
+msgstr "قاعدة البيانات الآن: الإصدار {version}، الحجم {size}."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.files_on_disk"
+msgstr "الملفات على هذا القرص الآن."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.connections.compose_only"
+msgstr "لا يغيّر هذا السطر إلا قاعدة البيانات التي يشغّلها ملف compose هذا."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.worker.one_more"
+msgstr "لإضافة عامل، زِد {variable} في ملف {file} على هذا الجهاز بمقدار واحد، ثم شغّل هذا في المجلد {folder}:"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.s3.guide"
+msgstr "كيفية نقل الملفات إلى S3"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.already"
+msgstr "الملفات على S3 بالفعل."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.tight.connections"
+msgstr "قاعدة البيانات قريبة من حد اتصالاتها. اسمح باتصالات أكثر."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.tight.memory"
+msgstr "خادم تنقصه الذاكرة. امنحه ذاكرة أكبر."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.tight.storage"
+msgstr "مساحة القرص قليلة. أفرغ مساحة أو أضفها، أو احفظ الملفات على S3."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.tight.worker_busy"
+msgstr "المهام متأخرة والعمال مشغولون. أضف عاملًا."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.tight.waiting_elsewhere"
+msgstr "المهام متأخرة مع أن لدى العمال متسعًا: إحدى الشبكات بطيئة أو تفرض حدًّا. لن تفيد زيادة العمال."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.tight.jobs_late"
+msgstr "المهام متأخرة. لا يُعرف بعد مدى انشغال العمال، لذلك لا تُقترح خطوة."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.tight.web_busy"
+msgstr "الردود بطيئة وخادم الويب مشغول. أضف معالجات أو نسخة ويب أخرى."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.tight.none"
+msgstr "لا شيء يحتاج إلى توسعة."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.tight.unknown"
+msgstr "تعذّر فحص بعض المؤشرات، لذلك لا يُعرف ما يحتاج إلى توسعة."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.suggested"
+msgstr "هذه الخطوة تعالج الاختناق الحالي."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.stops"
+msgstr "تتوقف الخدمة مدة قصيرة."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.no_stop"
+msgstr "لا تتوقف الخدمة."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.put"
+msgstr "ضع هذا في {file}:"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.copy"
+msgstr "نسخ"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.copied"
+msgstr "نُسخ."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.copy_by_hand"
+msgstr "تعذّر النسخ في المتصفح. حدّد النص وانسخه."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.run"
+msgstr "ثم شغّل هذا في مجلد {folder}:"
+
+#. js-lingui-explicit-id
+msgid "admin.grow.not_compose"
+msgstr "لا يعمل هذا الخادم بملف compose المرفق، لذلك لا تظهر أسطر للنسخ: كل خطوة تبيّن ما تحتاج إليه."
+
+#. js-lingui-explicit-id
+msgid "admin.grow.guide"
+msgstr "دليل التوسعة خطوة خطوة"

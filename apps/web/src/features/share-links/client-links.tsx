@@ -3,7 +3,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { type ReactNode, useState } from "react";
 import { type ZodType, z } from "zod";
 import { readZone } from "../../account/prefs";
-import { useLoad } from "../../account/use-load";
+import { unasked, useLoad } from "../../account/use-load";
 import { type ApiError, request } from "../../http/client";
 import { formatNumber } from "../../i18n/i18n";
 import {
@@ -262,10 +262,10 @@ function CreateForm(props: CreateProps) {
   );
 }
 
-/** The post page's action: shown where the share links page is (a manager, not a personal organization). */
+/** The post page's action: whoever may make client links, outside a personal organization. */
 export function SharePreviewButton({ workspaceId, postId }: { workspaceId: string; postId: string }) {
   const data = useShellData();
-  const allowed = useCan(workspaceId, "settings.manage");
+  const allowed = useCan(workspaceId, "share.manage");
   if ("error" in data) return null;
   const workspace = data.workspaces.find((candidate) => candidate.id === workspaceId);
   if (!workspace || workspace.organization_type === "personal" || !allowed) return null;
@@ -451,13 +451,13 @@ function More({ path, onRead }: { path: string; onRead: (page: Page) => void }) 
 }
 
 /** The state of the links list and its filter, owned by the page so its first read ends with the others on the screen. */
-export function useClientLinks(workspaceId: string) {
+export function useClientLinks(workspaceId: string, allowed: boolean) {
   const [stamp, setStamp] = useState(0);
   const [kind, setKind] = useState("all");
-  const { names, ended: namesEnded } = useProviders(workspaceId);
+  const { names, ended: namesEnded } = useProviders(workspaceId, allowed);
   const filter = kind === "all" ? "" : `&kind=${kind}`;
   const path = `/api/v1/workspaces/${workspaceId}/share-links?limit=${PAGE}${filter}`;
-  const load = useLoad(linkPage, path, stamp, readPage);
+  const load = useLoad(linkPage, path, stamp, allowed ? readPage : unasked);
   return { kind, setKind, names, namesEnded, path, load, refresh: () => setStamp((now) => now + 1) };
 }
 export type ClientLinksState = ReturnType<typeof useClientLinks>;

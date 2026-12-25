@@ -3157,6 +3157,8 @@ CREATE TABLE app.workspaces (
     restore_hold_at timestamp with time zone,
     -- Whether the team may copy a client's review link and send it themselves.
     portal_handed_links boolean DEFAULT false NOT NULL,
+    -- Set by the purge once it has added what the workspace published to the operator's kept totals.
+    outcomes_counted_at timestamp with time zone,
     CONSTRAINT workspaces_audit_retention_bounds CHECK (((audit_retention_months >= 12) AND (audit_retention_months <= 84))),
     CONSTRAINT workspaces_colour_check CHECK ((colour ~ '^#[0-9a-f]{6}$'::text)),
     CONSTRAINT workspaces_default_tz_check CHECK (((char_length(default_tz) >= 1) AND (char_length(default_tz) <= 64))),
@@ -3862,3 +3864,4 @@ GRANT UPDATE(audit_retention_months) ON TABLE app.workspaces TO shoutory_definer
 GRANT UPDATE(archived_before_deletion) ON TABLE app.workspaces TO shoutory_definer;
 GRANT UPDATE(restore_hold_at) ON TABLE app.workspaces TO shoutory_definer;
 GRANT UPDATE(portal_handed_links) ON TABLE app.workspaces TO shoutory_definer;
+GRANT UPDATE(outcomes_counted_at) ON TABLE app.workspaces TO shoutory_definer;

@@ -9,7 +9,7 @@ export type AppConnection = ClientBase;
 export const createAuthDb = (pool: AppPool) => drizzle(pool);
 export type AuthDb = ReturnType<typeof createAuthDb>;
 
-const MAX_CONNECTIONS = 10;
+export const POOL_MAX_CONNECTIONS = 10;
 // A publish loop can hold two connections at once (its turn and the heartbeat of its lease), and the relays, the tick
 // and the jobs hold a few more: twice the providers' declared concurrency plus those must fit.
 export const WORKER_POOL_MAX = 40;
@@ -27,7 +27,7 @@ export const SESSION_OPTIONS = `-c statement_timeout=${STATEMENT_TIMEOUT_MS} -c 
 export function createAppPool(
   url: string,
   onError: (error: Error) => void,
-  max = MAX_CONNECTIONS,
+  max = POOL_MAX_CONNECTIONS,
   name?: string,
   // Run on each new connection before it is handed out; a rejection ends the connection and fails the request for it.
   onConnect?: (client: AppConnection) => Promise<void>,

@@ -111,7 +111,6 @@ beforeAll(async () => {
     pool: fx.db.pool("worker"),
     authPool: fx.db.pool("auth"),
     logger: createLogger({ secrets: [], stream: { write: (line) => void lines.push(line) } }),
-    role: "worker" as const,
     ledger: createFsDriver(join(tmpdir(), "shoutory-episode-unused")),
     media: {
       storage: createFsDriver(join(tmpdir(), "shoutory-episode-unused")),

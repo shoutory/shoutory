@@ -9,7 +9,7 @@ import type { StorageDriver } from "@shoutory/core/storage";
 import type { AppPool } from "@shoutory/db/pool";
 import type { AdapterContext } from "@shoutory/provider-sdk/adapter";
 import type { Manifest } from "@shoutory/provider-sdk/manifest";
-import type { ErrorHandler, MiddlewareHandler } from "hono";
+import type { Context, ErrorHandler, MiddlewareHandler } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import type { AuthService } from "./auth/auth.js";
 import { registerAuthRoutes } from "./auth/mount.js";
@@ -31,11 +31,13 @@ import { createCursorCodec } from "./public/v1/pagination.js";
 import type { EventHub } from "./realtime/hub.js";
 import { restoreGuard } from "./restore/guard.js";
 import { registerAdmin } from "./routes/admin/admin.js";
+import { registerCopies } from "./routes/admin/copies.js";
 import { registerAdminLifecycle } from "./routes/admin/lifecycle.js";
 import { type MailSettings, registerMailChecks } from "./routes/admin/mail.js";
 import { registerAdminMe } from "./routes/admin/me.js";
-import { registerMetrics } from "./routes/admin/metrics.js";
-import { registerQueue } from "./routes/admin/queue.js";
+import { registerMonitoring } from "./routes/admin/monitoring.js";
+import { registerNotice } from "./routes/admin/notice.js";
+import { registerPlatformNumbers } from "./routes/admin/platform-numbers.js";
 import { registerStorageCheck } from "./routes/admin/storage-check.js";
 import { registerSystem } from "./routes/admin/system.js";
 import { registerAllClients } from "./routes/all-clients/all-clients.js";
@@ -108,6 +110,7 @@ import { registerWorkspaces } from "./routes/workspaces/workspace.js";
 import { clientAddressResolver } from "./security/client-address.js";
 import { inlineScriptSource, readShell, registerStatic } from "./static/static.js";
 import type { S3Multipart, S3Presigner } from "./storage/s3-driver.js";
+import type { RequestMinutes } from "./telemetry/requests.js";
 import type { WebhookEgress } from "./webhooks/address.js";
 
 export interface AppOptions {
@@ -122,6 +125,8 @@ export interface AppOptions {
   readonly keys: KeyProvider;
   /** True when this process runs the worker too: `/readyz` then also asks for the job tables. */
   readonly runsWorker?: boolean;
+  /** The shipped compose file runs this server, so the Monitoring page can give lines to copy. */
+  readonly compose?: boolean;
   /** The token `/statusz` is read with; absent, the app has no such address. */
   readonly statusToken?: SealedSecret | undefined;
   readonly logger: Logger;
@@ -133,6 +138,8 @@ export interface AppOptions {
   readonly commentChallenge?: CommentChallenge;
   /** The live-update hub of the process; absent, the app has no event stream route. */
   readonly events?: EventHub;
+  /** Where the answered requests are counted; absent, none is. */
+  readonly requests?: RequestMinutes;
   readonly storage?: StorageDriver;
   /** Where the restore records are kept; absent, the app never checks for a restored database. */
   readonly ledger?: StorageDriver;
@@ -259,11 +266,23 @@ const cspFor = (scriptSources: string[], uploadOrigins: readonly string[]) => ({
   frameAncestors: ["'none'"],
 });
 
-function requestContext(logger: Logger): MiddlewareHandler<AppEnv> {
+// API, sign-in and MCP calls only: not the web app's files, and not the probes.
+const isCounted = (path: string) => path.startsWith("/api/") || path === "/mcp";
+
+function countRequest(c: Context<AppEnv>, requests: RequestMinutes, startedAt: number): void {
+  if (!isCounted(c.req.path)) return;
+  // A stream is answered when it opens: how long it then stays open says nothing about the server.
+  const stream = c.res.headers.get("content-type")?.startsWith("text/event-stream") === true;
+  requests.count(c.res.status, stream ? undefined : performance.now() - startedAt);
+}
+
+function requestContext(logger: Logger, requests?: RequestMinutes): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const requestId = crypto.randomUUID();
     c.set("requestId", requestId);
+    const startedAt = performance.now();
     await next();
+    if (requests) countRequest(c, requests, startedAt);
     c.res.headers.set("X-Request-Id", requestId);
     logRequest(logger.child({ requestId }), { method: c.req.method, url: c.req.url, status: c.res.status });
   };
@@ -294,17 +313,25 @@ const failureHandler =
 
 // What the load balancer, the orchestrator and the operator's monitor ask.
 function registerProbes(app: App, options: AppOptions): void {
-  const { pool, keys, ledger, auth } = options;
+  const { pool, keys, ledger, auth, logger, statusToken: token } = options;
   const jobsInstalled = options.runsWorker ? () => appSeesJobTables(pool) : undefined;
   registerHealth(app, { pool, keys, ledger, jobsInstalled });
-  registerStatus(app, { pool, ledger, auth, token: options.statusToken, now: options.now ?? Date.now });
+  registerStatus(app, { pool, ledger, auth, logger, token, now: options.now });
 }
 
-function registerAdminRoutes(app: App, options: AppOptions): void {
+function registerAdminRoutes(
+  app: App,
+  providers: Readonly<Record<string, HealthProvider>>,
+  options: AppOptions,
+): void {
+  const { pool, ledger, logger, now: clock } = options;
   registerAdmin(app, options.auth);
   registerAdminMe(app);
-  registerQueue(app);
-  registerMetrics(app);
+  registerNotice(app, options.auth);
+  const { storage, compose = false } = options;
+  registerMonitoring(app, { pool, ledger, logger, clock, providers, storage, compose });
+  registerCopies(app, options.auth);
+  registerPlatformNumbers(app);
   registerSystem(app, options.pool, options.releaseChannel ?? "stable");
   registerMailChecks(app, options.auth, options.mail ?? { from: undefined, dkimSelector: undefined });
   if (options.storage) registerStorageCheck(app, options.auth, options.storage);
@@ -436,7 +463,7 @@ export function createApp(options: AppOptions): App {
     },
   });
   const originPolicy = initRouteState(app, options);
-  app.use("*", requestContext(options.logger));
+  app.use("*", requestContext(options.logger, options.requests));
   sandboxDownloads(app); // before secureHeaders: it sets the page policy after the handler, this must come after it
   const contentSecurityPolicy = cspFor(scriptSources, options.presigner?.origins ?? []);
   app.use("*", secureHeaders({ contentSecurityPolicy, xFrameOptions: "DENY" }));
@@ -473,7 +500,7 @@ export function createApp(options: AppOptions): App {
   registerNotices(app);
   registerUnsubscribe(app, options.auth, options.pool);
   registerInstance(app, options.pool, options.now ?? Date.now, options.auth);
-  registerAdminRoutes(app, options);
+  registerAdminRoutes(app, providers, options);
   registerStorageRoutes(app, providers, options);
   registerLast(app, options, shell);
   return app;

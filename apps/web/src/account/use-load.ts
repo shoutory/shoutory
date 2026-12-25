@@ -8,6 +8,9 @@ export type Loaded<T> =
   | { readonly status: "done"; readonly data: T }
   | { readonly status: "failed"; readonly error: ApiError };
 
+/** Reads nothing, for a block the person may not see and that is therefore never drawn. */
+export const unasked = <T>(): Promise<T> => new Promise<T>(() => undefined);
+
 export function useLoad<T>(
   schema: ZodType<T>,
   path: string,
@@ -20,6 +23,7 @@ export function useLoad<T>(
   const again = (keep: string | null) => setVersion((now) => ({ n: now.n + 1, keep }));
   // The path the answer on screen belongs to: a path that changed has its answer still to come.
   const [answered, setAnswered] = useState(path);
+  const [missed, setMissed] = useState(false);
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   useEffect(() => {
@@ -30,14 +34,17 @@ export function useLoad<T>(
         if (!current) return;
         setState({ status: "done", data });
         setAnswered(path);
+        setMissed(false);
       },
       (error: unknown) => {
         if (!(error instanceof ApiError)) throw error;
         if (!current) return;
         setAnswered(path);
-        if (error.state === "session_expired") {
+        // A read on a timer takes nobody off their page, where they may be typing: their own next action does.
+        if (error.state === "session_expired" && version.keep !== path) {
           void navigate(`/sign-in?return-to=${encodeURIComponent(pathname + search)}`);
         } else {
+          setMissed(version.keep === path);
           setState((now) =>
             version.keep === path && now.status === "done" ? now : { status: "failed", error },
           );
@@ -52,6 +59,8 @@ export function useLoad<T>(
     state,
     /** The path changed and its answer has not come: the data on screen is the answer to the one before. */
     pending: answered !== path,
+    /** The last refresh on a timer failed, so what is on screen is the answer to an earlier read. */
+    missed,
     replace: (data: T) => setState({ status: "done", data }),
     refresh: () => again(null),
     /** A refresh on a timer: a read that fails leaves the last answer, and the next tick asks again. */

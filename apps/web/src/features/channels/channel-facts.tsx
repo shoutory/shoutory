@@ -76,10 +76,14 @@ export interface ProviderInfo {
 }
 
 /** The platforms by id, and whether the read has ended: a page that waits for names must not wait for a failed read. */
-export function useProviders(ws: string): { names: ReadonlyMap<string, ProviderInfo>; ended: boolean } {
+export function useProviders(
+  ws: string,
+  asked = true,
+): { names: ReadonlyMap<string, ProviderInfo>; ended: boolean } {
   const [names, setNames] = useState<ReadonlyMap<string, ProviderInfo>>(new Map());
   const [ended, setEnded] = useState(false);
   useEffect(() => {
+    if (!asked) return;
     let live = true;
     request(providersSchema, `/api/v1/workspaces/${ws}/providers`).then(
       (providers) => {
@@ -110,7 +114,7 @@ export function useProviders(ws: string): { names: ReadonlyMap<string, ProviderI
     return () => {
       live = false;
     };
-  }, [ws]);
+  }, [ws, asked]);
   return { names, ended };
 }
 

@@ -30,6 +30,20 @@ const all = (host: ParentNode, id: string) => [
   ...host.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`),
 ];
 const text = (host: ParentNode, id: string) => byId(host, id)?.textContent;
+describe("sharing a post's preview", () => {
+  it.each([
+    ["share.manage", true],
+    ["settings.manage", false],
+  ])("is offered by share.manage: %s", async (permission, offered) => {
+    const { host } = await visit({
+      ...showing(detailTarget()),
+      workspaces: uuidWorkspaces("viewer", { role_name: "Custom", permissions: ["posts.view", permission] }),
+    });
+    const labels = [...host.querySelectorAll("button")].map((one) => one.textContent);
+    expect(labels.includes("Share preview")).toBe(offered);
+  });
+});
+
 const waiting = {
   published_at: null,
   schedule_state: "scheduled",

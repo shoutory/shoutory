@@ -1,12 +1,13 @@
 import { normalizeInstanceHost } from "@shoutory/core/connect/host";
 import type { OriginPolicy } from "@shoutory/core/http/origin-policy";
+import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import type { HealthProvider } from "../../channels/health.js";
 import { Refusal } from "../../errors/refusal.js";
 import { digestOfSecret, newSecret } from "../../portal/session.js";
 import { linkBaseOf } from "../../security/origin-policy.js";
 import { type App, defineRoute } from "../define-route.js";
-import { callDefiner } from "../definer-refusal.js";
+import { callDefiner, holdSession } from "../definer-refusal.js";
 import { pageAnswer, pageQuery } from "../input.js";
 import { linkable, needsInstanceHost } from "../providers/providers.js";
 
@@ -77,6 +78,14 @@ function linkHostOf(provider: HealthProvider, typed: string | undefined): string
   return host ?? null;
 }
 
+// The link outlives the request, so the session that asks for it must still stand when it is made.
+async function mayConnect(tx: TenantTx, permissions: ReadonlySet<string>, sessionId: string): Promise<void> {
+  if (!permissions.has("channels.manage")) {
+    throw new Refusal("forbidden", "creating a connect link needs channels.manage");
+  }
+  await holdSession(tx, sessionId);
+}
+
 // A connect link finishes on the app host: the provider redirects there and the portal cookie is host-only.
 function shareUrl(policy: OriginPolicy, organizationId: string, kind: string, token: string): string {
   const base = linkBaseOf(policy, kind === "connect" ? "app" : "portal", organizationId);
@@ -110,10 +119,8 @@ export function registerShareLinks(app: App, providers: Providers, policy: Origi
     status: 201,
     params,
     body: createBody,
-    handler: async ({ tx, scope, body }) => {
-      if (body.kind === "connect" && !scope.permissions.has("channels.manage")) {
-        throw new Refusal("forbidden", "creating a connect link needs channels.manage");
-      }
+    handler: async ({ c, tx, scope, body }) => {
+      if (body.kind === "connect") await mayConnect(tx, scope.permissions, c.get("session").id);
       const token = newSecret();
       await callDefiner(
         tx,

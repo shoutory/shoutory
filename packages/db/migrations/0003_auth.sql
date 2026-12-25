@@ -46,6 +46,11 @@ BEGIN
       WHERE g.id = i.grant_id AND g.created_by = p_user AND g.handed AND g.revoked_at IS NULL);
   UPDATE app.portal_grants AS g SET revoked_at = now()
     WHERE g.created_by = p_user AND g.handed AND g.revoked_at IS NULL;
+  -- A connect link stands by its maker's right too.
+  PERFORM 1 FROM app.share_links AS l
+    WHERE l.created_by = p_user AND l.kind = 'connect' AND l.revoked_at IS NULL ORDER BY l.id FOR UPDATE;
+  UPDATE app.share_links AS l SET revoked_at = now()
+    WHERE l.created_by = p_user AND l.kind = 'connect' AND l.revoked_at IS NULL;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   -- A reset row names the account. A sign-in link row names the address, and is told by how its value begins: the
   -- table is shared, and reading another row's text as JSON can fail.

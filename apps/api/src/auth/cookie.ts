@@ -40,6 +40,20 @@ export function cookieValue(headers: Headers, name: string): string | undefined 
   return undefined;
 }
 
+/** The second-factor challenge the cookie names. It is read unsigned: the library checks the signature itself. */
+export function challengeOf(headers: Headers): string | undefined {
+  const raw = cookieValue(headers, TWO_FACTOR_COOKIE);
+  if (raw === undefined) return undefined;
+  let challenge: string;
+  try {
+    challenge = decodeURIComponent(raw).split(".")[0] ?? "";
+  } catch (error) {
+    if (error instanceof URIError) return undefined;
+    throw error;
+  }
+  return challenge.startsWith("2fa-") && challenge.length <= 64 ? challenge : undefined;
+}
+
 const AUTH_COOKIES = [SESSION_COOKIE, TWO_FACTOR_COOKIE, OAUTH_STATE_COOKIE];
 
 /** Only our own cookies leave a library answer: it also expires cookies of features we do not use. */

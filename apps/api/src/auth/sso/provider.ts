@@ -268,6 +268,7 @@ async function decide(deps: SsoDeps, config: Config, identity: ReturnType<typeof
   };
   if (outcome === "create") openSignupFor(email);
   const accountKey = createHash("sha256").update(`${config.issuer}\n${identity.sub}`).digest("hex");
+  cell.accountKey = accountKey;
   return {
     user: { name: identity.name, email, emailVerified: true },
     data: { id: accountKey, accountKey },

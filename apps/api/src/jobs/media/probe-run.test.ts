@@ -360,7 +360,7 @@ describe("the worker start check on SHOUTORY_FFPROBE_PATH", () => {
 
 describe("the worker start check on SHOUTORY_FFMPEG_PATH", () => {
   it("takes ffmpeg and refuses an ffprobe there", async () => {
-    const taken = expect(checkFfmpegPath(BINARY)).resolves.toBeUndefined();
+    const taken = expect(checkFfmpegPath(BINARY)).resolves.toBe("9.0.2");
     await settle();
     await child.exit(0, "ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers\n");
     await taken;

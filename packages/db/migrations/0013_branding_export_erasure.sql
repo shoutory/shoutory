@@ -553,7 +553,8 @@ DECLARE
   ledger_id uuid;
 BEGIN
   PERFORM set_config('app.job_purpose', 'purge_rows', true);
-  SELECT x.organization_id, x.deletion_requested_at INTO w FROM app.workspaces AS x WHERE x.id = p_workspace FOR UPDATE;
+  SELECT x.organization_id, x.deletion_requested_at, x.outcomes_counted_at INTO w
+    FROM app.workspaces AS x WHERE x.id = p_workspace FOR UPDATE;
   IF NOT FOUND THEN
     PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
     RETURN 'gone';
@@ -598,8 +599,21 @@ BEGIN
   SELECT e.subject_hmac, e.pepper_version INTO subject, pepper FROM app.erasure_requests AS e
     WHERE e.subject_kind = 'workspace' AND e.subject_id = p_workspace AND e.state = 'grace'
     ORDER BY e.id DESC LIMIT 1;
-  -- The avatar points at a media row that a batch below removes.
-  UPDATE app.workspaces AS x SET avatar = NULL WHERE x.id = p_workspace AND x.avatar IS NOT NULL;
+  -- The totals since the start keep what this purge removes. They are added in the transaction of its first delete,
+  -- under the lock on the workspace and before any row goes, and the mark keeps a later call from adding them again.
+  IF w.outcomes_counted_at IS NULL THEN
+    INSERT INTO app.removed_totals AS r (provider_id, origin, outcome, total)
+      SELECT t.provider_id, t.origin, t.outcome, count(*)
+        FROM app.target_outcomes('-infinity', 'infinity', p_workspace) AS t
+        GROUP BY t.provider_id, t.origin, t.outcome
+        -- One order for every purge, so that two of them cannot wait on each other's rows.
+        ORDER BY t.provider_id, t.origin, t.outcome
+      ON CONFLICT ON CONSTRAINT removed_totals_pkey DO UPDATE SET total = r.total + EXCLUDED.total;
+  END IF;
+  -- The mark, and the avatar, which points at a media row that a batch below removes. One UPDATE for both: at a second
+  -- one of the same row PostgreSQL locks the organization to check its key, which a restore of it waits against.
+  UPDATE app.workspaces AS x SET outcomes_counted_at = coalesce(x.outcomes_counted_at, p_now), avatar = NULL
+    WHERE x.id = p_workspace AND (x.outcomes_counted_at IS NULL OR x.avatar IS NOT NULL);
   IF app.purge_delete_batch(p_workspace, batch) THEN
     PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
     RETURN 'more';
@@ -964,7 +978,14 @@ BEGIN
     RAISE EXCEPTION 'restore_organization: refused' USING ERRCODE = '42501';
   END IF;
   SELECT x.deletion_requested_at INTO requested FROM app.organizations AS x WHERE x.id = p_organization FOR UPDATE;
-  IF requested IS NULL OR p_now >= requested + interval '30 days' THEN
+  -- A workspace with a deletion of its own is purged under its own lock alone, so each one is waited for too.
+  PERFORM 1 FROM app.workspaces AS x WHERE x.organization_id = p_organization ORDER BY x.id FOR NO KEY UPDATE;
+  -- Judged now that the locks are held, as for one workspace. Only the workspaces this cancel brings back count: one
+  -- being purged for a deletion of its own stays in it.
+  IF requested IS NULL OR greatest(p_now, clock_timestamp()) >= requested + interval '30 days' OR EXISTS (
+       SELECT 1 FROM app.workspaces AS x
+       WHERE x.organization_id = p_organization AND x.deletion_requested_at = requested
+         AND x.outcomes_counted_at IS NOT NULL) THEN
     RAISE EXCEPTION 'restore_organization: not_in_grace' USING ERRCODE = 'SH409';
   END IF;
   UPDATE app.workspaces AS x SET deletion_requested_at = NULL, archived_at = NULL
@@ -1014,8 +1035,12 @@ BEGIN
   PERFORM set_config('app.job_purpose', 'deletion_request', true);
   -- The organization first: a deletion request beside this one holds it until the workspaces it dates are committed.
   PERFORM app.tenancy_lock(p_workspace);
-  SELECT x.organization_id, x.deletion_requested_at INTO w FROM app.workspaces AS x WHERE x.id = p_workspace FOR UPDATE;
-  IF w.deletion_requested_at IS NULL OR p_now >= w.deletion_requested_at + interval '30 days' THEN
+  SELECT x.organization_id, x.deletion_requested_at, x.outcomes_counted_at INTO w
+    FROM app.workspaces AS x WHERE x.id = p_workspace FOR UPDATE;
+  -- The end of the 30 days is judged now that the lock is held: a purge that held it first may have removed rows
+  -- already. One that has counted this workspace's posts has, and is never undone.
+  IF w.deletion_requested_at IS NULL OR w.outcomes_counted_at IS NOT NULL
+     OR greatest(p_now, clock_timestamp()) >= w.deletion_requested_at + interval '30 days' THEN
     RAISE EXCEPTION 'restore_workspace: not_in_grace' USING ERRCODE = 'SH409';
   END IF;
   -- A workspace of an organization in its deletion comes back only with the organization.
@@ -1524,7 +1549,7 @@ REVOKE ALL ON FUNCTION app.purge_due(p_now timestamp with time zone, p_limit int
 GRANT ALL ON FUNCTION app.purge_due(p_now timestamp with time zone, p_limit integer) TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.purge_overdue_count(p_since timestamp with time zone) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.purge_overdue_count(p_since timestamp with time zone) TO shoutory_app;
+GRANT ALL ON FUNCTION app.purge_overdue_count(p_since timestamp with time zone) TO shoutory_app, shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.purge_organization(p_organization uuid, p_now timestamp with time zone, p_limit integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.purge_organization(p_organization uuid, p_now timestamp with time zone, p_limit integer) TO shoutory_worker;

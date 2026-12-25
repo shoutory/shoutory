@@ -256,7 +256,7 @@ describe("GET /api/v1/instance/admin", () => {
   it.each(rows)("answers %s with status %s and admin %s", async (_who, status, admin, cookie) => {
     const answer = await send("GET", "/api/v1/instance/admin", await cookie(), undefined);
     expect(answer.status).toBe(status);
-    if (admin !== undefined) expect(await answer.json()).toEqual({ data: { admin } });
+    if (admin !== undefined) expect(await answer.json()).toEqual({ data: { admin, notice: null } });
   });
 
   // A per-user answer must never be replayed from a shared cache, whatever the user is.

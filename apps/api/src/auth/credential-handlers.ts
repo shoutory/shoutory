@@ -2,11 +2,11 @@ import { Refusal } from "../errors/refusal.js";
 import { requireMail } from "../mail/configured.js";
 import type { AccountSecurityEvent } from "../mail/templates.js";
 import { mailChoosePassword } from "./choose-password.js";
-import { liveSessionCookie } from "./cookie.js";
+import { challengeOf, liveSessionCookie } from "./cookie.js";
 import { audit, type Ctx, forward, type Handler, pass, respond, sessionAfter, text } from "./forward.js";
 import { AUTH_BASE } from "./paths.js";
 import type { AuthSession } from "./session-check.js";
-import { revokeOtherSessions, revokeSession } from "./sessions.js";
+import { revokeOtherSessions, revokeSession, SAME_FACTOR, sessionStands } from "./sessions.js";
 import { announceBreakGlass, keepLastBreakGlass, refuseIfEnforced } from "./sso/enforcement.js";
 import { dropPending, findPending, type Pending, settle } from "./sso/settle.js";
 import { mailStep } from "./verification-mail.js";
@@ -71,6 +71,20 @@ const backupCodesChange = guarded(async (ctx) => {
   return answer;
 });
 
+// The factor of whoever the challenge names, read before the library checks the code against it.
+async function factorOfChallenge(ctx: Ctx): Promise<string | undefined> {
+  const challenge = challengeOf(ctx.c.req.raw.headers);
+  if (challenge === undefined) return undefined;
+  const context = await ctx.auth.library.$context;
+  const row = await context.internalAdapter.findVerificationValue(challenge);
+  if (!row) return undefined;
+  const found = await ctx.auth.sso.pool.query<{ id: string }>(
+    "SELECT id FROM auth.two_factor WHERE user_id = $1",
+    [row.value],
+  );
+  return found.rows[0]?.id;
+}
+
 // A code that signed the person in makes the browser known.
 async function afterLiveCode(ctx: Ctx, userId: string, hadSession: boolean, cookies: string[]) {
   if (!hadSession) cookies.push(await ctx.auth.knownBrowsers.remember(userId));
@@ -86,11 +100,13 @@ const secondFactorCode =
   async (ctx: Ctx) => {
     const before = (await ctx.auth.resolveSession(ctx.c.req.raw.headers))?.session ?? null;
     const hadSession = before !== null;
-    const pending = hadSession ? undefined : await findPending(ctx);
+    const signingIn = hadSession
+      ? undefined
+      : { pending: await findPending(ctx), factor: await factorOfChallenge(ctx) };
     const { data, cookies } = await forward(ctx);
     const session = await sessionAfter(ctx, cookies);
     if (session) {
-      if (!hadSession) await settleSignIn(ctx, session, pending);
+      if (signingIn) await completeSignIn(ctx, session, signingIn.pending, signingIn.factor);
       await noteFactorUse(ctx, method, before, session);
       await audit(ctx, hadSession ? "auth.step_up" : "auth.sign_in", session.userId, method);
       await ctx.auth.stepUp.record(session, method);
@@ -112,6 +128,18 @@ async function noteFactorUse(
     await tell(ctx, session, "factor_added");
   }
   if (method === "backup_code") await tell(ctx, session, "recovery_code_used");
+}
+
+async function completeSignIn(
+  ctx: Ctx,
+  session: AuthSession,
+  pending: Pending | undefined,
+  factor: string | undefined,
+): Promise<void> {
+  if (!(await sessionStands(ctx.auth, session, SAME_FACTOR, [factor, session.userId]))) {
+    throw new Refusal("invalid_credentials", "the second factor was removed during the check");
+  }
+  await settleSignIn(ctx, session, pending);
 }
 
 // A second-factor sign-in is the last step of a password sign-in: a domain enforced since the first step makes no

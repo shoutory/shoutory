@@ -3,10 +3,27 @@ import { NavLink, Outlet, useRevalidator } from "react-router";
 import { authCopy } from "../auth/auth-copy";
 import { ApiError } from "../http/client";
 import { NotFoundPage } from "../pages/system-pages";
+import { AttentionDot, useAttention } from "../shell/attention";
 import { useShellData } from "../shell/shell-data";
 import { ErrorPanel } from "../ui/error-panel";
 
 const NAV_LINK = "min-h-6 pointer-coarse:min-h-11 text-link underline";
+
+function MonitoringLink() {
+  const { state } = useAttention();
+  return (
+    <NavLink to="/admin/monitoring" className={NAV_LINK}>
+      <Trans id="admin.monitoring.title">Monitoring</Trans>
+      {state === "unread" ? (
+        <span className="text-text-muted">
+          {" "}
+          <Trans id="admin.monitoring.state_unread">(state could not be read)</Trans>
+        </span>
+      ) : null}
+      <AttentionDot />
+    </NavLink>
+  );
+}
 
 // A non-admin sees the not-found page, as the server answers 404 to the same calls. A failed read is neither yes nor
 // no, so it shows the error panel.
@@ -42,8 +59,9 @@ export function AdminShell() {
         <NavLink to="/admin/workspaces" className={NAV_LINK}>
           <Trans id="admin.nav.workspaces">Workspaces</Trans>
         </NavLink>
-        <NavLink to="/admin/queue" className={NAV_LINK}>
-          <Trans id="admin.nav.queue">Queue health</Trans>
+        <MonitoringLink />
+        <NavLink to="/admin/numbers" className={NAV_LINK}>
+          <Trans id="admin.numbers.title">Platform numbers</Trans>
         </NavLink>
         <NavLink to="/admin/system" className={NAV_LINK}>
           <Trans id="admin.nav.system">Mail and storage</Trans>

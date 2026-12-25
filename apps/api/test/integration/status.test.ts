@@ -14,6 +14,7 @@ import {
 } from "@shoutory/db/testing";
 import { describe, expect, inject, it, vi } from "vitest";
 import { createApp } from "../../src/app.js";
+import { evaluateCauses } from "../../src/health/status.js";
 import { createLogger } from "../../src/logging/logger.js";
 import { createLedgerDriver } from "../../src/storage/driver.js";
 import { testAuth } from "../support/auth.js";
@@ -65,12 +66,12 @@ async function instance(options: Options) {
   };
   const admin = <T>(run: (client: Admin) => Promise<T>) => withAdminClient(env, db.name, run);
   const beat = (id = "status-worker-1") =>
-    db.pool("worker").query("SELECT app.worker_heartbeat($1, 'worker')", [id]);
+    db.pool("worker").query("SELECT app.copy_report($1, 'worker', NULL, NULL, false, NULL, NULL)", [id]);
   const close = async () => {
     await pool.end();
     await db.drop();
   };
-  return { db, auth, lines, get, report, admin, beat, close };
+  return { db, pool, logger, auth, lines, get, report, admin, beat, close };
 }
 type Instance = Awaited<ReturnType<typeof instance>>;
 
@@ -126,7 +127,33 @@ describe("a stopped worker", () => {
   });
 });
 
-type Planted = [string, (one: Instance) => Promise<unknown>, 200 | 503, string[]];
+describe("the clock of /statusz", () => {
+  it("is the database's, however far ahead the clock of the process is", async () => {
+    // Faked before the app is built, which holds on to the clock it was given.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 3_600_000 });
+    try {
+      await withInstance({}, async (one) => {
+        await one.beat();
+        expect(await one.report()).toEqual([200, []]);
+        await evaluateCauses({ pool: one.pool, logger: one.logger });
+        await one.admin((a) =>
+          a.query(
+            `INSERT INTO app.worker_heartbeats (worker_id, role, seen_at)
+             VALUES ('status-gone', 'worker', now() - interval '5 minutes')`,
+          ),
+        );
+        // The answer stored a moment ago is still the one read.
+        expect(await one.report()).toEqual([200, []]);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+const VANISHED = { cause: "copy_vanished", count: 1 };
+
+type Planted = [string, (one: Instance) => Promise<unknown>, 200 | 503, (string | object)[]];
 
 // The limits: outbox lag 60 s, job lag 120 s, worker stale at 90 s.
 const FAULTS: Planted[] = [
@@ -146,7 +173,7 @@ const FAULTS: Planted[] = [
       await stale(one, "120 seconds");
     },
     503,
-    ["no_worker"],
+    ["no_worker", VANISHED],
   ],
   [
     "the queue library's schema is not installed",
@@ -184,8 +211,8 @@ const FAULTS: Planted[] = [
       await one.beat("status-worker-live");
       await lateEvent(one, 30);
     },
-    200,
-    [],
+    503,
+    [VANISHED],
   ],
 ];
 
@@ -193,7 +220,8 @@ describe("what /statusz names of the worker, the outbox and the queues", () => {
   it.each(FAULTS)("is reported when %s", async (_fault, plant, status, causes) => {
     await withInstance({}, async (one) => {
       await plant(one);
-      expect(await one.report()).toEqual([status, causes.map((cause) => ({ cause }))]);
+      const named = causes.map((cause) => (typeof cause === "string" ? { cause } : cause));
+      expect(await one.report()).toEqual([status, named]);
     });
   });
 });

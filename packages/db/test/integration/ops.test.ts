@@ -103,6 +103,7 @@ const RETAINED = [
   ["app.connect_challenges", "app.connect_challenges"],
   ["app.rate_buckets", "app.rate_buckets"],
   ["app.worker_heartbeats", "app.worker_heartbeats"],
+  ["app.copy_minutes", "app.copy_minutes"],
   ["app.notifications", "app.notifications"],
   ["auth.user", "auth.user_unverified"],
   ["app.import_jobs", "app.import_jobs"],
@@ -213,10 +214,11 @@ describe("worker liveness and lag", () => {
   const status = async () => (await pool("app").query("SELECT * FROM app.worker_status()")).rows;
 
   it("a beat creates the worker and the next keeps its start; 90 s of silence shows as stale", async () => {
-    await pool("worker").query("SELECT app.worker_heartbeat('floor-worker-1', 'worker')");
+    const beat = "SELECT app.copy_report('floor-worker-1', 'worker', NULL, NULL, false, NULL, NULL)";
+    await pool("worker").query(beat);
     const [first] = await rows("SELECT started_at, seen_at FROM app.worker_heartbeats");
     await new Promise((resolve) => setTimeout(resolve, 20));
-    await pool("worker").query("SELECT app.worker_heartbeat('floor-worker-1', 'worker')");
+    await pool("worker").query(beat);
     const [second] = await rows("SELECT started_at, seen_at FROM app.worker_heartbeats");
     expect(second?.started_at).toEqual(first?.started_at);
     expect(second?.seen_at.getTime()).toBeGreaterThan(first?.seen_at.getTime());

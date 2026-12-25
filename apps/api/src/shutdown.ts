@@ -44,6 +44,27 @@ export async function closeTogether(closers: ReadonlyArray<() => Promise<void>>)
   if (failed) throw failed.reason;
 }
 
+/** A role that stops in two steps: its work first, then what the work used. */
+export interface Stoppable {
+  drain(): Promise<void>;
+  end(): Promise<void>;
+}
+
+// The copy signs off between the two steps of every role: after the last work, while the database pools are open.
+// It reports until then: a long drain would otherwise have it taken for a copy that vanished.
+export async function stopInOrder(
+  roles: readonly Stoppable[],
+  copy: { pause(): void; signOff(): Promise<void> },
+): Promise<void> {
+  try {
+    await closeTogether(roles.map((role) => () => role.drain()));
+  } finally {
+    copy.pause();
+    await copy.signOff();
+    await closeTogether(roles.map((role) => () => role.end()));
+  }
+}
+
 export function firstOnly(handler: () => void): () => void {
   let handled = false;
   return () => {

@@ -433,6 +433,35 @@ $$;
 
 ALTER FUNCTION app.media_object_removed(workspace_id uuid, asset_id uuid) OWNER TO shoutory_definer;
 
+-- The bytes a workspace holds or has been promised, which the upload cap and the operator's workspace list both read.
+-- Volatile: a register calls it after locking the workspace, and it must see what the one before it stored.
+CREATE FUNCTION app.stored_bytes(p_workspace uuid) RETURNS bigint
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  total bigint;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'stored_bytes', true);
+  -- A deleted duplicate keeps its object on disk with no stored size, so its declared size stands in.
+  SELECT (SELECT coalesce(sum(coalesce(a.byte_size, (SELECT max(u.declared_size) FROM app.media_uploads AS u
+            WHERE u.workspace_id = p_workspace AND u.media_id = a.id))), 0) FROM app.media_assets AS a
+          WHERE a.workspace_id = p_workspace AND (a.state IN ('uploaded', 'scanning', 'processing', 'ready')
+            OR (a.state = 'deleted' AND a.object_removed_at IS NULL)))
+       + (SELECT coalesce(sum(d.byte_size), 0) FROM app.media_derivatives AS d
+          WHERE d.workspace_id = p_workspace AND d.state = 'ready')
+       + (SELECT coalesce(sum(u.declared_size), 0) FROM app.media_uploads AS u
+          JOIN app.media_assets AS a ON a.workspace_id = u.workspace_id AND a.id = u.media_id
+          WHERE u.workspace_id = p_workspace AND a.state = 'pending_upload')
+    INTO total;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN total;
+END
+$$;
+
+ALTER FUNCTION app.stored_bytes(p_workspace uuid) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.media_register(workspace_id uuid, file_name text, mime text, source text, source_ref text, multipart_upload_id text, part_size integer, declared_size bigint, workspace_max_bytes bigint) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -453,17 +482,7 @@ BEGIN
     RAISE EXCEPTION 'media_register: at most 100 pending uploads' USING ERRCODE = '53400';
   END IF;
   IF media_register.workspace_max_bytes IS NOT NULL
-     -- A deleted duplicate keeps its object on disk with no stored size, so its declared size stands in.
-     AND (SELECT coalesce(sum(coalesce(a.byte_size, (SELECT max(u.declared_size) FROM app.media_uploads AS u
-            WHERE u.workspace_id = ws AND u.media_id = a.id))), 0) FROM app.media_assets AS a
-          WHERE a.workspace_id = ws AND (a.state IN ('uploaded', 'scanning', 'processing', 'ready')
-            OR (a.state = 'deleted' AND a.object_removed_at IS NULL)))
-       + (SELECT coalesce(sum(d.byte_size), 0) FROM app.media_derivatives AS d
-          WHERE d.workspace_id = ws AND d.state = 'ready')
-       + (SELECT coalesce(sum(u.declared_size), 0) FROM app.media_uploads AS u
-          JOIN app.media_assets AS a ON a.workspace_id = u.workspace_id AND a.id = u.media_id
-          WHERE u.workspace_id = ws AND a.state = 'pending_upload')
-       + media_register.declared_size > media_register.workspace_max_bytes THEN
+     AND app.stored_bytes(ws) + media_register.declared_size > media_register.workspace_max_bytes THEN
     RAISE EXCEPTION 'media_register: storage_full' USING ERRCODE = 'SH422';
   END IF;
   INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, mime, source, source_ref, created_by)
@@ -885,6 +904,8 @@ GRANT ALL ON FUNCTION app.media_mark_uploaded(workspace_id uuid, asset_id uuid, 
 
 REVOKE ALL ON FUNCTION app.media_object_removed(workspace_id uuid, asset_id uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.media_object_removed(workspace_id uuid, asset_id uuid) TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.stored_bytes(p_workspace uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.media_register(workspace_id uuid, file_name text, mime text, source text, source_ref text, multipart_upload_id text, part_size integer, declared_size bigint, workspace_max_bytes bigint) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.media_register(workspace_id uuid, file_name text, mime text, source text, source_ref text, multipart_upload_id text, part_size integer, declared_size bigint, workspace_max_bytes bigint) TO shoutory_app;

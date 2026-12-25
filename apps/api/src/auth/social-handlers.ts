@@ -3,7 +3,7 @@ import { isUnavailable, Refusal } from "../errors/refusal.js";
 import { authCookies, liveSessionCookie } from "./cookie.js";
 import { audit, type Ctx, type Handler, libraryHeaders, respond, sessionAfter, text } from "./forward.js";
 import { AUTH_BASE } from "./paths.js";
-import { revokeSession } from "./sessions.js";
+import { LINKED_ACCOUNT, revokeSession, sessionStands } from "./sessions.js";
 import { newSocialCell, type SocialCell, withSocialCell } from "./social.js";
 import type { SocialId } from "./social-credentials.js";
 
@@ -161,6 +161,9 @@ async function finishSignIn(ctx: Ctx, provider: SocialId, cell: SocialCell, cook
   const created = await sessionAfter(ctx, cookies);
   if (!created) throw new Refusal("internal_error", "the provider sign-in's session could not be read back");
   try {
+    const way = [created.userId, provider, cell.accountId];
+    if (!(await sessionStands(ctx.auth, created, LINKED_ACCOUNT, way)))
+      return refuse(ctx, "provider_refused");
     await audit(ctx, "auth.sign_in", created.userId, "social", provider);
     if (cell.linked) await audit(ctx, "auth.social_link", created.userId, "social", provider);
     const earlier = (await ctx.auth.resolveSession(ctx.c.req.raw.headers))?.session;

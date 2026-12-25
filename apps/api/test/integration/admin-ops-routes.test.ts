@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { planting, plantSpace, plantTarget } from "../../../../packages/db/test/support/outcome-seed.js";
 import { makeInstanceAdmin } from "../support/instance-admin.js";
 import { signedUser } from "../support/tenancy.js";
 import { cookieOf, type Fixture, PASSWORD, startFixture } from "./auth/harness.js";
 
-const QUEUE = "/api/v1/admin/queue";
+const MONITORING = "/api/v1/admin/monitoring";
 const SYSTEM = "/api/v1/admin/system";
 const DNS = "/api/v1/admin/mail/check";
 const TEST_MAIL = "/api/v1/admin/mail/test";
@@ -52,7 +53,7 @@ const staleStepUp = (userId: string) =>
 
 describe("the admin routes of the ops screens: who may reach them", () => {
   it.each([
-    ["GET", QUEUE],
+    ["GET", MONITORING],
     ["GET", SYSTEM],
     ["POST", DNS],
     ["POST", TEST_MAIL],
@@ -66,27 +67,65 @@ describe("the admin routes of the ops screens: who may reach them", () => {
   );
 });
 
-describe("GET /api/v1/admin/queue", () => {
-  it("answers the worker rows with their stale flag, the outbox lag and the job queue to an admin", async () => {
+describe("GET /api/v1/admin/monitoring, the queue block", () => {
+  it("answers that a worker runs while one is heard, the outbox lag and the job queue to an admin", async () => {
     await fx.admin((client) =>
       client.query(
         `INSERT INTO app.worker_heartbeats (worker_id, role, started_at, seen_at) VALUES
            ('ops-fresh', 'worker', now(), now()), ('ops-silent', 'all', now() - interval '2 hours', now() - interval '1 hour')`,
       ),
     );
-    const answer = await send("GET", QUEUE, await login());
+    const answer = await send("GET", MONITORING, await login());
     expect(answer.status).toBe(200);
     const { data } = (await answer.json()) as {
       data: {
-        workers: Array<{ worker_id: string; stale: boolean }>;
-        outbox_lag_seconds: number;
-        jobs: { installed: boolean };
+        queue: { worker: { running: boolean }; outbox_lag_seconds: number; jobs_installed: boolean };
       };
     };
-    const stale = Object.fromEntries(data.workers.map((worker) => [worker.worker_id, worker.stale]));
-    expect([stale["ops-fresh"], stale["ops-silent"]]).toEqual([false, true]);
-    expect(typeof data.outbox_lag_seconds).toBe("number");
-    expect(typeof data.jobs.installed).toBe("boolean");
+    expect(data.queue.worker.running).toBe(true);
+    expect(typeof data.queue.outbox_lag_seconds).toBe("number");
+    expect(typeof data.queue.jobs_installed).toBe("boolean");
+  });
+});
+
+// A workspace with one connected channel, one stored file of 1234 bytes and one published target.
+const plantSizedWorkspace = () =>
+  fx.admin(async (client) => {
+    let made = "";
+    await planting(client, async () => {
+      const space = await plantSpace(client, "sizes");
+      await client.query(
+        `INSERT INTO app.media_assets (workspace_id, object_key, file_name, byte_size, sha256, state, source, created_by)
+           VALUES ($1, $3, 'sizes-file-name', 1234, decode(repeat('00', 32), 'hex'), 'ready', 'upload', $2)`,
+        [space.workspace, adminId, `ws/${space.workspace}/sizes`],
+      );
+      await plantTarget(client, space, { text: "sizes-post-text" });
+      made = space.workspace;
+    });
+    return made;
+  });
+
+describe("GET /api/v1/admin/workspaces: the size of each workspace", () => {
+  const LIST = "/api/v1/admin/workspaces?limit=100";
+
+  it("is counts and times for an instance admin, and nothing for anyone else", async () => {
+    const workspace = await plantSizedWorkspace();
+
+    const refused = await send("GET", LIST, outsider.cookie);
+    expect([refused.status, await errorCode(refused)]).toEqual([404, "not_found"]);
+
+    const answer = await send("GET", LIST, await login());
+    expect(answer.status).toBe(200);
+    const text = await answer.text();
+    const { data } = JSON.parse(text) as { data: Array<Record<string, unknown>> };
+    expect(data.find((row) => row.workspace_id === workspace)).toMatchObject({
+      channels: 1,
+      stored_bytes: 1234,
+      published_30d: 1,
+      last_published_at: expect.any(String),
+    });
+    for (const content of ["sizes-post-text", "sizes-file-name", "sizes-channel", "sizes-account"])
+      expect(text).not.toContain(content);
   });
 });
 

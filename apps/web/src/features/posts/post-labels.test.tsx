@@ -21,6 +21,15 @@ const attempt = (change: Record<string, unknown> = {}) => ({
   finished_at: "2026-11-27T10:00:05.000Z",
   ...change,
 });
+const operation = (state: string) => ({
+  id: "0195a000-0000-7000-8000-000000000001",
+  kind: "publish",
+  state,
+  effect: "none",
+  reason_code: null,
+  part_index: 0,
+  resolutions: [],
+});
 
 describe("the settings of a target", () => {
   it.each<[string, string[], string[]]>([
@@ -84,5 +93,28 @@ describe("the attempts of a target", () => {
     const shown = byId(host, "attempt")?.textContent ?? "";
     for (const word of words) expect(shown).toContain(word);
     for (const code of raw) expect(shown).not.toContain(code);
+  });
+});
+
+describe("the last attempt of a publish that has ended", () => {
+  it.each<[string, "en" | "ar", string, string, string]>([
+    ["failed", "en", "retryable_before_send", "failed before sending, will not retry", "will retry"],
+    ["failed", "en", "retryable_after_send", "failed after sending, will not retry", "will retry"],
+    ["failed", "ar", "retryable_before_send", "ولن تُعاد المحاولة", "وستُعاد المحاولة"],
+    ["missed", "en", "retryable_before_send", "will not retry", "will retry"],
+    ["cancelled", "en", "retryable_before_send", "will not retry", "will retry"],
+  ])("%s (%s, %s): nothing retries it, and the earlier attempt still says it was retried", async (...row) => {
+    const [state, locale, error_class, closing, earlier] = row;
+    const attempts = [2, 1].map((attempt_no) => attempt({ attempt_no, error_class }));
+    const host = await show({ evidence: [], attempts, operation: operation(state) }, locale);
+    const [last, first] = host.querySelectorAll('[data-testid="attempt"]');
+    expect(last?.textContent).toContain(closing);
+    expect(first?.textContent).toContain(earlier);
+  });
+
+  it("still says a retry comes while the publish waits for one", async () => {
+    const attempts = [attempt({ error_class: "retryable_before_send" })];
+    const host = await show({ evidence: [], attempts, operation: operation("retry_wait") });
+    expect(byId(host, "attempt")?.textContent).toContain("failed before sending, will retry");
   });
 });

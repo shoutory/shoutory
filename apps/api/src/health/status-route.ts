@@ -4,16 +4,19 @@ import type { StorageDriver } from "@shoutory/core/storage";
 import type { AppPool } from "@shoutory/db/pool";
 import type { AuthService } from "../auth/auth.js";
 import { Refusal } from "../errors/refusal.js";
+import type { Logger } from "../logging/logger.js";
 import { type App, defineRoute } from "../routes/define-route.js";
-import { statusCauses } from "./status.js";
+import { statusReport } from "./status.js";
 
 export interface StatusRouteDeps {
   readonly pool: AppPool;
   readonly ledger?: StorageDriver | undefined;
   readonly auth: AuthService;
+  readonly logger: Logger;
   /** Unset: the instance has no such address. */
   readonly token: SealedSecret | undefined;
-  readonly now: () => number;
+  /** Only a test sets it; otherwise the time is the database's. */
+  readonly now?: (() => number) | undefined;
 }
 
 const digest = (value: string): Buffer => createHash("sha256").update(value).digest();
@@ -35,10 +38,13 @@ export function registerStatus(app: App, deps: StatusRouteDeps): void {
       if (deps.token === undefined) throw new Refusal("not_found", "no status token is set");
       await deps.auth.throttle.spendIp("ip", clientAddress);
       assertToken(c.req.header("authorization"), deps.token);
-      const { pool, ledger } = deps;
-      const causes = await statusCauses({ pool, ledger, now: new Date(deps.now()) });
-      // One body either way: a monitor that reads the status code alone still rings.
-      return c.json({ data: { causes } }, causes.length === 0 ? 200 : 503);
+      const { pool, ledger, logger } = deps;
+      const now = deps.now && new Date(deps.now());
+      const { causes, unavailable } = await statusReport({ pool, ledger, logger, now });
+      // One body either way: a monitor that reads the status code alone still rings, and a cause that could not be
+      // read is never reported as all being well.
+      const unread = unavailable.length === 0 ? {} : { unavailable };
+      return c.json({ data: { causes, ...unread } }, causes.length + unavailable.length === 0 ? 200 : 503);
     },
   });
 }

@@ -286,7 +286,11 @@ export interface Api {
   overrideFlag?: Answer;
   adminSettings?: Answer;
   setSignup?: Answer;
-  adminQueue?: Answer;
+  adminMonitoring?: Answer;
+  adminAttention?: Answer;
+  adminNumbers?: Answer;
+  dismissCopy?: Answer;
+  saveNotice?: Answer;
   storageCheck?: Answer;
   mailCheck?: Answer;
   mailTest?: Answer;
@@ -613,25 +617,161 @@ function secretAnswers(api: Api, method: string, rest: string): Answer | undefin
   return undefined;
 }
 
-export const QUEUE = {
-  workers: [
-    {
-      worker_id: "worker-fresh",
-      role: "worker",
-      started_at: "2026-11-19T08:00:00Z",
-      seen_at: "2026-11-19T10:00:00Z",
-      stale: false,
+const SEEN = "2026-11-19T10:00:00.000Z";
+const block = { as_of: SEEN, age_seconds: 0 };
+
+/** One running server as the monitoring answer lists it. */
+export const SERVER = {
+  id: "0190a000-0000-7000-8000-00000000ab12",
+  name: "server-one",
+  role: "all",
+  version: "1.2.3",
+  started_at: "2026-11-19T08:00:00.000Z",
+  seen_at: SEEN,
+  state: "running",
+  figures_at: SEEN,
+  figures_old: false,
+  cpu: { used: 0.25, allowed: 4 },
+  memory: { peak: 536_870_912, limit: 2_147_483_648, machine: 8_589_934_592 },
+  storage: { free: 53_687_091_200, total: 107_374_182_400 },
+  kills_day: 0,
+  requests_hour: { total: 120, failed: 0, refused: 2 },
+  ffmpeg: "7.1",
+};
+
+export const DATABASE = {
+  name: "shoutory",
+  version: "18.1",
+  size_bytes: 52_428_800,
+  connections_used: 14,
+  connections_own: 12,
+  connections_other: 2,
+  connections_about: false,
+  connections_max: 97,
+  longest_transaction_seconds: 0,
+  standbys: [] as { caught_up: boolean; delay_seconds: number | null }[],
+};
+
+const SENT = {
+  provider_id: "fixture_oauth",
+  published: 7,
+  partly_published: 0,
+  failed: 0,
+  missed: 0,
+  recorded: 0,
+  late: 0,
+};
+
+/** A quiet install: one server, one database, nothing wrong. */
+export const MONITORING = {
+  now: SEEN,
+  causes: {
+    ...block,
+    list: [] as { cause: string; count?: number; provider_id?: string }[],
+    unavailable: [],
+  },
+  copies: {
+    ...block,
+    list: [SERVER],
+    total: {
+      cpu_used: 0.25,
+      memory_peak: 536_870_912,
+      memory_limit: 2_147_483_648,
+      requests_hour: { total: 120, failed: 0, refused: 2 },
     },
-    {
-      worker_id: "worker-silent",
-      role: "all",
-      started_at: "2026-11-18T08:00:00Z",
-      seen_at: "2026-11-18T09:00:00Z",
-      stale: true,
-    },
-  ],
-  outbox_lag_seconds: 12,
-  jobs: { installed: true, lag_seconds: 3 },
+    versions: ["1.2.3"],
+  },
+  requests: {
+    ...block,
+    last_hour: { total: 120, failed: 0, refused: 2, p95: { ms: 250, over: false } },
+    last_day: { total: 900, failed: 3, refused: 5, p95: { ms: 10_000, over: true } },
+  },
+  publishing: {
+    ...block,
+    day: [SENT],
+    week: [{ ...SENT, published: 41 }],
+    reasons: [] as { provider_id: string; reason: string | null; total: number }[],
+    paused: [] as { provider_id: string; reason: string | null; total: number }[],
+    api_versions: [{ provider_id: "fixture_oauth", expires_on: null as string | null }],
+  },
+  queue: {
+    ...block,
+    worker: { running: true, seen_at: SEEN },
+    jobs_installed: true,
+    job_lag_seconds: 3,
+    outbox_lag_seconds: 2,
+    jobs_waiting: 0,
+    overdue_oldest_seconds: 0,
+    open_states: [{ state: "pending", total: 5 }],
+    stuck: 0,
+    reconcile_backlog: 0,
+    reconcile_overdue: 0,
+  },
+  work: {
+    ...block,
+    mail: { waiting: 0, failed: 0 },
+    webhooks: { waiting: 0, failed: 0 },
+    media: { waiting: 0, failed: 0 },
+    channels_to_reconnect: [] as { provider_id: string; total: number }[],
+  },
+  databases: { ...block, list: [DATABASE] },
+  grow: {
+    tight: "none",
+    compose: true,
+    connections: { needed: 54, free: 122 as number | null },
+    steps: [
+      { step: "worker", stops: false, now: 0, env: ["SHOUTORY_WORKERS=1"], blocked: null },
+      { step: "web", stops: false, now: 1, env: null, blocked: "needs_balancer" },
+      { step: "machine", stops: true, now: null, env: null, blocked: null },
+      { step: "connections", stops: true, now: 197, env: ["SHOUTORY_MAX_CONNECTIONS=300"], blocked: null },
+      { step: "database", stops: true, now: null, env: null, blocked: null },
+      { step: "s3", stops: true, now: null, env: null, blocked: null },
+    ] as { step: string; stops: boolean; now: number | null; env: string[] | null; blocked: string | null }[],
+  },
+};
+
+const ENDED = { published: 8, partly_published: 1, failed: 1, missed: 2, recorded: 1, success_rate: 0.8 };
+const NO_ENDING = {
+  published: 0,
+  partly_published: 0,
+  failed: 0,
+  missed: 0,
+  recorded: 0,
+  success_rate: null,
+};
+
+/** The platform's totals of the last 7 days, on an install that has published. */
+export const NUMBERS = {
+  as_of: SEEN,
+  posts: ENDED,
+  has_endings: true,
+  by_network: [{ ...ENDED, provider_id: "fixture_oauth" }],
+  by_origin: [{ ...ENDED, origin: "agents" }],
+  by_day: [
+    { day: "2026-11-12", published: 3, failed: 1 },
+    { day: "2026-11-13", published: 0, failed: 0 },
+    { day: "2026-11-14", published: 8, failed: 0 },
+  ] as { day: string; published: number; failed: number }[] | null,
+  organizations: { active: 1, idle: 0 },
+  people: { total: 4, new: 2 as number | null },
+  workspaces: { total: 3, new: 1 as number | null },
+  channels: { total: 5, new: 0 as number | null },
+  channels_to_reconnect: 1,
+  scheduled: 12,
+  files: 7,
+  stored_bytes: 5_242_880,
+  first_post: { organizations: 1, median_seconds: 7200 as number | null },
+};
+
+/** A new install: people and channels, and no post has finished. */
+export const NO_NUMBERS = {
+  ...NUMBERS,
+  posts: NO_ENDING,
+  has_endings: false,
+  by_network: [],
+  by_origin: [],
+  organizations: { active: 0, idle: 1 },
+  first_post: { organizations: 0, median_seconds: null },
 };
 
 export const SYSTEM = {
@@ -671,14 +811,20 @@ export const FLAGS = [
 ];
 
 function adminAnswers(api: Api, pathname: string, method: string): Answer | undefined {
-  const route = pathname.replace(/\/flags\/[^/]+\/override$/, "/flags/*/override");
+  const route = pathname
+    .replace(/\/flags\/[^/]+\/override$/, "/flags/*/override")
+    .replace(/\/copies\/[^/]+\/dismiss$/, "/copies/*/dismiss");
   const answers: Record<string, Answer> = {
     "/api/v1/instance/admin:GET": api.admin ?? (() => json({ data: { admin: false } })),
     "/api/v1/admin/flags:GET": api.adminFlags ?? (() => json({ data: FLAGS })),
     "/api/v1/admin/flags/*/override:PUT":
       api.overrideFlag ?? (() => json({ data: { key: "new-composer", on: true } })),
     "/api/v1/admin/settings:GET": api.adminSettings ?? (() => json({ data: [] })),
-    "/api/v1/admin/queue:GET": api.adminQueue ?? (() => json({ data: QUEUE })),
+    "/api/v1/admin/monitoring:GET": api.adminMonitoring ?? (() => json({ data: MONITORING })),
+    "/api/v1/admin/monitoring/attention:GET": api.adminAttention ?? (() => json({ data: MONITORING.causes })),
+    "/api/v1/admin/platform-numbers:GET": api.adminNumbers ?? (() => json({ data: NUMBERS })),
+    "/api/v1/admin/copies/*/dismiss:POST": api.dismissCopy ?? (() => json({ data: { id: SERVER.id } })),
+    "/api/v1/admin/notice:PUT": api.saveNotice ?? (() => json({ data: { notice: null } })),
     "/api/v1/admin/system:GET": api.adminSystem ?? (() => json({ data: SYSTEM })),
     "/api/v1/admin/providers:GET": api.adminProviders ?? (() => json({ data: ADMIN_PROVIDERS })),
     "/api/v1/admin/storage/check:POST":

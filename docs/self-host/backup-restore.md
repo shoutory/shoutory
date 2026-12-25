@@ -1,7 +1,7 @@
 # Backing up and restoring Shoutory
 
-This guide covers the self-host stack of `docker/compose.yml`: PostgreSQL, the app, the media volume and the ledger
-volume. Run every command from the `docker` folder, with the same environment the stack runs with. A backup is a
+This guide covers the self-host stack of `docker/compose.yml`: PostgreSQL, the app and any workers, the media volume
+and the ledger volume. Run every command from the `docker` folder, with the same environment the stack runs with. A backup is a
 database dump, a copy of the two volumes and the settings that open them.
 
 In the volume commands, `<project>` is the name of the compose project: the folder's name (`docker`) unless you set
@@ -68,8 +68,9 @@ older one may hold data erased since, and the ledger no longer holds the access 
    docker compose exec -T postgres rm /tmp/check.dump
    ```
 
-3. Stop the app and keep the old database until the restored instance has signed in: copy its volume aside with
-   `docker compose stop shoutory postgres`, then `docker volume create <project>_postgres-old` and
+3. Stop the app and every worker, those on [other machines](scaling.md#a-second-machine) too, and keep the old
+   database until the restored instance has signed in: copy its volume aside with
+   `docker compose stop shoutory worker postgres`, then `docker volume create <project>_postgres-old` and
    `docker run --rm -v <project>_postgres-data:/from -v <project>_postgres-old:/to --entrypoint cp
    postgres:18.6-alpine -a /from/. /to/`.
 4. Remove the old database and its volume: `docker compose rm --stop --force postgres` and
@@ -98,7 +99,7 @@ older one may hold data erased since, and the ledger no longer holds the access 
    docker run --rm -v <project>_shoutory-ledger:/to -v "${PWD}:/from:ro" --entrypoint tar postgres:18.6-alpine -xzf /from/shoutory-ledger.tar.gz -C /to
    ```
 
-8. Run `restore` before the app starts, after every restore. The first command brings an older backup to the schema of
+8. Run `restore` before the app or a worker starts, after every restore. The first command brings an older backup to the schema of
    the version you run:
 
    ```
@@ -185,7 +186,7 @@ new value.
 - Look at the network before you post a failed or missed post again.
 - A channel whose access was renewed after the backup may ask to be connected again.
 - Do not load a dump into a running database. A database swapped under a running app is served for up to 10 seconds,
-  so stop the app first.
+  so stop the app and every worker first (`docker compose stop shoutory worker`).
 
 ## Test your backups
 

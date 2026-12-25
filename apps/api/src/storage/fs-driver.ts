@@ -121,7 +121,7 @@ export function createFsDriver(root: string, how: { durable?: boolean } = {}): S
     async check() {
       try {
         const stats = await statfs(root);
-        return { freeBytes: stats.bavail * stats.bsize };
+        return { freeBytes: stats.bavail * stats.bsize, totalBytes: stats.blocks * stats.bsize };
       } catch (error) {
         if (isAbsent(error)) return { freeBytes: null };
         throw error;

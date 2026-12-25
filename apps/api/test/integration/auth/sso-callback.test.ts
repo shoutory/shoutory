@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { leaks } from "../../support/canary.js";
 import { type Grant, OidcSim, SIM_CLIENT_ID, SIM_CLIENT_SECRET, SIM_ISSUER } from "../../support/oidc-sim.js";
+import { sendBeforeSessionInsert, takeOver } from "../../support/session-insert-gate.js";
+import { userIdOf } from "../../support/tenancy.js";
 import { type Fixture, Jar, PASSWORD, startFixture } from "./harness.js";
 import { sessionCookieOf } from "./social-fake.js";
 import { type Attempt, attempt, company, currentNumber, sessionsOf, where } from "./sso-support.js";
@@ -306,5 +308,32 @@ describe("a company sign-in never leaks the client secret", () => {
         .join("\n"),
     ].join("\n");
     expect(leaks(surfaces, [SIM_CLIENT_SECRET])).toEqual([]);
+  });
+});
+
+const OWNERS_ACCOUNT = `INSERT INTO auth.account (account_id, provider_id, user_id)
+  VALUES ('the-owners-own-sub', 'sso', $1)`;
+
+describe("a company sign-in under way while the account is taken over", () => {
+  it.each([
+    ["and left without the link", false],
+    ["and linked to another account of the provider by its owner", true],
+  ])("makes no session when the account is taken over %s", async (_name, again) => {
+    const co = await company(fx);
+    const email = `overtaken-${currentNumber()}@${co.domain}`;
+    const grant = { sub: `sub-${currentNumber()}`, email };
+    await attempt(fx, sim, email, { grant });
+    const id = await userIdOf(fx, email);
+    await fx.admin((client) => client.query("DELETE FROM auth.session WHERE user_id = $1", [id]));
+    const change = async (client: Parameters<typeof takeOver>[0]) => {
+      await takeOver(client, id);
+      if (again) await client.query(OWNERS_ACCOUNT, [id]);
+    };
+    const response = await sendBeforeSessionInsert(
+      fx,
+      change,
+      async () => (await attempt(fx, sim, email, { grant })).response,
+    );
+    expect([sessionCookieOf(response), await fx.sessionCount(email)]).toEqual([undefined, 0]);
   });
 });

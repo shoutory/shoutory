@@ -48,9 +48,17 @@ async function membershipViolations(pool: Pool, role: string): Promise<string[]>
      WHERE target <> $1 AND pg_has_role($1, target, 'MEMBER')`,
     [role],
   );
-  // The migration owner may switch to the definer role to hand it functions, and inherits nothing from it.
+  // The migration owner may switch to the definer role to hand it functions, and inherits nothing from it. The definer
+  // inherits the statistics of all sessions for the one function that counts them, and can never become that role.
   const allowed = (row: { granted: string; inherit_option: boolean; set_option: boolean }) =>
-    role === "shoutory_owner" && row.granted === "shoutory_definer" && !row.inherit_option && row.set_option;
+    (role === "shoutory_owner" &&
+      row.granted === "shoutory_definer" &&
+      !row.inherit_option &&
+      row.set_option) ||
+    (role === "shoutory_definer" &&
+      row.granted === "pg_read_all_stats" &&
+      row.inherit_option &&
+      !row.set_option);
   const found = [
     ...direct.rows.filter((row) => !allowed(row)).map((row) => row.granted as string),
     ...indirect.rows
@@ -164,6 +172,24 @@ describe("the owner's one allowed membership", () => {
     } finally {
       await admin.query("REVOKE pg_read_all_data FROM shoutory_owner");
       await admin.end();
+      await db.drop();
+    }
+  });
+});
+
+describe("the definer's one allowed membership", () => {
+  it("reads all statistics by inheritance, and can neither become that role nor hand it on", async () => {
+    const db = await cloneTemplate(env, inject("shoutoryTemplate"));
+    try {
+      const held = await db.pool("owner").query(
+        `SELECT r.rolname AS granted, am.inherit_option, am.set_option, am.admin_option FROM pg_auth_members am
+         JOIN pg_roles r ON r.oid = am.roleid JOIN pg_roles m ON m.oid = am.member
+         WHERE m.rolname = 'shoutory_definer'`,
+      );
+      expect(held.rows).toEqual([
+        { granted: "pg_read_all_stats", inherit_option: true, set_option: false, admin_option: false },
+      ]);
+    } finally {
       await db.drop();
     }
   });

@@ -1353,15 +1353,383 @@ DECLARE
   prior text := current_setting('app.job_purpose', true);
 BEGIN
   PERFORM set_config('app.job_purpose', 'ledger_state_counts', true);
-  RETURN QUERY SELECT s.name, count(o.id) FROM unnest(ARRAY['pending', 'claimed', 'processing', 'dispatching',
-      'provider_accepted', 'retry_wait', 'paused', 'blocked_reconnect', 'unknown_external_state', 'reconciling',
-      'needs_human', 'unverified', 'published', 'failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome'])
-      AS s (name) LEFT JOIN app.operations AS o ON o.state = s.name GROUP BY s.name ORDER BY s.name;
+  -- Open states only: the ended ones are most of the table, and counting them reads all of it.
+  RETURN QUERY SELECT s.name, coalesce(c.total, 0) FROM unnest(ARRAY['pending', 'claimed', 'processing',
+      'dispatching', 'provider_accepted', 'retry_wait', 'paused', 'blocked_reconnect', 'unknown_external_state',
+      'reconciling', 'needs_human', 'unverified']) AS s (name)
+    LEFT JOIN (SELECT o.state AS name, count(*) AS total FROM app.operations AS o
+      WHERE o.state <> ALL (ARRAY['published', 'failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome'])
+      GROUP BY o.state) AS c ON c.name = s.name
+    ORDER BY s.name;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
 
 ALTER FUNCTION app.ledger_state_counts() OWNER TO shoutory_definer;
+
+-- The one outcome of each target that has ended, which every count of publishing reads, so that no two of them can
+-- disagree. A target counts once however many attempts and operations it took.
+-- The targets are read and joined as one set: a lookup for each of them passed the statement timeout at a million.
+-- Each call is planned for its own arguments, as one asks for a single workspace and another for all of them.
+CREATE FUNCTION app.target_outcomes(p_from timestamptz, p_to timestamptz, p_workspace uuid DEFAULT NULL,
+      p_provider text DEFAULT NULL)
+    RETURNS TABLE(workspace_id uuid, provider_id text, origin text, outcome text, ended_at timestamptz,
+      commit_started_at timestamptz, variant_id uuid, operation_id uuid)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    SET plan_cache_mode TO force_custom_plan
+    AS $$
+#variable_conflict use_column
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'target_outcomes', true);
+  RETURN QUERY
+  -- A target's time is never later than the latest end of its operations, so this leaves none out.
+  -- Two branches, so that one workspace and all of them each read their own index.
+  -- A third branch: one network's newest endings, for the check of failing networks, which needs only a few.
+  WITH recent AS (
+    SELECT DISTINCT found.workspace_id, found.variant_id FROM (
+      SELECT o.workspace_id, o.variant_id FROM app.operations AS o
+        WHERE p_workspace IS NULL AND p_provider IS NULL AND o.kind = 'publish' AND o.settled_at > p_from
+      UNION ALL
+      SELECT o.workspace_id, o.variant_id FROM app.operations AS o
+        WHERE o.workspace_id = p_workspace AND o.kind = 'publish' AND o.settled_at > p_from
+      UNION ALL
+      (SELECT o.workspace_id, o.variant_id FROM app.operations AS o
+        WHERE o.provider_id = p_provider AND o.kind = 'publish' AND o.settled_at > p_from
+          AND o.state IN ('published', 'failed')
+        ORDER BY o.settled_at DESC LIMIT 500)) AS found
+  ), tries AS (
+    -- Every publish operation of those targets: when it asked the network, and whether a person vouched for it.
+    SELECT o.workspace_id, o.variant_id, o.id, o.part_index, o.provider_id, o.state, o.settled_at, o.created_at,
+        max(a.effect_started_at) AS asked_at, bool_or(s.operation_id IS NOT NULL) AS attested
+      FROM recent AS r
+      JOIN app.operations AS o ON o.workspace_id = r.workspace_id AND o.variant_id = r.variant_id
+      LEFT JOIN app.operation_attempts AS a
+        ON a.workspace_id = o.workspace_id AND a.operation_id = o.id AND o.state = 'published'
+      LEFT JOIN app.operation_resolutions AS s
+        ON s.workspace_id = o.workspace_id AND s.operation_id = o.id AND s.kind = 'attest_published'
+      WHERE o.kind = 'publish' AND (p_workspace IS NULL OR o.workspace_id = p_workspace)
+      GROUP BY o.id
+  ), parts AS (
+    -- One row of each part counts, the first here: its operation that published, or the newest one.
+    SELECT x.*, row_number() OVER (PARTITION BY x.workspace_id, x.variant_id, x.part_index
+        ORDER BY (x.state = 'published') DESC, x.created_at DESC, x.id DESC) AS place
+      FROM tries AS x
+  ), targets AS (
+    SELECT c.workspace_id, c.variant_id, max(c.asked_at) AS asked_at, bool_or(c.attested) AS attested,
+        min(c.provider_id) FILTER (WHERE c.place = 1) AS provider_id,
+        count(*) FILTER (WHERE c.place = 1 AND c.state = 'published') AS sent,
+        count(*) FILTER (WHERE c.place = 1 AND c.state IN ('failed', 'missed')) AS bad,
+        count(*) FILTER (WHERE c.place = 1 AND c.state <> 'published') AS unsent,
+        max(c.settled_at) FILTER (WHERE c.place = 1) AS settled_at,
+        (array_agg(c.id ORDER BY (c.state IN ('failed', 'missed')) DESC, c.settled_at DESC)
+          FILTER (WHERE c.place = 1))[1] AS operation_id,
+        (array_agg(c.state ORDER BY (c.state IN ('failed', 'missed')) DESC, c.settled_at DESC)
+          FILTER (WHERE c.place = 1))[1] AS state
+      FROM parts AS c GROUP BY c.workspace_id, c.variant_id
+  ), ended AS (
+    SELECT t.workspace_id, t.variant_id, t.provider_id, t.operation_id, p.origin, t.asked_at AS commit_at,
+        CASE WHEN t.sent > 0 AND t.unsent > 0 THEN 'partly_published'
+          WHEN t.sent > 0 AND t.attested THEN 'recorded'
+          WHEN t.sent > 0 THEN 'published'
+          WHEN t.bad > 0 THEN t.state END AS outcome,
+        CASE WHEN t.sent > 0 AND t.unsent = 0 THEN coalesce(t.asked_at, t.settled_at) ELSE t.settled_at END AS at
+      FROM targets AS t
+      JOIN app.post_variants AS v ON v.workspace_id = t.workspace_id AND v.id = t.variant_id
+      JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
+      WHERE v.schedule_state = 'settled' AND v.restore_held_at IS NULL
+  )
+  SELECT e.workspace_id, e.provider_id, e.origin, e.outcome, e.at, e.commit_at, e.variant_id, e.operation_id
+    FROM ended AS e WHERE e.outcome IS NOT NULL AND e.at > p_from AND e.at <= p_to;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.target_outcomes(p_from timestamptz, p_to timestamptz, p_workspace uuid, p_provider text)
+  OWNER TO shoutory_definer;
+
+-- How publishing went over the last day and week, in totals for each network. Sent late means more than five minutes
+-- after the latest of its time, its approval and a person's word to send it: a rate limit or a pause makes it late.
+CREATE FUNCTION app.publish_figures(p_now timestamptz) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  answer jsonb;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'publish_figures', true);
+  WITH ended AS MATERIALIZED (
+    SELECT * FROM app.target_outcomes(p_now - interval '7 days', p_now)
+  ), allowed AS (
+    -- An act after the last send sent nothing, so it excuses nothing. A resumed thread's next part is due when the
+    -- person asked, under a marker of its own.
+    SELECT e.workspace_id, e.variant_id,
+        greatest(v.due_at, max(uuid_extract_timestamp(o.approval_grant_id)), max(s.created_at),
+          max(o.due_at) FILTER (WHERE o.idempotency_marker LIKE 'resume-%' AND o.due_at <= e.commit_started_at)) AS at
+      FROM ended AS e
+      JOIN app.post_variants AS v ON v.workspace_id = e.workspace_id AND v.id = e.variant_id
+      JOIN app.operations AS o ON o.workspace_id = e.workspace_id AND o.variant_id = e.variant_id
+        AND o.kind = 'publish'
+      LEFT JOIN app.operation_resolutions AS s ON s.workspace_id = o.workspace_id AND s.operation_id = o.id
+        AND s.kind IN ('publish_late', 'attest_not_executed', 'supersede') AND s.created_at <= e.commit_started_at
+      WHERE e.commit_started_at IS NOT NULL AND e.outcome IN ('published', 'partly_published')
+      GROUP BY e.workspace_id, e.variant_id, v.due_at
+  ), spans AS (
+    SELECT w.span, e.provider_id,
+        count(*) FILTER (WHERE e.outcome = 'published') AS published,
+        count(*) FILTER (WHERE e.outcome = 'partly_published') AS partly_published,
+        count(*) FILTER (WHERE e.outcome = 'failed') AS failed,
+        count(*) FILTER (WHERE e.outcome = 'missed') AS missed,
+        count(*) FILTER (WHERE e.outcome = 'recorded') AS recorded,
+        count(*) FILTER (WHERE e.commit_started_at > a.at + interval '5 minutes') AS late
+      FROM (VALUES ('day', interval '24 hours'), ('week', interval '7 days')) AS w (span, width)
+      JOIN ended AS e ON e.ended_at > p_now - w.width
+      LEFT JOIN allowed AS a ON a.workspace_id = e.workspace_id AND a.variant_id = e.variant_id
+      GROUP BY w.span, e.provider_id
+  ), reasons AS (
+    SELECT e.provider_id, last.error_class AS reason, count(*) AS total
+      FROM ended AS e
+      CROSS JOIN LATERAL (
+        SELECT a.error_class FROM app.operation_attempts AS a
+          WHERE a.workspace_id = e.workspace_id AND a.operation_id = e.operation_id
+          ORDER BY a.attempt_no DESC LIMIT 1
+      ) AS last
+      WHERE e.outcome IN ('failed', 'partly_published') AND last.error_class IS NOT NULL
+      GROUP BY e.provider_id, last.error_class
+  ), paused AS (
+    SELECT o.provider_id, o.reason_code AS reason, count(*) AS total FROM app.operations AS o
+      WHERE o.state = 'paused' GROUP BY o.provider_id, o.reason_code
+  )
+  SELECT jsonb_build_object(
+      'day', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'span' ORDER BY s.provider_id), '[]')
+        FROM spans AS s WHERE s.span = 'day'),
+      'week', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'span' ORDER BY s.provider_id), '[]')
+        FROM spans AS s WHERE s.span = 'week'),
+      'reasons', (SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY r.provider_id, r.total DESC, r.reason), '[]')
+        FROM reasons AS r),
+      'paused', (SELECT coalesce(jsonb_agg(to_jsonb(p) ORDER BY p.provider_id, p.total DESC, p.reason), '[]')
+        FROM paused AS p))
+    INTO answer;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN answer;
+END
+$$;
+
+ALTER FUNCTION app.publish_figures(p_now timestamptz) OWNER TO shoutory_definer;
+
+-- What the platform has done, for whoever runs it: totals and network ids alone. The days are 7 or 30, which read the
+-- rows that exist and so say what the health figures say, or null for since the start, which also holds what purges
+-- have removed.
+CREATE FUNCTION app.platform_figures(p_now timestamptz, p_days integer) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  since constant timestamptz := coalesce(p_now - p_days * interval '1 day', '-infinity');
+  first_day date;
+  reconnect bigint;
+  first_post jsonb;
+  answer jsonb;
+BEGIN
+  PERFORM app.instance_admin_enter('platform_figures');
+  IF p_days NOT IN (7, 30) THEN
+    RAISE EXCEPTION 'platform_figures: the window is 7 or 30 days, or none' USING ERRCODE = '22023';
+  END IF;
+  IF p_days IS NOT NULL THEN
+    first_day := (since AT TIME ZONE 'UTC')::date;
+  END IF;
+  -- The count the health page shows, and the first posts the ledger alone can confirm.
+  SELECT coalesce(sum((c.value ->> 'total')::bigint), 0) INTO reconnect
+    FROM jsonb_array_elements(app.work_figures(p_now) -> 'channels_to_reconnect') AS c;
+  SELECT jsonb_build_object('organizations', a.with_first_post, 'median_seconds', a.median_seconds) INTO first_post
+    FROM app.activation_metrics() AS a;
+  PERFORM set_config('app.job_purpose', 'platform_figures', true);
+  WITH ended AS MATERIALIZED (
+    SELECT t.workspace_id, t.provider_id, t.origin, t.outcome, t.ended_at
+      FROM app.target_outcomes(since, p_now) AS t
+  ), counted AS (
+    SELECT e.provider_id, e.origin, e.outcome, count(*) AS total FROM ended AS e
+      JOIN app.workspaces AS w ON w.id = e.workspace_id
+      -- Since the start, a workspace being purged is counted by what its purge kept, never by the rows left of it.
+      WHERE p_days IS NOT NULL OR w.outcomes_counted_at IS NULL
+      GROUP BY e.provider_id, e.origin, e.outcome
+    UNION ALL
+    SELECT r.provider_id, r.origin, r.outcome, r.total FROM app.removed_totals AS r WHERE p_days IS NULL
+  ), grouped AS (
+    SELECT GROUPING(c.provider_id, c.made) AS level, c.provider_id, c.made AS origin,
+        coalesce(sum(c.total) FILTER (WHERE c.outcome = 'published'), 0) AS published,
+        coalesce(sum(c.total) FILTER (WHERE c.outcome = 'partly_published'), 0) AS partly_published,
+        coalesce(sum(c.total) FILTER (WHERE c.outcome = 'failed'), 0) AS failed,
+        coalesce(sum(c.total) FILTER (WHERE c.outcome = 'missed'), 0) AS missed,
+        coalesce(sum(c.total) FILTER (WHERE c.outcome = 'recorded'), 0) AS recorded
+      FROM (SELECT x.provider_id, x.outcome, x.total, CASE x.origin WHEN 'ui' THEN 'app' WHEN 'api' THEN 'api'
+          WHEN 'cli' THEN 'api' WHEN 'mcp' THEN 'agents' WHEN 'csv' THEN 'imports' WHEN 'rss' THEN 'imports'
+          ELSE 'automatic' END AS made FROM counted AS x) AS c
+      GROUP BY GROUPING SETS ((), (c.provider_id), (c.made))
+  ), rated AS (
+    -- Nothing published or failed gives no rate, never 0 or 100.
+    SELECT g.*, g.published::double precision / nullif(g.published + g.partly_published + g.failed, 0) AS success_rate
+      FROM grouped AS g
+  ), daily AS (
+    SELECT (e.ended_at AT TIME ZONE 'UTC')::date AS day, count(*) FILTER (WHERE e.outcome = 'published') AS published,
+        count(*) FILTER (WHERE e.outcome = 'failed') AS failed
+      FROM ended AS e WHERE p_days IS NOT NULL GROUP BY 1
+  ), active AS (
+    SELECT count(DISTINCT w.organization_id) AS total FROM ended AS e
+      JOIN app.workspaces AS w ON w.id = e.workspace_id
+      WHERE e.outcome IN ('published', 'partly_published', 'recorded')
+  )
+  SELECT jsonb_build_object(
+      'as_of', p_now,
+      'posts', (SELECT to_jsonb(r) - 'level' - 'provider_id' - 'origin' FROM rated AS r WHERE r.level = 3),
+      -- Whether any post has ever ended here: a new install has nothing to show, which is not a zero.
+      'has_endings', EXISTS (SELECT 1 FROM app.removed_totals) OR EXISTS (SELECT 1 FROM app.operations AS o
+        WHERE o.kind = 'publish' AND o.state IN ('published', 'failed', 'missed')),
+      'by_network', (SELECT coalesce(jsonb_agg(to_jsonb(r) - 'level' - 'origin' ORDER BY r.provider_id), '[]')
+        FROM rated AS r WHERE r.level = 1),
+      'by_origin', (SELECT coalesce(jsonb_agg(to_jsonb(r) - 'level' - 'provider_id' ORDER BY r.origin), '[]')
+        FROM rated AS r WHERE r.level = 2),
+      'by_day', CASE WHEN p_days IS NOT NULL THEN (SELECT jsonb_agg(jsonb_build_object('day', first_day + n,
+            'published', coalesce(d.published, 0), 'failed', coalesce(d.failed, 0)) ORDER BY n)
+        FROM generate_series(0, (p_now AT TIME ZONE 'UTC')::date - first_day) AS n
+        LEFT JOIN daily AS d ON d.day = first_day + n) END,
+      'organizations', (SELECT jsonb_build_object('active', a.total,
+          'idle', (SELECT count(*) FROM app.organizations) - a.total) FROM active AS a),
+      'people', (SELECT jsonb_build_object('total', count(*),
+          'new', CASE WHEN p_days IS NOT NULL THEN count(*) FILTER (WHERE u.created_at > since) END)
+        FROM auth."user" AS u
+        WHERE u.email_verified
+          OR EXISTS (SELECT 1 FROM app.workspace_members AS m WHERE m.user_id = u.id)
+          OR EXISTS (SELECT 1 FROM app.organization_members AS m WHERE m.user_id = u.id)),
+      -- A workspace and a channel carry their time of making in their id.
+      'workspaces', (SELECT jsonb_build_object('total', count(*),
+          'new', CASE WHEN p_days IS NOT NULL THEN count(*) FILTER (WHERE uuid_extract_timestamp(w.id) > since) END)
+        FROM app.workspaces AS w),
+      'channels', (SELECT jsonb_build_object('total', count(*),
+          'new', CASE WHEN p_days IS NOT NULL THEN count(*) FILTER (WHERE uuid_extract_timestamp(c.id) > since) END)
+        FROM app.channels AS c WHERE c.connection_state NOT IN ('disconnected', 'pending_confirmation')),
+      'channels_to_reconnect', reconnect,
+      'scheduled', (SELECT count(*) FROM app.post_variants AS v
+        JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
+        WHERE v.schedule_state = 'scheduled' AND v.due_at > p_now AND p.deleted_at IS NULL AND p.status <> 'archived'),
+      'files', (SELECT count(*) FROM app.media_assets WHERE state IN ('uploaded', 'scanning', 'processing', 'ready')),
+      -- The sum the upload limit holds each workspace to.
+      'stored_bytes', (SELECT coalesce(sum(app.stored_bytes(w.id)), 0) FROM app.workspaces AS w),
+      'first_post', first_post)
+    INTO answer;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN answer;
+END
+$$;
+
+ALTER FUNCTION app.platform_figures(p_now timestamptz, p_days integer) OWNER TO shoutory_definer;
+
+-- Work that someone should have moved on by now: a claim whose lease ran out two minutes ago, and a check of an
+-- unknown outcome that is ten minutes past its time.
+CREATE FUNCTION app.stuck_figures(p_now timestamptz)
+    RETURNS TABLE(stuck bigint, reconcile_backlog bigint, reconcile_overdue bigint)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'stuck_figures', true);
+  RETURN QUERY
+  SELECT count(*) FILTER (WHERE o.lease_owner IS NOT NULL AND o.lease_expires_at < p_now - interval '120 seconds'),
+      count(*) FILTER (WHERE o.state IN ('unknown_external_state', 'reconciling')),
+      -- Only these states wait for a check: an operation keeps its check time where it moves to another.
+      count(*) FILTER (WHERE o.state IN ('processing', 'provider_accepted', 'unknown_external_state', 'reconciling')
+        AND o.next_check_at < p_now - interval '10 minutes')
+    FROM app.operations AS o
+    WHERE o.state <> ALL (ARRAY['published', 'failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome']);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.stuck_figures(p_now timestamptz) OWNER TO shoutory_definer;
+
+-- How many seconds the oldest due post or publish has waited with nothing taking it; null when none waits. The
+-- conditions on a scheduled post are a copy of admit_due_targets', without the two it applies for itself alone (a
+-- target set aside for a while, a network this worker does not serve): such a post waits, so it is counted.
+CREATE FUNCTION app.overdue_oldest(p_now timestamptz) RETURNS double precision
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  oldest timestamptz;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'overdue_oldest', true);
+  -- The due variants are read first and on their own: left to order the join itself, the planner starts from
+  -- every post to find the few that wait.
+  WITH waiting AS MATERIALIZED (
+    SELECT v.workspace_id, v.id, v.post_id, v.frozen_version_id,
+        app.ledger_window_start(v.workspace_id, v.id, v.due_at, v.publish_now) AS since
+      FROM app.post_variants AS v
+      WHERE v.schedule_state = 'scheduled' AND v.due_at <= p_now AND v.held_at IS NULL AND v.restore_held_at IS NULL
+  )
+  SELECT min(due.since) INTO oldest FROM (
+    SELECT v.since
+      FROM waiting AS v
+      JOIN app.workspaces AS w ON w.id = v.workspace_id
+      JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
+      WHERE w.archived_at IS NULL AND w.restore_hold_at IS NULL AND p.deleted_at IS NULL AND p.status <> 'archived'
+        AND NOT EXISTS (SELECT 1 FROM app.queues AS q WHERE q.workspace_id = p.workspace_id AND q.id = p.queue_id
+          AND q.paused_at IS NOT NULL)
+        AND (p_now > v.since + w.lateness_tolerance
+          OR NOT app.variant_held(v.workspace_id, v.id, v.frozen_version_id))
+    UNION ALL
+    SELECT o.next_attempt_at FROM app.operations AS o
+      JOIN app.channels AS c ON c.workspace_id = o.workspace_id AND c.id = o.channel_id
+      WHERE o.state = 'pending' AND o.next_attempt_at <= p_now AND c.connection_state = 'connected'
+  ) AS due WHERE due.since <= p_now;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN extract(epoch FROM p_now - oldest);
+END
+$$;
+
+ALTER FUNCTION app.overdue_oldest(p_now timestamptz) OWNER TO shoutory_definer;
+
+-- The networks whose publishing is failing: more than half of the last ten endings of the past week failed, of at
+-- least five, and on two channels or more where the network has two, so that one broken account is not the network.
+CREATE FUNCTION app.failing_networks(p_now timestamptz) RETURNS TABLE(provider_id text, failed bigint, total bigint)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+#variable_conflict use_column
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'failing_networks', true);
+  RETURN QUERY
+  -- Each network's newest endings alone, so that a week of publishing is never read whole.
+  WITH newest AS (
+    SELECT t.provider_id, t.outcome, v.channel_id,
+        row_number() OVER (PARTITION BY t.provider_id ORDER BY t.ended_at DESC, t.variant_id) AS place
+      FROM (SELECT DISTINCT h.provider_id FROM app.channels AS h) AS network
+      CROSS JOIN LATERAL app.target_outcomes(p_now - interval '7 days', p_now, NULL, network.provider_id) AS t
+      JOIN app.post_variants AS v ON v.workspace_id = t.workspace_id AND v.id = t.variant_id
+      -- A missed post is no refusal of the network's.
+      WHERE t.outcome <> 'missed'
+  ), counted AS (
+    SELECT n.provider_id, count(*) AS total, count(*) FILTER (WHERE n.outcome = 'failed') AS failed,
+        count(DISTINCT n.channel_id) FILTER (WHERE n.outcome = 'failed') AS channels
+      FROM newest AS n WHERE n.place <= 10 GROUP BY n.provider_id
+  )
+  SELECT c.provider_id, c.failed, c.total FROM counted AS c
+    WHERE c.total >= 5 AND c.failed * 2 > c.total
+      AND (c.channels >= 2 OR (SELECT count(*) FROM app.channels AS h WHERE h.provider_id = c.provider_id
+        AND h.connection_state NOT IN ('disconnected', 'pending_confirmation')) < 2);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.failing_networks(p_now timestamptz) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.ledger_thread_parts(p_ws uuid, p_version uuid, p_channel uuid, p_locale text) RETURNS jsonb
     LANGUAGE sql STABLE
@@ -3856,6 +4224,21 @@ ALTER TABLE ONLY app.usage_reservations FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE app.usage_reservations OWNER TO shoutory_owner;
 
+-- What purges have removed from the totals since the start: a network, an origin and an outcome, and nothing that
+-- names a workspace, a person or a channel.
+CREATE TABLE app.removed_totals (
+    provider_id text NOT NULL,
+    origin text NOT NULL,
+    outcome text NOT NULL,
+    total bigint NOT NULL,
+    CONSTRAINT removed_totals_outcome_check CHECK ((outcome = ANY (ARRAY['published'::text, 'partly_published'::text, 'failed'::text, 'missed'::text, 'recorded'::text]))),
+    CONSTRAINT removed_totals_total_check CHECK ((total > 0))
+);
+
+ALTER TABLE ONLY app.removed_totals FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE app.removed_totals OWNER TO shoutory_owner;
+
 ALTER TABLE ONLY app.ledger_transitions
     ADD CONSTRAINT ledger_transitions_pkey PRIMARY KEY (row_no, from_state, to_state, actor);
 
@@ -3885,6 +4268,9 @@ ALTER TABLE ONLY app.operations
 
 ALTER TABLE ONLY app.operations
     ADD CONSTRAINT operations_workspace_id_key UNIQUE (workspace_id, id);
+
+ALTER TABLE ONLY app.removed_totals
+    ADD CONSTRAINT removed_totals_pkey PRIMARY KEY (provider_id, origin, outcome);
 
 ALTER TABLE ONLY app.provider_quota_ledger
     ADD CONSTRAINT provider_quota_ledger_attempt_key UNIQUE (attempt_id, quota_key);
@@ -4003,6 +4389,8 @@ CREATE POLICY portal_restrictive ON app.operations AS RESTRICTIVE TO shoutory_ap
 
 ALTER TABLE app.provider_quota_ledger ENABLE ROW LEVEL SECURITY;
 
+ALTER TABLE app.removed_totals ENABLE ROW LEVEL SECURITY;
+
 ALTER TABLE app.usage_reservations ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY w_delete ON app.operation_media FOR DELETE TO shoutory_app, shoutory_worker USING (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[]))));
@@ -4091,6 +4479,27 @@ GRANT ALL ON FUNCTION app.variant_held(p_ws uuid, p_variant uuid, p_version uuid
 
 REVOKE ALL ON FUNCTION app.ledger_state_counts() FROM PUBLIC;
 GRANT ALL ON FUNCTION app.ledger_state_counts() TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.target_outcomes(p_from timestamptz, p_to timestamptz, p_workspace uuid, p_provider text)
+  FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.publish_figures(p_now timestamptz) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.publish_figures(p_now timestamptz) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.platform_figures(p_now timestamptz, p_days integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.platform_figures(p_now timestamptz, p_days integer) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.failing_networks(p_now timestamptz) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.failing_networks(p_now timestamptz) TO shoutory_app;
+GRANT ALL ON FUNCTION app.failing_networks(p_now timestamptz) TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.overdue_oldest(p_now timestamptz) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.overdue_oldest(p_now timestamptz) TO shoutory_app;
+GRANT ALL ON FUNCTION app.overdue_oldest(p_now timestamptz) TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.stuck_figures(p_now timestamptz) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.stuck_figures(p_now timestamptz) TO shoutory_app;
+GRANT ALL ON FUNCTION app.stuck_figures(p_now timestamptz) TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.ledger_thread_parts(p_ws uuid, p_version uuid, p_channel uuid, p_locale text) FROM PUBLIC;
 
@@ -4283,6 +4692,10 @@ GRANT SELECT,INSERT,DELETE ON TABLE app.operation_media TO shoutory_definer;
 GRANT SELECT ON TABLE app.operation_resolutions TO shoutory_app;
 GRANT SELECT ON TABLE app.operation_resolutions TO shoutory_worker;
 GRANT SELECT,INSERT,DELETE ON TABLE app.operation_resolutions TO shoutory_definer;
+
+GRANT SELECT,INSERT ON TABLE app.removed_totals TO shoutory_definer;
+
+GRANT UPDATE(total) ON TABLE app.removed_totals TO shoutory_definer;
 
 GRANT SELECT,INSERT,DELETE ON TABLE app.provider_quota_ledger TO shoutory_definer;
 

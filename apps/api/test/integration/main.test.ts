@@ -166,25 +166,42 @@ describe("the worker's health port", () => {
     }
   });
 
-  it("answers before a restored copy lets the worker start, and says it is not ready", async () => {
-    const db = await cloneTemplate(testEnv, inject("shoutoryTemplate"));
-    const hold = (holding: boolean) =>
-      withAdminClient(testEnv, db.name, (admin) =>
-        admin.query("UPDATE app.restore_state SET holding = $1", [holding]),
+  // A copy whose worker waits must not be counted as a worker: it is unheard of, or heard of as the API alone.
+  it.each([
+    ["worker", []],
+    ["all", [{ role: "api" }]],
+  ])(
+    "answers before a restored copy lets the %s role's worker start, and says it is not ready",
+    async (role, rows) => {
+      const db = await cloneTemplate(testEnv, inject("shoutoryTemplate"));
+      await withAdminClient(testEnv, db.name, (admin) =>
+        admin.query("UPDATE app.restore_state SET holding = true"),
       );
-    await hold(true);
-    const port = await freePort();
-    const started = await main([], workerEnv(db, port), io().io);
-    try {
-      expect((await ask(port, "/healthz")).status).toBe(200);
-      const answer = await ask(port, "/readyz");
-      expect([answer.status, answer.headers.get("retry-after")]).toEqual([503, "5"]);
-      expect(await answer.text()).not.toContain("restore");
-    } finally {
-      await ("worker" in started ? started.worker.close() : undefined);
-      await db.drop();
-    }
-  });
+      const port = await freePort();
+      // Where the process serves the API, the API answers these; elsewhere the worker's own port does.
+      const env = {
+        ...workerEnv(db, port),
+        SHOUTORY_ROLE: role,
+        ...(role === "all" && { SHOUTORY_PORT: String(port) }),
+      };
+      const started = await main([], env, io().io);
+      try {
+        expect((await ask(port, "/healthz")).status).toBe(200);
+        const answer = await ask(port, "/readyz");
+        expect([answer.status, answer.headers.get("retry-after")]).toEqual([503, "5"]);
+        expect(await answer.text()).not.toContain("restore");
+        const beats = await withAdminClient(testEnv, db.name, (admin) =>
+          admin.query("SELECT role FROM app.worker_heartbeats"),
+        );
+        expect(beats.rows).toEqual(rows);
+      } finally {
+        const running =
+          "server" in started ? started.server : "worker" in started ? started.worker : undefined;
+        await running?.close();
+        await db.drop();
+      }
+    },
+  );
 });
 
 describe("process entry refusals", () => {
@@ -238,6 +255,47 @@ describe("process entry refusals", () => {
     expect(sink.err.join("\n")).toMatch(/migrations? .*not applied|run the migrate command/);
     await expect(fetch(`http://127.0.0.1:${port}/healthz`)).rejects.toThrow();
   });
+});
+
+// A copy that reported and stayed unsigned would be named as vanished for a day.
+describe("a start that fails after the copy's first report", () => {
+  it("leaves no vanished copy behind for a worker whose report is refused halfway", async () => {
+    const db = await cloneTemplate(testEnv, inject("shoutoryTemplate"));
+    const admin = <T>(sql: string) =>
+      withAdminClient(testEnv, db.name, (client) => client.query(sql).then((found) => found.rows as T[]));
+    try {
+      await admin("ALTER TABLE app.copy_minutes ADD CONSTRAINT refused_minute CHECK (false) NOT VALID");
+      const env = envFor(db, {
+        SHOUTORY_ROLE: "worker",
+        SHOUTORY_WORKER_HEALTH_PORT: String(await freePort()),
+      });
+      expect(refusal(await main([], env, io().io))).toBeGreaterThan(0);
+      const beats = await admin("SELECT stopped_at IS NOT NULL AS stopped FROM app.worker_heartbeats");
+      expect(beats).toEqual([{ stopped: true }]);
+    } finally {
+      await db.drop();
+    }
+  });
+
+  it.each(["api", "all"])(
+    "leaves no vanished copy behind where role %s finds its port taken",
+    async (role) => {
+      const db = await cloneTemplate(testEnv, inject("shoutoryTemplate"));
+      const taken = createServer();
+      const port = await listenLoopback(taken);
+      try {
+        const env = envFor(db, { SHOUTORY_ROLE: role, SHOUTORY_PORT: String(port) });
+        expect(refusal(await main([], env, io().io))).toBeGreaterThan(0);
+        const beats = await withAdminClient(testEnv, db.name, (admin) =>
+          admin.query("SELECT stopped_at IS NOT NULL AS stopped FROM app.worker_heartbeats"),
+        );
+        expect(beats.rows).toEqual([{ stopped: true }]);
+      } finally {
+        await new Promise((resolve) => taken.close(resolve));
+        await db.drop();
+      }
+    },
+  );
 });
 
 describe("process entry and held key ids", () => {

@@ -7,7 +7,7 @@ import {
   seal,
 } from "@shoutory/core/crypto";
 import { z } from "zod";
-import { cookieValue, TWO_FACTOR_COOKIE } from "../cookie.js";
+import { challengeOf } from "../cookie.js";
 import type { Ctx } from "../forward.js";
 import type { SsoDecision } from "./cell.js";
 import { SsoRefusal } from "./refusal.js";
@@ -153,20 +153,12 @@ export interface Pending {
 }
 
 /**
- * The company sign-in a code is about to complete, if the challenge cookie names one. The cookie is read unsigned: the
- * library checks its signature when it checks the code, and a row is found only under a challenge it made.
+ * The company sign-in a code is about to complete, if the challenge cookie names one. A row is found only under a
+ * challenge the library made.
  */
 export async function findPending(ctx: Ctx): Promise<Pending | undefined> {
-  const raw = cookieValue(ctx.c.req.raw.headers, TWO_FACTOR_COOKIE);
-  if (raw === undefined) return undefined;
-  let challenge: string;
-  try {
-    challenge = decodeURIComponent(raw).split(".")[0] ?? "";
-  } catch (error) {
-    if (error instanceof URIError) return undefined;
-    throw error;
-  }
-  if (!challenge.startsWith("2fa-") || challenge.length > 64) return undefined;
+  const challenge = challengeOf(ctx.c.req.raw.headers);
+  if (challenge === undefined) return undefined;
   const context = await ctx.auth.library.$context;
   const row = await context.internalAdapter.findVerificationValue(pendingKey(challenge));
   if (!row || row.expiresAt < new Date()) return undefined;

@@ -1,3 +1,5 @@
+import { rmSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { seen } from "../support/control";
 import { FOUNDER_STATE, loadFounder, openClient, signInWithCode, workspaceIdOf } from "../support/journey";
@@ -13,7 +15,7 @@ import {
   waitForFreshCode,
 } from "../support/restore";
 import { setPreferences } from "../support/screens";
-import { STATE_DIR } from "../support/stack";
+import { composeInStack, STATE_DIR } from "../support/stack";
 
 // A step starts or rebuilds containers and waits for their health (up to the stack's own 300 s), and one also waits
 // for a post's time, so the test time is those waits and a margin, not the 30 s of a page check.
@@ -152,6 +154,36 @@ test("the restored workspace says so and posts again once someone confirms, and 
     await press(page, "restore-posted");
     await expect.poll(() => targetWords(page)).toEqual(["published"]);
     expect(await sent(), "the post was not sent a second time").toBe(1);
+  } finally {
+    await context.close();
+  }
+});
+
+// The drill's run is the one that may run compose itself, so the workers are tried on its stack, last.
+test("SHOUTORY_WORKERS=2 starts two workers, both on the Monitoring page, and a plain up keeps them", async ({
+  browser,
+}) => {
+  const up = ["up", "--detach", "--wait", "--wait-timeout", "300"];
+  composeInStack(up, false, { SHOUTORY_WORKERS: "2" });
+  // Then from `docker/.env` alone, where an operator keeps the number. A file that is there already is not ours.
+  const kept = fileURLToPath(new URL("../../docker/.env", import.meta.url));
+  writeFileSync(kept, "SHOUTORY_WORKERS=2\n", { flag: "wx" });
+  try {
+    composeInStack(up);
+    const running = composeInStack(["ps", "--quiet", "worker"]).stdout.trim().split("\n");
+    expect(running).toHaveLength(2);
+  } finally {
+    rmSync(kept);
+  }
+
+  const context = await browser.newContext({ storageState: RESTORED_SESSION });
+  try {
+    const page = await context.newPage();
+    await setPreferences(page, "en", "light");
+    await page.goto("/admin/monitoring");
+    // A capital W: the app's own row reads "API and worker".
+    const rows = page.getByTestId("servers-scroll").locator("tbody tr", { hasText: /Worker ·/ });
+    await expect(rows).toHaveCount(2);
   } finally {
     await context.close();
   }

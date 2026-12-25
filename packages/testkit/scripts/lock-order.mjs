@@ -78,6 +78,11 @@ export const RANKS = new Map([
   ["notification_preferences", 8.85],
   ["digest_runs", 8.9],
   ...COUNTERS.map((table, at) => [table, 9 + at / 10]),
+  // What a copy of the server reports about itself: each row is written alone, in a transaction of its own.
+  ["worker_heartbeats", 9.65],
+  ["copy_minutes", 9.66],
+  // The totals a purge keeps: added in key order, by a transaction that then removes rows of its own workspace alone.
+  ["removed_totals", 9.68],
   // A bell row is written after every ledger, channel and counter row its event touched.
   ["notifications", 9.7],
   // The erasure ledger row is written, then the outbox row that copies it out of the backups, then the audit head.

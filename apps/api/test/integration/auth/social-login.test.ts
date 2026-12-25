@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { sendBeforeSessionInsert, takeOver } from "../../support/session-insert-gate.js";
 import { seedOrganization, seedWorkspace, userIdOf } from "../../support/tenancy.js";
 import { type Fixture, freshPeer, Jar, ORIGIN, PASSWORD, startFixture, totpAt } from "./harness.js";
 import {
@@ -734,5 +735,32 @@ describe("a person who signed up with a provider can still pass the step-up", ()
     });
     expect(link.status).toBe(200);
     expect(typeof (await bare(link)).url).toBe("string");
+  });
+});
+
+const OWNERS_ACCOUNT = `INSERT INTO auth.account (account_id, provider_id, user_id)
+  VALUES ('the-owners-own-sub', 'google', $1)`;
+
+describe("a provider sign-in under way while the account is taken over", () => {
+  it.each([
+    ["and left without the link", false],
+    ["and linked to another account of the provider by its owner", true],
+  ])("makes no session when the account is taken over %s", async (_name, again) => {
+    const email = unique("overtaken");
+    const claims = { sub: `sub-${counter}`, email, email_verified: true };
+    await googleLogin(`code-first-${counter}`, claims);
+    const id = await userIdOf(fx, email);
+    await fx.admin((client) => client.query("DELETE FROM auth.session WHERE user_id = $1", [id]));
+    fx.social.google.set(`code-second-${counter}`, claims);
+    const change = async (client: Parameters<typeof takeOver>[0]) => {
+      await takeOver(client, id);
+      if (again) await client.query(OWNERS_ACCOUNT, [id]);
+    };
+    const response = await sendBeforeSessionInsert(
+      fx,
+      change,
+      async () => (await login(fx, "google", `code-second-${counter}`)).response,
+    );
+    expect([sessionCookieOf(response), await fx.sessionCount(email)]).toEqual([undefined, 0]);
   });
 });

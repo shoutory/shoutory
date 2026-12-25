@@ -159,6 +159,9 @@ for 30 days, with credential patterns removed.
 | `app.channel_capability_snapshots` | `none` |
 | `app.connect_challenges` | `secrets` |
 | `app.bot_claims` | `none` |
+| `app.copy_minutes` | `none` |
+| `app.status_causes` | `none` |
+| `app.removed_totals` | `none` |
 | `app.feature_flags` | `none` |
 | `app.feature_flag_overrides` | `none` |
 | `app.definer_purposes` | `none` |

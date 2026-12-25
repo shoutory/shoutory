@@ -65,6 +65,25 @@ function precompressAssets(): Plugin {
   };
 }
 
+// The component library has its own words in some thirty languages, and the app is written in two. The library leaves
+// out a language whose file gives nothing.
+const LIBRARY_WORDS =
+  /[\\/](?:react-aria|react-aria-components|react-stately)[\\/]dist[\\/](?:.*[\\/])?intl[\\/](?:[^\\/]+[\\/])?([a-z]{2}-[A-Z]{2})\.mjs$/;
+const WORDS_KEPT = new Set(["en-US", "ar-AE"]);
+
+export function unusedLibraryWords(file: string): boolean {
+  const language = LIBRARY_WORDS.exec(file)?.[1];
+  return language !== undefined && !WORDS_KEPT.has(language);
+}
+
+function libraryWordsOfTheApp(): Plugin {
+  return {
+    name: "shoutory:library-words",
+    apply: "build",
+    load: (id) => (unusedLibraryWords(id) ? "export default undefined;" : undefined),
+  };
+}
+
 const root = join(import.meta.dirname, "../..");
 const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string };
 
@@ -84,6 +103,7 @@ export default defineConfig({
     react(),
     lingui({ macroTransform: true, cwd: import.meta.dirname }),
     tailwindcss(),
+    libraryWordsOfTheApp(),
     inlineThemeBootstrap(),
     precompressAssets(),
   ],

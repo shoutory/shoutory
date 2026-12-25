@@ -3,7 +3,7 @@ import { Refusal } from "../../errors/refusal.js";
 import { authCookies, liveSessionCookie } from "../cookie.js";
 import { audit, type Ctx, type Handler, libraryHeaders, respond, sessionAfter, text } from "../forward.js";
 import { AUTH_BASE } from "../paths.js";
-import { revokeSession } from "../sessions.js";
+import { LINKED_ACCOUNT, revokeSession, sessionStands } from "../sessions.js";
 import { newSocialCell, type SocialCell, withSocialCell } from "../social.js";
 import { callbackQuery, ERROR_HEADERS, sendTo, withoutSession } from "../social-handlers.js";
 import { newSsoCell, type SsoCell, type SsoFailure, withSsoCell } from "./cell.js";
@@ -115,6 +115,8 @@ async function finishSignIn(ctx: Ctx, cell: SsoCell, cookies: string[]): Promise
   const created = await sessionAfter(ctx, cookies);
   if (!created) throw new Refusal("internal_error", "the company sign-in's session could not be read back");
   try {
+    const way = [created.userId, "sso", cell.accountKey];
+    if (!(await sessionStands(ctx.auth, created, LINKED_ACCOUNT, way))) return refuse(ctx, "no_access");
     await settle(ctx, cell, created.userId, created.id);
     await audit(ctx, "auth.sign_in", created.userId, "sso");
     if (cell.decision?.outcome === "link") await audit(ctx, "auth.sso_link", created.userId, "sso");

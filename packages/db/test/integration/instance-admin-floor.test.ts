@@ -10,6 +10,7 @@ import {
   seatIn,
   subjectHmac,
 } from "../support/erasure-seed.js";
+import { plantChannel, planting, plantSpace, plantTarget } from "../support/outcome-seed.js";
 
 const t = approvalDb();
 
@@ -117,6 +118,87 @@ describe("Z-01 and Z-02 answer an instance admin what they must see", () => {
       (await t.rows("SELECT deletion_requested_at FROM app.workspaces WHERE id = $1", [s.ws]))[0]
         ?.deletion_requested_at,
     ).toBeNull();
+  });
+});
+
+const DAY = 86_400_000;
+
+describe("Z-02 gives each workspace its size", () => {
+  it("counts its working channels, its bytes and what it published in thirty days, and when last", async () => {
+    const days = (count: number) => new Date(Date.now() - count * DAY);
+    let ws = "";
+    await t.admin((client) =>
+      planting(client, async () => {
+        const space = await plantSpace(client, "sized");
+        ws = space.workspace;
+        for (const [name, connection] of [
+          ["again", "needs_reconnect"],
+          ["gone", "disconnected"],
+          ["unconfirmed", "pending_confirmation"],
+        ] as const)
+          await plantChannel(client, ws, name, { connection });
+        await plantTarget(client, space, { operations: [{ settled: days(40), due: days(40) }] });
+      }),
+    );
+    const sized = async () => {
+      const answer = await t.exec(asUser(operator), LIST_WORKSPACES, [null, 500]);
+      return answer.rows.find((found) => found.workspace_id === ws);
+    };
+    const old = await sized();
+    expect([old?.channels, old?.stored_bytes, old?.published_30d]).toEqual(["2", "0", "0"]);
+    const last = old?.last_published_at as Date;
+    expect(Date.now() - last.getTime()).toBeGreaterThan(39 * DAY);
+  });
+
+  it("reads the sizes of the page it answers, and of no other workspace", async () => {
+    await t.admin((client) =>
+      client.query(
+        `INSERT INTO app.workspaces (organization_id, name, slug)
+         SELECT $1, 'page-' || n, 'page-' || n FROM generate_series(1, 101) AS n`,
+        [s.org],
+      ),
+    );
+    const read = await t.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL track_functions = 'all'");
+      await client.query(
+        "SELECT set_config('app.principal_kind', 'user', true), set_config('app.principal_id', $1, true)",
+        [operator],
+      );
+      const listed = await client.query(LIST_WORKSPACES, [null, 100]);
+      const calls = await client.query(
+        `SELECT funcname, calls::int FROM pg_stat_xact_user_functions
+         WHERE funcname IN ('stored_bytes', 'target_outcomes') ORDER BY funcname`,
+      );
+      await client.query("ROLLBACK");
+      return { rows: listed.rowCount, calls: calls.rows };
+    });
+    expect(read).toEqual({
+      rows: 100,
+      calls: [
+        { funcname: "stored_bytes", calls: 100 },
+        { funcname: "target_outcomes", calls: 100 },
+      ],
+    });
+  });
+});
+
+describe("Z-02 counts what went out in thirty days", () => {
+  it("counts as published only what went out whole", async () => {
+    let ws = "";
+    await t.admin((client) =>
+      planting(client, async () => {
+        const space = await plantSpace(client, "outcomes");
+        ws = space.workspace;
+        await plantTarget(client, space);
+        const thread = [{}, { part: 1, state: "failed" }];
+        await plantTarget(client, space, { operations: thread });
+        const attested = [{ resolutions: [{ kind: "attest_published", at: new Date() }] }];
+        await plantTarget(client, space, { operations: attested });
+      }),
+    );
+    const answer = await t.exec(asUser(operator), LIST_WORKSPACES, [null, 500]);
+    expect(answer.rows.find((found) => found.workspace_id === ws)?.published_30d).toBe("1");
   });
 });
 

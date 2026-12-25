@@ -335,6 +335,9 @@ const TERMINAL: ReadonlySet<string> = new Set([
   "missed",
   "superseded_after_unknown_outcome",
 ]);
+/** An operation in such a state is over: nothing sends for it again. */
+export const hasEnded = (state: string): boolean => TERMINAL.has(state);
+
 const IN_FLIGHT: ReadonlySet<string> = new Set([
   "claimed",
   "processing",

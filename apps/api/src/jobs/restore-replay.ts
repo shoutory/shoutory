@@ -5,7 +5,7 @@ import type { AppPool } from "@shoutory/db/pool";
 import { z } from "zod";
 import type { Logger } from "../logging/logger.js";
 import { eraseUserObjects } from "./erasure.js";
-import { runPurges } from "./purge.js";
+import { type Due, purgeSubjects } from "./purge.js";
 
 const LEDGER_FOLDER = "erasure-ledger/";
 const PAGE = 1_000;
@@ -200,49 +200,57 @@ function entryFor(deps: ReplayDeps, byHmac: Map<string, Entry>, id: string) {
   return undefined;
 }
 
-// Workspaces and organizations are put past their grace and then purged like any other, objects first; a run takes every
-// batch of each. A purge that throws is returned, so the entry that names it is not recorded as replayed. One that waits
-// is not a failure: the worker asks again.
-async function finishPurges(
-  deps: ReplayDeps,
-): Promise<{ kind: "workspace" | "organization"; subject: string }[]> {
-  const failures: { kind: "workspace" | "organization"; subject: string }[] = [];
-  await runPurges({
-    pool: deps.pool,
-    storage: deps.storage,
-    now: deps.now,
-    onFailure: (one) => failures.push(one),
-    ...(deps.logger ? { logger: deps.logger } : {}),
-    ...(deps.revoke ? { revoke: deps.revoke } : {}),
-  });
-  return failures;
+interface Named extends Due {
+  readonly ledgerId: string;
 }
 
-// Each failed purge is named with the entry that asked for it; one no entry names is still reported, under no entry.
-async function purgeFailures(deps: ReplayDeps, byHmac: Map<string, Entry>) {
-  return (await finishPurges(deps)).map((one) => ({
-    ledgerId: entryFor(deps, byHmac, one.subject)?.entry.ledgerId ?? "-",
-    reason: `the purge of ${one.kind} ${one.subject} failed; see the log`,
-  }));
+// The workspaces and organizations an entry names are purged like any other, objects first; a run takes every batch of
+// each. Nothing else that looks due is touched: the copy may show a deletion that was cancelled after the backup, which
+// the access replay puts back, and the worker purges what stays due once the restore is finished. A purge that throws is
+// returned, so the entry that names it is not recorded as replayed. One that waits is not a failure: the worker asks
+// again.
+async function purgeNamed(deps: ReplayDeps, named: readonly Named[]) {
+  const failed: { ledgerId: string; reason: string }[] = [];
+  const onFailure = ({ kind, subject }: { kind: Due["kind"]; subject: string }) => {
+    const ledgerId = named.find((one) => one.subject_id === subject)?.ledgerId ?? "-";
+    failed.push({ ledgerId, reason: `the purge of ${kind} ${subject} failed; see the log` });
+  };
+  await purgeSubjects(
+    {
+      pool: deps.pool,
+      storage: deps.storage,
+      now: deps.now,
+      onFailure,
+      ...(deps.logger ? { logger: deps.logger } : {}),
+      ...(deps.revoke ? { revoke: deps.revoke } : {}),
+    },
+    named,
+  );
+  return failed;
 }
 
-// Erases, or puts past its grace, every subject of the copy that an entry names, and says which pepper named it.
+// Erases, or puts past its grace, every subject of the copy that an entry names, and says which pepper named it. The
+// workspaces and organizations put past their grace are returned for the purge.
 async function eraseNamed(deps: ReplayDeps, byHmac: Map<string, Entry>) {
   const failed: { ledgerId: string; reason: string }[] = [];
   const labels = new Map<string, Label>();
+  const named: Named[] = [];
   for await (const one of candidates(deps)) {
     const found = entryFor(deps, byHmac, one.subject_id);
     if (found === undefined || found.entry.kind !== classOf(one.kind)) continue;
     const { entry, label } = found;
     labels.set(entry.ledgerId, label);
     try {
-      if (entry.kind === "person") await erasePerson(deps, one, entry);
-      else await markDeletion(deps, one, entry, label);
+      if (one.kind === "user" || one.kind === "portal_contact") await erasePerson(deps, one, entry);
+      else {
+        await markDeletion(deps, one, entry, label);
+        named.push({ kind: one.kind, subject_id: one.subject_id, ledgerId: entry.ledgerId });
+      }
     } catch (error) {
       failed.push({ ledgerId: entry.ledgerId, reason: error instanceof Error ? error.message : "failed" });
     }
   }
-  return { failed, labels };
+  return { failed, labels, named };
 }
 
 /** Erases again every subject the ledger names that the restored database still holds, then records the entries. */
@@ -252,8 +260,8 @@ export async function replayLedger(deps: ReplayDeps): Promise<ReplayResult> {
   const unreadable = unread.map((key) => ({ ledgerId: key, reason }));
   if (entries.length === 0) return { replayed: 0, failed: unreadable, ownerless: [] };
   const byHmac = new Map(entries.map((entry) => [entry.hmac, entry]));
-  const { failed, labels } = await eraseNamed(deps, byHmac);
-  failed.push(...(await purgeFailures(deps, byHmac)));
+  const { failed, labels, named } = await eraseNamed(deps, byHmac);
+  failed.push(...(await purgeNamed(deps, named)));
   const refused = new Set(failed.map((one) => one.ledgerId));
   for (const entry of entries) {
     if (refused.has(entry.ledgerId)) continue;

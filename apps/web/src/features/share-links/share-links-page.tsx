@@ -4,7 +4,7 @@ import { Form } from "react-aria-components";
 import { useParams } from "react-router";
 import { type ZodType, z } from "zod";
 import { readZone } from "../../account/prefs";
-import { useLoad } from "../../account/use-load";
+import { unasked, useLoad } from "../../account/use-load";
 import { SubmitButton } from "../../auth/auth-frame";
 import { useInstanceMode } from "../../auth/instance-mode";
 import { type ApiError, request, requestPages } from "../../http/client";
@@ -17,7 +17,7 @@ import {
   useHeadingFocus,
   useSubmissionKey,
 } from "../../settings/member-actions";
-import { useCan, useShellData, type Workspace } from "../../shell/shell-data";
+import { useCan, useCanOpenShareLinks, useShellData, type Workspace } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
@@ -27,7 +27,7 @@ import { LoadingStatus, useFirstSettled } from "../../ui/loading-status";
 import { LocalizedDateTime } from "../../ui/localized";
 import { Select } from "../../ui/select";
 import { TextField } from "../../ui/text-field";
-import { ClientLinks, useClientLinks } from "./client-links";
+import { ClientLinks, type ClientLinksState, useClientLinks } from "./client-links";
 import { HandedLinkDialog, HandedSwitch, handedSchema, type LinkTarget } from "./handed-links";
 
 const workspaceLocale = z.object({ portal_default_locale: z.enum(["en", "ar"]) });
@@ -544,15 +544,20 @@ function Grants({
 
 // The three lists of the page are read here, so the page can hold one placeholder until all of them have answered.
 const grantsPath = (ws: string) => `/api/v1/workspaces/${ws}/portal/grants?limit=${GRANT_PAGE}`;
-function useReads(ws: string, stamp: number) {
+function useReads(ws: string, stamp: number, allowed: boolean) {
   const contacts = useLoad(
     contactsSchema,
     `/api/v1/workspaces/${ws}/portal/contacts?limit=100`,
     stamp,
-    requestPages,
+    allowed ? requestPages : unasked,
   );
-  const grants = useLoad(grantPage, grantsPath(ws), stamp, readPage);
-  const handed = useLoad(handedSchema, `/api/v1/workspaces/${ws}/portal/handed-links`, stamp);
+  const grants = useLoad(grantPage, grantsPath(ws), stamp, allowed ? readPage : unasked);
+  const handed = useLoad(
+    handedSchema,
+    `/api/v1/workspaces/${ws}/portal/handed-links`,
+    stamp,
+    allowed ? request : unasked,
+  );
   return { contacts, grants, handed };
 }
 type Reads = ReturnType<typeof useReads>;
@@ -634,20 +639,53 @@ function useWays(handed: Reads["handed"]) {
   return { mode, ways, showing, setShowing };
 }
 
+// The contacts and the review links sent to them.
+function Review(props: {
+  workspace: Workspace;
+  reads: Reads;
+  mail: boolean;
+  ways: Ways;
+  onChanged: () => void;
+  onRevoke: (grant: Grant) => void;
+}) {
+  const { workspace, reads, ways, onChanged } = props;
+  return (
+    <>
+      <Copying workspace={workspace} load={reads.handed} mail={props.mail} onChanged={onChanged} />
+      <Contacts workspace={workspace} load={reads.contacts} ways={ways} onSent={onChanged} />
+      <h2 className="font-heading text-xl">
+        <Trans id="share_links.links">Review links</Trans>
+      </h2>
+      <Grants
+        workspace={workspace}
+        load={reads.grants}
+        ways={ways}
+        onChanged={onChanged}
+        onRevoke={props.onRevoke}
+      />
+    </>
+  );
+}
+
+// The reads the page waits for: only those of the blocks the person may see.
+function statusesOf(portal: boolean, reads: Reads, shared: boolean, links: ClientLinksState): string[] {
+  const review = [reads.contacts, reads.grants, reads.handed].map((read) => read.state.status);
+  const client = [links.load.state.status, links.namesEnded ? "ended" : "loading"];
+  return [...(portal ? review : []), ...(shared ? client : [])];
+}
+
 function ShareLinks({ workspace }: { workspace: Workspace }) {
   const [stamp, setStamp] = useState(0);
   const [revoking, setRevoking] = useState<Grant | null>(null);
   const heading = useHeadingFocus();
-  const reads = useReads(workspace.id, stamp);
-  const links = useClientLinks(workspace.id);
+  const portal = useCan(workspace.id, "portal.manage");
+  const shared = useCan(workspace.id, "share.manage");
+  const reads = useReads(workspace.id, stamp, portal);
+  const links = useClientLinks(workspace.id, shared);
   const { mode, ways, showing, setShowing } = useWays(reads.handed);
   const settled = useFirstSettled([
-    reads.contacts.state.status,
-    reads.grants.state.status,
-    reads.handed.state.status,
     mode.waiting ? "loading" : "ended",
-    links.load.state.status,
-    links.namesEnded ? "ended" : "loading",
+    ...statusesOf(portal, reads, shared, links),
   ]);
   const retry = () => {
     for (const read of [reads.contacts, reads.grants, reads.handed, links.load]) read.reload();
@@ -658,24 +696,24 @@ function ShareLinks({ workspace }: { workspace: Workspace }) {
       <h1 ref={heading.ref} tabIndex={-1} className="font-heading text-2xl outline-none">
         <Trans id="share_links.title">Share links</Trans>
       </h1>
-      <div>
-        <AddContact workspace={workspace} onAdded={refresh} />
-      </div>
+      {portal ? (
+        <div>
+          <AddContact workspace={workspace} onAdded={refresh} />
+        </div>
+      ) : null}
       {settled ? (
         <>
-          <Copying workspace={workspace} load={reads.handed} mail={mode.mail} onChanged={refresh} />
-          <Contacts workspace={workspace} load={reads.contacts} ways={ways} onSent={refresh} />
-          <h2 className="font-heading text-xl">
-            <Trans id="share_links.links">Review links</Trans>
-          </h2>
-          <Grants
-            workspace={workspace}
-            load={reads.grants}
-            ways={ways}
-            onChanged={refresh}
-            onRevoke={setRevoking}
-          />
-          <ClientLinks workspace={workspace} links={links} onHeading={heading.move} />
+          {portal ? (
+            <Review
+              workspace={workspace}
+              reads={reads}
+              mail={mode.mail}
+              ways={ways}
+              onChanged={refresh}
+              onRevoke={setRevoking}
+            />
+          ) : null}
+          {shared ? <ClientLinks workspace={workspace} links={links} onHeading={heading.move} /> : null}
         </>
       ) : (
         <LoadingStatus
@@ -706,7 +744,7 @@ function ShareLinks({ workspace }: { workspace: Workspace }) {
 export function ShareLinksPage() {
   const { ws } = useParams();
   const data = useShellData();
-  const allowed = useCan(ws ?? "", "settings.manage");
+  const allowed = useCanOpenShareLinks(ws ?? "");
   if ("error" in data) return null;
   const workspace = data.workspaces.find((candidate) => candidate.id === ws);
   if (!workspace || workspace.organization_type === "personal" || !allowed) return <NotFoundPage />;

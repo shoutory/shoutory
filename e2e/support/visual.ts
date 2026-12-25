@@ -30,7 +30,6 @@ const VOLATILE: Readonly<Record<string, readonly string[]>> = {
   // The logo picker shows the name of the organization's first workspace, which other specs seeded with a random one.
   "org-branding": ['[data-testid="branding-logo-workspace"]'],
   flags: ['[data-testid="flag-remove-by"]'],
-  queue: [...cells("queue-scroll", 1, 3), "main dl > div:nth-child(-n+2) dd"],
   releases: ['[data-testid="release-migrations"]'],
   // The page shows the version the web build was made from, which moves with every release.
   about: ['[data-testid="about-version"]'],
@@ -39,8 +38,7 @@ const VOLATILE: Readonly<Record<string, readonly string[]>> = {
   "device-review": ['[data-testid="device-account"]'],
 };
 
-// The server's own values that change from run to run keep the same shape every run: a time is shown at its length, a
-// worker's id is as long and made of the same marks.
+// The server's own values that change from run to run keep the same shape every run: a time is shown at its length.
 const FIXED_PAST = "2026-01-01T10:00:00.000Z";
 const FIXED_FUTURE = "2099-01-01T10:00:00.000Z";
 const FIXED_VERSION = "0.0.0";
@@ -76,13 +74,11 @@ export async function freezeVolatileValues(page: Page): Promise<void> {
   await rewrite(/\/api\/auth\/sessions$/, (_, rows) => {
     for (const row of rows) row.createdAt = FIXED_PAST;
   });
-  await rewrite(/\/api\/v1\/admin\/queue$/, (body) => {
-    const workers = ((body.data as Json | undefined)?.workers ?? body.workers) as Json[] | undefined;
-    for (const [index, worker] of (workers ?? []).entries()) {
-      worker.worker_id = `00000000-0000-4000-8000-00000000000${index}`;
-      worker.seen_at = FIXED_PAST;
-      worker.stale = false;
-    }
+  // What the stack that runs the tests has wrong with it would put a dot in the rail of every founder screen.
+  await rewrite(/\/api\/v1\/admin\/monitoring\/attention$/, (body) => {
+    const causes = (body.data as Json | undefined) ?? body;
+    causes.list = [];
+    causes.unavailable = [];
   });
   // The running version moves with every release, so the baselines are always taken against this one.
   await rewrite(/\/api\/v1\/admin\/system$/, (body) => {

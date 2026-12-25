@@ -16,7 +16,8 @@ describe("the releases screen", () => {
     expect(
       stub.mock.calls
         .map(([url]) => url)
-        .filter((url) => !url.includes("/admin/system") && url.includes("/admin/")),
+        // The shell's own read for the dot on the Admin entry is not this screen's.
+        .filter((url) => !/\/admin\/(system|monitoring\/attention)/.test(url) && url.includes("/admin/")),
     ).toEqual([]);
     expect(callsTo(stub, "GET", "/admin/system")).toHaveLength(1);
   });

@@ -164,6 +164,10 @@ const httpSchema = z
       .string()
       .regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/, "must be a DNS label")
       .optional(),
+    // What this copy is called where the copies are listed; the host's name where unset.
+    SHOUTORY_INSTANCE_NAME: z.string().max(256).optional(),
+    // The shipped compose file sets it: only there are the lines the Monitoring page gives to copy true.
+    SHOUTORY_COMPOSE: z.string().optional(),
     // Build metadata the image sets per tag, not a feature switch.
     SHOUTORY_RELEASE_CHANNEL: z.enum(RELEASE_CHANNELS).default("stable"),
   })
@@ -354,6 +358,9 @@ export interface Config {
   mailMarketingFrom: string | undefined;
   mailDkimSelector: string | undefined;
   releaseChannel: (typeof RELEASE_CHANNELS)[number];
+  instanceName: string | undefined;
+  /** The shipped compose file runs this server. */
+  compose: boolean;
   storage: StorageConfig;
   mediaScan: MediaScanConfig;
   videoTools: VideoTools | undefined;
@@ -495,6 +502,8 @@ export function parseEnvWithoutKeys(env: Env): Omit<Config, "keys"> {
     mailMarketingFrom: http.data.SHOUTORY_MAIL_MARKETING_FROM,
     mailDkimSelector: http.data.SHOUTORY_MAIL_DKIM_SELECTOR,
     releaseChannel: http.data.SHOUTORY_RELEASE_CHANNEL,
+    instanceName: http.data.SHOUTORY_INSTANCE_NAME,
+    compose: http.data.SHOUTORY_COMPOSE === "1",
     storage: parseStorageEnv(env),
     mediaScan: parseMediaScanEnv(env),
     videoTools: parseVideoToolsEnv(env),

@@ -15,6 +15,9 @@ services:
       # Paths are read from the project folder, the folder of the first `-f` file.
       file: compose.yml
       service: shoutory
+    # The self-host file starts no worker unless asked.
+    deploy:
+      replicas: 1
     build: !reset null
     ports: !reset []
     env_file: !reset []

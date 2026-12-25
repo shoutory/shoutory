@@ -1,13 +1,93 @@
-# Shoutory on one machine: PostgreSQL, a one-shot migration, and the app. Run it from this folder:
+# Shoutory on one machine: PostgreSQL, a one-shot migration, the app and, when asked, workers beside it. Run it from
+# this folder:
 #
 #   docker compose build      builds the image from this checkout (or pull SHOUTORY_IMAGE once a release exists)
 #   docker compose up -d      starts the database, applies the migrations, then starts the app
 #
 # Every credential comes from the environment, the keys from docker/keys.env, and compose refuses to start when one is
 # unset or empty. Published ports are bound to this machine only; put a reverse proxy with TLS in front of the app.
+
+# What the app and a worker are alike in.
+x-server: &server
+  image: ${SHOUTORY_IMAGE:-ghcr.io/shoutory/shoutory:stable}
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  tmpfs:
+    - /tmp
+  volumes:
+    - shoutory-data:/data
+    # A volume of its own: restoring a backup of the data volume must not take this one back with it.
+    - shoutory-ledger:/ledger
+  restart: unless-stopped
+  # A stop waits for a post being sent, up to 110 seconds, before the process ends by itself.
+  stop_grace_period: 120s
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+  # The key-encryption keys and SHOUTORY_ACTIVE_KEY_ID, one per line; a file passes every key, so an old and a new
+  # key both reach the app while a rotation runs. Compose refuses to start without it.
+  env_file:
+    - path: keys.env
+      required: true
+  # /readyz says whether this container can do its own work: the API answers it on port 3000, and a container with the
+  # worker role alone on its health port, which is published nowhere. /healthz on the same port only says it runs.
+  healthcheck:
+    test:
+      - CMD
+      - /nodejs/bin/node
+      - -e
+      - "const port = process.env.SHOUTORY_ROLE === 'worker' ? process.env.SHOUTORY_WORKER_HEALTH_PORT || 3001 : 3000; fetch('http://127.0.0.1:' + port + '/readyz').then((answer) => process.exit(answer.ok ? 0 : 1), () => process.exit(1))"
+    interval: 10s
+    timeout: 5s
+    retries: 6
+    start_period: 30s
+
+x-server-environment: &server-environment
+  SHOUTORY_PUBLIC_ORIGIN: ${SHOUTORY_PUBLIC_ORIGIN:?set SHOUTORY_PUBLIC_ORIGIN}
+  # Set to the reverse proxy's address as this container sees it, or no X-Forwarded-For is believed.
+  SHOUTORY_TRUSTED_PROXIES: ${SHOUTORY_TRUSTED_PROXIES:-}
+  # Private ranges that user-supplied URLs may reach (self-host only); empty allows none.
+  SHOUTORY_EGRESS_ALLOW_CIDRS: ${SHOUTORY_EGRESS_ALLOW_CIDRS:-}
+  # A name with no value is passed only when it is set where compose runs, because the app refuses an empty one.
+  # The first two are the mail server and its sender: set both, or neither to run with no mail.
+  SHOUTORY_SMTP_URL:
+  SHOUTORY_MAIL_FROM:
+  SHOUTORY_MAIL_MARKETING_FROM:
+  SHOUTORY_MAIL_DKIM_SELECTOR:
+  SHOUTORY_STORAGE_DRIVER:
+  SHOUTORY_S3_ENDPOINT:
+  SHOUTORY_S3_PUBLIC_ENDPOINT:
+  SHOUTORY_SCRATCH_DIR:
+  SHOUTORY_MEDIA_WORKSPACE_MAX_BYTES:
+  SHOUTORY_MEDIA_SCAN:
+  SHOUTORY_CLAMAV_HOST:
+  SHOUTORY_CLAMAV_PORT:
+  SHOUTORY_S3_REGION:
+  SHOUTORY_S3_BUCKET:
+  SHOUTORY_S3_ACCESS_KEY_ID:
+  SHOUTORY_S3_SECRET_ACCESS_KEY:
+  SHOUTORY_S3_FORCE_PATH_STYLE:
+  OTEL_EXPORTER_OTLP_ENDPOINT:
+  OTEL_EXPORTER_OTLP_HEADERS:
+  SHOUTORY_HMAC_PEPPER: ${SHOUTORY_HMAC_PEPPER:?set SHOUTORY_HMAC_PEPPER}
+  SHOUTORY_HMAC_PEPPER_PREVIOUS:
+  SHOUTORY_SESSION_SECRET: ${SHOUTORY_SESSION_SECRET:?set SHOUTORY_SESSION_SECRET}
+  SHOUTORY_DATABASE_URL_APP: ${SHOUTORY_DATABASE_URL_APP:?set SHOUTORY_DATABASE_URL_APP}
+  SHOUTORY_DATABASE_URL_WORKER: ${SHOUTORY_DATABASE_URL_WORKER:?set SHOUTORY_DATABASE_URL_WORKER}
+  SHOUTORY_DATABASE_URL_AUTH: ${SHOUTORY_DATABASE_URL_AUTH:?set SHOUTORY_DATABASE_URL_AUTH}
+  # With a token, GET /statusz names what is wrong with the installation; without one there is no such address.
+  SHOUTORY_STATUS_TOKEN:
+  SHOUTORY_WORKER_HEALTH_PORT:
+
 services:
   postgres:
     image: postgres:18.6-alpine@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5
+    # The app alone can hold 75 connections and each worker 54 more, which PostgreSQL's default of 100 does not fit.
+    command: ["postgres", "-c", "max_connections=${SHOUTORY_MAX_CONNECTIONS:-200}"]
     ports:
       - "127.0.0.1:5432:5432"
     environment:
@@ -47,81 +127,26 @@ services:
         condition: service_healthy
 
   shoutory:
-    image: ${SHOUTORY_IMAGE:-ghcr.io/shoutory/shoutory:stable}
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    read_only: true
-    tmpfs:
-      - /tmp
-    volumes:
-      - shoutory-data:/data
-      # A volume of its own: restoring a backup of the data volume must not take this one back with it.
-      - shoutory-ledger:/ledger
+    <<: *server
     ports:
       - "127.0.0.1:3000:3000"
-    restart: unless-stopped
-    # A stop waits for a post being sent, up to 110 seconds, before the process ends by itself.
-    stop_grace_period: 120s
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    # The key-encryption keys and SHOUTORY_ACTIVE_KEY_ID, one per line; a file passes every key, so an old and a new
-    # key both reach the app while a rotation runs. Compose refuses to start without it.
-    env_file:
-      - path: keys.env
-        required: true
     environment:
+      <<: *server-environment
       SHOUTORY_ROLE: ${SHOUTORY_ROLE:-all}
-      SHOUTORY_PUBLIC_ORIGIN: ${SHOUTORY_PUBLIC_ORIGIN:?set SHOUTORY_PUBLIC_ORIGIN}
-      # Set to the reverse proxy's address as this container sees it, or no X-Forwarded-For is believed.
-      SHOUTORY_TRUSTED_PROXIES: ${SHOUTORY_TRUSTED_PROXIES:-}
-      # Private ranges that user-supplied URLs may reach (self-host only); empty allows none.
-      SHOUTORY_EGRESS_ALLOW_CIDRS: ${SHOUTORY_EGRESS_ALLOW_CIDRS:-}
-      # A name with no value is passed only when it is set where compose runs, because the app refuses an empty one.
-      # The first two are the mail server and its sender: set both, or neither to run with no mail.
-      SHOUTORY_SMTP_URL:
-      SHOUTORY_MAIL_FROM:
-      SHOUTORY_MAIL_MARKETING_FROM:
-      SHOUTORY_MAIL_DKIM_SELECTOR:
-      SHOUTORY_STORAGE_DRIVER:
-      SHOUTORY_S3_ENDPOINT:
-      SHOUTORY_S3_PUBLIC_ENDPOINT:
-      SHOUTORY_SCRATCH_DIR:
-      SHOUTORY_MEDIA_WORKSPACE_MAX_BYTES:
-      SHOUTORY_MEDIA_SCAN:
-      SHOUTORY_CLAMAV_HOST:
-      SHOUTORY_CLAMAV_PORT:
-      SHOUTORY_S3_REGION:
-      SHOUTORY_S3_BUCKET:
-      SHOUTORY_S3_ACCESS_KEY_ID:
-      SHOUTORY_S3_SECRET_ACCESS_KEY:
-      SHOUTORY_S3_FORCE_PATH_STYLE:
-      OTEL_EXPORTER_OTLP_ENDPOINT:
-      OTEL_EXPORTER_OTLP_HEADERS:
-      SHOUTORY_HMAC_PEPPER: ${SHOUTORY_HMAC_PEPPER:?set SHOUTORY_HMAC_PEPPER}
-      SHOUTORY_HMAC_PEPPER_PREVIOUS:
-      SHOUTORY_SESSION_SECRET: ${SHOUTORY_SESSION_SECRET:?set SHOUTORY_SESSION_SECRET}
-      SHOUTORY_DATABASE_URL_APP: ${SHOUTORY_DATABASE_URL_APP:?set SHOUTORY_DATABASE_URL_APP}
-      SHOUTORY_DATABASE_URL_WORKER: ${SHOUTORY_DATABASE_URL_WORKER:?set SHOUTORY_DATABASE_URL_WORKER}
-      SHOUTORY_DATABASE_URL_AUTH: ${SHOUTORY_DATABASE_URL_AUTH:?set SHOUTORY_DATABASE_URL_AUTH}
-      # With a token, GET /statusz names what is wrong with the installation; without one there is no such address.
-      SHOUTORY_STATUS_TOKEN:
-      SHOUTORY_WORKER_HEALTH_PORT:
-    # /readyz says whether this container can do its own work: the API answers it on port 3000, and a container with the
-    # worker role alone on its health port, which is published nowhere. /healthz on the same port only says it runs.
-    healthcheck:
-      test:
-        - CMD
-        - /nodejs/bin/node
-        - -e
-        - "const port = process.env.SHOUTORY_ROLE === 'worker' ? process.env.SHOUTORY_WORKER_HEALTH_PORT || 3001 : 3000; fetch('http://127.0.0.1:' + port + '/readyz').then((answer) => process.exit(answer.ok ? 0 : 1), () => process.exit(1))"
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 30s
+      # What this copy is called where the copies are listed; without it, the container's host name.
+      SHOUTORY_INSTANCE_NAME:
+      # Says that this file runs the app: the Monitoring page then gives the lines to copy.
+      SHOUTORY_COMPOSE: "1"
+
+  # More hands for the jobs, beside the app and on the same volumes: none unless SHOUTORY_WORKERS says how many. It
+  # takes no name of its own, so that each is listed under its container's.
+  worker:
+    <<: *server
+    deploy:
+      replicas: ${SHOUTORY_WORKERS:-0}
+    environment:
+      <<: *server-environment
+      SHOUTORY_ROLE: worker
 
 volumes:
   postgres-data:

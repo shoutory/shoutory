@@ -59,6 +59,7 @@ const VALUE: Record<string, string> = {
   inet: "'127.0.0.1'",
   _text: "'{}'",
   _uuid: "'{}'",
+  _int4: "'{}'",
   pg_snapshot: "pg_current_snapshot()",
   xid8: "pg_current_xact_id()",
 };

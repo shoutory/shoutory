@@ -33,6 +33,7 @@ export interface ErrorPage {
 
 export const EXEMPT: Readonly<Record<string, string>> = {
   admin: "the admin frame; its index only redirects to the flags screen",
+  queue: "the earlier address of the monitoring page, which redirects there",
   "auth/sign-in": "a redirect to the sign-in screen, for the link in a mailed message",
   "auth/social/done": "a moment of text before it sends the browser on to the start page",
   "sso/done": "a moment of text before it sends the browser on to the page the person was going to",
@@ -206,8 +207,236 @@ const ADMIN_WORKSPACES = () => [
     purge_due_at: null,
     archived_at: null,
     held_by_operations: false,
+    channels: index + 1,
+    stored_bytes: 5_242_880 * (index + 1),
+    published_30d: 12 * index,
+    last_published_at: index === 0 ? null : "2026-11-14T09:00:00.000Z",
   })),
 ];
+
+// The monitoring page from a fixed answer, so that no figure of the stack that runs the tests is in a picture: one
+// cause, a server that vanished beside one that runs, a table in every part and a database without the statistics grant.
+const monitoringAnswer = (now: string) => {
+  const block = { as_of: now, age_seconds: 0 };
+  const server = {
+    id: "0190a000-0000-7000-8000-00000000ab12",
+    name: "shoutory-app-1",
+    role: "all",
+    version: "1.0.0",
+    started_at: now,
+    seen_at: now,
+    state: "running",
+    figures_at: now,
+    figures_old: false,
+    cpu: { used: 0.35, allowed: 4 },
+    memory: { peak: 536_870_912, limit: 2_147_483_648, machine: 8_589_934_592 },
+    storage: { free: 53_687_091_200, total: 107_374_182_400 },
+    kills_day: 0,
+    requests_hour: { total: 1240, failed: 2, refused: 31 },
+    ffmpeg: "7.1",
+  };
+  // Last heard some minutes before the read, as a server that stopped is on a real install.
+  const last = new Date(Date.parse(now) - 6 * 60_000).toISOString();
+  const gone = {
+    ...server,
+    id: "0190a000-0000-7000-8000-00000000cd34",
+    name: "shoutory-worker-2",
+    role: "worker",
+    seen_at: last,
+    figures_at: last,
+    figures_old: true,
+  };
+  return {
+    now,
+    causes: { ...block, list: [{ cause: "copy_vanished", count: 1 }], unavailable: [] },
+    copies: {
+      ...block,
+      list: [server, { ...gone, state: "vanished" }],
+      total: {
+        cpu_used: 0.35,
+        memory_peak: 536_870_912,
+        memory_limit: 2_147_483_648,
+        requests_hour: { total: 1240, failed: 2, refused: 31 },
+      },
+      versions: ["1.0.0"],
+    },
+    requests: {
+      ...block,
+      last_hour: { total: 1240, failed: 2, refused: 31, p95: { ms: 250, over: false } },
+      last_day: { total: 28_400, failed: 17, refused: 402, p95: { ms: 500, over: false } },
+    },
+    ...monitoringPublishing(block),
+    ...monitoringWork(block),
+    ...monitoringGrow(),
+  };
+};
+
+// What the database above can say: without the statistics grant the room for a worker is not known.
+const monitoringGrow = () => {
+  const step = (name: string, stops: boolean, now: number | null, blocked: string | null = null) => ({
+    step: name,
+    stops,
+    now,
+    env: null as string[] | null,
+    blocked,
+  });
+  return {
+    grow: {
+      tight: "none",
+      compose: true,
+      connections: { needed: 54, free: null },
+      steps: [
+        step("worker", false, 0, "room_unknown"),
+        step("web", false, 1, "needs_balancer"),
+        step("machine", true, null),
+        { ...step("connections", true, 97), env: ["SHOUTORY_MAX_CONNECTIONS=200"] },
+        step("database", true, null),
+        step("s3", true, null),
+      ],
+    },
+  };
+};
+
+const monitoringPublishing = (block: { as_of: string; age_seconds: number }) => {
+  const sent = { provider_id: "mastodon", published: 41, partly_published: 1, failed: 2, missed: 0 };
+  const rows = [
+    { ...sent, recorded: 1, late: 3 },
+    { ...sent, provider_id: "bluesky", published: 7, partly_published: 0, failed: 0, recorded: 0, late: 0 },
+  ];
+  return {
+    publishing: {
+      ...block,
+      day: rows,
+      week: rows,
+      reasons: [{ provider_id: "mastodon", reason: "permanent", total: 2 }],
+      paused: [{ provider_id: "bluesky", reason: "channel_disabled", total: 1 }],
+      api_versions: [
+        { provider_id: "bluesky", expires_on: null },
+        { provider_id: "mastodon", expires_on: null },
+      ],
+    },
+  };
+};
+
+const monitoringWork = (block: { as_of: string; age_seconds: number }) => ({
+  queue: {
+    ...block,
+    worker: { running: true, seen_at: block.as_of },
+    jobs_installed: true,
+    job_lag_seconds: 3,
+    outbox_lag_seconds: 2,
+    jobs_waiting: 4,
+    overdue_oldest_seconds: 0,
+    open_states: [
+      { state: "pending", total: 18 },
+      { state: "paused", total: 1 },
+    ],
+    stuck: 0,
+    reconcile_backlog: 0,
+    reconcile_overdue: 0,
+  },
+  work: {
+    ...block,
+    mail: { waiting: 0, failed: 0 },
+    webhooks: { waiting: 2, failed: 0 },
+    media: { waiting: 1, failed: 0 },
+    channels_to_reconnect: [{ provider_id: "mastodon", total: 1 }],
+  },
+  databases: {
+    ...block,
+    list: [
+      {
+        name: "shoutory",
+        version: "18.1",
+        size_bytes: 524_288_000,
+        connections_used: 14,
+        connections_own: null,
+        connections_other: null,
+        connections_about: true,
+        connections_max: 97,
+        longest_transaction_seconds: null,
+        standbys: [{ caught_up: true, delay_seconds: null }],
+      },
+    ],
+  },
+});
+
+const monitoringScreen = (): Screen => ({
+  id: "monitoring",
+  pattern: "/admin/monitoring",
+  audience: "founder",
+  scrollRegions: ["servers-scroll", "requests-scroll", "published-scroll", "reasons-scroll", "paused-scroll"],
+  open: async (page, context) => {
+    await page.clock.setFixedTime(FIXED_NOW);
+    const answer = monitoringAnswer(FIXED_NOW.toISOString());
+    await page.route(
+      (url) => url.pathname === "/api/v1/admin/monitoring",
+      (route) => route.fulfill({ json: { data: answer } }),
+    );
+    await page.route(
+      (url) => url.pathname === "/api/v1/admin/monitoring/attention",
+      (route) => route.fulfill({ json: { data: answer.causes } }),
+    );
+    await visit(() => "/admin/monitoring")(page, context);
+  },
+});
+
+// The platform numbers from a fixed answer, for the same reason: a week with posts on most days, one quiet day and
+// large totals.
+const platformNumbersAnswer = (now: string) => {
+  const ended = {
+    published: 12_840,
+    partly_published: 31,
+    failed: 214,
+    missed: 6,
+    recorded: 12,
+    success_rate: 0.9813,
+  };
+  const day = (back: number) => new Date(Date.parse(now) - back * 86_400_000).toISOString().slice(0, 10);
+  const published = [640, 1810, 1960, 0, 1720, 2240, 2105, 2365];
+  return {
+    as_of: now,
+    posts: ended,
+    has_endings: true,
+    by_network: [
+      { ...ended, provider_id: "mastodon" },
+      { ...ended, provider_id: "bluesky", published: 7, partly_published: 0, failed: 0, success_rate: 1 },
+    ],
+    by_origin: [
+      { ...ended, origin: "app" },
+      { ...ended, origin: "api", published: 402, failed: 3, success_rate: 0.9234 },
+    ],
+    by_day: published.map((total, index) => ({
+      day: day(published.length - 1 - index),
+      published: total,
+      failed: index === 2 ? 180 : index,
+    })),
+    organizations: { active: 118, idle: 24 },
+    people: { total: 1_204, new: 37 },
+    workspaces: { total: 312, new: 9 },
+    channels: { total: 1_508, new: 41 },
+    channels_to_reconnect: 4,
+    scheduled: 8_920,
+    files: 45_310,
+    stored_bytes: 53_687_091_200,
+    first_post: { organizations: 96, median_seconds: 93_600 },
+  };
+};
+
+const platformNumbersScreen = (): Screen => ({
+  id: "numbers",
+  pattern: "/admin/numbers",
+  audience: "founder",
+  scrollRegions: ["numbers-networks", "numbers-origins", "numbers-days"],
+  open: async (page, context) => {
+    await page.clock.setFixedTime(FIXED_NOW);
+    await page.route(
+      (url) => url.pathname === "/api/v1/admin/platform-numbers",
+      (route) => route.fulfill({ json: { data: platformNumbersAnswer(FIXED_NOW.toISOString()) } }),
+    );
+    await visit(() => "/admin/numbers")(page, context);
+  },
+});
 
 const founder = (
   id: string,
@@ -2833,7 +3062,8 @@ export const SCREENS: readonly Screen[] = [
   },
   fixedAdminList("admin-workspaces", "workspaces-scroll", ADMIN_WORKSPACES),
   founder("flags", "/admin/flags", () => "/admin/flags", ["flags-scroll"]),
-  founder("queue", "/admin/queue", () => "/admin/queue", ["queue-scroll"]),
+  monitoringScreen(),
+  platformNumbersScreen(),
   founder("system", "/admin/system", () => "/admin/system"),
   founder("releases", "/admin/releases", () => "/admin/releases"),
   founder("providers", "/admin/providers", () => "/admin/providers"),

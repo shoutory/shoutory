@@ -1501,16 +1501,7 @@ BEGIN
     RAISE EXCEPTION 'import: budget_exceeded' USING ERRCODE = 'SH422';
   END IF;
   IF import_media_register.workspace_max_bytes IS NOT NULL
-     AND (SELECT coalesce(sum(coalesce(a.byte_size, (SELECT max(u.declared_size) FROM app.media_uploads AS u
-            WHERE u.workspace_id = ws AND u.media_id = a.id))), 0) FROM app.media_assets AS a
-          WHERE a.workspace_id = ws AND (a.state IN ('uploaded', 'scanning', 'processing', 'ready')
-            OR (a.state = 'deleted' AND a.object_removed_at IS NULL)))
-       + (SELECT coalesce(sum(d.byte_size), 0) FROM app.media_derivatives AS d
-          WHERE d.workspace_id = ws AND d.state = 'ready')
-       + (SELECT coalesce(sum(u.declared_size), 0) FROM app.media_uploads AS u
-          JOIN app.media_assets AS a ON a.workspace_id = u.workspace_id AND a.id = u.media_id
-          WHERE u.workspace_id = ws AND a.state = 'pending_upload')
-       + import_media_register.declared_size > import_media_register.workspace_max_bytes THEN
+     AND app.stored_bytes(ws) + import_media_register.declared_size > import_media_register.workspace_max_bytes THEN
     RAISE EXCEPTION 'import: storage_full' USING ERRCODE = 'SH422';
   END IF;
   INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, mime, source, source_ref, created_by)

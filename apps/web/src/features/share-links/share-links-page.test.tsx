@@ -17,6 +17,7 @@ import {
   settle,
   stubApi,
   type,
+  WORKSPACES,
 } from "../../../test/support/app";
 
 afterEach(closeApp);
@@ -38,6 +39,41 @@ describe("the share links manager", () => {
     expect(grantWith(host, "Not opened")).toBeTruthy();
     expect(grantWith(host, "Revoked")).toBeTruthy();
     expect(host.innerHTML.toLowerCase()).not.toContain("token");
+  });
+});
+
+// The page's two halves are read and offered by two different permissions.
+describe("the share links manager: what each permission opens", () => {
+  const holding = (...permissions: string[]) =>
+    pageOf(WORKSPACES.map((one) => (one.id === "w1" ? { ...one, role_name: "Custom", permissions } : one)));
+  const LINKS = "/api/v1/workspaces/w1/share-links";
+
+  it.each([
+    ["portal.manage", true, false],
+    ["share.manage", false, true],
+    ["settings.manage", false, false],
+  ])("shows and reads only its own blocks with %s", async (permission, portal, shared) => {
+    const stub = stubApi({ workspaces: holding(permission) });
+    const { host } = await openApp(PATH);
+    await settle();
+    const text = host.textContent ?? "";
+    expect({
+      contacts: text.includes("Add contact"),
+      reviewLinks: text.includes("Review links"),
+      clientLinks: text.includes("Shared links"),
+      menu: document.querySelector(`nav a[href="${PATH}"]`) !== null,
+      portalRead: callsTo(stub, "GET", BASE).length > 0,
+      linksRead: callsTo(stub, "GET", LINKS).length > 0,
+      busy: host.querySelector('[aria-busy="true"]') !== null,
+    }).toEqual({
+      contacts: portal,
+      reviewLinks: portal,
+      clientLinks: shared,
+      menu: portal || shared,
+      portalRead: portal,
+      linksRead: shared,
+      busy: false,
+    });
   });
 });
 

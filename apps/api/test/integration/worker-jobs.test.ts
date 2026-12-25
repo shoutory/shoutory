@@ -39,7 +39,6 @@ const options = (database: TestDatabase, smtpUrl = "smtp://127.0.0.1:9") => ({
   pool: database.pool("worker"),
   authPool: database.pool("auth"),
   logger,
-  role: "worker" as const,
   ledger: createFsDriver(join(tmpdir(), "shoutory-worker-jobs-unused")),
   media: {
     storage: createFsDriver(join(tmpdir(), "shoutory-worker-jobs-unused")),
@@ -255,8 +254,8 @@ describe("the maintenance lock", () => {
 });
 
 describe("the worker's start and close", () => {
-  it("close() stops the heartbeat, the relay and the queue client", async () => {
-    const worker = await startWorker({ ...options(db), heartbeatMs: 10, relayIntervalMs: 10 });
+  it("close() stops the relay and the queue client", async () => {
+    const worker = await startWorker({ ...options(db), relayIntervalMs: 10 });
     const planted = await admin(
       async (a) =>
         (
@@ -269,7 +268,6 @@ describe("the worker's start and close", () => {
     await worker.close();
     const look = () =>
       admin(async (a) => ({
-        seen: (await a.query("SELECT seen_at FROM app.worker_heartbeats")).rows,
         attempts: (await a.query("SELECT attempts FROM app.outbox WHERE id = $1", [planted])).rows,
       }));
     const atClose = await look();

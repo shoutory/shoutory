@@ -15,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { leaks } from "../support/canary.js";
 import { FAKE_CLIENT } from "../support/oauth-fake.js";
 import { cookieNamed, DEVICE_COOKIE } from "../support/portal.js";
+import { sendAsSessionsEnd } from "../support/session-ends.js";
 import { drainBucket, postShareOpen, type ShareKind } from "../support/share.js";
 import { addWorkspaceMember, seedOrganization, seedWorkspace, signedUser } from "../support/tenancy.js";
 import { type Fixture, freshPeer, PEPPER, startFixture } from "./auth/harness.js";
@@ -198,6 +199,16 @@ describe("creating a connect link", () => {
       expect(new URL(url, "https://app.example.test").pathname).toBe("/share/connect");
       expect(answer.headers.get("cache-control")).toContain("no-store");
     }
+  });
+});
+
+describe("a connect link asked for by a session that ends under the request", () => {
+  it("is not made", async () => {
+    const who = await signedUser(fx, "connect-link-ended");
+    await addWorkspaceMember(fx, workspace, who.id, "admin");
+    const answer = await sendAsSessionsEnd(fx, who.id, () => makeLink(who));
+    const made = await q("SELECT 1 FROM app.share_links WHERE created_by = $1", [who.id]);
+    expect([answer.status, made]).toEqual([401, []]);
   });
 });
 

@@ -19,7 +19,9 @@ class SmokeFailure extends Error {}
 // A path in a volume argument must reach Docker as given: MSYS would rewrite it on Windows.
 const env = { ...process.env, MSYS_NO_PATHCONV: "1", MSYS2_ARG_CONV_EXCL: "*" };
 function docker(args, { allowFailure = false, timeout = 600_000 } = {}) {
-  const result = spawnSync("docker", args, { encoding: "utf8", env, timeout, cwd: root });
+  // The collector's log holds every span of the run.
+  const maxBuffer = 128 * 1024 * 1024;
+  const result = spawnSync("docker", args, { encoding: "utf8", env, timeout, cwd: root, maxBuffer });
   if (result.error) throw new SmokeFailure(`docker ${args[0]}: ${result.error.message}`);
   if (result.status !== 0 && !allowFailure) {
     throw new SmokeFailure(
@@ -439,6 +441,60 @@ function checkSpans() {
   );
 }
 
+const MiB = 1024 * 1024;
+// A process of the container that holds 100 MiB and keeps one processor busy, long enough for two reports.
+const BURN = `const held = Buffer.alloc(100 * ${MiB}, 1);
+const end = Date.now() + 90_000;
+while (Date.now() < end) {}
+process.exit(held[0] - 1);`;
+// A process that takes memory until the kernel kills it, and asks to be the one killed rather than the app.
+const HOG = `require("node:fs").writeFileSync("/proc/self/oom_score_adj", "1000");
+const held = []; for (;;) held.push(Buffer.alloc(32 * ${MiB}, 1));`;
+
+const sql = (query) =>
+  docker(["exec", `${id}-pg`, "psql", "-U", "postgres", "-d", "shoutory", "-tAc", query]).stdout.trim();
+
+// "141.2MiB / 512MiB" in bytes: what the container holds.
+const bytesOf = (usage) => {
+  const [, value, unit] = /^([\d.]+)([KMG]iB)/.exec(usage) ?? [];
+  return Number(value) * 1024 ** (["KiB", "MiB", "GiB"].indexOf(unit) + 1);
+};
+
+async function containerFigures() {
+  step("the copy's processor time, memory and limits agree with docker, and a killed child is counted");
+  docker(["update", "--cpus", "1", "--memory", "512m", "--memory-swap", "512m", `${id}-app`]);
+  docker(["exec", "-d", `${id}-app`, NODE, "-e", BURN]);
+  // The copy's memory is the highest of a minute's samples, so docker is asked all along and its highest kept.
+  let cpu = "";
+  let held = 0;
+  for (let taken = 0; taken < 8; taken += 1) {
+    await sleep(8_000);
+    const stats = docker(["stats", "--no-stream", "--format", "{{.CPUPerc}};{{.MemUsage}}", `${id}-app`]);
+    const [now, memory] = stats.stdout.trim().split(";");
+    cpu = now;
+    held = Math.max(held, bytesOf(memory));
+  }
+  const newest =
+    "SELECT row_to_json(m) FROM app.copy_minutes m WHERE cpu_used IS NOT NULL ORDER BY minute DESC LIMIT 1";
+  const found = JSON.parse(sql(newest) || "null");
+  const said = `the copy says ${JSON.stringify(found)}, docker stats says ${cpu} and ${Math.round(held / MiB)} MiB`;
+  expect(found, "the copy reported no processor figure");
+  expect(
+    found.cpu_allowed === 1 && found.mem_limit === 512 * MiB,
+    `the limits are not the ceilings: ${said}`,
+  );
+  const apart = Math.abs(found.cpu_used / found.cpu_allowed - Number.parseFloat(cpu) / 100);
+  expect(apart <= 0.1, `processor use differs by more than 10 points: ${said}`);
+  const margin = Math.max(held * 0.1, 32 * MiB);
+  expect(Math.abs(found.mem_peak - held) <= margin, `memory differs: ${said}`);
+  docker(["exec", `${id}-app`, NODE, "-e", HOG], { allowFailure: true });
+  await waitFor(
+    "the kill being counted",
+    35,
+    () => Number(sql("SELECT coalesce(sum(new_kills), 0) FROM app.copy_minutes")) >= 1,
+  );
+}
+
 function stop() {
   step(`SIGTERM stops the idle container with exit 0 within ${DRAIN_SECONDS} s`);
   const started = Date.now();
@@ -483,6 +539,7 @@ try {
   writeData();
   await startApp();
   probeWithQuery();
+  await containerFigures();
   stop();
   checkSpans();
   console.log("image-smoke: pass");

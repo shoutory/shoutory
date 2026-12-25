@@ -42,7 +42,8 @@ const workspaceFolders = (workspaceId: string): string[] => [
   `audit-exports/${workspaceId}/`,
 ];
 
-interface Due {
+/** A workspace or an organization to purge. */
+export interface Due {
   readonly kind: "workspace" | "organization";
   readonly subject_id: string;
 }
@@ -138,6 +139,14 @@ export async function runPurges(deps: PurgeDeps): Promise<Record<PurgeOutcome, n
   const due = await withSystem(deps.pool, "purge", (tx) =>
     tx.query<Due>("SELECT kind, subject_id FROM app.purge_due($1, $2)", [deps.now, BATCH]),
   );
+  return purgeSubjects(deps, due.rows);
+}
+
+/** Purges these subjects and no other. The database still refuses one whose grace has not ended. */
+export async function purgeSubjects(
+  deps: PurgeDeps,
+  subjects: readonly Due[],
+): Promise<Record<PurgeOutcome, number>> {
   const counts: Record<PurgeOutcome, number> = {
     purged: 0,
     waiting: 0,
@@ -147,7 +156,7 @@ export async function runPurges(deps: PurgeDeps): Promise<Record<PurgeOutcome, n
     gone: 0,
     failed: 0,
   };
-  for (const one of due.rows) {
+  for (const one of subjects) {
     if (stopping(deps)) break;
     const outcome = await purgeOneSafely(deps, one);
     counts[outcome] += 1;

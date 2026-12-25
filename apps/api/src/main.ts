@@ -43,7 +43,15 @@ import type { TargetFetchFor } from "./notify/targets/send.js";
 import { createEventHub, type EventHub } from "./realtime/hub.js";
 import { createRestoreGate, type Gated } from "./restore/gate.js";
 import { requestLogSettled } from "./routes/define-route.js";
-import { closeServer, closeTogether, drain, firstOnly, settleThenEnd } from "./shutdown.js";
+import {
+  closeServer,
+  closeTogether,
+  drain,
+  firstOnly,
+  type Stoppable,
+  settleThenEnd,
+  stopInOrder,
+} from "./shutdown.js";
 import { createLedgerDriver, createStorageDriver } from "./storage/driver.js";
 import {
   createS3Multipart,
@@ -51,7 +59,9 @@ import {
   type S3Multipart,
   type S3Presigner,
 } from "./storage/s3-driver.js";
+import { type CopyIdentity, type CopyReporter, copyIdentity, createCopyReporter } from "./telemetry/copy.js";
 import { telemetry, telemetryFailure } from "./telemetry/preload.js";
+import { createRequestMinutes } from "./telemetry/requests.js";
 import type { WebhookEgress } from "./webhooks/address.js";
 
 /** @public */
@@ -204,6 +214,7 @@ function appSettingsOf(config: Config) {
     releaseChannel: config.releaseChannel,
     statusToken: config.statusToken,
     runsWorker: config.role === "all",
+    compose: config.compose,
     mediaWorkspaceMaxBytes: config.mediaWorkspaceMaxBytes,
     scratchDir: config.scratchDir,
     auditKeys: config.auditKeys,
@@ -294,12 +305,27 @@ function apiPools(config: Config, logger: Logger) {
   return { url, pool, authPool };
 }
 
+interface ServerRoleRunning extends Stoppable {
+  readonly port: number;
+  readonly copy: CopyReporter;
+}
+
+// The server stops taking connections first, and the hub ends every open stream: a server waits for every open
+// request, and a stream never ends by itself.
+const stoppingServer = (server: RunningServer, hub: EventHub) => ({
+  port: server.port,
+  drain: () => closeTogether([() => server.close(), () => hub.close()]),
+});
+
 async function startServer(
   config: Config,
   logger: Logger,
   composition: Composition | undefined,
-): Promise<RunningServer> {
+  identity: CopyIdentity,
+): Promise<ServerRoleRunning> {
   const { url: appUrl, pool, authPool } = apiPools(config, logger);
+  const requests = createRequestMinutes();
+  const copy = createCopyReporter({ ...identity, pool, logger, requests });
   let opened: StorageDriver | undefined;
   let events: EventHub | undefined;
   try {
@@ -325,22 +351,25 @@ async function startServer(
       logger,
       auth,
       events: hub,
+      requests,
       ...stores,
       ...appSettingsOf(config),
       ...(composition === undefined ? {} : { routes: composition.routes }),
       ...(composition?.originPolicy === undefined ? {} : { originPolicy: composition.originPolicy }),
     });
+    // A bucket has no size to say, and asking it costs calls.
+    copy.measures({ storage: config.storage.driver === "fs" ? stores.storage : undefined });
+    // A copy that runs a worker too says so only once the worker runs.
+    await copy.report("api");
     const server = await listen(app.fetch, config.port, config.host);
     logger.info({ port: server.port, role: config.role }, "listening");
-    const close = async (): Promise<void> => {
-      // The server stops taking connections first, and the hub ends every open stream: a server waits for every open
-      // request, and a stream never ends by itself.
-      await closeTogether([() => server.close(), () => hub.close()]);
+    const end = () => {
       stores.storage.close?.();
-      await settleThenEnd(() => requestLogSettled(app), [pool, authPool]);
+      return settleThenEnd(() => requestLogSettled(app), [pool, authPool]);
     };
-    return { port: server.port, close };
+    return { copy, end, ...stoppingServer(server, hub) };
   } catch (error) {
+    await copy.signOff();
     opened?.close?.();
     // A failing close must not hide why the start failed.
     await Promise.all([events?.close(), pool.end(), authPool.end()]).catch((endError: unknown) =>
@@ -350,13 +379,15 @@ async function startServer(
   }
 }
 
-async function checkVideoTools(config: Config, logger: Logger): Promise<void> {
+// Answers the ffmpeg version, or nothing where video is off.
+async function checkVideoTools(config: Config, logger: Logger): Promise<string | undefined> {
   if (config.videoTools === undefined) {
     const variables = ["SHOUTORY_FFPROBE_PATH", "SHOUTORY_FFMPEG_PATH"];
-    return logger.info({ variables }, "video is off: the variables are not set");
+    logger.info({ variables }, "video is off: the variables are not set");
+    return undefined;
   }
   await checkFfprobePath(config.videoTools.ffprobe);
-  await checkFfmpegPath(config.videoTools.ffmpeg);
+  return checkFfmpegPath(config.videoTools.ffmpeg);
 }
 
 // The sessions of a member removed from an organization live in the auth role's schema, so the worker that ends them
@@ -421,23 +452,43 @@ function workerSettings(
   };
 }
 
+interface WorkerCopy {
+  readonly role: "worker" | "all";
+  readonly identity: CopyIdentity;
+  /** The server's reporter, where this process serves the API too: a process reports as one copy. */
+  readonly shared?: CopyReporter;
+}
+
+interface WorkerRoleRunning extends Stoppable {
+  readonly copy: CopyReporter;
+  readonly lost: Gated["lost"];
+}
+
 async function startWorkerRole(
   config: Config,
   logger: Logger,
-  role: "worker" | "all",
   env: NodeJS.ProcessEnv,
-): Promise<Gated> {
+  { role, identity, shared }: WorkerCopy,
+): Promise<WorkerRoleRunning> {
   const gate = createRestoreGate(logger);
   const { url, pool, authPool } = workerPools(config, logger, gate.onConnect);
+  const copy = shared ?? createCopyReporter({ ...identity, pool, logger });
   let stores: ReturnType<typeof openStores> | undefined;
   let health: WorkerPort | undefined;
   try {
     stores = openStores(config.storage);
     const settings = workerSettings(config, env, stores);
     await assertMigrationsApplied(pool);
-    await checkVideoTools(config, logger);
+    const storage = config.storage.driver === "fs" ? stores.storage : undefined;
+    copy.measures({ storage, ffmpeg: await checkVideoTools(config, logger) });
     const start = async () => {
-      const started = await startWorker({ connectionString: url, pool, authPool, logger, role, ...settings });
+      const connections = { connectionString: url, pool, authPool, logger, workerId: identity.id };
+      const started = await startWorker({ ...connections, ...settings });
+      // Only a copy whose worker runs says it has one; one that cannot say so fails its start.
+      await copy.report(role).catch(async (error: unknown) => {
+        await started.close();
+        throw error;
+      });
       logger.info({ role }, "worker started");
       return started;
     };
@@ -446,14 +497,17 @@ async function startWorkerRole(
     const worker = await gate.start({ pool, ledger: stores.ledger, logger, start });
     return {
       lost: worker.lost,
-      close: async () => {
-        await worker.close();
+      copy,
+      drain: () => worker.close(),
+      end: async () => {
         await health?.close();
         stores?.close();
         await Promise.all([pool.end(), authPool.end()]);
       },
     };
   } catch (error) {
+    // A shared copy is the server's, which signs it off.
+    if (!shared) await copy.signOff();
     stores?.close();
     await Promise.all([health?.close(), pool.end(), authPool.end()]).catch((endError: unknown) =>
       logger.error({ err: endError }, "the health port or a worker database pool did not close"),
@@ -478,24 +532,30 @@ async function startRole(
   env: NodeJS.ProcessEnv,
   composition: Composition | undefined,
 ): Promise<Started> {
-  if (config.role === "worker") return { worker: await startWorkerRole(config, logger, "worker", env) };
-  const server = await startServer(config, logger, composition);
-  if (config.role === "api") return { server };
+  const identity = copyIdentity(config.instanceName);
+  if (config.role === "worker") {
+    const worker = await startWorkerRole(config, logger, env, { role: "worker", identity });
+    return { worker: { lost: worker.lost, close: () => stopInOrder([worker], worker.copy) } };
+  }
+  const server = await startServer(config, logger, composition, identity);
+  const { port, copy } = server;
+  const closeServerOnly = () => stopInOrder([server], copy);
+  if (config.role === "api") return { server: { port, close: closeServerOnly } };
   try {
-    const worker = await startWorkerRole(config, logger, "all", env);
+    const worker = await startWorkerRole(config, logger, env, { role: "all", identity, shared: copy });
     return {
       server: {
-        port: server.port,
+        port,
         lost: worker.lost,
         // Both stop at once: the worker stops fetching while the server finishes its requests, and one failing
         // never leaves the other running.
-        close: () => closeTogether([() => server.close(), () => worker.close()]),
+        close: () => stopInOrder([server, worker], copy),
       },
     };
   } catch (error) {
-    await server
-      .close()
-      .catch((closeError: unknown) => logger.error({ err: closeError }, "server did not close"));
+    await closeServerOnly().catch((closeError: unknown) =>
+      logger.error({ err: closeError }, "server did not close"),
+    );
     throw error;
   }
 }

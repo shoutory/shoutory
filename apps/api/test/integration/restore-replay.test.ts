@@ -1,10 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
+import { SealedSecret } from "@shoutory/core/crypto";
 import type { StorageDriver } from "@shoutory/core/storage";
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Refusal } from "../../src/errors/refusal.js";
 import { pendingEntries, replayLedger } from "../../src/jobs/restore-replay.js";
+import { accessEntry, accessKey } from "../../src/restore/access-entry.js";
 import { restoreGuard } from "../../src/restore/guard.js";
+import { replayAccess } from "../../src/restore/replay-access.js";
 import { bodyOf, type HeadStore, headStore } from "../support/audit-seed.js";
 import { addWorkspaceMember, seedOrganization, seedWorkspace, signedUser } from "../support/tenancy.js";
 import { type Fixture, startFixture } from "./auth/harness.js";
@@ -217,6 +220,53 @@ describe("a replay purges with the revoke it is given", () => {
     expect((await replayLedger({ ...deps(), revoke })).failed).toEqual([]);
     expect(asked).toEqual([ws]);
     expect(await one("SELECT 1 FROM app.workspaces WHERE id = $1", [ws])).toEqual([]);
+  });
+});
+
+// The copy shows a deletion past its 30 days which was cancelled after the backup: only the access ledger says so.
+describe("a replay purges only what a ledger entry names", () => {
+  const pepper = new SealedSecret("replay-access-pepper-1");
+
+  // A workspace of the copy with one file, its deletion asked for 31 days ago.
+  async function overdue(): Promise<string> {
+    const ws = await seedWorkspace(fx, org);
+    await addWorkspaceMember(fx, ws, founder.id, "owner");
+    await store.storage.put(`ws/${ws}/media/one.bin`, bodyOf("bin"), 100);
+    await fx.admin((a) =>
+      a.query(
+        `UPDATE app.workspaces SET deletion_requested_at = now() - interval '31 days',
+           archived_at = now() - interval '31 days' WHERE id = $1`,
+        [ws],
+      ),
+    );
+    return ws;
+  }
+
+  async function cancelled(ws: string): Promise<void> {
+    const facts = {
+      at: new Date(),
+      action: "workspace.deletion_restored",
+      organization_id: org,
+      workspace_id: ws,
+      resource_kind: "workspace",
+      resource_id: ws,
+      metadata: {},
+    };
+    const entry = accessEntry(randomUUID(), facts, pepper);
+    await store.storage.put(accessKey(entry), bodyOf(JSON.stringify(entry)), 4096);
+  }
+
+  it("leaves a due workspace no entry names to the access replay, which puts its cancel back", async () => {
+    const named = await overdue();
+    const kept = await overdue();
+    await ledgerObject("workspace", named);
+    await cancelled(kept);
+    expect((await replayLedger(deps())).failed).toEqual([]);
+    expect((await replayAccess({ ...deps(), pepper })).failed).toEqual([]);
+    expect(await one("SELECT 1 FROM app.workspaces WHERE id = $1", [named])).toEqual([]);
+    const left = await one("SELECT deletion_requested_at FROM app.workspaces WHERE id = $1", [kept]);
+    expect(left).toEqual([{ deletion_requested_at: null }]);
+    expect((await store.storage.list(`ws/${kept}/`, { limit: 10 })).keys).toHaveLength(1);
   });
 });
 

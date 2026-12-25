@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ProviderLimits } from "@shoutory/core/evergreen/pick";
 import type { StorageDriver } from "@shoutory/core/storage";
-import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
 import { builtInManifests } from "@shoutory/provider-registry";
 import type { AdapterContext, AdapterMap } from "@shoutory/provider-sdk/adapter";
@@ -72,7 +71,8 @@ export interface WorkerOptions {
   /** The auth role's pool: every worker that runs the outbox relay ends a removed member's sessions with it. */
   readonly authPool: AppPool;
   readonly logger: Logger;
-  readonly role: "worker" | "all";
+  /** Names this process as the owner of the leases it takes. */
+  readonly workerId?: string;
   /** Where the ledger of erasures and of acts to replay is kept: not the storage a media backup restores. */
   readonly ledger: StorageDriver;
   readonly media: Pick<PipelineDeps, "storage" | "scan" | "video" | "scratchDir"> & {
@@ -97,7 +97,6 @@ export interface WorkerOptions {
   readonly adapters?: AdapterMap;
   readonly fetchFor?: (manifest: Manifest, instanceHost: string | undefined) => typeof fetch;
   readonly resolveTxt?: AdapterContext["resolveTxt"];
-  readonly heartbeatMs?: number;
   readonly relayIntervalMs?: number;
   readonly mailIntervalMs?: number;
   readonly ledgerIntervalMs?: number;
@@ -118,7 +117,6 @@ export interface StartedWorker {
   close(): Promise<void>;
 }
 
-const HEARTBEAT_MS = 30_000;
 const RELAY_INTERVAL_MS = 1_000;
 const POLL_SECONDS = 30;
 // An upload can run for half an hour (a large video is copied twice at the storage's pace), so it has a relay of its
@@ -611,14 +609,12 @@ function relayHandlers({ providers, importMedia, pepper, ...base }: RelayHandler
   return addWebhookFanout(handlers, webhookFanoutHandler({ pool, now: Date.now }));
 }
 
-// The first beat is made before this returns, so a worker that cannot reach the database fails its start instead of
-// looking alive.
 export async function startWorker({
   connectionString,
   pool,
   authPool,
   logger,
-  role,
+  workerId = randomUUID(),
   ledger,
   media,
   mail,
@@ -629,7 +625,6 @@ export async function startWorker({
   adapters = {},
   fetchFor = refuseEgress,
   resolveTxt,
-  heartbeatMs = HEARTBEAT_MS,
   relayIntervalMs = RELAY_INTERVAL_MS,
   mailIntervalMs = RELAY_INTERVAL_MS,
   ledgerIntervalMs,
@@ -637,10 +632,7 @@ export async function startWorker({
   ...chat
 }: WorkerOptions): Promise<StartedWorker> {
   const boss = createBoss(connectionString, (error) => logger.error({ err: error }, "job queue error"));
-  const workerId = randomUUID();
   const closing = new AbortController();
-  const beat = () =>
-    withSystem(pool, "heartbeat", (tx) => tx.query("SELECT app.worker_heartbeat($1, $2)", [workerId, role]));
   const mailOptions = { ...mail, storage: media.storage, pool, logger, intervalMs: mailIntervalMs };
   const sender = createMailSender(mailOptions);
   const deliveries = deliveriesOf({ pool, logger, mail, ...chat });
@@ -672,7 +664,6 @@ export async function startWorker({
     await scheduleOptional(boss, { pool, authPool, logger, registry, mail, feedFetch, sso, ...stops });
     await scheduleLoops(boss, closing.signal, { ...sends, keys: mail.keys });
     await subscribePublish({ ...sends, owner: `worker-${workerId}`, closing: closing.signal });
-    await beat();
   } catch (error) {
     await boss
       .stop({ graceful: false })
@@ -680,12 +671,8 @@ export async function startWorker({
     throw error;
   }
   for (const loop of [relays, sender, ...deliveries, tick]) loop?.start();
-  const timer = setInterval(() => {
-    beat().catch((error: unknown) => logger.error({ err: error }, "worker heartbeat failed"));
-  }, heartbeatMs);
   return {
     async close() {
-      clearInterval(timer);
       // A turn in flight hands its row back and no new one starts; the queue client waits for the turns when it stops.
       closing.abort();
       const queues = [...Object.keys(JOB_QUEUES), ...registry.allQueueNames()];

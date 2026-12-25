@@ -10,13 +10,15 @@ services:
       args:
         SHOUTORY_RELEASE_CHANNEL: beta
 
+  # A worker makes the provider calls too, so it gets all the app gets: the keys, the test CA and the sidecar.
   shoutory:
-    build:
+    build: &run-build
       args:
         SHOUTORY_RELEASE_CHANNEL: beta
     # A run's keys are drawn fresh and stay in the process environment, so no keys file is written to the checkout.
+    # Each service writes its own reset: Compose 2.38 loses one that is reached through an alias.
     env_file: !reset []
-    environment:
+    environment: &run-environment
       SHOUTORY_ACTIVE_KEY_ID: ${SHOUTORY_ACTIVE_KEY_ID:?set SHOUTORY_ACTIVE_KEY_ID}
       SHOUTORY_KEK_K1: ${SHOUTORY_KEK_K1:?set SHOUTORY_KEK_K1}
       # Signs the audit days a spec closes; a stack with no key leaves every day unsigned.
@@ -32,20 +34,28 @@ services:
       NODE_EXTRA_CA_CERTS: /e2e-ca/ca.pem
     # The CA's certificate only: the server key is mounted in the simulators container alone. The folders are made by the
     # run's setup; the default only lets `down` read this file without them.
-    volumes:
+    volumes: &run-volumes
       - type: bind
         source: ${SHOUTORY_E2E_CA_DIR:-/nonexistent}
         target: /e2e-ca
         read_only: true
     # Only the app is pointed at the sidecar: Docker's own resolver still answers the names of this stack, and every
     # other name goes to the sidecar, which records it and refuses it. The address is read after the sidecar starts.
-    dns:
+    dns: &run-dns
       - ${SHOUTORY_E2E_DNS_IP:-127.0.0.1}
-    depends_on:
+    depends_on: &run-depends-on
       mail:
         condition: service_healthy
       dns:
         condition: service_started
+
+  worker:
+    build: *run-build
+    env_file: !reset []
+    environment: *run-environment
+    volumes: *run-volumes
+    dns: *run-dns
+    depends_on: *run-depends-on
 
   simulators:
     # The app's own image brings a Node to run the bundle in /sim; the image's code is not used. The four provider simulators

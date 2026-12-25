@@ -393,6 +393,7 @@ export const workspaces = app.table("workspaces", {
   auditRetentionMonths: integer("audit_retention_months").notNull().default(24),
   restoreHoldAt: stamp("restore_hold_at"),
   portalHandedLinks: boolean("portal_handed_links").notNull().default(false),
+  outcomesCountedAt: stamp("outcomes_counted_at"),
 });
 
 // workspaceId is NULL for a built-in role.
@@ -513,6 +514,26 @@ export const outbox = app.table(
   (table) => [primaryKey({ columns: [table.createdAt, table.id] })],
 );
 
+// What purges have removed from the operator's totals, reached only through definers.
+export const removedTotals = app.table(
+  "removed_totals",
+  {
+    providerId: text("provider_id").notNull(),
+    origin: text("origin").notNull(),
+    outcome: text("outcome").notNull(),
+    total: bigint("total", { mode: "bigint" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.providerId, t.origin, t.outcome] })],
+);
+
+// The causes every copy shares: one row, reached only through definers.
+export const statusCauses = app.table("status_causes", {
+  onlyRow: boolean("only_row").primaryKey().default(true),
+  causes: jsonb("causes"),
+  evaluatedAt: stamp("evaluated_at"),
+  claimedAt: stamp("claimed_at"),
+});
+
 // How a restored copy is told apart: one row, reached only through the restore definers.
 export const restoreState = app.table("restore_state", {
   onlyRow: boolean("only_row").primaryKey().default(true),
@@ -526,7 +547,33 @@ export const workerHeartbeats = app.table("worker_heartbeats", {
   role: text("role").notNull(),
   startedAt: stamp("started_at").notNull().default(sql`clock_timestamp()`),
   seenAt: stamp("seen_at").notNull().default(sql`clock_timestamp()`),
+  name: text("name"),
+  version: text("version"),
+  stoppedAt: stamp("stopped_at"),
+  dismissedAt: stamp("dismissed_at"),
 });
+
+export const copyMinutes = app.table(
+  "copy_minutes",
+  {
+    copyId: text("copy_id").notNull(),
+    minute: stamp("minute").notNull(),
+    total: integer("total").notNull(),
+    failed: integer("failed").notNull(),
+    refused: integer("refused").notNull(),
+    bands: integer("bands").array().notNull(),
+    cpuUsed: doublePrecision("cpu_used"),
+    cpuAllowed: doublePrecision("cpu_allowed"),
+    memPeak: bigint("mem_peak", { mode: "bigint" }),
+    memLimit: bigint("mem_limit", { mode: "bigint" }),
+    memMachine: bigint("mem_machine", { mode: "bigint" }),
+    newKills: integer("new_kills"),
+    storageFree: bigint("storage_free", { mode: "bigint" }),
+    storageTotal: bigint("storage_total", { mode: "bigint" }),
+    ffmpeg: text("ffmpeg"),
+  },
+  (t) => [primaryKey({ columns: [t.copyId, t.minute] })],
+);
 
 export const emailSuppressions = app.table("email_suppressions", {
   emailDigest: text("email_digest").primaryKey(),

@@ -246,6 +246,27 @@ describe("revoking and reassigning a key", () => {
     expect((await list(owner, "?limit=100")).rows.find((r) => r.id === id)?.creator_id).toBe(teammate.id);
   });
 
+  it("gives a key to nobody for a session that ends while the request is under way", async () => {
+    const who = await signedUser(fx, "key-routes-reassign-ended");
+    const own = await seedWorkspace(fx, org);
+    await addWorkspaceMember(fx, own, who.id, "owner");
+    await addWorkspaceMember(fx, own, teammate.id, "admin");
+    await addOrganizationMember(fx, org, who.id, "member");
+    const made = await create(who, {
+      name: "reassign-too-late",
+      scopes: ["posts:read"],
+      workspace_ids: [own],
+    });
+    const { id } = ((await made.json()) as { data: { id: string } }).data;
+    const answer = await sendAsSessionsEnd(fx, who.id, () =>
+      call(`/api/v1/api-keys/${id}/reassign`, who, "POST", { user_id: teammate.id }),
+    );
+    const held = await fx.admin(
+      async (a) => (await a.query("SELECT created_by_actor_ref FROM app.api_keys WHERE id = $1", [id])).rows,
+    );
+    expect([answer.status, held]).toEqual([401, [{ created_by_actor_ref: who.id }]]);
+  });
+
   it("answers a body with an unknown field 400 and a reassign by a non-owner 404", async () => {
     const id = await made(owner, "to-refuse");
     expect(

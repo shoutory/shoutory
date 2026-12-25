@@ -103,6 +103,7 @@ export function SubmitButton({
   ref,
   testId,
   unavailable,
+  className,
 }: {
   pending: boolean;
   online: boolean;
@@ -111,6 +112,8 @@ export function SubmitButton({
   testId?: string;
   /** Why the button cannot be pressed yet, when something it needs has not arrived. */
   unavailable?: string;
+  /** For a form that is not the page's main action. */
+  className?: string;
 }) {
   const { t } = useLingui();
   const offline = t({ id: "auth.offline", message: "You are offline. This needs the server." });
@@ -123,6 +126,7 @@ export function SubmitButton({
       {...(reason === undefined ? {} : { reason })}
       {...(ref ? { ref } : {})}
       {...(testId ? { "data-testid": testId } : {})}
+      {...(className ? { className } : {})}
     >
       {children}
     </Button>

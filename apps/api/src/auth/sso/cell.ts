@@ -23,6 +23,8 @@ export interface SsoCell {
   /** The refresh token the provider issued with the code, if any; sealed after the session exists. */
   refreshToken: string | undefined;
   decision: SsoDecision | undefined;
+  /** The key the library files the account under. */
+  accountKey: string | undefined;
   failure: SsoFailure | undefined;
   refusal: SsoReason | undefined;
 }
@@ -35,6 +37,7 @@ export const newSsoCell = (providerId?: string, responseIssuer?: string): SsoCel
   responseIssuer,
   refreshToken: undefined,
   decision: undefined,
+  accountKey: undefined,
   failure: undefined,
   refusal: undefined,
 });

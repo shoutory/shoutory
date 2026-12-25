@@ -47,6 +47,81 @@ describe("the shell frame", () => {
   });
 });
 
+const ADMIN_READ = "/api/v1/instance/admin";
+const NOTICE = { text: "Down on <b>Friday</b> ليلا", ends_at: "2099-01-01T00:00:00.000Z" };
+const noticed = (notice: object | null) => () => json({ data: { admin: false, notice } });
+const lineOf = (host: ParentNode) => host.querySelector('[data-testid="instance-notice"]');
+const advance = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+describe("the notice to everyone", () => {
+  it("is the first thing in main: a named region, its text as written and in its own direction", async () => {
+    stubApi({ admin: noticed(NOTICE) });
+    const { host } = await openApp("/w/w1");
+    const line = lineOf(host);
+    expect(host.querySelector("main")?.firstElementChild).toBe(line);
+    expect(line?.tagName).toBe("SECTION");
+    expect(document.getElementById(line?.getAttribute("aria-labelledby") ?? "")?.textContent).toBe("Notice");
+    expect(line?.querySelector('[dir="auto"]')?.textContent).toBe(NOTICE.text);
+    expect(line?.querySelector("b, a")).toBeNull();
+  });
+
+  it.each([
+    ["no notice", null],
+    ["a notice that has ended", { ...NOTICE, ends_at: "2000-01-01T00:00:00.000Z" }],
+  ])("has no line for %s", async (_name, notice) => {
+    stubApi({ admin: noticed(notice) });
+    const { host } = await openApp("/w/w1");
+    expect(lineOf(host)).toBeNull();
+  });
+});
+
+describe("the notice in a tab that stays open", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("leaves at its end time", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    stubApi({ admin: noticed({ ...NOTICE, ends_at: new Date(Date.now() + 90_000).toISOString() }) });
+    const { host } = await openApp("/w/w1");
+    expect(lineOf(host)).not.toBeNull();
+    await advance(90_000);
+    expect(lineOf(host)).toBeNull();
+  });
+
+  it.each([
+    ["when the window gets the focus", async () => void act(() => window.dispatchEvent(new Event("focus")))],
+    ["after 5 minutes", () => advance(5 * 60_000)],
+  ])("reaches a tab already open %s, by a read that keeps no session alive", async (_name, later) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let notice: object | null = null;
+    const stub = stubApi({ admin: () => json({ data: { admin: false, notice } }) });
+    const { host } = await openApp("/w/w1");
+    expect(lineOf(host)).toBeNull();
+    notice = NOTICE;
+    await later();
+    await settle();
+    expect(lineOf(host)?.textContent).toContain(NOTICE.text);
+    const [, init] = stub.mock.calls.filter(([url]) => url === ADMIN_READ).at(-1) ?? [];
+    expect(new Headers(init?.headers).get("x-shoutory-session-peek")).toBe("1");
+  });
+
+  it("takes nobody off their page when a timed read finds the session over", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let over = false;
+    stubApi({
+      admin: () =>
+        over ? refusal("unauthenticated", 401) : json({ data: { admin: false, notice: NOTICE } }),
+    });
+    const { host, router } = await openApp("/w/w1");
+    over = true;
+    await advance(5 * 60_000);
+    await settle();
+    expect(router.state.location.pathname).toBe("/w/w1");
+    expect(lineOf(host)).not.toBeNull();
+  });
+});
+
 describe("the Calendar link", () => {
   it("sits after Posts and New post in the rail, goes to the workspace's calendar, and is in More, not the bar", async () => {
     stubApi();

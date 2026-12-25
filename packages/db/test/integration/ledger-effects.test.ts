@@ -654,7 +654,7 @@ describe("the next check a poller sets", () => {
 });
 
 describe("the counts of the ledger", () => {
-  it("counts every state of the ledger, with a zero for an empty one", async () => {
+  it("counts every open state of the ledger, with a zero for an empty one", async () => {
     const count = async () =>
       new Map(
         (await exec(OWNER, "SELECT * FROM app.ledger_state_counts()")).rows?.map((r) => [
@@ -666,7 +666,8 @@ describe("the counts of the ledger", () => {
     await plant({ state: "needs_human", effect: "possible" });
     await plant({ state: "needs_human", effect: "possible" });
     const after = await count();
-    expect(after.size).toBe(17);
+    expect(after.size).toBe(12);
+    expect(after.has("published")).toBe(false);
     expect((after.get("needs_human") ?? 0) - (before.get("needs_human") ?? 0)).toBe(2);
   });
 });

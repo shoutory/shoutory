@@ -7,12 +7,18 @@ import { parse } from "yaml";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const compose = readFileSync(join(root, "docker/compose.yml"), "utf8");
-const { services } = parse(compose);
+// Compose merges `<<` keys, so the file is read the way it reads it.
+const { services } = parse(compose, { merge: true });
 const IMAGE = "${SHOUTORY_IMAGE:-ghcr.io/shoutory/shoutory:stable}";
 const SENSITIVE = /PASSWORD|SECRET|PEPPER|KEK|_URL/;
+const SERVERS = ["shoutory", "worker"];
+// The most connections a copy of each role holds, and what PostgreSQL keeps for superusers.
+const ALL_CEILING = 75;
+const WORKER_CEILING = 54;
+const RESERVED = 3;
 
-test("compose runs PostgreSQL by digest, the one-shot migrate and the app only: no Redis, no MinIO", () => {
-  assert.deepEqual(Object.keys(services).sort(), ["migrate", "postgres", "shoutory"]);
+test("compose runs PostgreSQL by digest, the one-shot migrate, the app and its workers: no Redis, no MinIO", () => {
+  assert.deepEqual(Object.keys(services).sort(), ["migrate", "postgres", "shoutory", "worker"]);
   assert.match(services.postgres.image, /^postgres:18[\w.-]*@sha256:[0-9a-f]{64}$/);
   assert.doesNotMatch(compose, /redis|minio/i);
 });
@@ -37,15 +43,42 @@ test("the app starts only after migrate completed, and migrate runs once with th
   assert.deepEqual(urls, ["SHOUTORY_DATABASE_URL_OWNER"]);
 });
 
-test("compose: migrate and shoutory drop ALL capabilities and set no-new-privileges", () => {
-  for (const name of ["migrate", "shoutory"]) {
+test("compose: migrate, the app and the workers drop ALL capabilities and set no-new-privileges", () => {
+  for (const name of ["migrate", ...SERVERS]) {
     assert.deepEqual(services[name].cap_drop, ["ALL"], name);
     assert.deepEqual(services[name].security_opt, ["no-new-privileges:true"], name);
   }
 });
 
-test("migrate and the app are one image, which compose can also build", () => {
-  for (const name of ["migrate", "shoutory"]) {
+test("a worker is the app's own image and settings with the worker role, and none starts unless asked", () => {
+  const { shoutory: app, worker } = services;
+  assert.deepEqual(worker.deploy, { replicas: "${SHOUTORY_WORKERS:-0}" });
+  assert.equal(worker.ports, undefined, "a worker publishes no port");
+  for (const key of ["read_only", "tmpfs", "volumes", "restart", "stop_grace_period", "depends_on"])
+    assert.deepEqual(worker[key], app[key], key);
+  for (const key of ["env_file", "healthcheck"]) assert.deepEqual(worker[key], app[key], key);
+  const own = ["SHOUTORY_ROLE", "SHOUTORY_INSTANCE_NAME", "SHOUTORY_COMPOSE"];
+  const shared = (service) =>
+    Object.fromEntries(Object.entries(service.environment).filter(([name]) => !own.includes(name)));
+  assert.deepEqual(shared(worker), shared(app));
+  assert.equal(worker.environment.SHOUTORY_ROLE, "worker");
+});
+
+// One name for every worker would list them as one server.
+test("a worker is given no name of its own, and only the app says that compose runs it", () => {
+  assert.equal(Object.keys(services.worker.environment).includes("SHOUTORY_INSTANCE_NAME"), false);
+  assert.equal(services.shoutory.environment.SHOUTORY_COMPOSE, "1");
+  assert.equal(Object.keys(services.shoutory.environment).includes("SHOUTORY_WORKERS"), false);
+});
+
+test("the database takes the app and two workers at once, and the operator can raise it", () => {
+  const setting = services.postgres.command.join(" ");
+  const [, most] = /^postgres -c max_connections=\$\{SHOUTORY_MAX_CONNECTIONS:-(\d+)\}$/.exec(setting) ?? [];
+  assert.ok(Number(most) >= ALL_CEILING + 2 * WORKER_CEILING + RESERVED, setting);
+});
+
+test("migrate, the app and the workers are one image, which compose can also build", () => {
+  for (const name of ["migrate", ...SERVERS]) {
     assert.equal(services[name].image, IMAGE, name);
     assert.deepEqual(services[name].build, { context: "..", dockerfile: "docker/Dockerfile" }, name);
   }
@@ -90,12 +123,15 @@ test("compose starts with no mail server: both mail settings pass through only w
   }
 });
 
-test("the app service receives no owner or readonly database URL and no database password", () => {
-  const keys = Object.keys(services.shoutory.environment);
-  assert.deepEqual(
-    keys.filter((key) => /DATABASE_URL_(OWNER|READONLY)|DATABASE_PASSWORD_/.test(key)),
-    [],
-  );
+test("the app and the workers receive no owner or readonly database URL and no database password", () => {
+  for (const name of SERVERS) {
+    const keys = Object.keys(services[name].environment);
+    assert.deepEqual(
+      keys.filter((key) => /DATABASE_URL_(OWNER|READONLY)|DATABASE_PASSWORD_/.test(key)),
+      [],
+      name,
+    );
+  }
 });
 
 // A key named in `environment` would fix the set of key ids, so a retired key could not reach the app during a rotation.

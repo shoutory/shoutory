@@ -196,7 +196,7 @@ function saveServerSide(project: string, env: NodeJS.ProcessEnv): void {
   const logs = compose(
     project,
     env,
-    ["logs", "--no-color", "--timestamps", "shoutory"],
+    ["logs", "--no-color", "--timestamps", "shoutory", "worker"],
     true,
     LOG_BUFFER_BYTES,
   );

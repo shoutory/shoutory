@@ -103,6 +103,7 @@ function registerChanges(app: App, auth: AuthService): void {
     body: reassignBody,
     handler: ({ c, params, body, clientAddress, inUserTx }) =>
       inUserTx(async (tx) => {
+        await holdSession(tx, c.get("session").id);
         await callDefiner(tx, "SELECT app.reassign_api_key($1, $2, $3, $4)", [
           params.key_id,
           body.user_id,

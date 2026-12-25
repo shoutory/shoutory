@@ -77,7 +77,9 @@ function registerWorkspaces(app: App, deps: LifecycleAdminDeps): void {
         const rows = await callDefinerRows<{ workspace_id: string }>(
           tx,
           `SELECT workspace_id, organization_id, name, member_count::int AS member_count, post_count::int AS post_count, deletion_requested_at,
-                  purge_due_at, archived_at, held_by_operations FROM app.instance_workspace_list($1, $2)`,
+                  purge_due_at, archived_at, held_by_operations, channels::int AS channels,
+                  stored_bytes::float8 AS stored_bytes, published_30d::int AS published_30d, last_published_at
+                  FROM app.instance_workspace_list($1, $2)`,
           [query.cursor ?? null, query.limit],
         );
         return pageAnswer(c, rows, query.limit, "workspace_id");

@@ -740,6 +740,59 @@ $$;
 
 ALTER FUNCTION app.instance_setting_set(key text, value jsonb, request_id text, ip_hmac bytea) OWNER TO shoutory_definer;
 
+-- The one notice everyone signed in sees, with the time it ends. An empty text takes it down. The audit row names the
+-- act alone, never the words.
+CREATE FUNCTION app.instance_notice_set(p_text text, p_ends_at timestamp with time zone, p_request_id text, p_ip_hmac bytea) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.instance_admin_enter('instance_notice_set');
+  started constant timestamptz := clock_timestamp();
+BEGIN
+  IF p_text IS NULL OR char_length(p_text) > 500 OR (p_text <> '' AND (p_ends_at IS NULL OR p_ends_at <= started
+      OR p_ends_at > started + interval '30 days')) THEN
+    RAISE EXCEPTION 'instance_notice_set: out_of_bounds' USING ERRCODE = '22023';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'instance_notice_set', true);
+  IF p_text = '' THEN
+    DELETE FROM app.instance_settings AS s WHERE s.key = 'notice';
+  ELSE
+    INSERT INTO app.instance_settings (key, value, updated_by)
+      VALUES ('notice', jsonb_build_object('text', p_text, 'ends_at', p_ends_at), caller)
+      ON CONFLICT ON CONSTRAINT instance_settings_pkey
+      DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = clock_timestamp();
+  END IF;
+  PERFORM app.audit_append(NULL, NULL, 'user', caller::text,
+    CASE WHEN p_text = '' THEN 'instance.notice_cleared' ELSE 'instance.notice_set' END, 'instance_setting',
+    'notice', p_request_id, p_ip_hmac, '{}'::jsonb);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.instance_notice_set(p_text text, p_ends_at timestamp with time zone, p_request_id text, p_ip_hmac bytea) OWNER TO shoutory_definer;
+
+-- The notice as long as it has not ended: its words and its end, and never who wrote it.
+CREATE FUNCTION app.instance_notice_read() RETURNS TABLE(text text, ends_at timestamp with time zone)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  IF app.principal_kind() IS DISTINCT FROM 'user' OR app.principal_id() IS NULL THEN
+    RAISE EXCEPTION 'instance_notice_read: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'instance_notice_read', true);
+  RETURN QUERY SELECT s.value ->> 'text', (s.value ->> 'ends_at')::timestamptz FROM app.instance_settings AS s
+    WHERE s.key = 'notice' AND (s.value ->> 'ends_at')::timestamptz > clock_timestamp();
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.instance_notice_read() OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.instance_settings_read() RETURNS TABLE(key text, value jsonb)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -946,7 +999,7 @@ $$;
 
 ALTER FUNCTION app.password_link_create(p_user uuid, p_digest text, p_request_id text, p_ip_hmac bytea) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.instance_workspace_list(p_after uuid, p_limit integer) RETURNS TABLE(workspace_id uuid, organization_id uuid, name text, member_count bigint, post_count bigint, deletion_requested_at timestamp with time zone, purge_due_at timestamp with time zone, archived_at timestamp with time zone, held_by_operations boolean)
+CREATE FUNCTION app.instance_workspace_list(p_after uuid, p_limit integer) RETURNS TABLE(workspace_id uuid, organization_id uuid, name text, member_count bigint, post_count bigint, deletion_requested_at timestamp with time zone, purge_due_at timestamp with time zone, archived_at timestamp with time zone, held_by_operations boolean, channels bigint, stored_bytes bigint, published_30d bigint, last_published_at timestamp with time zone)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -962,9 +1015,22 @@ BEGIN
       -- Past its grace, and an operation that may have had an effect has not ended: the purge waits for it.
       (w.deletion_requested_at + interval '30 days' < clock_timestamp() AND EXISTS (
         SELECT 1 FROM app.operations AS o WHERE o.workspace_id = w.id AND o.effect <> 'none'
-          AND o.state NOT IN ('published', 'failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome')))
-    FROM app.workspaces AS w WHERE p_after IS NULL OR w.id > p_after ORDER BY w.id
-    LIMIT least(greatest(coalesce(p_limit, 50), 1), 500);
+          AND o.state NOT IN ('published', 'failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome'))),
+      (SELECT count(*) FROM app.channels AS c WHERE c.workspace_id = w.id
+        AND c.connection_state NOT IN ('disconnected', 'pending_confirmation')),
+      app.stored_bytes(w.id),
+      recent.total,
+      -- Older than thirty days: one seek for the newest publish of the workspace, never its whole history.
+      coalesce(recent.last, (SELECT o.settled_at FROM app.operations AS o
+        WHERE o.workspace_id = w.id AND o.kind = 'publish' AND o.state = 'published' AND o.settled_at IS NOT NULL
+        ORDER BY o.settled_at DESC LIMIT 1))
+    -- The page is cut first, so that the sizes are read for its rows and for no other workspace.
+    FROM (SELECT * FROM app.workspaces AS x WHERE p_after IS NULL OR x.id > p_after ORDER BY x.id
+      LIMIT least(greatest(coalesce(p_limit, 50), 1), 500)) AS w
+    CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE t.outcome = 'published') AS total, max(t.ended_at) AS last
+      FROM app.target_outcomes(now() - interval '30 days', now(), w.id) AS t
+      WHERE t.outcome IN ('published', 'partly_published', 'recorded')) AS recent
+    ORDER BY w.id;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
@@ -1003,6 +1069,195 @@ END
 $$;
 
 ALTER FUNCTION app.job_lag(p_leave_out text[]) OWNER TO shoutory_definer;
+
+-- How many jobs are due and waiting, the upkeep named apart; null before the queue library's schema is installed.
+CREATE FUNCTION app.jobs_waiting(p_leave_out text[]) RETURNS bigint
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  waiting bigint;
+BEGIN
+  IF to_regclass('pgboss.job') IS NULL THEN
+    RETURN NULL;
+  END IF;
+  EXECUTE 'SELECT count(*) FROM pgboss.job AS j WHERE j.state IN (''created'', ''retry'')
+      AND j.start_after <= clock_timestamp() AND NOT (j.name = ANY ($1))'
+    INTO waiting USING p_leave_out;
+  RETURN waiting;
+END
+$$;
+
+ALTER FUNCTION app.jobs_waiting(p_leave_out text[]) OWNER TO shoutory_definer;
+
+-- The requests every copy reported over the last hour and day, and the fullest memory of the last three minutes.
+-- Each is null when no copy reported in that time, never a zero.
+CREATE FUNCTION app.request_figures(p_now timestamptz) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  answer jsonb;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'request_figures', true);
+  WITH recent AS MATERIALIZED (
+    SELECT * FROM app.copy_minutes AS m WHERE m.minute > p_now - interval '24 hours' AND m.minute <= p_now
+  ), spans AS (
+    SELECT w.span, sum(m.total) AS total, sum(m.failed) AS failed, sum(m.refused) AS refused,
+        (SELECT jsonb_agg(b.total ORDER BY b.band) FROM (
+          SELECT u.band, sum(u.requests) AS total FROM recent AS r
+            CROSS JOIN LATERAL unnest(r.bands) WITH ORDINALITY AS u (requests, band)
+            WHERE r.minute > p_now - w.width GROUP BY u.band) AS b) AS bands
+      FROM (VALUES ('last_hour', interval '60 minutes'), ('last_day', interval '24 hours')) AS w (span, width)
+      JOIN recent AS m ON m.minute > p_now - w.width
+      GROUP BY w.span, w.width
+  )
+  SELECT jsonb_build_object(
+      'last_hour', (SELECT to_jsonb(s) - 'span' FROM spans AS s WHERE s.span = 'last_hour'),
+      'last_day', (SELECT to_jsonb(s) - 'span' FROM spans AS s WHERE s.span = 'last_day'),
+      'memory', (SELECT max(m.mem_peak::double precision / nullif(coalesce(m.mem_limit, m.mem_machine), 0))
+        FROM recent AS m WHERE m.minute > p_now - interval '3 minutes'),
+      'kills_day', (SELECT sum(m.new_kills) FROM recent AS m))
+    INTO answer;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN answer;
+END
+$$;
+
+ALTER FUNCTION app.request_figures(p_now timestamptz) OWNER TO shoutory_definer;
+
+-- Mail, webhooks and media that wait now or failed in the last day, and the channels that need reconnecting. A mail
+-- and a file have no time of failure, so the day is the one they were made in.
+CREATE FUNCTION app.work_figures(p_now timestamptz) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  day timestamptz := p_now - interval '24 hours';
+  answer jsonb;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'work_figures', true);
+  SELECT jsonb_build_object(
+      'mail', jsonb_build_object(
+        'waiting', (SELECT count(*) FROM app.email_outbox WHERE state = 'pending')
+          + (SELECT count(*) FROM app.email_outbox WHERE state = 'sending'),
+        'failed', (SELECT count(*) FROM app.email_outbox
+          WHERE state = 'failed' AND created_at > day)),
+      'webhooks', jsonb_build_object(
+        'waiting', (SELECT count(*) FROM app.webhook_deliveries WHERE status = 'pending'),
+        'failed', (SELECT count(*) FROM app.webhook_deliveries WHERE status = 'failed' AND attempted_at > day)),
+      'media', jsonb_build_object(
+        'waiting', (SELECT count(*) FROM app.media_assets WHERE state IN ('uploaded', 'scanning', 'processing')),
+        'failed', (SELECT count(*) FROM app.media_assets WHERE state = 'rejected' AND created_at > day)),
+      'channels_to_reconnect', (SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY c.provider_id), '[]') FROM (
+        SELECT provider_id, count(*) AS total FROM app.channels
+          WHERE connection_state IN ('needs_reconnect', 'revoked_by_provider') GROUP BY provider_id) AS c))
+    INTO answer;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN answer;
+END
+$$;
+
+ALTER FUNCTION app.work_figures(p_now timestamptz) OWNER TO shoutory_definer;
+
+-- What the database says of itself: totals only, never a query, a user or an address of another session. Without
+-- pg_read_all_stats the sessions of others show only their database, so the count is approximate and the longest
+-- transaction, the standbys and whose the sessions are stay unknown. Shoutory's own are named `shoutory-...`.
+CREATE FUNCTION app.database_figures()
+    RETURNS TABLE(name text, version text, size_bytes bigint, connections_used bigint, connections_own bigint,
+      connections_other bigint, connections_about boolean, connections_max integer,
+      longest_transaction_seconds double precision, standbys jsonb)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  sees boolean := pg_has_role('pg_read_all_stats', 'USAGE');
+BEGIN
+  name := current_database();
+  version := current_setting('server_version');
+  BEGIN
+    size_bytes := pg_database_size(current_database());
+  EXCEPTION WHEN insufficient_privilege THEN
+    size_bytes := NULL;
+  END;
+  connections_about := NOT sees;
+  connections_max := current_setting('max_connections')::integer
+    - current_setting('superuser_reserved_connections')::integer - current_setting('reserved_connections')::integer;
+  SELECT count(*) INTO connections_used FROM pg_stat_activity AS a
+    WHERE CASE WHEN sees THEN a.backend_type = 'client backend' ELSE a.datid IS NOT NULL END;
+  IF sees THEN
+    SELECT count(*) FILTER (WHERE a.application_name LIKE 'shoutory-%'),
+        count(*) FILTER (WHERE a.application_name NOT LIKE 'shoutory-%')
+      INTO connections_own, connections_other FROM pg_stat_activity AS a WHERE a.backend_type = 'client backend';
+    SELECT coalesce(extract(epoch FROM clock_timestamp() - min(a.xact_start)), 0) INTO longest_transaction_seconds
+      FROM pg_stat_activity AS a WHERE a.backend_type = 'client backend' AND a.pid <> pg_backend_pid();
+    -- A standby that has caught up with nothing being written has no lag to measure, as one still catching up may
+    -- have none yet, so whether it streams is said too. A backup being taken is no standby.
+    SELECT coalesce(jsonb_agg(jsonb_build_object('delay_seconds', extract(epoch FROM r.replay_lag),
+          'streaming', r.state = 'streaming')), '[]')
+      INTO standbys FROM pg_stat_replication AS r WHERE r.state <> 'backup';
+  END IF;
+  RETURN NEXT;
+END
+$$;
+
+ALTER FUNCTION app.database_figures() OWNER TO shoutory_definer;
+
+-- One copy works the causes out at most once a minute for all of them: the first to move the claim's time wins it.
+CREATE FUNCTION app.causes_claim(p_now timestamptz) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  won boolean;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'causes_claim', true);
+  UPDATE app.status_causes AS s SET claimed_at = p_now
+    WHERE s.only_row AND (s.claimed_at IS NULL OR s.claimed_at <= p_now - interval '1 minute');
+  won := FOUND;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN won;
+END
+$$;
+
+ALTER FUNCTION app.causes_claim(p_now timestamptz) OWNER TO shoutory_definer;
+
+-- An answer older than the stored one, from a copy that was slow, is dropped: no row. Else the row holds what was
+-- replaced, so that a change is named by the one that stored it, however the evaluations overlapped.
+CREATE FUNCTION app.causes_store(p_now timestamptz, p_causes jsonb) RETURNS TABLE(replaced jsonb)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'causes_store', true);
+  RETURN QUERY UPDATE app.status_causes AS s SET causes = p_causes, evaluated_at = p_now
+    WHERE s.only_row AND (s.evaluated_at IS NULL OR s.evaluated_at < p_now)
+    RETURNING old.causes;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.causes_store(p_now timestamptz, p_causes jsonb) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.causes_read() RETURNS TABLE(causes jsonb, evaluated_at timestamptz)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'causes_read', true);
+  RETURN QUERY SELECT s.causes, s.evaluated_at FROM app.status_causes AS s;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.causes_read() OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.mail_branding(p_ws uuid) RETURNS TABLE(sender_address text, sender_name text, product_name text, accent text, logo_key text, logo_mime text, logo_size bigint)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1446,23 +1701,115 @@ $$;
 
 ALTER FUNCTION app.social_secret_generation(p_provider text) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.worker_heartbeat(worker_id text, role text) RETURNS void
+-- One call writes one row: without a minute the copy's own, with one the figures of that minute. A minute's figures are
+-- its totals so far, so a report sent twice adds nothing, and one that is behind changes nothing. The answer is the
+-- database's clock, which labels the minutes.
+CREATE FUNCTION app.copy_report(p_copy text, p_role text, p_name text, p_version text, p_stopped boolean, p_minute timestamp with time zone, p_figures jsonb) RETURNS timestamp with time zone
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
 DECLARE
   prior text := current_setting('app.job_purpose', true);
 BEGIN
-  PERFORM set_config('app.job_purpose', 'worker_heartbeat', true);
-  INSERT INTO app.worker_heartbeats (worker_id, role)
-    VALUES (worker_heartbeat.worker_id, worker_heartbeat.role)
-    ON CONFLICT ON CONSTRAINT worker_heartbeats_pkey
-    DO UPDATE SET seen_at = clock_timestamp(), role = EXCLUDED.role;
+  PERFORM set_config('app.job_purpose', 'copy_report', true);
+  IF p_minute IS NULL THEN
+    INSERT INTO app.worker_heartbeats AS w (worker_id, role, name, version, stopped_at)
+      VALUES (p_copy, p_role, p_name, p_version, CASE WHEN p_stopped THEN clock_timestamp() END)
+      ON CONFLICT ON CONSTRAINT worker_heartbeats_pkey
+      DO UPDATE SET seen_at = clock_timestamp(), role = EXCLUDED.role, name = EXCLUDED.name,
+        version = EXCLUDED.version, stopped_at = coalesce(w.stopped_at, EXCLUDED.stopped_at), dismissed_at = NULL;
+  ELSIF p_minute > clock_timestamp() OR p_minute < clock_timestamp() - interval '24 hours' THEN
+    RAISE EXCEPTION 'copy_report: the minute is out of range' USING ERRCODE = '22023';
+  ELSE
+    INSERT INTO app.copy_minutes AS m (copy_id, minute, total, failed, refused, bands, cpu_used, cpu_allowed,
+        mem_peak, mem_limit, mem_machine, new_kills, storage_free, storage_total, ffmpeg)
+      SELECT p_copy, p_minute, f.* FROM jsonb_to_record(p_figures) AS f(total integer, failed integer,
+        refused integer, bands integer[], cpu_used double precision, cpu_allowed double precision, mem_peak bigint,
+        mem_limit bigint, mem_machine bigint, new_kills integer, storage_free bigint, storage_total bigint, ffmpeg text)
+      ON CONFLICT ON CONSTRAINT copy_minutes_pkey
+      DO UPDATE SET total = EXCLUDED.total, failed = EXCLUDED.failed, refused = EXCLUDED.refused,
+        bands = EXCLUDED.bands, cpu_used = EXCLUDED.cpu_used, cpu_allowed = EXCLUDED.cpu_allowed,
+        mem_peak = greatest(m.mem_peak, EXCLUDED.mem_peak), mem_limit = EXCLUDED.mem_limit,
+        mem_machine = EXCLUDED.mem_machine, new_kills = EXCLUDED.new_kills, storage_free = EXCLUDED.storage_free,
+        storage_total = EXCLUDED.storage_total, ffmpeg = EXCLUDED.ffmpeg
+      WHERE EXCLUDED.total >= m.total AND EXCLUDED.failed >= m.failed AND EXCLUDED.refused >= m.refused;
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN clock_timestamp();
+END
+$$;
+
+ALTER FUNCTION app.copy_report(p_copy text, p_role text, p_name text, p_version text, p_stopped boolean, p_minute timestamp with time zone, p_figures jsonb) OWNER TO shoutory_definer;
+
+-- Every copy heard of, newest first, each with its newest minute, the requests of its last hour and the memory kills
+-- of its last day; the hour and the kills are null where it reported no minute in that time. `recent_minutes` holds,
+-- for each minute of the last quarter of an hour, the share of its processors the copy used and its answer times.
+-- Bounded: a copy that keeps restarting makes a row each time.
+CREATE FUNCTION app.copy_status() RETURNS TABLE(copy_id text, role text, name text, version text, started_at timestamp with time zone, seen_at timestamp with time zone, stopped_at timestamp with time zone, dismissed_at timestamp with time zone, minute timestamp with time zone, figures jsonb, hour jsonb, kills_day bigint, recent_minutes jsonb)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  read_at constant timestamptz := clock_timestamp();
+BEGIN
+  PERFORM set_config('app.job_purpose', 'copy_status', true);
+  RETURN QUERY
+    SELECT w.worker_id, w.role, w.name, w.version, w.started_at, w.seen_at, w.stopped_at, w.dismissed_at, n.minute,
+      n.figures, h.hour, k.kills, q.minutes
+    FROM app.worker_heartbeats AS w
+    LEFT JOIN LATERAL (SELECT m.minute, to_jsonb(m) - 'copy_id' - 'minute' AS figures FROM app.copy_minutes AS m
+      WHERE m.copy_id = w.worker_id ORDER BY m.minute DESC LIMIT 1) AS n ON true
+    LEFT JOIN LATERAL (
+      SELECT jsonb_build_object('total', sum(m.total), 'failed', sum(m.failed), 'refused', sum(m.refused)) AS hour
+        FROM app.copy_minutes AS m
+        WHERE m.copy_id = w.worker_id AND m.minute > read_at - interval '60 minutes'
+        HAVING count(*) > 0
+    ) AS h ON true
+    CROSS JOIN LATERAL (SELECT sum(m.new_kills) AS kills FROM app.copy_minutes AS m
+      WHERE m.copy_id = w.worker_id AND m.minute > read_at - interval '24 hours') AS k
+    CROSS JOIN LATERAL (SELECT jsonb_agg(jsonb_build_object('minute', m.minute,
+          'cpu', m.cpu_used / nullif(m.cpu_allowed, 0), 'bands', m.bands)) AS minutes
+      FROM app.copy_minutes AS m
+      WHERE m.copy_id = w.worker_id AND m.minute > read_at - interval '15 minutes') AS q
+    ORDER BY w.seen_at DESC LIMIT 200;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
 
-ALTER FUNCTION app.worker_heartbeat(worker_id text, role text) OWNER TO shoutory_definer;
+ALTER FUNCTION app.copy_status() OWNER TO shoutory_definer;
+
+-- Only a copy that no longer reports is dismissed; a later report of it brings it back. False: no such copy.
+CREATE FUNCTION app.copy_dismiss(p_copy text, p_request_id text, p_ip_hmac bytea) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.instance_admin_enter('copy_dismiss');
+  held record;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'copy_dismiss', true);
+  SELECT w.seen_at, w.stopped_at, w.dismissed_at INTO held FROM app.worker_heartbeats AS w
+    WHERE w.worker_id = p_copy FOR UPDATE;
+  IF NOT FOUND THEN
+    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+    RETURN false;
+  END IF;
+  IF held.stopped_at IS NULL AND held.seen_at >= clock_timestamp() - interval '90 seconds' THEN
+    RAISE EXCEPTION 'copy_dismiss: the copy is still reporting' USING ERRCODE = 'SH409';
+  END IF;
+  IF held.dismissed_at IS NULL THEN
+    UPDATE app.worker_heartbeats AS w SET dismissed_at = clock_timestamp() WHERE w.worker_id = p_copy;
+    PERFORM app.audit_append(NULL, NULL, 'user', caller::text, 'instance.copy_dismissed', 'copy', p_copy,
+      p_request_id, p_ip_hmac, '{}'::jsonb);
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN true;
+END
+$$;
+
+ALTER FUNCTION app.copy_dismiss(p_copy text, p_request_id text, p_ip_hmac bytea) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.worker_status() RETURNS TABLE(worker_id text, role text, started_at timestamp with time zone, seen_at timestamp with time zone, stale boolean)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1474,7 +1821,7 @@ BEGIN
   PERFORM set_config('app.job_purpose', 'worker_status', true);
   RETURN QUERY
     SELECT w.worker_id, w.role, w.started_at, w.seen_at, w.seen_at < clock_timestamp() - interval '90 seconds'
-    FROM app.worker_heartbeats AS w ORDER BY w.worker_id;
+    FROM app.worker_heartbeats AS w WHERE w.role <> 'api' AND w.stopped_at IS NULL ORDER BY w.worker_id;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
@@ -1680,7 +2027,7 @@ CREATE TABLE app.instance_settings (
     value jsonb NOT NULL,
     updated_by uuid,
     updated_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
-    CONSTRAINT instance_settings_key_check CHECK (((key = 'signup_enabled'::text) OR ((key = ANY (ARRAY['social_google_client_id'::text, 'social_github_client_id'::text])) AND (jsonb_typeof(value) = 'string'::text) AND ((char_length((value #>> '{}'::text[])) >= 1) AND (char_length((value #>> '{}'::text[])) <= 512))) OR ((key = ANY (ARRAY['social_google_client_secret'::text, 'social_github_client_secret'::text])) AND (jsonb_typeof(value) = 'object'::text) AND (value ?& ARRAY['formatVersion'::text, 'keyId'::text, 'iv'::text, 'ciphertext'::text, 'tag'::text, 'wrapIv'::text, 'wrapTag'::text, 'wrappedDek'::text, 'generation'::text]) AND (jsonb_typeof((value -> 'generation'::text)) = 'number'::text) AND (jsonb_typeof((value -> 'keyId'::text)) = 'string'::text)) OR ((key = 'job_retention_next'::text) AND (jsonb_typeof(value) = 'string'::text))))
+    CONSTRAINT instance_settings_key_check CHECK (((key = 'signup_enabled'::text) OR ((key = ANY (ARRAY['social_google_client_id'::text, 'social_github_client_id'::text])) AND (jsonb_typeof(value) = 'string'::text) AND ((char_length((value #>> '{}'::text[])) >= 1) AND (char_length((value #>> '{}'::text[])) <= 512))) OR ((key = ANY (ARRAY['social_google_client_secret'::text, 'social_github_client_secret'::text])) AND (jsonb_typeof(value) = 'object'::text) AND (value ?& ARRAY['formatVersion'::text, 'keyId'::text, 'iv'::text, 'ciphertext'::text, 'tag'::text, 'wrapIv'::text, 'wrapTag'::text, 'wrappedDek'::text, 'generation'::text]) AND (jsonb_typeof((value -> 'generation'::text)) = 'number'::text) AND (jsonb_typeof((value -> 'keyId'::text)) = 'string'::text)) OR ((key = 'job_retention_next'::text) AND (jsonb_typeof(value) = 'string'::text)) OR ((key = 'notice'::text) AND (jsonb_typeof(value) = 'object'::text) AND (value ?& ARRAY['text'::text, 'ends_at'::text]) AND (jsonb_typeof((value -> 'text'::text)) = 'string'::text) AND ((char_length((value ->> 'text'::text)) >= 1) AND (char_length((value ->> 'text'::text)) <= 500)) AND (jsonb_typeof((value -> 'ends_at'::text)) = 'string'::text))))
 );
 
 ALTER TABLE ONLY app.instance_settings FORCE ROW LEVEL SECURITY;
@@ -1749,13 +2096,62 @@ CREATE TABLE app.worker_heartbeats (
     role text NOT NULL,
     started_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     seen_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    name text,
+    version text,
+    stopped_at timestamp with time zone,
+    dismissed_at timestamp with time zone,
     CONSTRAINT worker_heartbeats_role_check CHECK ((role = ANY (ARRAY['api'::text, 'worker'::text, 'all'::text]))),
-    CONSTRAINT worker_heartbeats_worker_id_check CHECK (((char_length(worker_id) >= 1) AND (char_length(worker_id) <= 128)))
+    CONSTRAINT worker_heartbeats_worker_id_check CHECK (((char_length(worker_id) >= 1) AND (char_length(worker_id) <= 128))),
+    CONSTRAINT worker_heartbeats_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 128))),
+    CONSTRAINT worker_heartbeats_version_check CHECK (((char_length(version) >= 1) AND (char_length(version) <= 64)))
 );
 
 ALTER TABLE ONLY app.worker_heartbeats FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE app.worker_heartbeats OWNER TO shoutory_owner;
+
+-- One row for each copy and minute. An empty figure is one that could not be read; an empty limit, no limit of its own.
+CREATE TABLE app.copy_minutes (
+    copy_id text NOT NULL,
+    minute timestamp with time zone NOT NULL,
+    total integer NOT NULL,
+    failed integer NOT NULL,
+    refused integer NOT NULL,
+    bands integer[] NOT NULL,
+    cpu_used double precision,
+    cpu_allowed double precision,
+    mem_peak bigint,
+    mem_limit bigint,
+    mem_machine bigint,
+    new_kills integer,
+    storage_free bigint,
+    storage_total bigint,
+    ffmpeg text,
+    CONSTRAINT copy_minutes_copy_id_check CHECK (((char_length(copy_id) >= 1) AND (char_length(copy_id) <= 128))),
+    CONSTRAINT copy_minutes_minute_check CHECK ((minute = date_trunc('minute'::text, minute, 'UTC'::text))),
+    CONSTRAINT copy_minutes_requests_check CHECK (((total >= 0) AND (failed >= 0) AND (refused >= 0) AND ((failed + refused) <= total))),
+    CONSTRAINT copy_minutes_bands_check CHECK (((cardinality(bands) = 11) AND (array_position(bands, NULL::integer) IS NULL) AND (0 <= ALL (bands)))),
+    CONSTRAINT copy_minutes_figures_check CHECK (((cpu_used >= (0)::double precision) AND (cpu_allowed >= (0)::double precision) AND (mem_peak >= 0) AND (mem_limit >= 0) AND (mem_machine >= 0) AND (new_kills >= 0) AND (storage_free >= 0) AND (storage_total >= 0))),
+    CONSTRAINT copy_minutes_ffmpeg_check CHECK ((char_length(ffmpeg) <= 64))
+);
+
+ALTER TABLE ONLY app.copy_minutes FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE app.copy_minutes OWNER TO shoutory_owner;
+
+-- What is wrong with the installation, as one copy last worked it out for all of them.
+CREATE TABLE app.status_causes (
+    only_row boolean DEFAULT true NOT NULL,
+    causes jsonb,
+    evaluated_at timestamp with time zone,
+    claimed_at timestamp with time zone,
+    CONSTRAINT status_causes_only_row_check CHECK (only_row),
+    CONSTRAINT status_causes_causes_check CHECK (((jsonb_typeof(causes) = 'object'::text) AND (octet_length((causes)::text) <= 16384)))
+);
+
+ALTER TABLE ONLY app.status_causes FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE app.status_causes OWNER TO shoutory_owner;
 
 CREATE TABLE app.restore_state (
     only_row boolean DEFAULT true NOT NULL,
@@ -1808,8 +2204,14 @@ ALTER TABLE ONLY app.retention_classes
 ALTER TABLE ONLY app.worker_heartbeats
     ADD CONSTRAINT worker_heartbeats_pkey PRIMARY KEY (worker_id);
 
+ALTER TABLE ONLY app.copy_minutes
+    ADD CONSTRAINT copy_minutes_pkey PRIMARY KEY (copy_id, minute);
+
 ALTER TABLE ONLY app.restore_state
     ADD CONSTRAINT restore_state_pkey PRIMARY KEY (only_row);
+
+ALTER TABLE ONLY app.status_causes
+    ADD CONSTRAINT status_causes_pkey PRIMARY KEY (only_row);
 
 
 CREATE TABLE app.admin_links (
@@ -1877,7 +2279,11 @@ CREATE POLICY w_update ON app.idempotency_keys FOR UPDATE TO shoutory_app, shout
 
 ALTER TABLE app.worker_heartbeats ENABLE ROW LEVEL SECURITY;
 
+ALTER TABLE app.copy_minutes ENABLE ROW LEVEL SECURITY;
+
 ALTER TABLE app.restore_state ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE app.status_causes ENABLE ROW LEVEL SECURITY;
 
 SET ROLE shoutory_definer;
 REVOKE ALL ON FUNCTION app.admin_codes() FROM PUBLIC;
@@ -1957,6 +2363,12 @@ GRANT ALL ON FUNCTION app.instance_setting_set(key text, value jsonb, request_id
 REVOKE ALL ON FUNCTION app.instance_settings_read() FROM PUBLIC;
 GRANT ALL ON FUNCTION app.instance_settings_read() TO shoutory_app;
 
+REVOKE ALL ON FUNCTION app.instance_notice_set(p_text text, p_ends_at timestamp with time zone, p_request_id text, p_ip_hmac bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.instance_notice_set(p_text text, p_ends_at timestamp with time zone, p_request_id text, p_ip_hmac bytea) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.instance_notice_read() FROM PUBLIC;
+GRANT ALL ON FUNCTION app.instance_notice_read() TO shoutory_app;
+
 REVOKE ALL ON FUNCTION app.job_note_write(p_key text, p_value jsonb) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.job_note_write(p_key text, p_value jsonb) TO shoutory_worker;
 
@@ -1985,7 +2397,30 @@ REVOKE ALL ON FUNCTION app.instance_workspace_restore(p_workspace uuid, p_now ti
 GRANT ALL ON FUNCTION app.instance_workspace_restore(p_workspace uuid, p_now timestamp with time zone, p_request_id text, p_ip_hmac bytea) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.job_lag(p_leave_out text[]) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.job_lag(p_leave_out text[]) TO shoutory_app;
+GRANT ALL ON FUNCTION app.job_lag(p_leave_out text[]) TO shoutory_app, shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.causes_claim(p_now timestamptz) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.causes_claim(p_now timestamptz) TO shoutory_app, shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.causes_store(p_now timestamptz, p_causes jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.causes_store(p_now timestamptz, p_causes jsonb) TO shoutory_app, shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.causes_read() FROM PUBLIC;
+GRANT ALL ON FUNCTION app.causes_read() TO shoutory_app, shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.jobs_waiting(p_leave_out text[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.jobs_waiting(p_leave_out text[]) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.request_figures(p_now timestamptz) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.request_figures(p_now timestamptz) TO shoutory_app;
+GRANT ALL ON FUNCTION app.request_figures(p_now timestamptz) TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.work_figures(p_now timestamptz) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.work_figures(p_now timestamptz) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.database_figures() FROM PUBLIC;
+GRANT ALL ON FUNCTION app.database_figures() TO shoutory_app;
+GRANT ALL ON FUNCTION app.database_figures() TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.mail_branding(p_ws uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.mail_branding(p_ws uuid) TO shoutory_worker;
@@ -2003,7 +2438,7 @@ REVOKE ALL ON FUNCTION app.outbox_heartbeat(id uuid, created_at text, attempt in
 GRANT ALL ON FUNCTION app.outbox_heartbeat(id uuid, created_at text, attempt integer) TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.outbox_lag() FROM PUBLIC;
-GRANT ALL ON FUNCTION app.outbox_lag() TO shoutory_app;
+GRANT ALL ON FUNCTION app.outbox_lag() TO shoutory_app, shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.outbox_mark(id uuid, created_at text, attempt integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.outbox_mark(id uuid, created_at text, attempt integer) TO shoutory_worker;
@@ -2036,11 +2471,17 @@ GRANT ALL ON FUNCTION app.social_providers_runtime() TO shoutory_auth;
 REVOKE ALL ON FUNCTION app.social_secret_generation(p_provider text) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.social_secret_generation(p_provider text) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.worker_heartbeat(worker_id text, role text) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.worker_heartbeat(worker_id text, role text) TO shoutory_worker;
+REVOKE ALL ON FUNCTION app.copy_report(p_copy text, p_role text, p_name text, p_version text, p_stopped boolean, p_minute timestamp with time zone, p_figures jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.copy_report(p_copy text, p_role text, p_name text, p_version text, p_stopped boolean, p_minute timestamp with time zone, p_figures jsonb) TO shoutory_app, shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.copy_status() FROM PUBLIC;
+GRANT ALL ON FUNCTION app.copy_status() TO shoutory_app, shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.copy_dismiss(p_copy text, p_request_id text, p_ip_hmac bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.copy_dismiss(p_copy text, p_request_id text, p_ip_hmac bytea) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.worker_status() FROM PUBLIC;
-GRANT ALL ON FUNCTION app.worker_status() TO shoutory_app;
+GRANT ALL ON FUNCTION app.worker_status() TO shoutory_app, shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.restore_state_read() FROM PUBLIC;
 GRANT ALL ON FUNCTION app.restore_state_read() TO shoutory_app, shoutory_worker;
@@ -2059,6 +2500,7 @@ GRANT ALL ON FUNCTION app.restore_finish(p_mark bigint) TO shoutory_worker;
 
 RESET ROLE;
 GRANT SELECT,UPDATE ON TABLE app.restore_state TO shoutory_definer;
+GRANT SELECT,UPDATE ON TABLE app.status_causes TO shoutory_definer;
 GRANT SELECT,INSERT,DELETE ON TABLE app.email_outbox TO shoutory_definer;
 
 GRANT UPDATE(state) ON TABLE app.email_outbox TO shoutory_definer;
@@ -2125,3 +2567,4 @@ GRANT SELECT ON TABLE app.schema_migrations TO shoutory_app;
 GRANT SELECT ON TABLE app.schema_migrations TO shoutory_worker;
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE app.worker_heartbeats TO shoutory_definer;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE app.copy_minutes TO shoutory_definer;

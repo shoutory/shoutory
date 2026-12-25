@@ -145,6 +145,8 @@ interface Definer {
   lockTimeout?: string;
   /** A function that scans a day of the log gives up after this long, set on the function itself. */
   statementTimeout?: string;
+  /** A function whose plan must follow its arguments, set on the function itself. */
+  planCacheMode?: string;
 }
 const AUTH_APP_WORKER = ["shoutory_auth", "shoutory_app", "shoutory_worker"];
 const SEALED_LINK =
@@ -531,6 +533,12 @@ const DEFINERS: Definer[] = [
   { name: "signup_gate", args: "email text", callers: ["shoutory_auth"] },
   { name: "signup_open", args: "", callers: ["shoutory_auth", "shoutory_app"] },
   { name: "instance_settings_read", args: "", callers: ["shoutory_app"] },
+  {
+    name: "instance_notice_set",
+    args: "p_text text, p_ends_at timestamp with time zone, p_request_id text, p_ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  { name: "instance_notice_read", args: "", callers: ["shoutory_app"] },
   { name: "job_note_write", args: "p_key text, p_value jsonb", callers: ["shoutory_worker"] },
   { name: "job_note_read", args: "p_key text", callers: ["shoutory_worker"] },
   {
@@ -640,7 +648,41 @@ const DEFINERS: Definer[] = [
     args: "p_workspace uuid, p_day date, p_head bytea, p_signature bytea, p_alg text, p_key_id text",
     callers: ["shoutory_worker"],
   },
-  { name: "worker_heartbeat", args: "worker_id text, role text", callers: ["shoutory_worker"] },
+  {
+    name: "copy_report",
+    args: "p_copy text, p_role text, p_name text, p_version text, p_stopped boolean, p_minute timestamp with time zone, p_figures jsonb",
+    callers: ["shoutory_app", "shoutory_worker"],
+  },
+  // What the operator's pages and the causes read. A worker works the causes out too, so it has what they need.
+  { name: "copy_status", args: "", callers: APP_WORKER },
+  { name: "publish_figures", args: "p_now timestamp with time zone", callers: ["shoutory_app"] },
+  {
+    name: "platform_figures",
+    args: "p_now timestamp with time zone, p_days integer",
+    callers: ["shoutory_app"],
+  },
+  { name: "stuck_figures", args: "p_now timestamp with time zone", callers: APP_WORKER },
+  { name: "overdue_oldest", args: "p_now timestamp with time zone", callers: APP_WORKER },
+  { name: "failing_networks", args: "p_now timestamp with time zone", callers: APP_WORKER },
+  { name: "jobs_waiting", args: "p_leave_out text[]", callers: ["shoutory_app"] },
+  { name: "work_figures", args: "p_now timestamp with time zone", callers: ["shoutory_app"] },
+  { name: "request_figures", args: "p_now timestamp with time zone", callers: APP_WORKER },
+  { name: "database_figures", args: "", callers: APP_WORKER },
+  { name: "causes_claim", args: "p_now timestamp with time zone", callers: APP_WORKER },
+  { name: "causes_store", args: "p_now timestamp with time zone, p_causes jsonb", callers: APP_WORKER },
+  { name: "causes_read", args: "", callers: APP_WORKER },
+  {
+    name: "target_outcomes",
+    args: "p_from timestamp with time zone, p_to timestamp with time zone, p_workspace uuid, p_provider text",
+    callers: [],
+    planCacheMode: "force_custom_plan",
+  },
+  { name: "stored_bytes", args: "p_workspace uuid", callers: [] },
+  {
+    name: "copy_dismiss",
+    args: "p_copy text, p_request_id text, p_ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
   { name: "restore_workspaces", args: "", callers: ["shoutory_worker"] },
   { name: "restore_hold", args: "p_ws uuid", callers: ["shoutory_worker"] },
   { name: "restore_feeds", args: "", callers: ["shoutory_worker"] },
@@ -1318,9 +1360,9 @@ const DEFINERS: Definer[] = [
   },
   { name: "ensure_partitions", args: "", callers: ["shoutory_worker"] },
   { name: "purge_expired", args: "class text", callers: ["shoutory_worker"] },
-  { name: "outbox_lag", args: "", callers: ["shoutory_app"] },
-  { name: "worker_status", args: "", callers: ["shoutory_app"] },
-  { name: "job_lag", args: "p_leave_out text[]", callers: ["shoutory_app"] },
+  { name: "outbox_lag", args: "", callers: APP_WORKER },
+  { name: "worker_status", args: "", callers: APP_WORKER },
+  { name: "job_lag", args: "p_leave_out text[]", callers: APP_WORKER },
   {
     name: "channel_disable",
     args: "workspace_id uuid, channel_id uuid, request_id text, ip_hmac bytea",
@@ -2282,7 +2324,7 @@ const DEFINERS: Definer[] = [
     args: "p_now timestamp with time zone, p_limit integer",
     callers: ["shoutory_worker"],
   },
-  { name: "purge_overdue_count", args: "p_since timestamp with time zone", callers: ["shoutory_app"] },
+  { name: "purge_overdue_count", args: "p_since timestamp with time zone", callers: APP_WORKER },
   { name: "erasure_ledger_read", args: "p_ledger uuid", callers: ["shoutory_worker"] },
   { name: "erasure_ledger_mark_written", args: "p_ledger uuid", callers: ["shoutory_worker"] },
   {
@@ -2410,6 +2452,7 @@ describe("row security catalog: definers", () => {
             `search_path=${d.helper ? "pg_catalog, pg_temp" : "pg_catalog, app, pg_temp"}`,
             ...(d.lockTimeout === undefined ? [] : [`lock_timeout=${d.lockTimeout}`]),
             ...(d.statementTimeout === undefined ? [] : [`statement_timeout=${d.statementTimeout}`]),
+            ...(d.planCacheMode === undefined ? [] : [`plan_cache_mode=${d.planCacheMode}`]),
           ],
         },
       ]);

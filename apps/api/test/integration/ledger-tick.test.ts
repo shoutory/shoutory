@@ -16,7 +16,7 @@ import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter
 import { fixtureManifest } from "@shoutory/testkit/fixture-provider/manifest";
 import { startFixtureSimulator } from "@shoutory/testkit/fixture-provider/simulator";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { statusCauses } from "../../src/health/status.js";
+import { statusReport } from "../../src/health/status.js";
 import { createBoss } from "../../src/jobs/boss.js";
 import { admitAndWake, createLedgerTick } from "../../src/jobs/ledger/tick.js";
 import { runTurn } from "../../src/jobs/ledger/turn.js";
@@ -140,7 +140,6 @@ describe("the worker's ledger tick", () => {
       pool: db.pool("worker"),
       authPool: db.pool("auth"),
       logger,
-      role: "worker",
       media,
       ledger: media.storage,
       mail: {
@@ -174,7 +173,6 @@ describe("the publish subscription", () => {
       pool: db.pool("worker"),
       authPool: db.pool("auth"),
       logger,
-      role: "worker",
       media,
       ledger: media.storage,
       mail: {
@@ -210,7 +208,6 @@ describe("a worker that starts with posts already due", () => {
       pool: db.pool("worker"),
       authPool: db.pool("auth"),
       logger,
-      role: "worker",
       media,
       ledger: media.storage,
       mail: {
@@ -256,7 +253,6 @@ describe("a post admitted ahead of its time", () => {
       pool: db.pool("worker"),
       authPool: db.pool("auth"),
       logger,
-      role: "worker",
       media,
       ledger: media.storage,
       mail: {
@@ -307,7 +303,6 @@ describe("a provider added without a migrate", () => {
       pool: db.pool("worker"),
       authPool: db.pool("auth"),
       logger,
-      role: "worker",
       media,
       ledger: media.storage,
       mail: {
@@ -531,7 +526,6 @@ describe("the outbox after a ledger move", () => {
       pool: db.pool("worker"),
       authPool: db.pool("auth"),
       logger,
-      role: "worker",
       media,
       ledger: media.storage,
       mail: {
@@ -561,6 +555,10 @@ describe("the outbox after a ledger move", () => {
     } finally {
       await worker.close();
     }
+    // The process around a worker reports it; this test starts the worker alone.
+    await db
+      .pool("worker")
+      .query("SELECT app.copy_report('tick-worker', 'worker', NULL, NULL, false, NULL, NULL)");
     await admin(async (a) => {
       await ensureOutboxLeaf(a, new Date(Date.now() - 120_000));
       await a.query(
@@ -569,7 +567,10 @@ describe("the outbox after a ledger move", () => {
     });
     const appPool = createAppPool(db.url("app"), () => undefined);
     try {
-      expect(await statusCauses({ pool: appPool, now: new Date() })).toEqual([]);
+      expect(await statusReport({ pool: appPool, now: new Date() })).toMatchObject({
+        causes: [],
+        unavailable: [],
+      });
     } finally {
       await appPool.end();
     }

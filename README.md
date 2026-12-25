@@ -102,7 +102,11 @@ export SHOUTORY_POSTGRES_PASSWORD=postgres-dev-password
 ## Self-hosting
 
 The same file also runs Shoutory: `docker compose -f docker/compose.yml up -d` starts PostgreSQL, applies the migrations
-once (`migrate`), then starts the app on `127.0.0.1:3000`. It reads the image from `SHOUTORY_IMAGE` (default
+once (`migrate`), then starts the app on `127.0.0.1:3000` and, beside it, as many workers (`worker`) as
+`SHOUTORY_WORKERS` says, none by default. It sets PostgreSQL's `max_connections` to 200, or to
+`SHOUTORY_MAX_CONNECTIONS`; an install made before it did so has its PostgreSQL container made again at the next `up`,
+a short stop, once. Both settings go in `docker/.env`; [growing](docs/self-host/scaling.md#growing) says when to change
+them. It reads the image from `SHOUTORY_IMAGE` (default
 `ghcr.io/shoutory/shoutory:stable`) and refuses to start until every variable in [Configuration](#configuration) it names
 is set. To build the image yourself instead of pulling it, run
 `docker build -f docker/Dockerfile --build-arg SHOUTORY_RELEASE_CHANNEL=stable -t shoutory .` and set `SHOUTORY_IMAGE=shoutory`.
@@ -170,8 +174,9 @@ Each process opens fixed pools, so PostgreSQL's `max_connections` (check it with
 of which 3 are reserved for superusers) must cover their sum. Role `api` holds 21: the app pool (10), the auth pool (10) and
 the live-updates listener (1). Role `worker` holds 54: its pool (40), the auth pool (10) and the queue client (4). Role `all`
 holds 75, both together. Add up to 2 for a `shoutory migrate` run (the migration runner, then the queue install), one at a
-time for `audit verify` and `secrets check` (their pool holds at most 10), and your backup and monitoring clients. Several processes against one server add up, so raise `max_connections` before you scale out. There is no pool-size
-variable; the sizes follow the providers' declared concurrency.
+time for `audit verify` and `secrets check` (their pool holds at most 10), and your backup and monitoring clients. Several processes against one server add up, so raise `max_connections` before you scale out (the compose file
+sets 200: [growing](docs/self-host/scaling.md#growing)). There is no pool-size variable; the sizes follow the providers'
+declared concurrency.
 
 A connection is held only while a transaction runs, and every session starts with a statement timeout of 30 seconds and an
 idle-in-transaction timeout of 60 seconds. A session the server ends for the second reason leaves
@@ -241,6 +246,7 @@ requires `TZ=UTC`.
 | `SHOUTORY_HOST`                                                             | The IPv4 or IPv6 address to listen on; unset (the default) listens on all interfaces                                                                                                                                                                   |
 | `SHOUTORY_ROLE`                                                             | `api` (HTTP only), `worker` (background jobs, no API) or `all` (both, default)                                                                                                                                                                         |
 | `SHOUTORY_WORKER_HEALTH_PORT`                                               | The port a process with the role `worker` answers `/healthz` and `/readyz` on, 1-65535; default 3001. Compose publishes it nowhere                                                                                                                     |
+| `SHOUTORY_INSTANCE_NAME`                                                    | Optional. What this copy of the server is called where the copies are listed; the host's name by default, cut at 128 characters                                                                                                                        |
 | `SHOUTORY_STATUS_TOKEN`                                                     | Optional, no default: at least 32 bytes. With it, `GET /statusz` answers a caller that sends it as `Authorization: Bearer <token>`; without it there is no such address. It must differ from every other secret                                         |
 | `SHOUTORY_STORAGE_DRIVER`                                                   | `fs` (the filesystem, default) or `s3` (an S3-compatible server; its settings below are then all required)                                                                                                                                             |
 | `SHOUTORY_DATA_DIR`                                                         | The absolute folder the `fs` driver stores objects in; default `/data`; it must exist and be writable (`shoutory storage check`)                                                                                                                       |
@@ -424,12 +430,10 @@ Three addresses say how an installation is, each for its own reader:
 - `/readyz`: this process can do its own work, so a load balancer may send it requests. It is not ready while a migration
   is missing, the database cannot be reached or is older than the storage, a key is not loaded or, for a process that
   runs the worker, the job queue is not installed. What another process leaves undone does not change it.
-- `/statusz`: for your monitoring, with `SHOUTORY_STATUS_TOKEN`. It lists every cause there is now, and names no
-  workspace or person: `no_worker` (no worker has beaten within 90 s), `outbox_lag` (60 s behind), `job_lag` (a job
-  other than daily upkeep or a purge due for 120 s), `jobs_not_installed`, `partitions_short`, `purge_overdue` (with how
-  many deletions are more than a day past their date), `restored_copy` and `ledger_unreadable`. It answers 503 when
-  there is a cause and 200 when the list is empty, with the same body, so a monitor may read the status code alone.
-  These limits are defaults to confirm.
+- `/statusz`: for your monitoring, with `SHOUTORY_STATUS_TOKEN`. It lists every cause there is now, such as
+  `no_worker` or `storage_low`, and names no workspace or person. It answers 503 when there is a cause, or when one could
+  not be checked and is listed under `unavailable`, and 200 otherwise, with the same body, so a monitor may read the
+  status code alone. [The causes, their limits and the first step for each](docs/self-host/scaling.md#causes-what-needs-you).
 
 A process with the role `worker` alone answers the first two on `SHOUTORY_WORKER_HEALTH_PORT`; the API answers all three.
 

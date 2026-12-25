@@ -12,6 +12,8 @@ import {
 export interface SocialCell {
   /** The address the provider vouched for, lowercase, once the profile is read. */
   email?: string;
+  /** The provider's own id of the account the answer is about. */
+  accountId?: string;
   /** Whether the sign-up gate lets that address create an account. */
   open: boolean;
   /** The provider answered with an address on a domain that requires the company sign-in. */
@@ -100,6 +102,7 @@ async function identity(
   }
   const lowered = email.toLowerCase();
   cell.email = lowered;
+  cell.accountId = profile.id;
   // An address on a domain that requires the company sign-in makes no account and no session here.
   if (await deps.enforced(lowered)) {
     cell.enforced = true;

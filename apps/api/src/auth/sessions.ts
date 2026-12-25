@@ -21,6 +21,23 @@ export async function revokeSession(auth: AuthService, current: AuthSession, id:
   });
 }
 
+export const LINKED_ACCOUNT =
+  "SELECT 1 FROM auth.account WHERE user_id = $1 AND provider_id = $2 AND account_id = $3";
+export const SAME_FACTOR = "SELECT 1 FROM auth.two_factor WHERE id = $1 AND user_id = $2";
+
+// Read only once the library has made the session: its hook writes the person's row, so it has waited for a take-over
+// under way, and a session whose way in that take-over removed ends here.
+export async function sessionStands(
+  auth: AuthService,
+  session: AuthSession,
+  way: typeof LINKED_ACCOUNT | typeof SAME_FACTOR,
+  params: readonly (string | undefined)[],
+): Promise<boolean> {
+  if ((await auth.sso.pool.query(way, [...params])).rowCount) return true;
+  await revokeSession(auth, session, session.id);
+  return false;
+}
+
 /** Ends every session of a user: the one for a member who was removed from an organization, who is not the caller. */
 export async function revokeAllSessions(auth: AuthService, userId: string): Promise<void> {
   const context = await auth.library.$context;
