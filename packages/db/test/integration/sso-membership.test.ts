@@ -197,6 +197,28 @@ describe("a sign-in that takes the Admin role away", () => {
   });
 });
 
+describe("an organization on its way out", () => {
+  it("takes nobody in through a sign-in once it is marked for deletion", async () => {
+    const w = await world();
+    await t.admin((c) =>
+      c.query("UPDATE app.organizations SET deletion_requested_at = now() WHERE id = $1", [w.s.org]),
+    );
+    const refused = await apply(w, w.s.stranger.id, []);
+    expect(refused.error?.code ?? "accepted").toMatch(/^SH4(09|10)$/);
+    expect(await roleOf(w, w.s.stranger.id)).toBeUndefined();
+  });
+
+  it("still signs in someone who is already a member, so they can cancel the deletion", async () => {
+    const w = await world();
+    await t.admin((c) =>
+      c.query("UPDATE app.organizations SET deletion_requested_at = now() WHERE id = $1", [w.s.org]),
+    );
+    await applyOk(w, w.s.member, []);
+    await applyOk(w, w.s.owner, []);
+    expect([await roleOf(w, w.s.member), await roleOf(w, w.s.owner)]).toEqual(["member", "owner"]);
+  });
+});
+
 describe("the people of other organizations", () => {
   it("a sign-in through one organization's provider touches no member row of another", async () => {
     const w = await world();

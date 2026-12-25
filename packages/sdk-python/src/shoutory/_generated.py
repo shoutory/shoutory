@@ -531,6 +531,7 @@ ListPostsAnswerDataItemTargetsItem = TypedDict(
         "presence": str,
         "published_at": str | None,
         "schedule_state": str,
+        "unscheduled_change": bool,
         "variant_id": str,
     },
 )
@@ -896,6 +897,14 @@ GetPostAnswerDataTargetsItemOperation = TypedDict(
     },
 )
 
+GetPostAnswerDataTargetsItemSent = TypedDict(
+    "GetPostAnswerDataTargetsItemSent",
+    {
+        "settings": dict[str, object],
+        "text": str,
+    },
+)
+
 GetPostAnswerDataTargetsItem = TypedDict(
     "GetPostAnswerDataTargetsItem",
     {
@@ -916,7 +925,9 @@ GetPostAnswerDataTargetsItem = TypedDict(
         "presence": str,
         "published_at": str | None,
         "schedule_state": str,
+        "sent": GetPostAnswerDataTargetsItemSent | None,
         "settings": dict[str, object],
+        "unscheduled_change": bool,
         "variant_id": str,
     },
 )

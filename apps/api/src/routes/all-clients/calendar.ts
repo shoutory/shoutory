@@ -17,7 +17,8 @@ const query = z
 
 const ITEMS = `
   SELECT v.workspace_id, w.name AS workspace_name, w.colour AS workspace_colour, v.variant_id, v.post_id,
-    v.channel_id, v.locale, v.due_at, v.local_due, v.due_tz, v.state, v.hold_reason, v.excerpt
+    v.channel_id, v.locale, v.due_at, v.local_due, v.due_tz, v.state, v.hold_reason, v.excerpt,
+    v.unscheduled_change
   FROM app.calendar_items_v AS v JOIN app.workspaces AS w ON w.id = v.workspace_id
   WHERE w.archived_at IS NULL AND w.deletion_requested_at IS NULL
     AND v.due_at >= $1 AND v.due_at < $2 AND ($3::uuid[] IS NULL OR v.workspace_id = ANY ($3))
@@ -38,6 +39,7 @@ interface Row {
   state: string;
   hold_reason: string | null;
   excerpt: string | null;
+  unscheduled_change: boolean;
 }
 
 export function registerCalendar(app: App): void {

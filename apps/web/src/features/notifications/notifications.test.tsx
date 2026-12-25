@@ -185,6 +185,27 @@ const SENTENCES: [string, string, Record<string, unknown>, RegExp, string][] = [
     /^A post to .*Acme Page.* was confirmed after its time\. The replacement was stopped, so it is not sent twice\.$/,
     `${home}/posts/p9`,
   ],
+  [
+    "approval_changes_requested",
+    "decided",
+    { post_id: "p9" },
+    /^Changes were requested/,
+    `${home}/approvals/${SUBJECT}`,
+  ],
+  [
+    "approval_rejected",
+    "decided",
+    { post_id: "p9" },
+    /^Your post was rejected\.$/,
+    `${home}/approvals/${SUBJECT}`,
+  ],
+  [
+    "approval_no_approver",
+    "no_approver",
+    { post_id: "p9" },
+    /^No member can approve a post that is waiting, so it will not go out\. Open it to check\.$/,
+    `${home}/posts/p9`,
+  ],
 ];
 
 describe("one sentence and one next step per kind", () => {

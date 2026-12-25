@@ -13,10 +13,26 @@ const listTargetSchema = z.object({
   presence: z.string(),
   hold_reason: z.string().nullable(),
   operation_state: z.string().nullable(),
+  unscheduled_change: z.boolean().optional(),
 });
 export type ListTarget = z.infer<typeof listTargetSchema>;
 
+/** Why the post's last request to publish ended; only a signed-in person's answer carries it. */
+const noticeSchema = z.object({
+  kind: z.enum(["changes_requested", "rejected", "no_approver"]),
+  request_id: z.string(),
+  note: z
+    .object({
+      comment: z.string().nullable(),
+      name: z.string().nullable(),
+      former_member: z.boolean(),
+    })
+    .nullish(),
+});
+export type ApprovalNotice = z.infer<typeof noticeSchema>;
+
 export const listRowSchema = z.object({
+  approval_notice: noticeSchema.nullish(),
   id: z.string(),
   status: z.string(),
   author_kind: z.string(),
@@ -67,8 +83,13 @@ const targetSchema = z.object({
   published_at: z.string().nullable(),
   due_at: z.string().nullable(),
   due_tz: z.string().nullable(),
+  local_due: z.string().nullish(),
+  due_disambiguation: z.string().nullish(),
   settings: z.record(z.string(), z.unknown()),
   hold_reason: z.string().nullable(),
+  unscheduled_change: z.boolean().optional(),
+  /** What the channel sends or has sent, only where the post has changed since. */
+  sent: z.object({ text: z.string(), settings: z.record(z.string(), z.unknown()) }).nullish(),
   copy_failed: z.boolean().optional(),
   operation: operationSchema.nullable(),
   evidence: z.array(evidenceSchema).optional(),
@@ -125,6 +146,7 @@ const activitySchema = z.object({
 export type Activity = z.infer<typeof activitySchema>;
 
 export const detailSchema = z.object({
+  approval_notice: noticeSchema.nullish(),
   activity: activitySchema.optional(),
   id: z.string(),
   status: z.string(),
@@ -447,6 +469,8 @@ export type HeadlineKey =
   | "draft"
   | "in_review"
   | "changes_requested"
+  | "rejected"
+  | "no_approver"
   | "approved"
   | "archived"
   | "unknown";
@@ -488,12 +512,24 @@ function pick(count: (c: Class) => number, counted: number): HeadlineKey | null 
   return count("removed") === counted ? "removed" : null;
 }
 
+// A post waiting on approval says how its last request ended, where that is why it waits.
+function noticed(key: HeadlineKey, status: string, notice: ApprovalNotice | null | undefined): HeadlineKey {
+  if (status === "changes_requested" && (key === "in_review" || key === "changes_requested"))
+    return notice?.kind === "rejected" ? "rejected" : "changes_requested";
+  return key === "in_review" && notice?.kind === "no_approver" ? "no_approver" : key;
+}
+
 /** The headline rules: the first that matches wins, and Published needs every counted target to be a live post. */
-export function headlineOf(status: string, targets: readonly Facts[]): Headline {
+export function headlineOf(
+  status: string,
+  targets: readonly Facts[],
+  notice?: ApprovalNotice | null,
+): Headline {
   const classes = targets.map(classOf).filter((one) => one !== "excluded");
   const count = (wanted: Class) => classes.filter((one) => one === wanted).length;
   const counted = classes.filter((one) => one !== "draft").length;
-  const key = status === "archived" ? "archived" : (pick(count, counted) ?? fromStatus(status));
+  const key =
+    status === "archived" ? "archived" : noticed(pick(count, counted) ?? fromStatus(status), status, notice);
   return {
     key,
     n: count("live"),

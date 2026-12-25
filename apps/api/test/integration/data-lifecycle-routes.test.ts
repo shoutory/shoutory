@@ -1,7 +1,17 @@
 import { randomUUID } from "node:crypto";
+import { SealedSecret } from "@shoutory/core/crypto";
+import { withSystem } from "@shoutory/db/context/system";
+import { manifestSchema } from "@shoutory/provider-sdk/manifest";
+import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
+import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type ChannelProvider, createCredentialService } from "../../src/channels/credentials.js";
+import { runErasures } from "../../src/jobs/erasure.js";
 import { runExport } from "../../src/jobs/export.js";
+import { revokeWorkspaceTokens } from "../../src/jobs/purge-revoke.js";
+import { createLogger } from "../../src/logging/logger.js";
 import { bodyOf, type HeadStore, headStore } from "../support/audit-seed.js";
+import { connectChannel, ledgerKeys, tokenOfAccount } from "../support/ledger-credentials.js";
 import { addWorkspaceMember, seedOrganization, seedWorkspace, signedUser } from "../support/tenancy.js";
 import { type Fixture, startFixture } from "./auth/harness.js";
 
@@ -288,6 +298,154 @@ describe("a person's own erasure through the routes", () => {
     await addWorkspaceMember(fx, ws, soleOwner.id, "owner");
     const refused = await ask(soleOwner, "/api/v1/me/erasure", { method: "POST", body: { confirm: true } });
     expect([refused.status, (await json(refused)).error?.details?.reason]).toEqual([409, "sole_owner"]);
+  });
+});
+
+// Every table the catalog of tenant data purges, with the number of rows the workspace or organization holds in it.
+async function heldBy(id: string, scope: "workspace" | "organization" = "workspace") {
+  return fx.admin(async (a) => {
+    const tables = await a.query(
+      "SELECT table_name FROM app.tenant_data_catalog WHERE purged AND scope = $1 AND table_name <> $2",
+      [scope, `${scope}s`],
+    );
+    const counted: [string, string][] = tables.rows.map((row) => [row.table_name, `${scope}_id`]);
+    const found: Record<string, number> = {};
+    for (const [table, column] of [...counted, [`${scope}s`, "id"]]) {
+      const n = (await a.query(`SELECT count(*)::int AS n FROM app.${table} WHERE ${column} = $1`, [id]))
+        .rows[0].n as number;
+      if (n > 0) found[table as string] = n;
+    }
+    return found;
+  });
+}
+
+const revoked: string[] = [];
+const base = createFixtureAdapter({ baseUrl: "http://127.0.0.1:1", clientId: "c" });
+const providers: Record<string, ChannelProvider> = {
+  fixture_oauth: {
+    manifest: manifestSchema.parse({
+      ...fixtureOAuthManifest,
+      providerDefault: { max_length: 280, sensitive: false, tag: "x" },
+    }),
+    adapter: {
+      ...base,
+      revoke: async (_context, grant) => void revoked.push(grant.accessToken.expose()),
+    } as typeof base,
+  },
+};
+const quiet = () => createLogger({ secrets: [], stream: { write: () => undefined } });
+const revoke = (workspaceId: string) =>
+  revokeWorkspaceTokens(
+    {
+      pool: worker(),
+      providers,
+      logger: quiet(),
+      credentials: createCredentialService({
+        pool: worker(),
+        keys: ledgerKeys,
+        pepper: new SealedSecret("ledger-test-pepper-0123456789abcdef"),
+        fetch,
+        now: () => new Date(),
+        logger: quiet(),
+        providers,
+      }),
+    },
+    workspaceId,
+  );
+const scalar = async (sql: string, params: unknown[] = []) =>
+  (await fx.admin((a) => a.query(sql, params))).rows[0]?.n as number;
+
+// A "Just me" account with a post, a file, a channel and a send waiting in its outbox of work.
+async function justMe(label: string) {
+  const me = await signedUser(fx, label);
+  const home = await seedOrganization(fx, me.id);
+  await fx.admin((a) => a.query("UPDATE app.organizations SET type = 'personal' WHERE id = $1", [home]));
+  const ws = await seedWorkspace(fx, home);
+  await addWorkspaceMember(fx, ws, me.id, "owner");
+  const account = `justme-${label}`;
+  const channel = await connectChannel(worker(), { workspace: ws, provider: "fixture_oauth", account });
+  const asset = randomUUID();
+  const file = `ws/${ws}/${asset}/1/original`;
+  await fx.admin(async (a) => {
+    await a.query(
+      `INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, mime, source, created_by, state, sha256, byte_size)
+       VALUES ($1::uuid, $2, $3, 'mine.png', 'image/png', 'upload', $4, 'ready', sha256($1::text::bytea), 3)`,
+      [asset, ws, file, me.id],
+    );
+    const post = (
+      await a.query(
+        "INSERT INTO app.posts (workspace_id, author_kind, author_id, status) VALUES ($1, 'user', $2, 'scheduled') RETURNING id",
+        [ws, me.id],
+      )
+    ).rows[0].id;
+    await a.query(
+      `INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state, due_at)
+       VALUES ($1, $2, $3, 'scheduled', now() - interval '10 seconds')`,
+      [ws, post, channel],
+    );
+  });
+  await store.storage.put(file, bodyOf("png"), 100);
+  await withSystem(fx.db.pool("worker"), "ledger", (tx) =>
+    tx.query("SELECT * FROM app.admit_due_targets(100, $1::jsonb)", [
+      JSON.stringify({
+        fixture_oauth: { margin_seconds: 300, lease_seconds: { publish: 60, edit: 60, delete: 60 } },
+      }),
+    ]),
+  );
+  return { me, home, ws, token: tokenOfAccount(account) };
+}
+
+describe("the erasure of a one-person account", () => {
+  it.each([
+    ["with its workspace in use", false],
+    ["with its workspace already in its 30 days", true],
+  ])("takes the account, its organization and its tenant %s", async (_label, deleting) => {
+    revoked.length = 0;
+    const account = await justMe(`routes-justme-${deleting}`);
+    if (deleting) {
+      await fx.admin((a) =>
+        a.query("UPDATE app.workspaces SET deletion_requested_at = now() WHERE id = $1", [account.ws]),
+      );
+    }
+    const due = await seedOrganization(fx, owner.id);
+    await seedWorkspace(fx, due);
+    await fx.admin((a) =>
+      a.query(
+        "UPDATE app.organizations SET deletion_requested_at = now() - interval '31 days' WHERE id = $1",
+        [due],
+      ),
+    );
+    const bystander = await space();
+    // Requests other rows of this file left queued are applied first, so the ledger counts only this account.
+    await runErasures({ pool: worker(), storage: store.storage, now: new Date() });
+    const [before, ledgerBefore, sending] = [
+      await heldBy(bystander),
+      await scalar("SELECT count(*)::int AS n FROM app.erasure_ledger"),
+      await scalar("SELECT count(*)::int AS n FROM app.operations WHERE workspace_id = $1", [account.ws]),
+    ];
+    expect(sending).toBe(1);
+
+    const asked = await ask(account.me, "/api/v1/me/erasure", { method: "POST", body: { confirm: true } });
+    expect(asked.status).toBe(201);
+    await runErasures({
+      pool: worker(),
+      storage: store.storage,
+      now: new Date(),
+      revoke,
+      closing: new AbortController().signal,
+      over: () => false,
+    });
+
+    expect([await heldBy(account.ws), await heldBy(account.home, "organization")]).toEqual([{}, {}]);
+    expect(await scalar('SELECT count(*)::int AS n FROM auth."user" WHERE id = $1', [account.me.id])).toBe(0);
+    expect(
+      await scalar("SELECT count(*)::int AS n FROM app.organizations WHERE id = $1", [account.home]),
+    ).toBe(0);
+    expect((await store.storage.list(`ws/${account.ws}/`, { limit: 100 })).keys).toEqual([]);
+    expect(revoked).toEqual([account.token]);
+    expect(await scalar("SELECT count(*)::int AS n FROM app.erasure_ledger")).toBe(ledgerBefore + 2);
+    expect(await heldBy(bystander)).toEqual(before);
+    expect(await scalar("SELECT count(*)::int AS n FROM app.organizations WHERE id = $1", [due])).toBe(1);
   });
 });
 

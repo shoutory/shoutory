@@ -3785,6 +3785,9 @@
                                 "schedule_state": {
                                   "type": "string"
                                 },
+                                "unscheduled_change": {
+                                  "type": "boolean"
+                                },
                                 "variant_id": {
                                   "type": "string"
                                 }
@@ -3801,7 +3804,8 @@
                                 "published_at",
                                 "presence",
                                 "hold_reason",
-                                "operation_state"
+                                "operation_state",
+                                "unscheduled_change"
                               ],
                               "type": "object"
                             },
@@ -5331,8 +5335,23 @@
                               "schedule_state": {
                                 "type": "string"
                               },
+                              "sent": {
+                                "properties": {
+                                  "settings": {
+                                    "type": "object"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["text", "settings"],
+                                "type": ["object", "null"]
+                              },
                               "settings": {
                                 "type": "object"
+                              },
+                              "unscheduled_change": {
+                                "type": "boolean"
                               },
                               "variant_id": {
                                 "type": "string"
@@ -5351,6 +5370,8 @@
                               "local_due",
                               "due_disambiguation",
                               "hold_reason",
+                              "unscheduled_change",
+                              "sent",
                               "operation",
                               "actions",
                               "confirms",

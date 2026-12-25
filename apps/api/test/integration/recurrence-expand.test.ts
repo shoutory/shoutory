@@ -152,6 +152,14 @@ describe("the expansion job creates what the rule says in its horizon", () => {
       text: "hello",
     });
     expect(new Date(String(created[0]?.due_at)).getTime()).toBe(first);
+    // Written when the job's transaction commits, so the job must be able to read its own posts then.
+    expect(
+      await rows(
+        `SELECT 1 FROM app.outbox o JOIN app.posts p ON p.id::text = o.payload ->> 'post_id'
+         WHERE o.type = 'post.scheduled' AND p.recurrence_rule_id = $1`,
+        [rule],
+      ),
+    ).toHaveLength(14);
     await run();
     expect(await made(rule)).toHaveLength(14);
   });
@@ -208,26 +216,77 @@ describe("workers that expand one rule together create each occurrence once", ()
   });
 });
 
+// The template becomes a picture post holding these files.
+const picturePost = (template: string, media: string[]) =>
+  admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(
+      `UPDATE app.post_versions SET snapshot = jsonb_set(jsonb_set(snapshot, '{draft,variants,0,post_type}', '"image"'),
+         '{draft,variants,0,media}', $2::jsonb) WHERE post_id = $1`,
+      [template, JSON.stringify(media.map((media_id) => ({ media_id })))],
+    );
+    await client.query("COMMIT");
+  });
+async function asset(workspace: string, state: "ready" | "deleted"): Promise<string> {
+  const [made] = await rows(
+    `INSERT INTO app.media_assets (workspace_id, object_key, file_name, mime, byte_size, sha256, state, source,
+       created_by, deleted_at)
+     VALUES ($1::uuid, 'ws/' || $1::text || '/' || gen_random_uuid(), 'a.png', 'image/png', 10,
+       sha256(gen_random_uuid()::text::bytea), $2::text, 'upload', $3, CASE WHEN $2::text = 'deleted' THEN now() END)
+     RETURNING id`,
+    [workspace, state, author],
+  );
+  return made?.id as string;
+}
+async function anotherWorkspace(): Promise<string> {
+  const slug = `other-${randomUUID().slice(0, 8)}`;
+  const [made] = await rows(
+    `WITH o AS (INSERT INTO app.organizations (name, slug, type) VALUES ($1, $1, 'team') RETURNING id)
+     INSERT INTO app.workspaces (organization_id, name, slug) SELECT o.id, $1, $1 FROM o RETURNING id`,
+    [slug],
+  );
+  return made?.id as string;
+}
+
+type Change = (template: string, own: string) => Promise<unknown>;
+const CANNOT_EXPAND: [string, string, Change][] = [
+  [
+    "the template is no longer a draft",
+    "template_unavailable",
+    (template) => rows("UPDATE app.posts SET status = 'in_review' WHERE id = $1", [template]),
+  ],
+  [
+    "a template channel is not connected",
+    "channel_disconnected",
+    (_template, own) =>
+      rows("UPDATE app.channels SET connection_state = 'needs_reconnect' WHERE id = $1", [own]),
+  ],
+  [
+    "its draft became a picture post with no picture",
+    "template_unavailable",
+    (template) => picturePost(template, []),
+  ],
+  [
+    "the picture of its picture post was deleted",
+    "template_unavailable",
+    async (template) => picturePost(template, [await asset(ws, "deleted")]),
+  ],
+  [
+    "the picture of its picture post belongs to another workspace",
+    "template_unavailable",
+    async (template) => picturePost(template, [await asset(await anotherWorkspace(), "ready")]),
+  ],
+];
+
 describe("a rule that cannot expand pauses itself and the next rule still does", () => {
-  async function broken(change: (template: string, own: string) => Promise<unknown>): Promise<string> {
+  async function broken(change: Change): Promise<string> {
     const own = await channelIn();
     const template = await plantTemplate("hello", own);
     await change(template, own);
     return plantRule({ template });
   }
-  it.each([
-    [
-      "the template is no longer a draft",
-      "template_unavailable",
-      (template: string) => rows("UPDATE app.posts SET status = 'in_review' WHERE id = $1", [template]),
-    ],
-    [
-      "a template channel is not connected",
-      "channel_disconnected",
-      (_template: string, own: string) =>
-        rows("UPDATE app.channels SET connection_state = 'needs_reconnect' WHERE id = $1", [own]),
-    ],
-  ])("%s", async (_what, reason, change) => {
+  it.each(CANNOT_EXPAND)("%s", async (_what, reason, change) => {
     const stopped = await broken(change);
     const healthy = await plantRule();
     await run();

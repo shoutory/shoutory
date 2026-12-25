@@ -375,21 +375,21 @@ describe("a form that cannot be saved yet", () => {
     expect(reads).toBe(2);
   });
 
-  it("a draft with nothing in it says so", async () => {
+  it.each([
+    ["a draft with nothing in it", "template_has_no_variant", "This draft has nothing to post yet"],
+    ["a picture draft, none", "template_needs_file", "This draft needs a file before it can repeat"],
+  ])("%s says so", async (_label, reason, words) => {
     await open({
       rules: () => json({ data: [] }),
       answer: (call) =>
         call.method === "POST" && call.path === "recurrence-rules"
-          ? json(
-              { error: { code: "unprocessable_content", details: { reason: "template_has_no_variant" } } },
-              422,
-            )
+          ? json({ error: { code: "unprocessable_content", details: { reason } } }, 422)
           : undefined,
     });
     await press("recurring-new");
     typeInto(byId("recurring-name") as HTMLInputElement, "Weekend news");
     await press("recurring-save");
-    expect(byId("recurring-editor")?.textContent).toContain("This draft has nothing to post yet");
+    expect(byId("recurring-editor")?.textContent).toContain(words);
   });
 });
 

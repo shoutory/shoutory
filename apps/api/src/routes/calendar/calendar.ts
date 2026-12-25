@@ -47,7 +47,7 @@ const ITEMS = `
   WITH page AS MATERIALIZED (
     SELECT v.variant_id, v.post_id, v.channel_id, v.provider_id, v.due_at, v.local_due, v.due_tz, v.state,
       v.hold_reason, v.author_kind, v.author_id, v.excerpt, v.labels, v.schedule_state, v.presence, v.published_at,
-      v.operation_state, v.operation_effect, v.locale,
+      v.operation_state, v.operation_effect, v.locale, v.unscheduled_change,
       coalesce((SELECT array_agg(x.requested_by) FROM app.approval_requests AS x
         WHERE x.workspace_id = v.workspace_id AND x.post_id = v.post_id AND x.state IN ('open', 'changes_requested')),
         '{}') AS requesters
@@ -67,7 +67,7 @@ const ITEMS = `
   SELECT page.variant_id, page.post_id, page.channel_id, page.provider_id, page.due_at, page.local_due, page.due_tz,
     page.state, page.hold_reason, page.author_kind, page.author_id, page.excerpt, page.labels, page.schedule_state,
     page.presence, page.published_at, page.operation_state, page.operation_effect, page.locale,
-    page.requesters, covers.covered AS approval_covers
+    page.unscheduled_change, page.requesters, covers.covered AS approval_covers
   FROM page JOIN covers ON covers.post_id = page.post_id
   ORDER BY page.due_at, page.variant_id`;
 
@@ -91,6 +91,7 @@ interface Row {
   operation_state: string | null;
   operation_effect: string | null;
   locale: string | null;
+  unscheduled_change: boolean;
   approval_covers: boolean;
   requesters: string[];
 }
@@ -137,6 +138,7 @@ function itemOf(
     hold_reason: row.hold_reason,
     author_kind: row.author_kind,
     excerpt: row.excerpt,
+    unscheduled_change: row.unscheduled_change,
     labels: row.labels,
     actions: [...targetActions(facts), ...(move.allowed ? ["move"] : [])],
     move_reason: move.reason,

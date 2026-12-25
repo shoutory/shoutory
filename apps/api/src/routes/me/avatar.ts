@@ -8,6 +8,7 @@ import type { RejectReason } from "@shoutory/core/media";
 import type { StorageDriver } from "@shoutory/core/storage";
 import type { TenantTx } from "@shoutory/db/context";
 import { fileTypeFromBuffer } from "file-type";
+import { z } from "zod";
 import { Refusal } from "../../errors/refusal.js";
 import { ScratchFull, scratchFor } from "../../jobs/media/scratch.js";
 import { runSharpChild } from "../../jobs/media/sharp-run.js";
@@ -145,6 +146,8 @@ export function registerUserAvatar(app: App, storage: StorageDriver, scratchDir:
     policy: "session",
     access: "user",
     cookieOnly: true,
+    // The page adds the time of the picture so that a new one is a new address; the value is not read.
+    query: z.strictObject({ v: z.string().max(64).optional() }),
     handler: async ({ c, inUserTx }) => {
       const userId = c.get("session").userId;
       const at = await inUserTx((tx) => avatarAtOf(tx, userId));

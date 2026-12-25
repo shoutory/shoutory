@@ -25,7 +25,7 @@ import { BulkBar } from "./bulk-bar";
 import { BulkResults } from "./bulk-results";
 import { factsOfList, headlineOf, type ListRow, listRowSchema, needsAPerson, wordOf } from "./post-facts";
 import { type Names, useNames } from "./post-names";
-import { HeadlineWord, LocaleTag, Summary, TargetLabel } from "./post-words";
+import { HeadlineWord, LocaleTag, Summary, TargetLabel, UnscheduledMark } from "./post-words";
 import { type Bulk, useBulk } from "./use-bulk";
 
 const pageSchema = z.object({
@@ -224,7 +224,7 @@ interface RowProps {
 
 function Row({ row, ws, names, bulk }: RowProps) {
   const facts = row.targets.map(factsOfList);
-  const headline = headlineOf(row.status, facts);
+  const headline = headlineOf(row.status, facts, row.approval_notice);
   return (
     <li
       data-testid="post-row"
@@ -277,6 +277,7 @@ function Row({ row, ws, names, bulk }: RowProps) {
                 provider={named.provider}
                 channel={named.channel}
               />
+              <UnscheduledMark shown={one.unscheduled_change} />
             </li>
           );
         })}

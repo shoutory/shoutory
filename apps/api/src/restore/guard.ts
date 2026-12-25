@@ -1,6 +1,7 @@
-import type { StorageDriver } from "@shoutory/core/storage";
+import { type StorageDriver, StorageError } from "@shoutory/core/storage";
 import type { AppPool } from "@shoutory/db/pool";
 import type { MiddlewareHandler } from "hono";
+import { matchedRoutes } from "hono/route";
 import { Refusal } from "../errors/refusal.js";
 import { scanLedger } from "../jobs/restore-replay.js";
 import type { Logger } from "../logging/logger.js";
@@ -19,6 +20,12 @@ const REFUSALS = {
 };
 
 type State = "clear" | keyof typeof REFUSALS;
+
+// The pages and their files need no database, so they stay reachable and can say what is wrong. Every other route has
+// a path of its own besides the catch-all, the app-wide middleware included.
+const onlyTheShell = (matched: ReturnType<typeof matchedRoutes>) =>
+  matched.some((route) => route.method === "GET" && route.path === "/*") &&
+  matched.every((route) => route.path === "/*");
 
 /**
  * Refuses traffic while the database is behind the ledger storage: an older copy, a restore that has not finished, or
@@ -53,6 +60,8 @@ export function restoreGuard(deps: {
     try {
       state = await look();
     } catch (error) {
+      // Anything else, a database outage above all, is the request's own failure and is checked again next time.
+      if (!(error instanceof StorageError)) throw error;
       deps.logger?.error({ err: error }, "the ledger storage could not be read");
       state = "unreadable";
     }
@@ -60,7 +69,7 @@ export function restoreGuard(deps: {
   }
 
   return async (c, next) => {
-    if (EXEMPT.has(c.req.path)) return next();
+    if (EXEMPT.has(c.req.path) || onlyTheShell(matchedRoutes(c))) return next();
     if (Date.now() - checkedAt >= (deps.checkMs ?? CHECK_MS)) {
       inFlight ??= check().finally(() => {
         inFlight = undefined;

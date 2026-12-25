@@ -218,8 +218,9 @@ describe("a change to a scheduled post", () => {
           due_tz: "America/New_York",
           local_due: "2027-11-07T01:30",
           due_disambiguation: "later",
+          unscheduled_change: true,
         }),
-      patch: () => json({ data: { id: POST, version_id: VERSION_2, pending_changes: [VARIANT] } }),
+      patch: () => json({ data: { id: POST, version_id: VERSION_2 } }),
     });
     expect((byId("schedule-when") as HTMLInputElement).value).toBe("2027-11-07T01:30");
     typeInto(document.querySelector('[data-testid="composer-base"]') as HTMLTextAreaElement, "Changed words");

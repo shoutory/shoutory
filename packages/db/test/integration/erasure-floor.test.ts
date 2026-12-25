@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { approvalDb, IP, requestId } from "../support/approval-db.js";
+import { plantMember, plantOrganization, plantOrgMember, plantUser } from "../support/clients-seed.js";
 import { plantHolderOf } from "../support/custom-roles-seed.js";
 import {
   brokenAuditRows,
@@ -15,6 +17,7 @@ import {
   seatIn,
   subjectHmac,
 } from "../support/erasure-seed.js";
+import { asUser, digestOf, plantInvitation } from "../support/members-seed.js";
 import { holdThenRace, openTx } from "../support/race.js";
 
 const t = approvalDb();
@@ -84,6 +87,209 @@ describe("erasing a member deletes their identity and nothing a decision or the 
     expect(answer.error?.message).toContain(s.ws);
     const kept = await t.rows('SELECT count(*) AS users FROM auth."user" WHERE id = $1', [s.owner]);
     expect(kept).toEqual([{ users: "1" }]);
+  });
+});
+
+interface Account {
+  user: string;
+  org: string;
+  ws: string;
+}
+
+// A person who owns an organization of the given type and the one workspace in it.
+async function account(type: string, user?: string): Promise<Account> {
+  return t.admin(async (client) => {
+    const owner = user ?? (await plantUser(client, "account"));
+    const { org } = await plantOrganization(client, { type, owner });
+    const ws = randomUUID();
+    await client.query(
+      "INSERT INTO app.workspaces (id, organization_id, name, slug) VALUES ($1, $2, $3, $3)",
+      [ws, org, `account-${ws}`],
+    );
+    await plantMember(client, ws, owner, "owner");
+    return { user: owner, org, ws };
+  });
+}
+
+const ERASE_SELF = "SELECT app.request_erasure($1, $2, $3, $4, $5, $6, $7::uuid[], $8::bytea[])";
+
+const selfArgs = (a: Account) => [
+  "user",
+  a.user,
+  a.ws,
+  requestId(),
+  IP,
+  subjectHmac(a.user),
+  [a.org],
+  [subjectHmac(a.org)],
+];
+const askForSelf = (a: Account) => t.exec(seatIn(a, a.user), ERASE_SELF, selfArgs(a));
+
+const marksOf = async (a: Account) =>
+  t.rows(
+    `SELECT 'organization' AS kind FROM app.organizations WHERE id = $1 AND deletion_requested_at IS NOT NULL
+     UNION ALL SELECT 'workspace' FROM app.workspaces WHERE organization_id = $1 AND deletion_requested_at IS NOT NULL
+     UNION ALL SELECT 'request' FROM app.erasure_requests WHERE subject_id IN ($1, $2)`,
+    [a.org, a.user],
+  );
+
+const REFUSED: [string, string, () => Promise<Account>][] = [
+  ["the sole Owner of a team", "sole_owner", () => account("team")],
+  ["the sole Owner of an agency", "sole_owner", () => account("agency")],
+  [
+    "a personal account plus a team",
+    "sole_owner",
+    async () => {
+      const mine = await account("personal");
+      await account("team", mine.user);
+      return mine;
+    },
+  ],
+  [
+    "a personal account with a second member",
+    "sole_owner",
+    async () => {
+      const mine = await account("personal");
+      await t.admin(async (client) =>
+        plantOrgMember(client, mine.org, await plantUser(client, "second"), "member"),
+      );
+      return mine;
+    },
+  ],
+  [
+    "the last instance admin",
+    "last_admin",
+    async () => {
+      const mine = await account("personal");
+      await t.admin((client) =>
+        client.query("INSERT INTO app.instance_admins (user_id) VALUES ($1)", [mine.user]),
+      );
+      return mine;
+    },
+  ],
+];
+
+describe("a person's own erasure takes only a one-person account with it", () => {
+  it.each(REFUSED)("refuses %s with %s and marks nothing", async (_who, reason, plant) => {
+    const mine = await plant();
+    const answer = await askForSelf(mine);
+    expect(answer.error?.message).toContain(reason);
+    expect(await marksOf(mine)).toEqual([]);
+  });
+
+  it("does not wait for a session that only refers to the organization", async () => {
+    const mine = await account("personal");
+    const holder = await openTx(t.adminPool(), null);
+    const asking = await openTx(t.pool("app"), seatIn(mine, mine.user));
+    try {
+      await holder.query("SELECT 1 FROM app.organizations WHERE id = $1 FOR KEY SHARE", [mine.org]);
+      await asking.query("SET LOCAL lock_timeout = '3s'");
+      await asking.query(ERASE_SELF, selfArgs(mine));
+      await asking.query("COMMIT");
+    } finally {
+      await asking.query("ROLLBACK");
+      asking.release();
+      await holder.query("ROLLBACK");
+      holder.release();
+    }
+    expect((await marksOf(mine)).map((row) => row.kind)).toContain("organization");
+  });
+
+  it("answers 42501 to the personal organizations of another person", async () => {
+    const [mine, other] = [await account("personal"), await account("personal")];
+    const answer = await t.exec(seatIn(other, other.user), "SELECT app.personal_organizations($1)", [
+      mine.user,
+    ]);
+    expect(answer.error?.code).toBe("42501");
+  });
+
+  it("keeps the Owner of a personal workspace that is only under its own 30-day deletion", async () => {
+    const mine = await account("personal");
+    await t.admin((client) =>
+      client.query("UPDATE app.workspaces SET deletion_requested_at = now() WHERE id = $1", [mine.ws]),
+    );
+    await expect(
+      t.admin((client) =>
+        client.query("DELETE FROM app.workspace_members WHERE workspace_id = $1", [mine.ws]),
+      ),
+    ).rejects.toMatchObject({ code: "23514" });
+  });
+});
+
+// An invitation into a one-person account, and the call that takes it.
+const INVITATIONS: [string, (a: Account, email: string, token: string) => Promise<unknown>, string][] = [
+  [
+    "a workspace",
+    (a, email, token) => t.admin((client) => plantInvitation(client, { token, ws: a.ws, email, by: a.user })),
+    "SELECT app.invitation_accept($1, 'req-accept', NULL)",
+  ],
+  [
+    "an organization",
+    (a, email, token) =>
+      t.admin((client) =>
+        client.query(
+          `INSERT INTO app.organization_invitations (organization_id, email, org_role, token_hash, expires_at, invited_by)
+           VALUES ($1, $2, 'member', $3, now() + interval '1 day', $4)`,
+          [a.org, email, digestOf(token), a.user],
+        ),
+      ),
+    "SELECT app.organization_invitation_accept($1, 'req-accept', NULL)",
+  ],
+];
+
+describe.each(INVITATIONS)("accepting %s invitation beside the owner's erasure", (_what, invite, accept) => {
+  async function scene() {
+    const mine = await account("personal");
+    const joiner = await t.admin((client) => plantUser(client, "joiner"));
+    const email = String((await t.rows('SELECT email FROM auth."user" WHERE id = $1', [joiner]))[0]?.email);
+    const token = `race-${randomUUID()}`;
+    await invite(mine, email.toLowerCase(), token);
+    const erase = [
+      "user",
+      mine.user,
+      mine.ws,
+      requestId(),
+      IP,
+      subjectHmac(mine.user),
+      [mine.org],
+      [subjectHmac(mine.org)],
+    ];
+    const join = [digestOf(token)];
+    return { mine, joiner, erase, join };
+  }
+  const joined = async (a: Account, joiner: string) =>
+    (
+      await t.rows(
+        `SELECT 1 FROM app.organization_members WHERE organization_id = $1 AND user_id = $2
+         UNION ALL SELECT 1 FROM app.workspace_members WHERE workspace_id = $3 AND user_id = $2`,
+        [a.org, joiner, a.ws],
+      )
+    ).length;
+
+  it("accepted first gives the account company and the erasure is refused", async () => {
+    const s = await scene();
+    const raced = await holdThenRace(
+      t.rows,
+      await openTx(t.pool("app"), asUser(s.joiner)),
+      await openTx(t.pool("app"), seatIn(s.mine, s.mine.user)),
+      (client, n) => (n === 1 ? client.query(accept, s.join) : client.query(ERASE_SELF, s.erase)),
+      3000,
+    );
+    expect((raced.secondError as Error | undefined)?.message).toContain("sole_owner");
+    expect(await marksOf(s.mine)).toEqual([]);
+  });
+
+  it("asked for after the erasure is refused and joins nobody", async () => {
+    const s = await scene();
+    const raced = await holdThenRace(
+      t.rows,
+      await openTx(t.pool("app"), seatIn(s.mine, s.mine.user)),
+      await openTx(t.pool("app"), asUser(s.joiner)),
+      (client, n) => (n === 1 ? client.query(ERASE_SELF, s.erase) : client.query(accept, s.join)),
+      3000,
+    );
+    expect(raced.secondError).toMatchObject({ code: expect.stringMatching(/^SH4(09|10)$/) });
+    expect(await joined(s.mine, s.joiner)).toBe(0);
   });
 });
 

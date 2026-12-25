@@ -142,8 +142,59 @@ async function plantOp(t: Thread, channel: string, version: string, o: Op): Prom
   });
 }
 
+// A scheduled root that is due and has no operation yet.
+async function dueTarget(): Promise<Thread> {
+  const t = await thread(1, false);
+  await admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query("DELETE FROM app.operations WHERE variant_id = $1", [t.variant]);
+    await client.query(
+      `UPDATE app.post_variants SET schedule_state = 'scheduled', published_at = NULL, external_id = NULL,
+         local_due = '2099-01-05 09:00', due_tz = 'UTC', due_at = now() - interval '1 minute' WHERE id = $1`,
+      [t.variant],
+    );
+    await client.query("COMMIT");
+  });
+  return t;
+}
+
 // What a follow-up admission leaves to a writer that takes locks in the order of the ending definers (post, then
 // variant), and the other way round.
+// The root's variant is locked before its post, as for every due target, so only the skip itself is asked of it.
+describe("admission of a due root whose post another session holds", () => {
+  it("skips it without waiting and admits it the next time", async () => {
+    const t = await dueTarget();
+    const seen = await admin(async (holder) => {
+      await holder.query("BEGIN");
+      await holder.query("SELECT 1 FROM app.posts WHERE workspace_id = $1 AND id = $2 FOR NO KEY UPDATE", [
+        WA,
+        t.post,
+      ]);
+      const other = await openTx(db.pool("worker"), LEDGER);
+      try {
+        const admitted = other.query(ADMIT, [t.map]).then((answer) => answer.rows.length);
+        const first = await Promise.race([admitted, sleep(1500).then(() => "waiting" as const)]);
+        await holder.query("COMMIT");
+        await admitted;
+        return first;
+      } finally {
+        await other.query("ROLLBACK");
+        other.release();
+      }
+    });
+    expect(seen).toBe(0);
+    const late = await openTx(db.pool("worker"), LEDGER);
+    try {
+      const answer = (await late.query(ADMIT, [t.map])).rows;
+      expect(answer.filter((row) => row.variant_id === t.variant)).toHaveLength(1);
+    } finally {
+      await late.query("ROLLBACK");
+      late.release();
+    }
+  }, 30_000);
+});
+
 const ARMS: [string, () => Promise<Thread>][] = [
   ["a delete of the next lower part", () => thread(2, true)],
   ["the next part of a thread", () => thread(2, false)],

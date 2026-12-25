@@ -134,6 +134,7 @@ const target = z.looseObject({
   local_due: z.string().nullish(),
   due_tz: z.string().nullish(),
   published_at: z.string().nullish(),
+  presence: z.string().nullish(),
   hold_reason: z.string().nullish(),
   // "settled" says only that the send is over; this says how it ended.
   operation: z.looseObject({ state: z.string(), reason_code: z.string().nullish() }).nullish(),
@@ -142,13 +143,24 @@ const standing = z.object({
   data: z.looseObject({ id: z.string(), state: z.string(), targets: z.array(target) }),
 });
 
+const PRESENCE: Readonly<Record<string, string>> = {
+  removed_at_provider: "removed from the network",
+  removal_reported: "removed from the network",
+  removal_pending: "removal under way",
+  removal_unknown: "removal not confirmed",
+};
+
+const isRemoved = (one: z.infer<typeof target>): boolean =>
+  PRESENCE[one.presence ?? ""] === "removed from the network";
+
 function targetLine(one: z.infer<typeof target>): string {
   const due = one.local_due ? `due ${one.local_due} ${one.due_tz ?? ""}` : "";
   const published = one.published_at ? `published ${one.published_at}` : "";
   const held = one.hold_reason ? `held: ${one.hold_reason}` : "";
   const why = one.operation?.reason_code ? `: ${one.operation.reason_code}` : "";
   const ended = one.operation ? `${one.operation.state}${why}` : "";
-  return ["  channel", one.channel_id, one.schedule_state, ended, due, published, held]
+  const gone = PRESENCE[one.presence ?? ""];
+  return ["  channel", one.channel_id, one.schedule_state, ended, due, published, gone, held]
     .filter(Boolean)
     .join("  ");
 }
@@ -158,7 +170,9 @@ async function runStatus(input: Input, context: Context) {
   const api = await signedInApi(context);
   const workspace = await workspaceOf(input, api);
   const { data } = await read(api, `/api/v1/workspaces/${workspace}/posts/${id}`, standing);
-  return { json: data, lines: [`${data.id}  ${data.state}`, ...data.targets.map(targetLine)] };
+  const sent = data.targets.filter((one) => one.published_at);
+  const after = sent.length > 0 && sent.every(isRemoved) ? "  then removed from the network" : "";
+  return { json: data, lines: [`${data.id}  ${data.state}${after}`, ...data.targets.map(targetLine)] };
 }
 
 export const postsStatus: Command = {

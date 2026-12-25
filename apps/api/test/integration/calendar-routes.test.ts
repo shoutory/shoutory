@@ -236,7 +236,7 @@ describe("what the calendar screens read", () => {
     };
     const item = answer.data.items.find((one) => one.variant_id === planted.variant);
     const wanted =
-      "variant_id post_id channel_id locale due_at local_due due_tz state hold_reason author_kind excerpt labels actions move_reason approval_covers";
+      "variant_id post_id channel_id locale due_at local_due due_tz state hold_reason author_kind excerpt unscheduled_change labels actions move_reason approval_covers";
     expect([
       wanted.split(" ").filter((key) => !Object.hasOwn(item ?? {}, key)),
       typeof answer.data.truncated,

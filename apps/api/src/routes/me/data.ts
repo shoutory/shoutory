@@ -163,15 +163,28 @@ function registerErasure(app: App, deps: MeDataDeps): void {
       requireIdempotencyKey(c);
       return inUserTx(async (tx) => {
         const userId = c.get("session").userId;
-        const request = () =>
-          callDefiner<{ id: string }>(tx, "SELECT app.request_erasure($1, $2, $3, $4, $5, $6) AS id", [
-            "user",
-            userId,
-            null,
-            c.get("requestId"),
-            deps.auth.ipHmac(clientAddress),
-            deps.auth.subjectHmac(userId),
-          ]);
+        // The person's own organizations are erased with them, each under its own digest.
+        const request = async () => {
+          const { ids } = await callDefiner<{ ids: string[] }>(
+            tx,
+            "SELECT app.personal_organizations($1) AS ids",
+            [userId],
+          );
+          return callDefiner<{ id: string }>(
+            tx,
+            "SELECT app.request_erasure($1, $2, $3, $4, $5, $6, $7::uuid[], $8::bytea[]) AS id",
+            [
+              "user",
+              userId,
+              null,
+              c.get("requestId"),
+              deps.auth.ipHmac(clientAddress),
+              deps.auth.subjectHmac(userId),
+              ids,
+              ids.map((id) => deps.auth.subjectHmac(id)),
+            ],
+          );
+        };
         const made = await oneAdminAtATime(tx, request);
         return { id: made.id, state: "queued" };
       });

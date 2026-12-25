@@ -386,16 +386,25 @@ describe("a changed post that waits for approval", () => {
   it("says Submit for approval, not Update schedule", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     vi.setSystemTime(new Date("2026-11-28T10:00:00Z"));
+    let changed = false;
     await open({
       detail: () =>
         detailOf(
           [variantRow(CH.short, "Short words")],
           ["edit", "schedule"],
-          { schedule_state: "needs_approval", due_at: "2026-12-01T09:00:00.000Z", due_tz: "Africa/Cairo" },
+          {
+            schedule_state: "needs_approval",
+            due_at: "2026-12-01T09:00:00.000Z",
+            due_tz: "Africa/Cairo",
+            unscheduled_change: changed,
+          },
           undefined,
           { approval_covers: true },
         ),
-      patch: () => json({ data: { id: POST, version_id: VERSION_2, pending_changes: [VARIANT] } }),
+      patch: () => {
+        changed = true;
+        return json({ data: { id: POST, version_id: VERSION_2 } });
+      },
     });
     typeInto(document.querySelector('[data-testid="composer-base"]') as HTMLTextAreaElement, "Changed words");
     await settle();
@@ -714,19 +723,90 @@ describe("an Undo that came too late", () => {
   });
 });
 
+describe("a channel that is turned off", () => {
+  const off = () =>
+    open({
+      channels: CHANNELS.map((one) => (one.id === CH.short ? { ...one, connection_state: "disabled" } : one)),
+    });
+  const line = "Short One is turned off. The post is held there until you turn it on.";
+  const said = () => byId("turned-off")?.textContent?.replace(/[⁨⁩]/g, "");
+
+  it("is named in the checks, which no longer say that nothing stops the post", async () => {
+    await off();
+    expect(said()).toBe(line);
+    expect(byId("composer-checks")?.textContent).not.toContain("Nothing stops");
+  });
+
+  it("is named again under a post sent to the queue", async () => {
+    await off();
+    await press("publish-now");
+    expect(byId("publish-sent")?.parentElement?.textContent?.replace(/[⁨⁩]/g, "")).toContain(line);
+  });
+});
+
+describe("an edited scheduled post after a reload", () => {
+  const scheduled = {
+    schedule_state: "scheduled",
+    due_at: "2026-12-01T09:00:00.000Z",
+    due_tz: "UTC",
+    unscheduled_change: true,
+  };
+  const reopen = (change: Record<string, unknown> = {}, top: Record<string, unknown> = {}) =>
+    open({
+      detail: () =>
+        detailOf(
+          [variantRow(CH.short, "Short words")],
+          ["schedule", "publish_now", "unschedule"],
+          { ...scheduled, ...change },
+          undefined,
+          top,
+        ),
+    });
+
+  it.each([
+    ["", {}, /will still post the scheduled version at .* until you update the schedule\./],
+    [" where approval covers", { approval_covers: true }, /until the new version is approved\./],
+  ])("says so after a reload%s", async (_title, top, line) => {
+    await reopen({}, top);
+    expect(byId("unscheduled-changes")?.textContent).toContain(
+      "Your changes are saved but not scheduled yet",
+    );
+    expect(byId("unscheduled-changes")?.textContent).toMatch(line);
+    if (!("approval_covers" in top)) expect(byId("schedule-submit")?.textContent).toBe("Update schedule");
+  });
+
+  it.each([
+    ["waits for approval", "needs_approval"],
+    ["is held", "held"],
+  ])("claims nothing will go out for a channel that %s", async (_title, state) => {
+    await reopen({ schedule_state: state });
+    expect(byId("unscheduled-changes")).toBeNull();
+  });
+});
+
 describe("a change to a scheduled post", () => {
   it("is saved first and then offered as Update schedule for just that variant, keeping the time", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     vi.setSystemTime(new Date("2026-11-28T10:00:00Z"));
+    let changed = false;
     const { stub } = await open({
       detail: () =>
         detailOf([variantRow(CH.short, "Short words")], ["schedule", "publish_now", "unschedule"], {
           schedule_state: "scheduled",
           due_at: "2026-12-01T09:00:00.000Z",
           due_tz: "Africa/Cairo",
+          unscheduled_change: changed,
         }),
-      patch: () => json({ data: { id: POST, version_id: VERSION_2, pending_changes: [VARIANT] } }),
+      patch: () => {
+        changed = true;
+        return json({ data: { id: POST, version_id: VERSION_2 } });
+      },
+      schedule: () => {
+        changed = false;
+        return json({ data: SCHEDULED });
+      },
     });
+    expect(byId("unscheduled-changes")).toBeNull();
     typeInto(document.querySelector('[data-testid="composer-base"]') as HTMLTextAreaElement, "Changed words");
     await settle();
     await act(async () => {
@@ -741,5 +821,6 @@ describe("a change to a scheduled post", () => {
       due_tz: "Africa/Cairo",
       variant_ids: [VARIANT],
     });
+    expect(byId("unscheduled-changes")).toBeNull();
   });
 });

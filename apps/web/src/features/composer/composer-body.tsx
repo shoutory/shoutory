@@ -1,5 +1,5 @@
 import { Trans } from "@lingui/react/macro";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useRouteLoaderData } from "react-router";
 import { z } from "zod";
 import { ApiError, keyedPost, request } from "../../http/client";
@@ -34,7 +34,7 @@ import {
 } from "./composer-data";
 import { useSaver } from "./composer-save";
 import { ConflictDialog } from "./conflict-dialog";
-import { ValidationPanel } from "./counters";
+import { turnedOff, ValidationPanel } from "./counters";
 import { EditBar } from "./edit-bar";
 import { HelpersBar } from "./helpers/helpers-bar";
 import { useVariables } from "./helpers/use-variables";
@@ -42,7 +42,7 @@ import { VariablesProvider } from "./helpers/variables-context";
 import { useMediaFacts } from "./media-state";
 import { Preview } from "./preview";
 import { PublishBar } from "./publish-bar";
-import { RestoreOffer, SaveFailure, SaveIndicator } from "./save-status";
+import { RestoreOffer, SaveFailure, SaveIndicator, UnsavedNote } from "./save-status";
 import { type Channels, VariantEditor } from "./variant-editor";
 import { VersionsPanel } from "./versions-panel";
 
@@ -82,6 +82,7 @@ function useChannelFacts({ providers, channels }: Refs): Channels {
       },
       providerOf: (id) => limited.get(id),
       okOf: (id) => !RECONNECTABLE.has(byId.get(id)?.connection_state ?? ""),
+      offOf: (id) => byId.get(id)?.connection_state === "disabled",
     };
   }, [providers, channels]);
 }
@@ -137,21 +138,15 @@ function SaveSurface({
   workspace,
   doc,
   channels,
-  hide,
 }: {
   saver: ReturnType<typeof useSaver>;
   workspace: string;
   doc: Doc;
   channels: Channels;
-  /** A refused change of language is shown at the field, not as a failed save. */
-  hide: boolean;
 }) {
   return (
     <>
       <RestoreOffer offer={saver.offer} onRestore={saver.restore} onDiscard={saver.discard} />
-      {saver.failure && !(hide && saver.failure.details?.reason === LOCALE_REFUSAL) ? (
-        <SaveFailure error={saver.failure} onRetry={() => void saver.saveNow()} />
-      ) : null}
       {saver.conflict !== null && saver.postId ? (
         <ConflictDialog
           base={`/api/v1/workspaces/${workspace}`}
@@ -251,24 +246,7 @@ function useDraft(args: {
   return { doc, setDoc, saver, editing };
 }
 
-function Fields({
-  workspace,
-  postId,
-  refs,
-  doc,
-  onDoc,
-  onUpdate,
-  onChannels,
-  channels,
-  view,
-  refused,
-  targets,
-  issues,
-  warnings,
-  onChanged,
-  readOnly,
-  onBlur,
-}: {
+interface FieldsProps {
   workspace: string;
   /** The saved post on screen, whose labels a template made from it keeps; none for a new post. */
   postId: string | undefined;
@@ -287,13 +265,33 @@ function Fields({
   };
   refused: readonly Issue[];
   targets: readonly Target[];
-  issues: readonly Issue[];
   warnings: readonly HashtagWarning[];
   /** A saved row of the drawer changed, so the values of the variables are read again. */
   onChanged: () => void;
   readOnly: boolean;
   onBlur: () => void;
-}) {
+  /** What stands under the fields. */
+  checks: ReactNode;
+}
+
+function Fields({
+  workspace,
+  postId,
+  refs,
+  doc,
+  onDoc,
+  onUpdate,
+  onChannels,
+  channels,
+  view,
+  refused,
+  targets,
+  warnings,
+  onChanged,
+  readOnly,
+  onBlur,
+  checks,
+}: FieldsProps) {
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
       <div className="flex flex-col gap-6">
@@ -336,7 +334,7 @@ function Fields({
           readOnly={readOnly}
           onBlur={onBlur}
         />
-        <ValidationPanel issues={issues} warnings={warnings} nameOf={channels.nameOf} onGo={view.go} />
+        {checks}
       </div>
       <Preview
         workspace={workspace}
@@ -346,6 +344,54 @@ function Fields({
         tab={view.tab}
       />
     </div>
+  );
+}
+
+// The fields and, below them in the checks, why a save was refused.
+function Writing({
+  saver,
+  issues,
+  ...fields
+}: Omit<FieldsProps, "onBlur" | "checks"> & {
+  saver: ReturnType<typeof useSaver>;
+  issues: readonly Issue[];
+}) {
+  const { workspace, doc, channels, view, onDoc, warnings } = fields;
+  // A refused change of language is shown at the field, not as a failed save.
+  const hidden = view.locale.refused && saver.failure?.details?.reason === LOCALE_REFUSAL;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const failure =
+    saver.failure && !hidden
+      ? {
+          error: saver.failure,
+          workspace,
+          doc,
+          channels,
+          onDoc,
+          onRetry: () => void saver.saveNow(),
+          onActed: () => heading.current?.focus(),
+        }
+      : null;
+  return (
+    <>
+      <SaveSurface saver={saver} workspace={workspace} doc={doc} channels={channels} />
+      <Fields
+        {...fields}
+        onBlur={() => void saver.saveNow()}
+        checks={
+          <ValidationPanel
+            issues={issues}
+            warnings={warnings}
+            doc={doc}
+            unsaved={failure && <UnsavedNote />}
+            refusal={failure && <SaveFailure {...failure} />}
+            heading={heading}
+            channels={channels}
+            onGo={view.go}
+          />
+        }
+      />
+    </>
   );
 }
 
@@ -504,14 +550,8 @@ export function Composer({
       <div className="flex flex-col gap-6">
         <ReadOnlyNote reason={reason} />
         <DroppedNote nameOf={channels.nameOf} />
-        <SaveSurface
+        <Writing
           saver={saver}
-          workspace={workspace.id}
-          doc={doc}
-          channels={channels}
-          hide={view.locale.refused}
-        />
-        <Fields
           workspace={workspace.id}
           postId={initial.postId}
           refs={refs}
@@ -527,7 +567,6 @@ export function Composer({
           warnings={state.warnings}
           onChanged={state.reread}
           readOnly={!canEdit}
-          onBlur={() => void saver.saveNow()}
         />
         {copy.failure ? <CopyFailure error={copy.failure} /> : null}
         <Filing workspace={workspace.id} postId={initial.postId} canEdit={canEdit} />
@@ -537,7 +576,7 @@ export function Composer({
           zone={refs.zone}
           scheduleFrom={initial.scheduleFrom}
           channels={channels}
-          selected={doc.variants.map(variantKey)}
+          doc={doc}
           targets={targets}
           approval={approval}
           issues={state.issues}
@@ -557,7 +596,7 @@ function Footer({
   zone,
   scheduleFrom,
   channels,
-  selected,
+  doc,
   targets,
   approval,
   issues,
@@ -570,7 +609,7 @@ function Footer({
   zone: string;
   scheduleFrom: string | undefined;
   channels: Channels;
-  selected: readonly string[];
+  doc: Doc;
   targets: readonly Target[];
   approval: Approval;
   issues: readonly Issue[];
@@ -613,7 +652,8 @@ function Footer({
           postId={saver.postId}
           zone={zone}
           {...(scheduleFrom === undefined ? {} : { initialWhen: scheduleFrom })}
-          selected={selected}
+          selected={doc.variants.map(variantKey)}
+          off={turnedOff(doc, channels)}
           targets={targets}
           approval={approval}
           channelOk={channels.okOf}
@@ -621,7 +661,6 @@ function Footer({
           issues={issues}
           saveState={saver.state}
           online={saver.online}
-          pending={saver.pending}
           saveNow={saver.saveNow}
           onIssues={actions.onIssues}
           onEdit={actions.onRefresh}

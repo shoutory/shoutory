@@ -342,3 +342,26 @@ describe("the calendar of all clients", () => {
     expect(text()).toContain("Nothing is planned this week");
   });
 });
+
+const changedItem = {
+  workspace_id: "w1",
+  workspace_name: "Client 1",
+  workspace_colour: null,
+  variant_id: "v1",
+  post_id: "p1",
+  due_at: "2026-12-08T09:00:00.000Z",
+  local_due: "2026-12-08T10:00",
+  due_tz: "UTC",
+  state: "scheduled",
+  excerpt: "Launch note",
+  unscheduled_change: true,
+};
+
+describe("a changed post in the calendar of all clients", () => {
+  it("says on its card that a newer change is not scheduled yet", async () => {
+    await visit("/o/o1/calendar", {
+      calendar: () => json({ data: { truncated: false, items: [changedItem] } }),
+    });
+    expect(allById("all-calendar-card")[0]?.textContent).toContain("A newer change is not scheduled yet");
+  });
+});

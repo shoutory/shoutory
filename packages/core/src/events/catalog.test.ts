@@ -16,7 +16,6 @@ describe("the event catalogue", () => {
     expect(new Set(names).size).toBe(names.length);
     expect(names.filter((name) => name.includes("*") || name === "")).toEqual([]);
   });
-
   it("lists the attention events as the entries that feed the attention list", () => {
     const fed = EVENT_CATALOG.filter((entry) => entry.feeds.includes("attention")).map((entry) => entry.name);
     expect([...fed].sort()).toEqual([...ATTENTION_EVENTS].sort());
@@ -27,6 +26,7 @@ describe("the event catalogue", () => {
     expect(computed.sort()).toEqual(
       [
         "approval.waiting_overdue",
+        "approval.nobody_can_decide",
         "channel.token_expiring",
         "post.needs_a_person",
         "queue.day_empty",

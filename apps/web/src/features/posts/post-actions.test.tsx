@@ -290,6 +290,22 @@ describe("releasing a post the client holds", () => {
     expect(host.textContent).toContain("The post goes out at its time once it is approved");
   });
 
+  it("says a released post that nobody can approve will not go out", async () => {
+    const waits = { hold_reason: "held_client", schedule_state: "needs_approval", operation: null };
+    const { host } = await visit({
+      postDetail: () =>
+        detailAnswer([target(["release"], waits)], {
+          status: "in_review",
+          approval_notice: { kind: "no_approver", request_id: postId(7), note: null },
+        }),
+      release: () => json({ data: { post_id: postId(1), variant_ids: [variantId(1)] } }),
+    });
+    click(byId(host, "action-release") as HTMLElement);
+    await settle();
+    expect(byId(host, "post-result")?.textContent).toContain("It will not go out.");
+    expect(host.textContent).not.toContain("once it is approved");
+  });
+
   it.each([
     ["held_has_changes", "Schedule the post again"],
     ["pick_new_time", "This post needs a new time before it can go out"],

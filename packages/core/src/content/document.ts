@@ -224,6 +224,18 @@ export function supportsVariant(
   return variant.parts.every((part) => rules.followUpRoles.includes(part.kind));
 }
 
+/** A picture or video post with no file of its kind. A file whose type is not read yet may be of that kind. */
+export function lacksFile(variant: Variant, mimeOf: (mediaId: string) => string | undefined): boolean {
+  const { post_type: type, media } = variant;
+  if (type !== "image" && type !== "multi_image" && type !== "video") return false;
+  if (media.length === 0) return true;
+  if (type !== "video") return false;
+  return media.every((one) => {
+    const mime = mimeOf(one.media_id);
+    return !!mime && !mime.startsWith("video/");
+  });
+}
+
 /** The post type that follows from the files; a provider that does not take it keeps what was chosen. */
 export function typeFor(
   media: readonly { media_id: string }[],

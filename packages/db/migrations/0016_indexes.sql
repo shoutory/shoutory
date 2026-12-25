@@ -25,6 +25,8 @@ CREATE INDEX approval_grants_variant_idx ON app.approval_grants USING btree (wor
 
 CREATE INDEX approval_requests_open_idx ON app.approval_requests USING btree (workspace_id, created_at, id) WHERE (state = 'open'::text);
 
+CREATE INDEX approval_requests_unapprovable_idx ON app.approval_requests USING btree (workspace_id, created_at, id) WHERE (state = 'no_eligible_approver'::text);
+
 CREATE INDEX approval_requests_policy_idx ON app.approval_requests USING btree (workspace_id, policy_id);
 
 CREATE INDEX approval_requests_post_idx ON app.approval_requests USING btree (workspace_id, post_id, created_at DESC);

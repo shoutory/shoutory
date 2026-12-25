@@ -152,6 +152,15 @@ function endLabel({ word, provider }: LabelProps): ReactNode {
   }
 }
 
+/** A channel that will send an older text than the post now holds says so beside its word. */
+export function UnscheduledMark({ shown }: { shown: boolean | undefined }) {
+  return shown ? (
+    <span data-testid="unscheduled-mark" className="block text-sm font-medium">
+      <Trans id="posts.unscheduled_change">A newer change is not scheduled yet</Trans>
+    </span>
+  ) : null;
+}
+
 /** The headline of a post: Published only when every counted target is a live post. */
 export function HeadlineWord({ headline }: { headline: Headline }) {
   const words: Record<HeadlineKey, ReactNode> = {
@@ -172,6 +181,8 @@ export function HeadlineWord({ headline }: { headline: Headline }) {
     draft: <Trans id="posts.headline.draft">Draft</Trans>,
     in_review: <Trans id="posts.headline.in_review">In review</Trans>,
     changes_requested: <Trans id="posts.headline.changes_requested">Changes requested</Trans>,
+    rejected: <Trans id="approval.state.rejected">Rejected</Trans>,
+    no_approver: <Trans id="posts.headline.no_approver">Nobody can approve this post</Trans>,
     approved: <Trans id="posts.headline.approved">Approved</Trans>,
     archived: <Trans id="posts.headline.archived">Archived</Trans>,
     unknown: <Trans id="posts.headline.unknown">Status not available</Trans>,
@@ -244,6 +255,12 @@ function HeadlineNote({ headline }: { headline: Headline }) {
       return <Trans id="posts.meaning.removed">Removed from every channel</Trans>;
     case "draft":
       return <Trans id="posts.meaning.draft">Not scheduled yet</Trans>;
+    case "no_approver":
+      return (
+        <Trans id="posts.meaning.no_approver">
+          It will not go out. Ask an owner or admin to check the approval policy, then send it again.
+        </Trans>
+      );
     default:
       return null;
   }
@@ -256,6 +273,8 @@ interface MeaningContext extends WordContext {
   readonly partIndex: number;
   readonly effect: string | null;
   readonly reason: string | null;
+  /** The target waits for an approval that nobody can give. */
+  readonly unapprovable?: boolean;
 }
 type MeaningProps = { word: WordKey } & MeaningContext;
 
@@ -264,7 +283,7 @@ export function TargetMeaning(props: MeaningProps) {
   return progressMeaning(props) ?? attentionMeaning(props) ?? endMeaning(props);
 }
 
-function progressMeaning({ word, provider, dueAt, zone }: MeaningProps): ReactNode {
+function progressMeaning({ word, provider, dueAt, zone, unapprovable }: MeaningProps): ReactNode {
   const platform = <DirText>{provider}</DirText>;
   switch (word) {
     case "draft":
@@ -276,6 +295,8 @@ function progressMeaning({ word, provider, dueAt, zone }: MeaningProps): ReactNo
         </Trans>
       );
     case "awaiting_approval":
+      if (unapprovable)
+        return <Trans id="posts.target.no_approver">Will not go out: nobody can approve it</Trans>;
       return dueAt === null ? null : (
         <Trans id="posts.meaning.awaiting_approval">
           Goes out <LocalizedDateTime value={dueAt} timeZone={zone} /> once approved
@@ -676,6 +697,10 @@ function approvalWords(reason: string | undefined): { what: ReactNode; meaning: 
       return undefined;
   }
 }
+
+/** The words of a refused save that has words of its own; a refused file is said with its name instead. */
+export const savedRefusalWords = (reason: string | undefined) =>
+  reason === "media_unavailable" ? undefined : reasonWords(reason);
 
 /** What a refused write says: what happened and what it means for the post, never the server's own words. */
 export function refusalWords(error: ApiError): { what: ReactNode; meaning: ReactNode } {

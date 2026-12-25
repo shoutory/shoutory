@@ -10,6 +10,7 @@ import {
   HeldQueueWords,
   HeldRestoreWords,
   TargetLabel,
+  UnscheduledMark,
 } from "../features/posts/post-words";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
@@ -25,6 +26,7 @@ const schema = z.object({
       channel_name: z.string().nullable(),
       state: z.enum(["scheduled", "published", "failed", "missed"]),
       excerpt: z.string(),
+      unscheduled_change: z.boolean().optional(),
       at: z.iso.datetime(),
       zone: z.string().nullable(),
       hold_reason: z.enum(["held_restore", "held_client", "held_media", "held_queue_paused"]).nullable(),
@@ -82,6 +84,7 @@ function PostRow({ ws, row }: { ws: string; row: Row }) {
         {row.excerpt ? <DirText>{row.excerpt}</DirText> : <Trans id="posts.row.no_text">No text yet</Trans>}
       </Link>
       {row.channel_name === null ? null : <DirText>{row.channel_name}</DirText>}
+      <UnscheduledMark shown={row.unscheduled_change} />
       {row.state === "scheduled" ? null : (
         <span className="font-medium">
           <TargetLabel word={row.state} provider="" channel="" />

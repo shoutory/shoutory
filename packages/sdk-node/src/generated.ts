@@ -328,6 +328,7 @@ export type ListPostsAnswer = {
       presence: string;
       published_at: string | null;
       schedule_state: string;
+      unscheduled_change: boolean;
       variant_id: string;
     }>;
     updated_at: string;
@@ -601,7 +602,9 @@ export type GetPostAnswer = {
       presence: string;
       published_at: string | null;
       schedule_state: string;
+      sent: { settings: Record<string, unknown>; text: string } | null;
       settings: Record<string, unknown>;
+      unscheduled_change: boolean;
       variant_id: string;
     }>;
     updated_at: string;

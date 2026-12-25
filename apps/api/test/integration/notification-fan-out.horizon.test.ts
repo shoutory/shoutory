@@ -198,6 +198,7 @@ const UNDERSTOOD = {
   editor: ["editor"],
   deciders: ["approver", "admin"],
   owners: ["owner", "admin"],
+  ownersAndAuthor: ["owner", "admin", "editor"],
 } as const;
 
 // The outbox type, the kind and level it gives, the payload, what the item is about, and who is told.
@@ -276,7 +277,14 @@ const EVENTS: [string, string, string, () => object, "open" | "post" | "operatio
     "open",
     UNDERSTOOD.editor,
   ],
-  ["approval.no_eligible_approver", "approval_no_approver", "none", onRequest(), "open", UNDERSTOOD.owners],
+  [
+    "approval.no_eligible_approver",
+    "approval_no_approver",
+    "none",
+    onRequest(),
+    "open",
+    UNDERSTOOD.ownersAndAuthor,
+  ],
   ["operation.failed", "operation_failed", "failed", onOperation, "operation", UNDERSTOOD.editor],
   [
     "operation.late_evidence",
@@ -296,6 +304,27 @@ describe("each outbox type of a request-side event gives its notification to its
       sortedUsers(...who).map((user) => ({ kind, level, subject: world[about], user })),
     );
     expect(await ended(outbox as string)).toEqual({ dispatched: true, dead: false });
+  });
+});
+
+describe("a post an agent wrote that nobody can approve", () => {
+  it("tells the person behind the agent beside the admins", async () => {
+    const authored = (kind: string, author: string, origin: string | null) =>
+      admin(async (client) => {
+        await client.query("BEGIN");
+        await client.query("SET LOCAL session_replication_role = replica");
+        await client.query(
+          "UPDATE app.posts SET author_kind = $2, author_id = $3, origin_principal = $4 WHERE id = $1",
+          [world.post, kind, author, origin],
+        );
+        await client.query("COMMIT");
+      });
+    await authored("service", randomUUID(), people.approver);
+    const [outbox] = await run(plant("approval.no_eligible_approver", onRequest()()));
+    expect((await given(outbox as string)).map((row) => row.user)).toEqual(
+      sortedUsers("owner", "admin", "approver"),
+    );
+    await authored("user", people.editor, null);
   });
 });
 

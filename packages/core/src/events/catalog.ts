@@ -67,6 +67,7 @@ const ATTENTION = [
   channel("token_expiring", { feeds: ["attention"], outbox: false }),
   row("queue.day_empty", "attention", [], { feeds: ["attention"], outbox: false }),
   approval("waiting_overdue", { feeds: ["attention"], outbox: false }),
+  approval("nobody_can_decide", { feeds: ["attention"], outbox: false }),
   post("needs_a_person", { feeds: ["attention"], outbox: false }),
 ] as const;
 export type AttentionEvent = (typeof ATTENTION)[number]["name"];

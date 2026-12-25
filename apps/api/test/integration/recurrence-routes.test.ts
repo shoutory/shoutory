@@ -457,6 +457,28 @@ describe("a rule that repeats another, and a draft with nothing in it", () => {
       "template_has_no_variant",
     ]);
   });
+
+  it("a picture post with no picture is refused with template_needs_file", async () => {
+    const variant = {
+      channel_id: channel,
+      locale: null,
+      post_type: "image",
+      text: "weekly",
+      parts: [],
+      settings: {},
+      media: [],
+    };
+    const made = await send(user("editor"), "POST", `${base(ws)}/posts`, { draft: { variants: [variant] } });
+    const refused = await send(
+      user("editor"),
+      "POST",
+      `${base(ws)}/recurrence-rules`,
+      ruleBody((await dataOf(made)).id as string),
+      { "idempotency-key": key() },
+    );
+    const error = await errorOf(refused);
+    expect([refused.status, error?.details?.reason]).toEqual([422, "template_needs_file"]);
+  });
 });
 
 describe("the dispatch margin the list counts with", () => {

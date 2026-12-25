@@ -103,6 +103,14 @@ describe("what the writer is told about how it goes out", () => {
     expect(byId("follow-ups-as-messages")).toBeNull();
   });
 
+  it("says a video post with no file needs one", async () => {
+    await open({
+      provider: { capabilities: ["text", "image", "video"] },
+      variant: { post_type: "video", media: [] },
+    });
+    expect(document.body.textContent).toContain("This kind of post needs one.");
+  });
+
   it("says a picture goes as a smaller copy", async () => {
     await open({ variant: { media: attached }, fit: { fitted: true } });
     expect(byId("media-fitted")?.textContent).toContain("smaller copy");

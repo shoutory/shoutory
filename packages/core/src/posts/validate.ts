@@ -1,4 +1,4 @@
-import { supportsVariant, type Variant } from "../content/document.js";
+import { lacksFile, supportsVariant, type Variant } from "../content/document.js";
 import { type MentionSyntax, renderMentions } from "../content/mentions.js";
 import { unresolvedVariables } from "../content/variables.js";
 import { type CountingRule, countText } from "../counting/count-text.js";
@@ -183,6 +183,7 @@ function variantVerdict(
   const text = textIssues(variant, rules);
   issues.push(...text.issues);
   if (variant.text.trim() === "" && variant.media.length === 0) issues.push(issue("empty", "text"));
+  if (lacksFile(variant, (id) => ready.get(id.toLowerCase())?.mime)) issues.push(issue("empty", "media"));
   issues.push(...mediaIssues(variant, rules, ready));
   return { issues, counts: text.counts };
 }

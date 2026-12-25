@@ -205,9 +205,10 @@ async function scheduleLifecycle(boss: PgBoss, deps: LifecycleDeps): Promise<voi
   const runs: [keyof typeof JOB_QUEUES, (signal: AbortSignal) => Promise<unknown>][] = [
     [
       "erasure_apply",
-      async () => {
+      async (signal) => {
+        const over = runOver(Date.now, signal);
         try {
-          await runErasures({ pool, storage, now: new Date(), logger });
+          await runErasures({ pool, storage, now: new Date(), logger, revoke, closing, over });
         } finally {
           await sweepLedger({ pool, storage: ledger, now: new Date(), logger });
         }

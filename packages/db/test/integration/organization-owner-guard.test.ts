@@ -98,6 +98,28 @@ describe("removing the last organization owner fails at commit", () => {
   });
 });
 
+const asJob = (purpose: string) =>
+  `SELECT set_config('app.principal_kind', 'job', true), set_config('app.job_purpose', '${purpose}', true)`;
+
+describe("only the replay of erasures may remove the last owner", () => {
+  const remove = (org: string) =>
+    `DELETE FROM app.organization_members WHERE organization_id = '${org}' AND user_id = '${U1}'`;
+  const demote = (org: string) =>
+    `UPDATE app.organization_members SET org_role = 'member' WHERE organization_id = '${org}' AND user_id = '${U1}'`;
+  it.each([
+    ["an ordinary erasure deleting the owner", "erasure", remove, "23514", 1],
+    ["a replay demoting the owner", "erasure_replay", demote, "23514", 1],
+    ["a replay deleting the owner", "erasure_replay", remove, undefined, 0],
+  ])("%s ends as expected", async (_title, purpose, statement, code, left) => {
+    await withAdminClient(env, db.name, async (admin) => {
+      const org = await organization(admin);
+      const error = await commit(admin, [asJob(purpose), statement(org)]);
+      expect((error as { code?: string } | undefined)?.code).toBe(code);
+      expect(await owners(admin, org)).toBe(left);
+    });
+  });
+});
+
 describe("changes that keep an owner commit", () => {
   it.each([
     [

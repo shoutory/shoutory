@@ -73,6 +73,11 @@ describe("the posts cards on the workspace home", () => {
     expect(rows(host, "today-recent").map((one) => one.dataset.state)).toEqual(["published", "failed"]);
   });
 
+  it("says on a row that a newer change is not scheduled yet", async () => {
+    const { host } = await home({ next: items(row({ unscheduled_change: true })) });
+    expect(rows(host, "today-next")[0]?.textContent).toContain("A newer change is not scheduled yet");
+  });
+
   it("says when a failed post was planned for, never when it failed", async () => {
     const { host } = await home();
     const [published, failed] = rows(host, "today-recent");

@@ -6,7 +6,7 @@ import { useFormatPrefs } from "../../ui/localized";
 import { cityOf } from "../../zones/zone-picker";
 import type { Colour } from "../labels/label-data";
 import { wordOf } from "../posts/post-facts";
-import { LocaleTag, TargetLabel } from "../posts/post-words";
+import { LocaleTag, TargetLabel, UnscheduledMark } from "../posts/post-words";
 import { type CalendarItem, colourOf } from "./calendar-data";
 import { factsOfItem, needsAttention } from "./status-groups";
 
@@ -98,6 +98,7 @@ export function CalendarCard({
           {item.excerpt}
         </p>
       </div>
+      <UnscheduledMark shown={item.unscheduled_change} />
       <p className="text-xs text-text-muted wrap-anywhere">
         <span aria-hidden="true">{attention ? "! " : ""}</span>
         <TargetLabel word={wordOf(factsOfItem(item))} provider={provider ?? ""} channel={channel ?? ""} />

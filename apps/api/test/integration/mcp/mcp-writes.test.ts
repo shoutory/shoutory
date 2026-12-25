@@ -74,15 +74,16 @@ const evidence = (operation: string, level: string, kind: string) =>
   );
 
 describe("what a write answer says happened", () => {
-  it("never says published without a read-back, and says so with one", async () => {
+  it("says published for an accepted post, and says it is confirmed only with a read-back", async () => {
     const [receipt, verified] = [await plantPost(w, "published"), await plantPost(w, "published")];
     await evidence(await opOf(receipt.variant), "receipt", "accepted");
     await evidence(await opOf(verified.variant), "read_back", "verified");
     const status = (id: string) => call(w, writer, "get_post_status", { workspace_id: w.ws, post_id: id });
     const [a, b] = [await status(receipt.post), await status(verified.post)];
-    expect(String(a.data?.outcome)).not.toMatch(/published/);
-    expect(a.data?.next_step).toBeTruthy();
-    expect(String(b.data?.outcome)).toMatch(/^published/);
+    expect([a.data?.outcome, b.data?.outcome]).toEqual(["published", "published"]);
+    expect(a.data?.next_step).toContain("Do not send it again");
+    expect(a.data?.next_step).not.toContain("confirmed");
+    expect(b.data?.next_step).toContain("confirmed");
   });
 
   it.each([
@@ -94,7 +95,27 @@ describe("what a write answer says happened", () => {
     const answer = await call(w, writer, "get_post_status", { workspace_id: w.ws, post_id: planted.post });
     expect([answer.data?.outcome, Boolean(answer.data?.next_step)]).toEqual([outcome, true]);
   });
+});
 
+describe("what a write answer says about a post nobody can approve", () => {
+  it("gives a post nobody can approve its own next step", async () => {
+    const request = await waitingRequest(w);
+    const [row] = await w.fx.admin(
+      async (c) =>
+        (
+          await c.query(
+            "UPDATE app.approval_requests SET state = 'no_eligible_approver' WHERE id = $1 RETURNING post_id",
+            [request],
+          )
+        ).rows,
+    );
+    const { data } = await call(w, writer, "get_post_status", { workspace_id: w.ws, post_id: row.post_id });
+    expect(data?.outcome).toBe("waiting_for_approval");
+    expect(data?.next_step).toContain("approval policy");
+  });
+});
+
+describe("what a write answer says about drafts and limits", () => {
   it("gives a draft, a schedule and an edit one closed outcome each", async () => {
     const made = await call(w, writer, "create_draft", draft("outcome draft"));
     const scheduled = await call(w, writer, "schedule_post", {

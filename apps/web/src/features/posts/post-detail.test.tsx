@@ -1,6 +1,6 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { closeApp, openApp, refusal, settle, uuidWorkspaces } from "../../../test/support/app";
+import { click, closeApp, openApp, refusal, settle, uuidWorkspaces } from "../../../test/support/app";
 import {
   CHANNEL_ONE,
   CHANNEL_TWO,
@@ -122,6 +122,165 @@ describe("the headline", () => {
     const { host } = await visit(showing(live(1), failed(2)), "ar");
     expect(text(host, "post-headline")).toBe("نُشر جزئيًا");
     expect(text(host, "post-summary")).toContain("نُشر 1 من 2");
+  });
+});
+
+const unsent = {
+  published_at: null,
+  schedule_state: "needs_approval",
+  due_at: "2026-12-01T09:00:00.000Z",
+  due_tz: "UTC",
+  operation: null,
+};
+const REQUEST = "request-1";
+const noticed = (status: string, kind: string, note: Record<string, unknown> | null): PostApi => ({
+  postDetail: () =>
+    detailAnswer([target(1, unsent)], {
+      status,
+      approval_notice: { kind, request_id: REQUEST, note },
+    }),
+});
+const note = (name: string | null, former_member = false, client = false) => ({
+  comment: "Please shorten it",
+  name,
+  former_member,
+  client,
+});
+
+describe("a post sent back by a reviewer", () => {
+  it.each([
+    ["changes asked for", "changes_requested", note("Sara"), "Changes requested", /Sara.* asked for changes/],
+    ["rejected", "rejected", note("Sara"), "Rejected", /Sara.* rejected it/],
+    [
+      "by someone who left",
+      "changes_requested",
+      note(null, true),
+      "Changes requested",
+      /former member asked/,
+    ],
+    ["by an unnamed client", "rejected", note(null, false, true), "Rejected", /Client rejected it/],
+  ])("%s", async (_title, kind, said, word, sentence) => {
+    const { host } = await visit(noticed("changes_requested", kind, said));
+    expect(text(host, "post-headline")).toBe(word);
+    expect(text(host, "post-note")).toMatch(sentence);
+    expect(text(host, "post-note")).toContain("Please shorten it");
+    const link = byId(host, "post-note")?.querySelector("a");
+    expect(link?.getAttribute("href")).toBe(`/w/${POST_WS}/approvals/${REQUEST}`);
+  });
+});
+
+const held = (n: number, change: Record<string, unknown> = {}) =>
+  target(n, {
+    ...unsent,
+    due_at: "2099-12-01T09:00:00.000Z",
+    local_due: "2099-12-01T09:00",
+    actions: ["edit", "schedule"],
+    ...change,
+  });
+const nobodyCan = (targets: unknown[], permissions = ["posts.view", "posts.edit"]): PostApi => ({
+  postDetail: () =>
+    detailAnswer(targets, {
+      status: "in_review",
+      approval_notice: { kind: "no_approver", request_id: REQUEST, note: null },
+    }),
+  workspaces: uuidWorkspaces("editor", { role_name: "Custom", permissions }),
+});
+
+describe("a post nobody can approve", () => {
+  it("says it will not go out, never that it goes out once approved", async () => {
+    const { host } = await visit(nobodyCan([held(1)]));
+    expect(text(host, "post-headline")).toBe("Nobody can approve this post");
+    expect(text(host, "post-meaning")).toMatch(/^It will not go out\./);
+    expect(text(host, "target-meaning")).toBe("Will not go out: nobody can approve it");
+    expect(host.textContent).not.toContain("once approved");
+  });
+
+  it.each([
+    ["with settings.manage", ["posts.view", "settings.manage"], true],
+    ["without it", ["posts.view", "posts.edit"], false],
+  ])("links to the approval policy %s: %j", async (_title, permissions, linked) => {
+    const { host } = await visit(nobodyCan([held(1)], permissions));
+    const link = host.querySelector(`a[href="/w/${POST_WS}/settings/approval-policy"]`);
+    expect(link !== null).toBe(linked);
+  });
+
+  it("sends the waiting channels again in one call at their stored time and shows a refusal", async () => {
+    const { stub, host } = await visit({
+      ...nobodyCan([held(1), held(2)]),
+      schedule: () => refusal("conflict", 409, { reason: "no_eligible_approver" }),
+    });
+    await act(async () => byId(host, "action-send-again")?.click());
+    await settle();
+    const [call] = stub.mock.calls.filter(([url]) => String(url).endsWith("/schedule"));
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({
+      local_due: "2099-12-01T09:00",
+      due_tz: "UTC",
+      variant_ids: [variantId(1), variantId(2)],
+    });
+    expect(byId(host, "post-refusal")).not.toBeNull();
+  });
+});
+
+describe("asking again for the approval nobody could give", () => {
+  it("moves the focus to the headline once the channels are sent again", async () => {
+    let sent = false;
+    const stuck = nobodyCan([held(1)]);
+    const { host } = await visit({
+      ...stuck,
+      postDetail: () =>
+        (sent ? detailAnswer([held(1)], { status: "in_review" }) : stuck.postDetail?.()) as Response,
+      schedule: () => {
+        sent = true;
+        return new Response(JSON.stringify({ data: {} }), {
+          headers: { "Content-Type": "application/json" },
+        });
+      },
+    });
+    const again = byId(host, "action-send-again") as HTMLElement;
+    again.focus();
+    await act(async () => again.click());
+    await settle();
+    expect(byId(host, "action-send-again")).toBeNull();
+    expect(document.activeElement).toBe(byId(host, "post-headline"));
+  });
+
+  it.each([
+    ["their times differ", [held(1), held(2, { local_due: "2099-12-02T09:00" })]],
+    ["the stored time has passed", [held(1, { due_at: "2020-01-01T09:00:00.000Z" })]],
+  ])("opens the composer when %s", async (_title, targets) => {
+    const { host } = await visit(nobodyCan(targets));
+    const again = byId(host, "action-send-again");
+    expect(again?.textContent).toBe("Send for approval again");
+    expect(again?.getAttribute("href")).toBe(`/w/${POST_WS}/posts/${postId(1)}/edit`);
+  });
+});
+
+describe("a change not sent yet", () => {
+  const sent = { text: "What was scheduled", settings: {} };
+  it.each([
+    ["edited", { ...waiting, unscheduled_change: true, sent }, true],
+    ["published", { unscheduled_change: false, sent }, false],
+  ])("shows the text that goes out on an %s channel", async (_title, change, marked) => {
+    const { host } = await visit(showing(target(1, change)));
+    expect(text(host, "target-text")).toContain("What was scheduled");
+    expect(byId(host, "unscheduled-mark") !== null).toBe(marked);
+    expect(byId(host, "target-newer-text") !== null).toBe(marked);
+  });
+
+  it("comments on the words shown when only the files or settings changed", async () => {
+    const same = { text: "Hello from the post", settings: {} };
+    const { host } = await visit(showing(target(1, { ...waiting, unscheduled_change: true, sent: same })));
+    expect(byId(host, "target-newer-text")).toBeNull();
+    const words = byId(host, "target-text") as HTMLElement;
+    const range = document.createRange();
+    range.selectNodeContents(words);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    await click(byId(host, "comment-on-selection") as HTMLElement);
+    await settle();
+    expect(byId(document, "comment-pick-note")).toBeNull();
+    expect(byId(document, "comment-quote")?.textContent).toContain("Hello from the post");
+    window.getSelection()?.removeAllRanges();
   });
 });
 

@@ -118,10 +118,11 @@ BEGIN
               AND o.kind = 'publish' AND o.part_index = 0 AND o.state = 'published') AS is_done
           FROM app.post_variants AS v JOIN app.workspaces AS w ON w.id = v.workspace_id
           WHERE v.id = ANY (vset)) AS x;
+      -- Every admitted post is locked first: a channel read later may make its send held, which changes the post.
       SELECT coalesce(array_agg(l.id), '{}') INTO locked_ids FROM (
         SELECT v.id FROM app.post_variants AS v
           JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
-          WHERE v.id = ANY (done_ids || late_ids) ORDER BY v.id FOR NO KEY UPDATE OF p SKIP LOCKED) AS l;
+          WHERE v.id = ANY (vset) ORDER BY v.id FOR NO KEY UPDATE OF p SKIP LOCKED) AS l;
       FOR r IN
         SELECT v.id AS vid, v.workspace_id AS ws FROM app.post_variants AS v
           WHERE v.id = ANY (done_ids) AND v.id = ANY (locked_ids) ORDER BY v.id
@@ -131,7 +132,7 @@ BEGIN
         PERFORM app.ledger_rollup(r.ws, r.vid, NULL);
       END LOOP;
       SELECT coalesce(array_agg(t.id ORDER BY t.ord), '{}') INTO work FROM unnest(vset) WITH ORDINALITY AS t (id, ord)
-        WHERE t.id <> ALL (done_ids) AND (t.id <> ALL (late_ids) OR t.id = ANY (locked_ids));
+        WHERE t.id <> ALL (done_ids) AND t.id = ANY (locked_ids);
       SELECT coalesce(array_agg(t.id ORDER BY t.ord) FILTER (WHERE t.busy), '{}'),
           coalesce(array_agg(t.id ORDER BY t.ord) FILTER (WHERE NOT t.busy), '{}') INTO open_ids, work
         FROM (SELECT u.id, u.ord, EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = v.workspace_id
@@ -245,7 +246,7 @@ BEGIN
           FROM app.operations AS o WHERE o.id = ANY (new_ops);
       UPDATE app.post_variants AS v SET publish_now = false,
           schedule_state = CASE WHEN o.state = 'missed' THEN v.schedule_state
-            WHEN o.state = 'blocked_reconnect' THEN 'held' ELSE 'in_progress' END
+            WHEN o.state IN ('blocked_reconnect', 'paused') THEN 'held' ELSE 'in_progress' END
         FROM app.operations AS o
         WHERE o.id = ANY (new_ops) AND v.workspace_id = o.workspace_id AND v.id = o.variant_id
           AND (o.state <> 'missed' OR v.publish_now);
@@ -308,15 +309,13 @@ BEGIN
         PERFORM app.ledger_rollup(r.ws, r.vid, NULL);
         CONTINUE;
       END IF;
+      PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = r.ws AND p.id = r.post_id FOR NO KEY UPDATE SKIP LOCKED;
+      IF NOT FOUND THEN
+        CONTINUE;
+      END IF;
       SELECT w.lateness_tolerance INTO tolerance FROM app.workspaces AS w WHERE w.id = r.ws;
       late := clock_timestamp() > app.ledger_window_start(r.ws, r.vid, r.due_at, r.publish_now) + tolerance
         OR (r.due_at <= clock_timestamp() AND app.copy_failed(r.ws, r.vid, r.frozen_version_id));
-      IF late THEN
-        PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = r.ws AND p.id = r.post_id FOR NO KEY UPDATE SKIP LOCKED;
-        IF NOT FOUND THEN
-          CONTINUE;
-        END IF;
-      END IF;
       SELECT c.blocked, c.grant_id INTO gate FROM app.approval_admission_check(r.ws, r.vid, 'publish') AS c;
       IF gate.blocked THEN
         CONTINUE;
@@ -326,7 +325,8 @@ BEGIN
         r.provider_id, 'publish', 0, NULL, r.due_at, late, r.author_id, secs, r.frozen_version_id,
         'admit-' || uuidv7()::text, true, true, NULL, NULL, NULL, gate.grant_id) AS f;
       IF st <> 'missed' THEN
-        UPDATE app.post_variants AS v SET schedule_state = CASE WHEN st = 'blocked_reconnect' THEN 'held' ELSE 'in_progress' END
+        UPDATE app.post_variants AS v
+          SET schedule_state = CASE WHEN st IN ('blocked_reconnect', 'paused') THEN 'held' ELSE 'in_progress' END
           WHERE v.workspace_id = r.ws AND v.id = r.vid;
       END IF;
       added := true;
@@ -503,8 +503,11 @@ BEGIN
   FOR r IN
     SELECT o.id AS oid, o.workspace_id AS ows, o.lease_seconds AS secs FROM app.operations AS o
       JOIN app.channels AS c ON c.workspace_id = o.workspace_id AND c.id = o.channel_id
+      JOIN app.workspaces AS w ON w.id = o.workspace_id
       WHERE o.state = 'pending' AND o.queue = p_queue AND o.next_attempt_at <= clock_timestamp()
         AND clock_timestamp() <= o.lateness_deadline + o.blocked_total AND c.connection_state = 'connected'
+        -- An archived workspace, one marked for deletion included, sends nothing it has not started.
+        AND w.archived_at IS NULL
       ORDER BY o.priority DESC, o.next_attempt_at, o.id LIMIT p_limit FOR UPDATE OF o SKIP LOCKED
   LOOP
     UPDATE app.operations AS o SET state = 'claimed', last_actor = 'W', lease_owner = p_owner,
@@ -1686,7 +1689,9 @@ BEGIN
     UNION ALL
     SELECT o.next_attempt_at FROM app.operations AS o
       JOIN app.channels AS c ON c.workspace_id = o.workspace_id AND c.id = o.channel_id
+      JOIN app.workspaces AS w ON w.id = o.workspace_id
       WHERE o.state = 'pending' AND o.next_attempt_at <= p_now AND c.connection_state = 'connected'
+        AND w.archived_at IS NULL
   ) AS due WHERE due.since <= p_now;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN extract(epoch FROM p_now - oldest);
@@ -4022,6 +4027,42 @@ ALTER TABLE ONLY app.operations FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE app.operations OWNER TO shoutory_owner;
 
+-- What one channel sends or has sent, only where the post has changed since. A published channel sends what its last
+-- confirmed publish or edit carried; any other what it was frozen to. A list asks once for every channel of every
+-- changed post, so both versions are read once, and the plan is kept: planning under row security costs more than
+-- the read.
+CREATE FUNCTION app.variant_sent_body(p_ws uuid, p_variant uuid) RETURNS jsonb
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    SET plan_cache_mode TO 'force_generic_plan'
+    AS $$
+BEGIN
+  RETURN (
+    WITH target AS (
+      SELECT v.channel_id, v.locale, p.current_version_id AS now_id, CASE WHEN v.published_at IS NULL
+          THEN v.frozen_version_id
+          ELSE coalesce((SELECT o.frozen_version_id FROM app.operations AS o
+              WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id AND o.kind IN ('publish', 'edit')
+                AND o.state = 'published'
+              ORDER BY o.created_at DESC, o.id DESC LIMIT 1), v.frozen_version_id) END AS sent_id
+        FROM app.post_variants AS v
+        JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
+        WHERE v.workspace_id = p_ws AND v.id = p_variant),
+    said AS (
+      SELECT f.id = t.sent_id AS sent, app.post_variant_body(e.value) AS body
+        FROM target AS t
+        JOIN app.post_versions AS f ON f.workspace_id = p_ws AND f.id IN (t.sent_id, t.now_id)
+        CROSS JOIN LATERAL jsonb_array_elements(f.snapshot -> 'draft' -> 'variants') AS e (value)
+        WHERE t.sent_id IS DISTINCT FROM t.now_id AND lower(e.value ->> 'channel_id') = t.channel_id::text
+          AND e.value ->> 'locale' IS NOT DISTINCT FROM t.locale)
+    SELECT s.body FROM said AS s
+      WHERE s.sent AND s.body IS DISTINCT FROM (SELECT n.body FROM said AS n WHERE NOT n.sent LIMIT 1)
+      LIMIT 1);
+END
+$$;
+
+ALTER FUNCTION app.variant_sent_body(p_ws uuid, p_variant uuid) OWNER TO shoutory_definer;
+
 SET ROLE shoutory_definer;
 CREATE VIEW app.calendar_items_v WITH (security_invoker='true') AS
  SELECT s.workspace_id,
@@ -4050,15 +4091,16 @@ CREATE VIEW app.calendar_items_v WITH (security_invoker='true') AS
     p.campaign_id,
     f.state AS operation_state,
     f.effect AS operation_effect,
-    ( SELECT "left"(((((v.snapshot -> 'draft'::text) -> 'variants'::text) -> 0) ->> 'text'::text), 140) AS "left"
+    "left"(COALESCE((b.body ->> 'text'::text), ( SELECT (((((v.snapshot -> 'draft'::text) -> 'variants'::text) -> 0) ->> 'text'::text))
            FROM app.post_versions v
-          WHERE ((v.workspace_id = p.workspace_id) AND (v.id = p.current_version_id))) AS excerpt,
+          WHERE ((v.workspace_id = p.workspace_id) AND (v.id = p.current_version_id)))), 140) AS excerpt,
     COALESCE(( SELECT jsonb_agg(jsonb_build_object('id', l.id, 'name', l.name, 'colour', l.colour) ORDER BY (lower(l.name)), l.id) AS jsonb_agg
            FROM (app.post_labels j
              JOIN app.labels l ON (((l.workspace_id = j.workspace_id) AND (l.id = j.label_id))))
           WHERE ((j.workspace_id = s.workspace_id) AND (j.post_id = s.post_id))), '[]'::jsonb) AS labels,
-    s.locale
-   FROM (((app.post_variants s
+    s.locale,
+    ((s.published_at IS NULL) AND (b.body IS NOT NULL)) AS unscheduled_change
+   FROM ((((app.post_variants s
      JOIN app.posts p ON (((p.workspace_id = s.workspace_id) AND (p.id = s.post_id))))
      JOIN app.channels c ON (((c.workspace_id = s.workspace_id) AND (c.id = s.channel_id))))
      LEFT JOIN LATERAL ( SELECT o.state,
@@ -4067,6 +4109,12 @@ CREATE VIEW app.calendar_items_v WITH (security_invoker='true') AS
           WHERE ((o.workspace_id = s.workspace_id) AND (o.variant_id = s.id) AND ((o.state <> ALL (ARRAY['published'::text, 'failed'::text, 'cancelled'::text, 'missed'::text, 'superseded_after_unknown_outcome'::text])) OR ((o.kind = 'publish'::text) AND (o.part_index = 0))))
           ORDER BY (o.state <> ALL (ARRAY['published'::text, 'failed'::text, 'cancelled'::text, 'missed'::text, 'superseded_after_unknown_outcome'::text])) DESC, o.created_at DESC, o.id DESC
          LIMIT 1) f ON (true))
+     -- Asked only where it can differ from the post's present version: each call costs a read of the saved versions.
+     CROSS JOIN LATERAL ( SELECT CASE WHEN CASE WHEN s.published_at IS NULL THEN s.frozen_version_id <> p.current_version_id
+          ELSE s.frozen_version_id IS DISTINCT FROM p.current_version_id OR EXISTS (SELECT 1 FROM app.operations AS so
+            WHERE so.workspace_id = s.workspace_id AND so.variant_id = s.id AND so.kind IN ('publish', 'edit')
+              AND so.state = 'published' AND so.frozen_version_id <> p.current_version_id) END
+        THEN app.variant_sent_body(s.workspace_id, s.id) END AS body OFFSET 0) b)
   WHERE ((s.due_at IS NOT NULL) AND (p.deleted_at IS NULL));
 
 ALTER VIEW app.calendar_items_v OWNER TO shoutory_definer;
@@ -4301,7 +4349,7 @@ CREATE TRIGGER operations_b_settled_guard BEFORE INSERT ON app.operations FOR EA
 
 CREATE TRIGGER operations_c_priority BEFORE INSERT OR UPDATE ON app.operations FOR EACH ROW EXECUTE FUNCTION app.operations_priority();
 
-CREATE TRIGGER operations_c_rollup_insert AFTER INSERT ON app.operations FOR EACH ROW WHEN (((new.state = 'missed'::text) OR (new.kind = 'delete'::text))) EXECUTE FUNCTION app.operations_rollup();
+CREATE TRIGGER operations_c_rollup_insert AFTER INSERT ON app.operations FOR EACH ROW WHEN (((new.state = 'missed'::text) OR (new.kind = 'delete'::text) OR ((new.kind = 'publish'::text) AND (new.state = ANY (ARRAY['blocked_reconnect'::text, 'paused'::text]))))) EXECUTE FUNCTION app.operations_rollup();
 
 CREATE TRIGGER operations_c_rollup_update AFTER UPDATE ON app.operations FOR EACH ROW WHEN (((old.state IS DISTINCT FROM new.state) AND ((new.state = ANY (ARRAY['published'::text, 'failed'::text, 'cancelled'::text, 'missed'::text, 'superseded_after_unknown_outcome'::text, 'needs_human'::text, 'unverified'::text, 'blocked_reconnect'::text, 'paused'::text])) OR (old.state = ANY (ARRAY['needs_human'::text, 'unverified'::text, 'blocked_reconnect'::text, 'paused'::text]))))) EXECUTE FUNCTION app.operations_rollup();
 
@@ -4472,6 +4520,9 @@ REVOKE ALL ON FUNCTION app.ledger_window_start(p_ws uuid, p_variant uuid, p_due 
 REVOKE ALL ON FUNCTION app.sent_profile(snapshot jsonb, channel uuid, locale text, media text) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.copy_failed(p_ws uuid, p_variant uuid, p_version uuid) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.variant_sent_body(p_ws uuid, p_variant uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.variant_sent_body(p_ws uuid, p_variant uuid) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.variant_held(p_ws uuid, p_variant uuid, p_version uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.variant_held(p_ws uuid, p_variant uuid, p_version uuid) TO shoutory_app;

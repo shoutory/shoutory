@@ -15,6 +15,7 @@ const itemSchema = z.object({
   hold_reason: z.string().nullable(),
   author_kind: z.string(),
   excerpt: z.string().nullable(),
+  unscheduled_change: z.boolean().optional(),
   labels: z.array(z.object({ id: z.string(), name: z.string(), colour: z.string() })),
   actions: z.array(z.string()),
   move_reason: z.string().nullable(),

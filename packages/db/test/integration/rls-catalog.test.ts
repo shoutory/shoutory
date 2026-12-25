@@ -2147,7 +2147,14 @@ const DEFINERS: Definer[] = [
     callers: [],
     helper: true,
   },
-  { name: "post_variant_body", args: "element jsonb", callers: [], helper: true },
+  { name: "post_variant_body", args: "element jsonb", callers: ["shoutory_app"], helper: true },
+  {
+    name: "variant_sent_body",
+    args: "p_ws uuid, p_variant uuid",
+    callers: ["shoutory_app"],
+    helper: true,
+    planCacheMode: "force_generic_plan",
+  },
   { name: "post_variant_stored", args: "workspace_id uuid, variant_id uuid", callers: [], helper: true },
   {
     name: "post_variant_changed",
@@ -2234,9 +2241,10 @@ const DEFINERS: Definer[] = [
   { name: "workspace_export_remove", args: "p_export uuid", callers: ["shoutory_worker"] },
   {
     name: "request_erasure",
-    args: "p_kind text, p_subject uuid, p_workspace uuid, p_request_id text, p_ip_hmac bytea, p_subject_hmac bytea",
+    args: "p_kind text, p_subject uuid, p_workspace uuid, p_request_id text, p_ip_hmac bytea, p_subject_hmac bytea, p_personal uuid[], p_personal_hmacs bytea[]",
     callers: ["shoutory_app"],
   },
+  { name: "personal_organizations", args: "p_user uuid", callers: ["shoutory_app", "shoutory_worker"] },
   {
     name: "apply_erasure",
     args: "p_request uuid, p_now timestamp with time zone",

@@ -64,6 +64,10 @@ interface TargetSpec {
   published?: boolean;
   held?: boolean;
   operation?: string;
+  /** The channel is frozen to the earlier of the two versions, not the current one. */
+  frozenEarlier?: boolean;
+  /** What the operation carried, where it is not the current version either. */
+  sentEarlier?: boolean;
 }
 interface Spec {
   workspace?: string;
@@ -113,13 +117,13 @@ async function plant(spec: Spec = {}): Promise<Planted> {
           [workspace, post, no, JSON.stringify(content), user("owner").id],
         )
       ).rows[0].id as string;
-    await insertVersion(1, snapshot("an earlier text"));
+    const earlier = await insertVersion(1, snapshot("an earlier text"));
     const version = await insertVersion(
       2,
       snapshot(text, targets.some((t) => t.held) ? { [heldMedia]: "ab" } : {}),
     );
     await client.query("UPDATE app.posts SET current_version_id = $2 WHERE id = $1", [post, version]);
-    for (const target of targets) await plantTarget(client, { workspace, post, version }, target);
+    for (const target of targets) await plantTarget(client, { workspace, post, version, earlier }, target);
     await client.query("COMMIT");
     return { post, version };
   });
@@ -128,17 +132,19 @@ async function plant(spec: Spec = {}): Promise<Planted> {
 type Admin = Parameters<Parameters<Fixture["admin"]>[0]>[0];
 async function plantTarget(
   client: Admin,
-  at: { workspace: string; post: string; version: string },
+  at: { workspace: string; post: string; version: string; earlier: string },
   target: TargetSpec,
 ): Promise<void> {
   const channel = target.channel ?? c1;
+  const frozen = target.frozenEarlier ? at.earlier : at.version;
+  const carried = target.sentEarlier ? at.earlier : at.version;
   const variant = (
     await client.query(
       `INSERT INTO app.post_variants (workspace_id, post_id, channel_id, text, schedule_state, local_due, due_tz,
          due_at, frozen_version_id, published_at)
        VALUES ($1, $2, $3, 'the variant table text', $4, '2099-01-05 09:00', 'UTC', '2099-01-05T09:00:00Z',
          CASE WHEN $4 = 'draft' THEN NULL ELSE $5::uuid END, CASE WHEN $6::boolean THEN now() END) RETURNING id`,
-      [at.workspace, at.post, channel, target.state ?? "draft", at.version, target.published ?? false],
+      [at.workspace, at.post, channel, target.state ?? "draft", frozen, target.published ?? false],
     )
   ).rows[0].id as string;
   if (target.operation === undefined) return;
@@ -149,7 +155,7 @@ async function plantTarget(
          frozen_snapshot_hash, requested_by, lease_seconds, fencing_token)
        VALUES ($1, $2, $3, 'fixture_oauth', 'publish.fixture_oauth', 'publish', $4, 'possible', 'S', now(),
          now() + interval '2 hours', $5, $6, decode(repeat('ab', 32), 'hex'), $7, 60, 1) RETURNING id`,
-      [at.workspace, variant, channel, target.operation, `m-${randomUUID()}`, at.version, user("owner").id],
+      [at.workspace, variant, channel, target.operation, `m-${randomUUID()}`, carried, user("owner").id],
     )
   ).rows[0].id as string;
   await client.query(
@@ -308,20 +314,11 @@ describe("the targets of a posts list row", () => {
     const row = (await pageOf(await list(user("viewer"), "?status=partially_published&limit=100"))).data.find(
       (r) => r.id === planted.post,
     );
-    expect(Object.keys(row ?? {}).sort()).toEqual([
-      "author_id",
-      "author_kind",
-      "current_version_id",
-      "excerpt",
-      "id",
-      "labels",
-      "published_count",
-      "state",
-      "status",
-      "target_count",
-      "targets",
-      "updated_at",
-    ]);
+    expect(Object.keys(row ?? {}).sort()).toEqual(
+      "approval_notice author_id author_kind current_version_id excerpt id labels published_count state status target_count targets updated_at".split(
+        " ",
+      ),
+    );
     expect(row).toMatchObject({ published_count: 1, target_count: 2, author_kind: "user" });
     const byChannel = new Map(row?.targets.map((t) => [t.channel_id, t]));
     expect(byChannel.get(c1)).toMatchObject({
@@ -349,9 +346,47 @@ describe("the targets of a posts list row", () => {
         "presence",
         "published_at",
         "schedule_state",
+        "unscheduled_change",
         "variant_id",
       ]);
     }
+  });
+});
+
+describe("the text a channel sends once the post has changed", () => {
+  const old = "an earlier text";
+  const fresh = "a post";
+  const done = { published: true, state: "settled", operation: "published", frozenEarlier: true };
+  it.each<[string, TargetSpec, string, boolean, string | null]>([
+    ["scheduled, then edited", { state: "scheduled", frozenEarlier: true }, old, true, old],
+    ["on hold, then edited", { state: "held", frozenEarlier: true }, old, true, old],
+    ["approved, then edited", { state: "approved", frozenEarlier: true }, old, true, old],
+    ["waiting for approval, then edited", { state: "needs_approval", frozenEarlier: true }, old, true, old],
+    ["published, the draft then changed", { ...done, sentEarlier: true }, old, false, old],
+    ["published, then edited by a confirmed edit", done, fresh, false, null],
+    ["a draft", { state: "draft" }, fresh, false, null],
+    ["scheduled and unchanged", { state: "scheduled" }, fresh, false, null],
+  ])("%s", async (_title, target, excerpt, unscheduled, sent) => {
+    const { post } = await plant({ text: fresh, targets: [{ channel: c1, ...target }] });
+    const listed = (await pageOf(await list(user("viewer"), "?limit=100"))).data.find((r) => r.id === post);
+    expect([listed?.excerpt, listed?.targets[0]?.unscheduled_change]).toEqual([excerpt, unscheduled]);
+
+    const read = async (path: string) =>
+      (
+        (await (await fx.request(path, { headers: { cookie: user("viewer").cookie } })).json()) as {
+          data: Row;
+        }
+      ).data;
+    const detail = await read(`/api/v1/workspaces/${ws}/posts/${post}`);
+    expect([detail.targets[0]?.unscheduled_change, detail.targets[0]?.sent]).toEqual([
+      unscheduled,
+      sent === null ? null : { text: sent, settings: {} },
+    ]);
+    const calendar = (await read(
+      `/api/v1/workspaces/${ws}/calendar?from=2099-01-01T00:00:00Z&to=2099-02-01T00:00:00Z`,
+    )) as unknown as { items: { post_id: string; excerpt: string; unscheduled_change: boolean }[] };
+    const item = calendar.items.find((one) => one.post_id === post);
+    expect([item?.excerpt, item?.unscheduled_change]).toEqual([excerpt, unscheduled]);
   });
 });
 

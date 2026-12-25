@@ -78,17 +78,54 @@ describe("posts that need a person: the post state and an operation are each eno
   });
 });
 
-describe("outcomes never say published without a read-back", () => {
+describe("a post nobody can approve", () => {
   it.each([
-    ["with a read-back on its send", true, "published"],
-    ["with a receipt only", false, "unknown"],
-  ])("a published post %s is %s", async (_name, readBack, outcome) => {
+    ["its newest request ended for that", "no_eligible_approver", "needs_approval", true],
+    ["its newest request is open", "open", "needs_approval", false],
+    ["no channel of it waits any more", "no_eligible_approver", "draft", false],
+  ])("is on the attention list while %s", async (_name, state, variant, listed) => {
+    const { workspace, channel } = await fresh();
+    const planted = await plantPost(w, "draft", { workspace, channel, author: w.editor });
+    await w.fx.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query("UPDATE app.post_variants SET schedule_state = $2 WHERE post_id = $1", [
+        planted.post,
+        variant,
+      ]);
+      await client.query(
+        `INSERT INTO app.approval_requests (workspace_id, post_id, version_id, kind, policy_id, policy_version, step_plan,
+           state, variant_fingerprints, requested_by)
+         SELECT p.workspace_id, p.id, p.current_version_id, 'publish', gen_random_uuid(), 1, '[]', $2, '{}', p.author_id
+         FROM app.posts AS p WHERE p.id = $1`,
+        [planted.post, state],
+      );
+      await client.query("COMMIT");
+    });
+    const context = await read(workspace);
+    const told = (context.attention ?? []).filter((item) => item.event === "approval.nobody_can_decide");
+    expect(told.map((item) => item.subject.id)).toEqual(listed ? [planted.post] : []);
+  });
+});
+
+describe("outcomes of what the network accepted", () => {
+  it.each([
+    ["with a read-back on its send", true, "present", "published", 1],
+    ["with a receipt only", false, "present", "published", 1],
+    ["then removed from the network", true, "removed_at_provider", "removed", 0],
+  ])("a published post %s is %s", async (_name, readBack, presence, outcome, count) => {
     const { workspace, channel } = await fresh();
     const planted = await plantPost(w, "draft", { workspace, channel, author: w.editor });
     await w.fx.admin((client) =>
       client.query("UPDATE app.posts SET status = 'published' WHERE id = $1", [planted.post]),
     );
     const operation = await plantOperation(w, planted, channel, "published");
+    await w.fx.admin((client) =>
+      client.query("UPDATE app.post_variants SET published_at = now(), presence = $2 WHERE id = $1", [
+        planted.variant,
+        presence,
+      ]),
+    );
     if (readBack) {
       await w.fx.admin((client) =>
         client.query(
@@ -102,7 +139,7 @@ describe("outcomes never say published without a read-back", () => {
     expect([entry?.post_id, entry?.outcome, entry?.published, entry?.targets]).toEqual([
       planted.post,
       outcome,
-      readBack ? 1 : 0,
+      count,
       1,
     ]);
   });

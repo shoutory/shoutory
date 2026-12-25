@@ -106,6 +106,15 @@ export async function readyMediaOf(
   return new Map(found.rows.map((row) => [row.id, row]));
 }
 
+// Which file, and on which channel, so the person can be offered to take it off.
+function firstMissing(draft: Draft, found: ReadonlyMap<string, ReadyMedium>) {
+  for (const variant of draft.variants) {
+    const id = sentMediaIds(variant).find((one) => !found.has(one.toLowerCase()));
+    if (id) return { media_id: id.toLowerCase(), channel_id: variant.channel_id.toLowerCase() };
+  }
+  return {};
+}
+
 async function readyMedia(
   tx: TenantTx,
   workspaceId: string,
@@ -114,7 +123,8 @@ async function readyMedia(
   const ids = [...new Set(draft.variants.flatMap(sentMediaIds))];
   if (ids.length === 0) return new Map();
   const found = await readyMediaOf(tx, workspaceId, ids);
-  if (found.size !== ids.length) throw unprocessable("media_unavailable");
+  if (found.size !== ids.length)
+    throw unprocessable("media_unavailable", undefined, firstMissing(draft, found));
   checkCards(draft, found);
   return found;
 }
@@ -133,7 +143,10 @@ function cardRefusal({ card }: Variant, ready: ReadonlyMap<string, ReadyMedium>)
 function checkCards(draft: Draft, ready: ReadonlyMap<string, ReadyMedium>): void {
   for (const variant of draft.variants) {
     const refused = cardRefusal(variant, ready);
-    if (refused) throw unprocessable("media_unavailable", refused.reason);
+    if (refused) {
+      const channel_id = variant.channel_id.toLowerCase();
+      throw unprocessable("media_unavailable", refused.reason, { media_id: refused.media_id, channel_id });
+    }
   }
 }
 
@@ -242,11 +255,11 @@ function checkMediaRules(
       if (!medium || !rules) continue;
       const fit = mediaFits({ ...asSent(medium, rules), count: variant.media.length }, rules);
       if (fit.ok) continue;
-      const tooMany =
-        fit.reason === "too_many"
-          ? { channel_id: variant.channel_id.toLowerCase(), limit: rules.limits.mediaMaxCount?.value }
-          : {};
-      throw unprocessable("media_unavailable", fit.reason, tooMany);
+      throw unprocessable("media_unavailable", fit.reason, {
+        channel_id: variant.channel_id.toLowerCase(),
+        media_id: medium.id,
+        ...(fit.reason === "too_many" ? { limit: rules.limits.mediaMaxCount?.value } : {}),
+      });
     }
   }
 }

@@ -212,6 +212,12 @@ function FailureMeaning({ reason }: { reason: unknown }) {
           This draft has nothing to post yet. Add text and a channel to it in the composer first.
         </Trans>
       );
+    case "template_needs_file":
+      return (
+        <Trans id="recurring.editor.failed.needs_file">
+          This draft needs a file before it can repeat. Add one in the composer.
+        </Trans>
+      );
     default:
       return (
         <Trans id="recurring.editor.failed.meaning">

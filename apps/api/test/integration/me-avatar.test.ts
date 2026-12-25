@@ -41,6 +41,7 @@ interface Sent {
   csrf?: boolean;
   headers?: Record<string, string | null>;
   stream?: ReadableStream<Uint8Array>;
+  query?: string;
 }
 function call(method: "GET" | "PUT" | "DELETE", body?: Buffer, sent: Sent = {}) {
   const who = sent.who === undefined ? alice : sent.who;
@@ -58,7 +59,7 @@ function call(method: "GET" | "PUT" | "DELETE", body?: Buffer, sent: Sent = {}) 
     : body
       ? { body: new Uint8Array(body) }
       : {};
-  return fx.app.request(PATH, { method, headers, ...payload }, ip);
+  return fx.app.request(`${PATH}${sent.query ?? ""}`, { method, headers, ...payload }, ip);
 }
 const codeOf = async (answer: Response) => ((await answer.json()) as { error: { code: string } }).error.code;
 const avatarAtOf = (user: User) =>
@@ -154,7 +155,8 @@ describe("a profile picture", () => {
     expect(saved.status).toBe(200);
     const at = ((await saved.json()) as { data: { avatar_at: string } }).data.avatar_at;
     expect(await sessionAvatarOf(alice)).toBe(at);
-    const read = await call("GET");
+    // The page asks with the time the picture was set, so a new picture is a new address.
+    const read = await call("GET", undefined, { query: `?v=${encodeURIComponent(at)}` });
     expect(read.status).toBe(200);
     expect(read.headers.get("content-type")).toBe("image/webp");
     expect(read.headers.get("cache-control")).toBe("private, no-cache");

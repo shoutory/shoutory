@@ -15,7 +15,6 @@ const PAUSE_MS = 5000;
 const answerSchema = z.object({
   id: z.string(),
   version_id: z.string(),
-  pending_changes: z.array(z.string()).default([]),
 });
 type Answer = z.infer<typeof answerSchema>;
 type Submission = ReturnType<typeof useSubmissionKey>;
@@ -72,7 +71,6 @@ interface View {
   failure: ApiError | null;
   /** The version someone else saved first; set while the person has not chosen yet. */
   conflict: string | null;
-  pending: string[];
 }
 
 // The facts a save works from, kept in refs so a save that started earlier still reads the latest document.
@@ -90,10 +88,13 @@ function useCore(args: Args) {
     savedAt: null,
     failure: null,
     conflict: null,
-    pending: [],
   });
   const patch = useCallback((change: Partial<View>) => setView((now) => ({ ...now, ...change })), []);
-  return { baseline, docRef, held, view, patch };
+  const accepted = useCallback(
+    () => setView((now) => (now.failure ? { ...now, failure: null, state: "saved" } : now)),
+    [],
+  );
+  return { baseline, docRef, held, view, patch, accepted };
 }
 type Core = ReturnType<typeof useCore>;
 
@@ -119,9 +120,14 @@ function useRefusal({ held, patch }: Core, signIn: () => void, retry: () => void
   // The wait before trying again is dropped with the composer, so a page that was left never saves.
   const waiting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(waiting.current), []);
+  // The document the shown refusal is about.
+  const refused = useRef("");
   return useCallback(
-    (error: ApiError) => {
+    (error: ApiError, json: string) => {
       patch({ state: "unsaved" });
+      // A save the server never answered says nothing new about the document it refused.
+      const unanswered = error.code === "network" || error.code === "too_many_requests";
+      if (unanswered && json !== refused.current) patch({ failure: null });
       if (error.code === "precondition_failed") {
         held.current = true;
         patch({ conflict: error.details?.current_version_id ?? "" });
@@ -130,7 +136,10 @@ function useRefusal({ held, patch }: Core, signIn: () => void, retry: () => void
         patch({ state: "paused" });
         clearTimeout(waiting.current);
         waiting.current = setTimeout(retry, PAUSE_MS);
-      } else if (error.code !== "network") patch({ failure: error });
+      } else if (error.code !== "network") {
+        refused.current = json;
+        patch({ failure: error });
+      }
     },
     [held, patch, signIn, retry],
   );
@@ -145,9 +154,9 @@ function useSettle({ userId, workspace }: Args, core: Core, onCreated: () => (id
       baseline.current = { json, version: answer.version_id, postId: answer.id };
       writeBuffer(keptKey(userId, workspace, was), null);
       patch({
-        pending: answer.pending_changes,
         savedAt: new Date(),
         state: JSON.stringify(docRef.current) === json ? "saved" : "unsaved",
+        failure: null,
       });
       if (was === undefined) onCreated()(answer.id);
     },
@@ -184,14 +193,14 @@ function useSend(args: Args, core: Core) {
         patch({ state: "unsaved" });
         return false;
       }
-      patch({ state: "saving", failure: null });
+      patch({ state: "saving" });
       try {
         settle(await send(`/api/v1/workspaces/${workspace}`, now, sending, submission), json);
         submission.done();
         return true;
       } catch (error) {
         if (!(error instanceof ApiError)) throw error;
-        refuse(error);
+        refuse(error, json);
         return false;
       }
     },
@@ -227,6 +236,8 @@ function useAutosave(
     const clean = json === baseline.current.json;
     const key = keptKey(userId, workspace, baseline.current.postId ?? args.postId);
     writeBuffer(key, clean ? null : { at: new Date().toISOString(), doc: core.docRef.current });
+    // Back to what the server holds: a refusal of another document no longer stands.
+    if (clean) core.accepted();
     if (!canSave || clean) return;
     patch({ state: "unsaved" });
     if (!online || args.notYet) return;
@@ -245,6 +256,7 @@ function useAutosave(
     baseline,
     patch,
     core.docRef,
+    core.accepted,
   ]);
   useEffect(() => {
     const hidden = () => document.visibilityState === "hidden" && void saveNow();
@@ -297,10 +309,10 @@ export function useSaver(args: Args) {
       return saveNow();
     },
     // The server's own version of the document becomes the one the page holds: another person's save, or a restore.
-    adopt: (doc: Doc, version: string, pending: string[] = []) => {
+    adopt: (doc: Doc, version: string) => {
       baseline.current = { ...baseline.current, json: JSON.stringify(doc), version };
       held.current = false;
-      patch({ conflict: null, state: "saved", pending, savedAt: new Date() });
+      patch({ conflict: null, failure: null, state: "saved", savedAt: new Date() });
       args.onReplace(doc);
     },
     /** The document the server last held, as the page saved it. */

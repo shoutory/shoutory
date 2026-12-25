@@ -204,6 +204,28 @@ describe("the headline of a row", () => {
   });
 });
 
+describe("the headline of a row whose request ended", () => {
+  const waits = { operation_state: null, schedule_state: "needs_approval", published_at: null };
+  it.each([
+    ["changes_requested", "changes_requested", "Changes requested"],
+    ["rejected", "changes_requested", "Rejected"],
+    ["no_approver", "in_review", "Nobody can approve this post"],
+  ])("says why: %s", async (kind, status, word) => {
+    const approval_notice = { kind, request_id: "r1" };
+    const row = listRow(1, { status, targets: [target(1, waits)], approval_notice });
+    const { host } = await visit({ postList: () => page([row]) });
+    expect(byId(host, "post-headline")?.textContent).toBe(word);
+  });
+});
+
+describe("a channel with a newer change not sent yet", () => {
+  it("is marked in its row", async () => {
+    const targets = [target(1, { unscheduled_change: true }), target(2)];
+    const { host } = await visit({ postList: () => page([listRow(1, { targets })]) });
+    expect(host.querySelectorAll('[data-testid="unscheduled-mark"]')).toHaveLength(1);
+  });
+});
+
 describe("the time and the attention badge of a row", () => {
   it("shows when it goes out with the zone named, and when it was published otherwise", async () => {
     const waiting = target(1, {

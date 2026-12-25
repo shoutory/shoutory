@@ -80,6 +80,41 @@ describe("the events of a post", () => {
   });
 });
 
+describe("what one transaction leaves", () => {
+  const together = (start: string | null, moves: string[]) =>
+    admin(async (client) => {
+      const id = start === null ? randomUUID() : await plant(start);
+      await client.query("BEGIN");
+      if (start === null)
+        await client.query(
+          "INSERT INTO app.posts (id, workspace_id, author_kind, author_id, status) VALUES ($1, $2, 'user', $3, 'scheduled')",
+          [id, WA, U.editor],
+        );
+      for (const status of moves)
+        await client.query("UPDATE app.posts SET status = $2 WHERE id = $1", [id, status]);
+      await client.query("COMMIT");
+      return id;
+    });
+  const scheduledOf = async (id: string) =>
+    (await typesOf(id)).filter((type) => type === "post.scheduled").length;
+
+  it.each([
+    ["scheduled and sent on to review", "draft", ["scheduled", "in_review"], 0],
+    ["inserted scheduled and sent on to review", null, ["in_review"], 0],
+    ["scheduled, reviewed and scheduled again", "draft", ["scheduled", "in_review", "scheduled"], 1],
+    ["scheduled", "draft", ["scheduled"], 1],
+  ])("in one transaction, a post %s says it was scheduled %#", async (_flow, start, moves, times) => {
+    expect(await scheduledOf(await together(start, moves))).toBe(times);
+  });
+
+  it("says a post was scheduled once it is approved in a later transaction", async () => {
+    const id = await together("draft", ["scheduled", "in_review"]);
+    await move(id, "approved");
+    await move(id, "scheduled");
+    expect(await scheduledOf(id)).toBe(1);
+  });
+});
+
 describe("the row a change of a post leaves", () => {
   it("writes a payload that a webhook body carries whole", async () => {
     const id = await plant("publishing");

@@ -17,6 +17,7 @@ type Row = {
   channel_name: string;
   state: string;
   excerpt: string;
+  unscheduled_change?: boolean;
   at: string;
   zone: string;
   hold_reason: string | null;
@@ -214,6 +215,37 @@ describe("why a scheduled row will not go out", () => {
       client.query("UPDATE app.post_variants SET held_at = now() WHERE id = $1", [held.variant]),
     );
     expect((await read(at, "next")).map((one) => one.hold_reason)).toEqual(["held_client"]);
+  });
+});
+
+describe("a row whose post changed after it was scheduled", () => {
+  it("shows the text that goes out and says a newer one is not scheduled", async () => {
+    const at = await space("edited");
+    const planted = await plant(at, { dueInMs: DAY, text: "scheduled words" });
+    await fx.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      const version = async (no: number, text: string) => {
+        const snapshot = { version: 1, draft: { variants: [{ channel_id: at.channel, text }] } };
+        const made = await client.query(
+          `INSERT INTO app.post_versions (workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by)
+           VALUES ($1, $2, $3, 'save', $4::jsonb, decode(repeat('ab', 32), 'hex'), $5) RETURNING id`,
+          [at.ws, planted.post, no, JSON.stringify(snapshot), at.owner.id],
+        );
+        return made.rows[0].id as string;
+      };
+      await client.query("UPDATE app.post_variants SET frozen_version_id = $2 WHERE id = $1", [
+        planted.variant,
+        await version(1, "scheduled words"),
+      ]);
+      await client.query("UPDATE app.posts SET current_version_id = $2 WHERE id = $1", [
+        planted.post,
+        await version(2, "newer words"),
+      ]);
+      await client.query("COMMIT");
+    });
+    const [row] = await read(at, "next");
+    expect([row?.excerpt, row?.unscheduled_change]).toEqual(["scheduled words", true]);
   });
 });
 

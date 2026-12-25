@@ -568,6 +568,21 @@ const keyFor = async () =>
   ).key;
 
 describe("a session and a key on the same route", () => {
+  // The row is written when the call's transaction commits, so each caller must be able to read the post then.
+  it("schedule: both leave one post.scheduled", async () => {
+    const route = routeNamed("schedule");
+    const [bySession, byKey] = [await plant(route.stage), await plant(route.stage)];
+    await call(user("owner"), route, bySession);
+    await callWithKey(route, byKey, await keyFor());
+    for (const p of [bySession, byKey])
+      expect(
+        await rowsOf(
+          "SELECT 1 FROM app.outbox WHERE type = 'post.scheduled' AND payload ->> 'post_id' = $1",
+          [p.post],
+        ),
+      ).toHaveLength(1);
+  });
+
   it.each(PUBLIC_ROUTES)(
     "%s: both get the same status and the same answer fields, and both leave the effect",
     async (name) => {
@@ -1253,6 +1268,70 @@ describe("the strict check at schedule and publish now", () => {
       expect(await stateOf(p)).toEqual(before);
     },
   );
+});
+
+async function dailyQueue(): Promise<string> {
+  const made = await send(
+    user("owner"),
+    "POST",
+    `/api/v1/workspaces/${ws}/queues`,
+    {
+      name: `bare ${key()}`,
+      tz: "Europe/Berlin",
+      slots: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, local_time: "09:00" })),
+      channel_ids: [channel],
+    },
+    { "idempotency-key": key() },
+  );
+  expect(made.status).toBe(201);
+  return (await dataOf(made)).id as string;
+}
+
+describe("a type that needs a file, with none", () => {
+  const draft = () => ({ variants: [{ ...variantOf(channel, "a caption"), post_type: "image" }] });
+
+  it("is still saved as a draft, on create and on autosave", async () => {
+    const made = await send(user("author"), "POST", base(ws), { draft: draft() });
+    const created = await dataOf(made);
+    const saved = await send(
+      user("author"),
+      "PATCH",
+      `${base(ws)}/${created.id}`,
+      { draft: draft() },
+      { "if-match": `"${created.version_id}"` },
+    );
+    expect([made.status, saved.status]).toEqual([201, 200]);
+  });
+
+  it("is told as an empty file by the check that changes nothing", async () => {
+    const answered = await send(user("author"), "POST", `${base(ws)}/validate`, { draft: draft() });
+    const verdict = (await dataOf(answered)) as { valid: boolean; channels: { issues: object[] }[] };
+    expect(verdict.valid).toBe(false);
+    expect(verdict.channels[0]?.issues).toContainEqual(
+      expect.objectContaining({ code: "empty", field: "media" }),
+    );
+  });
+
+  it.each(["schedule", "publish", "queue"])("is refused by %s", async (road) => {
+    const made = await dataOf(await send(user("author"), "POST", base(ws), { draft: draft() }));
+    const answered = await send(
+      user("owner"),
+      "POST",
+      `${base(ws)}/${made.id}/${road}`,
+      road === "schedule"
+        ? { local_due: "2099-01-05T09:00" }
+        : road === "queue"
+          ? { queue_id: await dailyQueue() }
+          : {},
+      { "idempotency-key": key() },
+    );
+    const error = await errorOf(answered);
+    expect([answered.status, error?.details?.reason, error?.details?.issues]).toEqual([
+      422,
+      "variant_invalid",
+      [{ variant: 0, key: "media", reason: "empty" }],
+    ]);
+  });
 });
 
 describe("a variable left in a draft at schedule and publish now", () => {

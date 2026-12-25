@@ -475,15 +475,81 @@ describe("admission of an archived workspace (no duplicate or late publish)", ()
     await admit(t.map);
     expect(await opsOf(t.variant)).toEqual([{ state: "missed" }]);
   });
+});
 
-  it("an operation admitted before the archive is still claimed and runs to its end", async () => {
+const CLAIM = "SELECT id, fencing_token FROM app.claim_operations($1, 10, 'w1')";
+
+// What takes a workspace out of sending, and what brings it back.
+const HELD_BACK: [string, (ws: string) => Promise<unknown>, (ws: string) => Promise<unknown>][] = [
+  [
+    "archived",
+    (ws) => commit(asUser(U.owner), ARCHIVE, [ws]),
+    (ws) => commit(asUser(U.owner), UNARCHIVE, [ws]),
+  ],
+  [
+    "marked for deletion",
+    // A deletion request archives the workspace in the same write, as these two do.
+    (ws) =>
+      rows("UPDATE app.workspaces SET deletion_requested_at = now(), archived_at = now() WHERE id = $1", [
+        ws,
+      ]),
+    (ws) =>
+      rows("UPDATE app.workspaces SET deletion_requested_at = NULL, archived_at = NULL WHERE id = $1", [ws]),
+  ],
+];
+
+describe("a send admitted before its workspace stops sending", () => {
+  async function admitted() {
     const ws = await freshWorkspace();
     const t = await target(ws);
-    const [admitted] = await admit(t.map);
-    await commit(asUser(U.owner), ARCHIVE, [ws]);
-    const claimed = await ledger("SELECT id FROM app.claim_operations($1, 10, 'w1')", [
-      `publish.${t.provider}`,
-    ]);
-    expect(claimed).toEqual([{ id: admitted?.operation_id }]);
+    const [made] = await admit(t.map);
+    const queue = `publish.${t.provider}`;
+    return { ws, t, queue, operation: made?.operation_id as string };
+  }
+
+  it.each(HELD_BACK)(
+    "waits while the workspace is %s and is claimed once when it returns in time",
+    async (_how, stop, restore) => {
+      const sent = await admitted();
+      await stop(sent.ws);
+      expect(await ledger(CLAIM, [sent.queue])).toEqual([]);
+      await restore(sent.ws);
+      expect((await ledger(CLAIM, [sent.queue])).map((row) => row.id)).toEqual([sent.operation]);
+      expect(await ledger(CLAIM, [sent.queue])).toEqual([]);
+    },
+  );
+
+  it.each(HELD_BACK)(
+    "is never claimed when the workspace, %s, returns past the tolerance, and is ended missed",
+    async (_how, stop, restore) => {
+      const sent = await admitted();
+      await stop(sent.ws);
+      await admin(async (client) => {
+        await client.query("BEGIN");
+        await client.query("SET LOCAL session_replication_role = replica");
+        await client.query(
+          "UPDATE app.operations SET lateness_deadline = now() - interval '1 minute' WHERE id = $1",
+          [sent.operation],
+        );
+        await client.query("COMMIT");
+      });
+      await restore(sent.ws);
+      expect(await ledger(CLAIM, [sent.queue])).toEqual([]);
+      await ledger("SELECT app.sweep_due_moves()");
+      expect(await opsOf(sent.t.variant)).toEqual([{ state: "missed" }]);
+    },
+  );
+
+  it("and one claimed before the archive runs to its end", async () => {
+    const sent = await admitted();
+    const [claimed] = await ledger(CLAIM, [sent.queue]);
+    await commit(asUser(U.owner), ARCHIVE, [sent.ws]);
+    const [moved] = await commit(
+      { principalKind: "job", principalId: randomUUID(), jobPurpose: "ledger", workspaceIds: [sent.ws] },
+      "SELECT outcome FROM app.operation_attempt_start($1, $2, $3, 'w1', 'prepare')",
+      [sent.ws, sent.operation, claimed?.fencing_token],
+      "worker",
+    );
+    expect(moved).toEqual({ outcome: "started" });
   });
 });

@@ -25,6 +25,8 @@ export interface AttentionInput {
     claimed: readonly Date[];
   }[];
   readonly approvals: readonly { post_id: string; title: string; created_at: Date }[];
+  /** Posts waiting for an approval that nobody can give. */
+  readonly unapprovable: readonly { post_id: string; title: string; created_at: Date }[];
   readonly needsPerson: readonly { post_id: string; title: string; updated_at: Date }[];
 }
 
@@ -101,19 +103,18 @@ function queueItems(input: AttentionInput): AttentionItem[] {
     );
 }
 
+const requestItem = (event: AttentionEvent, request: AttentionInput["approvals"][number]) =>
+  item(event, "post", request.post_id, request.title, request.created_at.toISOString());
+
+// A post nobody can approve is told at once; one that only waits is told after a day.
 function approvalItems(input: AttentionInput): AttentionItem[] {
   const limit = input.now.getTime() - APPROVAL_WAIT_HOURS * HOUR_MS;
-  return input.approvals
-    .filter((request) => request.created_at.getTime() < limit)
-    .map((request) =>
-      item(
-        "approval.waiting_overdue",
-        "post",
-        request.post_id,
-        request.title,
-        request.created_at.toISOString(),
-      ),
-    );
+  return [
+    ...input.unapprovable.map((request) => requestItem("approval.nobody_can_decide", request)),
+    ...input.approvals
+      .filter((request) => request.created_at.getTime() < limit)
+      .map((request) => requestItem("approval.waiting_overdue", request)),
+  ];
 }
 
 const postItems = (input: AttentionInput): AttentionItem[] =>

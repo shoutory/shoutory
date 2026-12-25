@@ -627,6 +627,9 @@ BEGIN
     WHEN st.accepted_at IS NOT NULL THEN 'used'
     WHEN st.revoked_at IS NOT NULL THEN 'revoked'
     WHEN st.expires_at <= now() THEN 'expired'
+    -- An organization on its way to be deleted takes nobody new.
+    WHEN EXISTS (SELECT 1 FROM app.organizations AS o WHERE o.id = inv.org AND o.deletion_requested_at IS NOT NULL)
+      THEN 'revoked'
     WHEN app.user_suspended(inv.invited_by) OR NOT EXISTS (SELECT 1 FROM app.organization_members AS m
         WHERE m.organization_id = inv.org AND m.user_id = inv.invited_by AND m.org_role IN ('owner', 'admin'))
       THEN 'revoked' END;
@@ -958,9 +961,15 @@ DECLARE
     ELSE ARRAY[OLD.organization_id, NEW.organization_id] END;
   orphan uuid;
 BEGIN
+  -- A restored copy erases the person again even where that leaves an organization without an owner.
+  IF TG_OP = 'DELETE' AND app.principal_kind() = 'job' AND prior = 'erasure_replay' THEN
+    RETURN NULL;
+  END IF;
   PERFORM set_config('app.job_purpose', 'organization_owner_guard', true);
   SELECT g.id INTO orphan FROM unnest(orgs) AS g (id)
-    WHERE EXISTS (SELECT 1 FROM app.organizations AS o WHERE o.id = g.id)
+    -- A personal organization being erased with its person goes without an owner until it is purged.
+    WHERE EXISTS (SELECT 1 FROM app.organizations AS o
+        WHERE o.id = g.id AND NOT (o.type = 'personal' AND o.deletion_requested_at IS NOT NULL))
       AND NOT EXISTS (SELECT 1 FROM app.organization_members AS m WHERE m.organization_id = g.id AND m.org_role = 'owner')
     LIMIT 1;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
@@ -2107,6 +2116,7 @@ DECLARE
   mapped text;
   target text;
   space uuid;
+  leaving timestamptz;
 BEGIN
   PERFORM set_config('app.job_purpose', 'sso_membership_apply', true);
   SELECT p.organization_id, p.admin_mapping_enabled INTO provider FROM app.sso_providers AS p
@@ -2117,6 +2127,14 @@ BEGIN
                 WHERE char_length(g.name) > 256) THEN
     RAISE EXCEPTION 'sso_membership_apply: too many groups, or a group name that is too long' USING ERRCODE = '22023';
   END IF;
+  -- The organization before the member, as a removal takes them. One on its way to be deleted takes nobody new, and
+  -- still signs its members in, who may cancel the deletion.
+  SELECT o.deletion_requested_at INTO leaving FROM app.organizations AS o
+    WHERE o.id = provider.organization_id FOR NO KEY UPDATE;
+  IF leaving IS NOT NULL AND NOT EXISTS (SELECT 1 FROM app.organization_members AS m
+      WHERE m.organization_id = provider.organization_id AND m.user_id = sso_membership_apply.user_id) THEN
+    RAISE EXCEPTION 'sso_membership_apply: revoked' USING ERRCODE = 'SH410';
+  END IF;
   INSERT INTO app.organization_members (organization_id, user_id, org_role)
     VALUES (provider.organization_id, sso_membership_apply.user_id, 'member')
     ON CONFLICT ON CONSTRAINT organization_members_pkey DO NOTHING;
@@ -2126,13 +2144,6 @@ BEGIN
       AND (g.role_key <> 'admin' OR provider.admin_mapping_enabled)
     ORDER BY CASE g.role_key WHEN 'admin' THEN 3 WHEN 'billing' THEN 2 ELSE 1 END DESC LIMIT 1;
   mapped := coalesce(mapped, 'member');
-  -- Losing the Admin role can leave a request with nobody to decide it, and a removal from the organization takes the
-  -- organization before the member, so this does too.
-  IF mapped <> 'admin' AND EXISTS (SELECT 1 FROM app.organization_members AS m
-      WHERE m.organization_id = provider.organization_id AND m.user_id = sso_membership_apply.user_id
-        AND m.org_role = 'admin' AND NOT m.org_role_manual) THEN
-    PERFORM 1 FROM app.organizations AS o WHERE o.id = provider.organization_id FOR NO KEY UPDATE;
-  END IF;
   SELECT m.org_role, m.org_role_manual INTO current_row FROM app.organization_members AS m
     WHERE m.organization_id = provider.organization_id AND m.user_id = sso_membership_apply.user_id FOR UPDATE;
   target := CASE WHEN current_row.org_role = 'owner' OR current_row.org_role_manual THEN current_row.org_role
@@ -2828,7 +2839,9 @@ BEGIN
   END IF;
   PERFORM set_config('app.job_purpose', 'workspace_owner_guard', true);
   SELECT g.id INTO bad FROM unnest(spaces) AS g (id)
-    WHERE EXISTS (SELECT 1 FROM app.workspaces AS w WHERE w.id = g.id)
+    WHERE EXISTS (SELECT 1 FROM app.workspaces AS w WHERE w.id = g.id AND NOT EXISTS (
+        SELECT 1 FROM app.organizations AS o
+          WHERE o.id = w.organization_id AND o.type = 'personal' AND o.deletion_requested_at IS NOT NULL))
       AND (SELECT count(*) FROM app.workspace_members AS m JOIN app.roles AS r ON r.id = m.role_id
            WHERE m.workspace_id = g.id AND r.workspace_id IS NULL AND r.key = 'owner') <> 1
     LIMIT 1;

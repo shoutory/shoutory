@@ -1,7 +1,10 @@
+import { randomUUID } from "node:crypto";
+import { withSystem } from "@shoutory/db/context/system";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type McpWorld, startMcpWorld } from "../support/mcp-world.js";
 import { DEVICE_COOKIE, plantPortal } from "../support/portal.js";
 import { errorOf, plantPost } from "../support/public-posts-world.js";
+import { seedChannel } from "../support/tenancy.js";
 
 let w: McpWorld;
 beforeAll(async () => {
@@ -76,4 +79,81 @@ describe("the attention list of a workspace", () => {
     expect([401, 403, 404]).toContain(viaPortal.status);
     expect(own).not.toContain(other.post);
   });
+});
+
+const FACTS = JSON.stringify({
+  fixture_oauth: { margin_seconds: 300, lease_seconds: { publish: 60, delete: 60, edit: 60 } },
+});
+const rowsOf = (sql: string, params: unknown[] = []) =>
+  w.fx.admin(async (client) => (await client.query(sql, params)).rows);
+const admit = () =>
+  withSystem(w.fx.db.pool("worker"), "ledger", (tx) =>
+    tx.query("SELECT * FROM app.admit_due_targets(100, $1::jsonb)", [FACTS]),
+  );
+
+async function plantDue(state: string): Promise<{ post: string; variant: string }> {
+  const channel = await seedChannel(w.fx, w.wsA, state, `born-${randomUUID()}`, "fixture_oauth");
+  const planted = await plantPost(w, "scheduled", { workspace: w.wsA, channel, author: w.editor });
+  await w.fx.admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query("UPDATE app.post_variants SET due_at = now() - interval '1 minute' WHERE id = $1", [
+      planted.variant,
+    ]);
+    await client.query("COMMIT");
+  });
+  return planted;
+}
+
+const needsCheck = async () => {
+  const answer = await w.fx.request(`/api/v1/organizations/${w.org}/all-clients`, {
+    method: "GET",
+    headers: { cookie: w.owner.cookie },
+  });
+  const rows = ((await answer.json()) as { data: { workspace_id: string; needs_check: number }[] }).data;
+  return rows.find((row) => row.workspace_id === w.wsA)?.needs_check ?? -1;
+};
+
+describe("a send that admission creates already held", () => {
+  // [channel state, the state the operation is born in, the other channel state and the move removed from the
+  // transition table so that one refused target sends the whole batch down the one-by-one road]
+  const BORN: [string, string, string, string][] = [
+    ["needs_reconnect", "blocked_reconnect", "disabled", "paused"],
+    ["disabled", "paused", "needs_reconnect", "blocked_reconnect"],
+  ];
+
+  it.each(BORN.flatMap((row) => [false, true].map((oneByOne) => [...row, oneByOne] as const)))(
+    "on a %s channel (born %s; refused neighbour %s/%s: %s) is counted on the post, Home and all clients",
+    async (state, born, otherState, otherMove, oneByOne) => {
+      const before = await needsCheck();
+      const move = ["none", otherMove, "S"];
+      const where = "WHERE from_state = $1 AND to_state = $2 AND actor = $3";
+      const saved = oneByOne ? await rowsOf(`SELECT * FROM app.ledger_transitions ${where}`, move) : [];
+      if (oneByOne) {
+        await plantDue(otherState);
+        await rowsOf(`DELETE FROM app.ledger_transitions ${where}`, move);
+      }
+      let target: { post: string; variant: string };
+      try {
+        target = await plantDue(state);
+        await admit();
+      } finally {
+        for (const row of saved) {
+          await rowsOf(
+            "INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES ($1, $2, $3, $4, $5, $6)",
+            [row.row_no, row.from_state, row.to_state, row.actor, row.guard, row.bumps_fence],
+          );
+        }
+      }
+      const [found] = await rowsOf(
+        `SELECT o.state, v.schedule_state, p.status FROM app.post_variants v
+         JOIN app.posts p ON p.id = v.post_id JOIN app.operations o ON o.variant_id = v.id WHERE v.id = $1`,
+        [target.variant],
+      );
+      expect(found).toEqual({ state: born, schedule_state: "held", status: "needs_attention" });
+      const home = await itemsOf(await ask(w.owner.cookie, w.wsA));
+      expect(home.map((item) => item.subject.id)).toContain(target.post);
+      expect(await needsCheck()).toBe(before + 1);
+    },
+  );
 });

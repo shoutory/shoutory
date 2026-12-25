@@ -6,6 +6,7 @@ import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { leaks } from "../support/canary.js";
 import { seedFrozenVersion } from "../support/ledger-seed.js";
+import { mintKey } from "../support/public-posts-world.js";
 import {
   addWorkspaceMember,
   seedChannel,
@@ -640,6 +641,94 @@ describe("what a decision answers", () => {
     expect((await decide(p, user("approver"), { decision: "approve" })).status).toBe(200);
     const again = await decide(p, user("approver"), { decision: "approve" });
     expect(await reasonOf(again)).toEqual([409, "conflict", "already_decided"]);
+  });
+});
+
+// The post was edited and sent again: the answered request is closed and a newer one is open.
+const sentAgain = (p: Live) =>
+  fx.admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query("UPDATE app.approval_requests SET state = 'withdrawn' WHERE id = $1", [p.request]);
+    await client.query(
+      `INSERT INTO app.approval_requests (workspace_id, post_id, version_id, kind, policy_id, policy_version, step_plan,
+         state, variant_fingerprints, requested_by, created_at)
+       SELECT workspace_id, post_id, version_id, kind, policy_id, policy_version, step_plan, 'open',
+         variant_fingerprints, requested_by, clock_timestamp() FROM app.approval_requests WHERE id = $1`,
+      [p.request],
+    );
+    await client.query("UPDATE app.posts SET status = 'in_review' WHERE id = $1", [p.post]);
+    await client.query("COMMIT");
+  });
+
+describe("why the posts list and the post page say a request ended", () => {
+  const note = (comment: string) => ({
+    comment,
+    name: "Member approver",
+    former_member: false,
+  });
+  it.each([
+    ["changes asked for", "request_changes", false, "changes_requested", note("shorten it")],
+    ["rejected", "reject", false, "rejected", note("shorten it")],
+    ["edited and sent again", "request_changes", true, null, null],
+    ["approved", "approve", false, null, null],
+  ] as const)("%s", async (_title, decision, again, kind, said) => {
+    const p = await live({ author: "editor", steps: alone() });
+    const body = decision === "approve" ? { decision } : { decision, note: "shorten it" };
+    expect((await decide(p, user("approver"), body)).status).toBe(200);
+    if (again) await sentAgain(p);
+    const posts = `/api/v1/workspaces/${p.ws}/posts`;
+    const { key } = await mintKey({ fx, org: orgId, ws: p.ws, owner: user("owner") }, ["posts:read"]);
+    const asKey = (path: string) => fx.request(path, { headers: { authorization: `Bearer ${key}` } });
+    const listed = async (answer: Response) =>
+      ((await answer.json()) as { data: { approval_notice?: unknown }[] }).data[0];
+    const shownOf = async (answer: Response) =>
+      ((await answer.json()) as { data: { approval_notice?: unknown } }).data;
+
+    const notice = kind === null ? null : { kind, request_id: p.request };
+    expect((await listed(await get(user("viewer"), posts)))?.approval_notice).toEqual(notice);
+    expect((await shownOf(await get(user("viewer"), `${posts}/${p.post}`))).approval_notice).toEqual(
+      notice && { ...notice, note: said },
+    );
+    expect(await listed(await asKey(posts))).not.toHaveProperty("approval_notice");
+    expect(await shownOf(await asKey(`${posts}/${p.post}`))).not.toHaveProperty("approval_notice");
+  });
+});
+
+describe("a post nobody can approve", () => {
+  it("is shown as such, cannot be sent again while nobody can, and opens a request once someone can", async () => {
+    const p = await live({ author: "editor", steps: alone() });
+    await fx.admin((client) =>
+      client.query("UPDATE app.approval_requests SET state = 'no_eligible_approver' WHERE id = $1", [
+        p.request,
+      ]),
+    );
+    const members = (status: string) =>
+      fx.admin((client) =>
+        client.query(
+          "UPDATE app.workspace_members SET status = $3 WHERE workspace_id = $1 AND user_id = $2",
+          [p.ws, user("approver").id, status],
+        ),
+      );
+    await members("suspended");
+    const path = `/api/v1/workspaces/${p.ws}/posts/${p.post}`;
+    const notice = async () =>
+      ((await (await get(user("viewer"), path)).json()) as { data: { approval_notice: unknown } }).data
+        .approval_notice;
+    expect(await notice()).toEqual({ kind: "no_approver", request_id: p.request, note: null });
+
+    const soon = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 16);
+    const again = () =>
+      send(
+        user("editor"),
+        `${path}/schedule`,
+        { local_due: soon, due_tz: "UTC", variant_ids: [p.variant] },
+        { "idempotency-key": randomUUID() },
+      );
+    expect(await reasonOf(await again())).toEqual([409, "conflict", "no_eligible_approver"]);
+    await members("active");
+    expect((await again()).status).toBe(200);
+    expect(await notice()).toBeNull();
   });
 });
 

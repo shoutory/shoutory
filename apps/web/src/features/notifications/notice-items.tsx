@@ -222,7 +222,7 @@ function useRequestSentence() {
       case "approval_no_approver":
         return t({
           id: "notices.approval_no_approver",
-          message: "A request has no one who can approve it. Change the approval policy.",
+          message: "No member can approve a post that is waiting, so it will not go out. Open it to check.",
         });
       default:
         return undefined;
@@ -314,7 +314,7 @@ export function useMarkAllState(unread: number | null, shown: Shown | undefined)
   return { unavailable: false, reason: undefined };
 }
 
-type StepLabel = "channels" | "posts" | "post" | "feeds" | "request" | "policy" | "chat" | "webhooks";
+type StepLabel = "channels" | "posts" | "post" | "feeds" | "request" | "chat" | "webhooks";
 
 // The subject of a token or reconnect notice is a credential and of a post notice an operation or a variant, so a link to
 // one post comes only from a notice that names its post.
@@ -345,12 +345,11 @@ function nextStep(notice: Notice, ws: string): { to: string; label: StepLabel } 
     case "approval_reminder":
     case "agent_budget_request":
     case "approval_progress":
-      return { to: `/w/${ws}/approvals/${notice.subject_id}`, label: "request" };
-    case "approval_no_approver":
-      return { to: `/w/${ws}/settings/approval-policy`, label: "policy" };
-    case "approval_approved":
     case "approval_rejected":
     case "approval_changes_requested":
+      return { to: `/w/${ws}/approvals/${notice.subject_id}`, label: "request" };
+    case "approval_no_approver":
+    case "approval_approved":
     case "approval_undone":
     case "approval_invalidated":
     case "approval_manifest_changed":
@@ -370,7 +369,6 @@ const STEP_WORDS: Record<StepLabel, React.ReactNode> = {
   post: <Trans id="notices.open_post">Open the post</Trans>,
   feeds: <Trans id="notices.open_feeds">Open feeds</Trans>,
   request: <Trans id="notices.open_request">Open the request</Trans>,
-  policy: <Trans id="notices.open_policy">Open the approval policy</Trans>,
   chat: <Trans id="notices.open_chat_settings">Open the notification settings</Trans>,
   webhooks: <Trans id="notices.open_webhooks">Open webhooks</Trans>,
 };

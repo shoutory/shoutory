@@ -28,6 +28,7 @@ import { LinkNote } from "../links/link-note";
 import { keptLong } from "../links/links-data";
 import { type Approval, type Issue, type Target, variantKey, wallClock } from "./composer-data";
 import type { SaveState } from "./composer-save";
+import { OffLines } from "./counters";
 import { useMediaFacts } from "./media-state";
 import { idsSchema, scheduledSchema } from "./publish-calls";
 import { PublishRefusal } from "./publish-refusal";
@@ -52,6 +53,8 @@ export interface PublishProps {
   /** The first value of the schedule field for a post that is not scheduled yet. */
   initialWhen?: string;
   selected: readonly string[];
+  /** The names of the chosen channels that are turned off. */
+  off: readonly string[];
   targets: readonly Target[];
   approval: Approval;
   channelOk: (channelId: string) => boolean;
@@ -59,7 +62,6 @@ export interface PublishProps {
   issues: readonly Issue[];
   saveState: SaveState;
   online: boolean;
-  pending: readonly string[];
   saveNow: (resolve?: boolean) => Promise<boolean>;
   onIssues: (issues: Issue[]) => void;
   onEdit: () => void;
@@ -338,6 +340,10 @@ function useWhen(props: PublishProps, clear: () => void) {
   return { local, zone, fold, setFold, passed, setPassed, change, changeZone };
 }
 
+// The channels that would still send an older text than the post holds, and can be scheduled again.
+const unsent = (targets: readonly Target[]): Target[] =>
+  targets.filter((one) => one.unscheduled_change === true && one.actions.includes("schedule"));
+
 // An update names only the variants whose change is not scheduled yet; a first schedule names them all.
 function scheduleBody(
   pending: readonly string[],
@@ -474,11 +480,14 @@ function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction
       if (when.local === "" || when.local <= wallClock(when.zone, new Date())) return when.setPassed(true);
       if (!(await props.saveNow(true))) return;
       const all = availability("schedule").ids;
-      const body = scheduleRequest({ pending: props.pending, all, when, asking, confirms });
+      const pending = unsent(props.targets).map((one) => one.variant_id);
+      const body = scheduleRequest({ pending, all, when, asking, confirms });
       const done = await post(scheduledSchema, `${base}/schedule`, body).catch((error: unknown) => {
         confirmFor(error);
         throw shown(props, error);
       });
+      // Read again, so what was said about an unsent change goes.
+      props.onChanged();
       if (done.outcome === "needs_approval") return setAwaiting(true);
       setScheduled({ at: new Date(done.due_at), zone: done.due_tz, keptLong: keptLong(done.warnings) });
     });
@@ -561,8 +570,10 @@ function Sending({
   actions,
   started,
   keptLong,
+  off,
   open,
 }: {
+  off: readonly string[];
   actions: Actions;
   started: boolean;
   keptLong: number;
@@ -602,6 +613,7 @@ function Sending({
         </Button>
         <LinkNote count={keptLong} />
       </div>
+      <OffLines names={off} />
     </Banner>
   );
 }
@@ -711,6 +723,51 @@ function Asking({ actions, approval, listId }: { actions: Actions; approval: App
   return <AskBox checked={actions.asking} onChange={actions.setAsking} describedBy={describedBy} />;
 }
 
+// What will still go out at its time until the change is scheduled too. A channel waiting for approval sends nothing.
+function Unsent({ props }: { props: PublishProps }) {
+  const waiting = unsent(props.targets).filter((one) => one.schedule_state === "scheduled");
+  if (waiting.length === 0) return null;
+  return (
+    <div data-testid="unscheduled-changes" className="flex flex-col gap-1">
+      <p className="font-medium">
+        <Trans id="composer.unscheduled.title">Your changes are saved but not scheduled yet</Trans>
+      </p>
+      <ul className="flex flex-col gap-1">
+        {waiting.map((one) => (
+          <li key={one.variant_id}>
+            <UnsentLine
+              channel={isolate(props.nameOf(one.channel_id))}
+              at={new Date(one.due_at ?? 0)}
+              zone={one.due_tz ?? props.zone}
+              covered={props.approval.covers}
+            />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+interface LineProps {
+  readonly channel: string;
+  readonly at: Date;
+  readonly zone: string;
+  readonly covered: boolean;
+}
+
+function UnsentLine({ channel, at, zone, covered }: LineProps) {
+  const time = <LocalizedDateTime value={at} timeZone={zone} />;
+  return covered ? (
+    <Trans id="composer.unscheduled.until_approved">
+      {channel} will still post the scheduled version at {time} until the new version is approved.
+    </Trans>
+  ) : (
+    <Trans id="composer.unscheduled.until_updated">
+      {channel} will still post the scheduled version at {time} until you update the schedule.
+    </Trans>
+  );
+}
+
 // The ask, the buttons, the queue, and then who reviews: the list comes last so that ticking the box moves nothing.
 function SendOptions({ actions, props }: { actions: Actions; props: PublishProps }) {
   const listId = useId();
@@ -719,7 +776,8 @@ function SendOptions({ actions, props }: { actions: Actions; props: PublishProps
   return (
     <>
       <Asking actions={actions} approval={approval} listId={listId} />
-      <Buttons actions={actions} updating={props.pending.length > 0} covers={reviewed} />
+      <Unsent props={props} />
+      <Buttons actions={actions} updating={unsent(props.targets).length > 0} covers={reviewed} />
       <QueueAdd props={props} ask={actions} />
       <Reviewers steps={reviewed ? approval.reviewers : undefined} id={listId} />
     </>
@@ -795,7 +853,13 @@ export function PublishBar(props: PublishProps) {
         {awaiting ? <Awaiting open={open} /> : null}
         {scheduled !== null ? <Result scheduled={scheduled} open={open} /> : null}
         {!awaiting && scheduled === null && sent !== null ? (
-          <Sending actions={actions} started={sent.started} keptLong={sent.keptLong} open={open} />
+          <Sending
+            actions={actions}
+            started={sent.started}
+            keptLong={sent.keptLong}
+            off={props.off}
+            open={open}
+          />
         ) : null}
       </div>
       {!awaiting && scheduled === null && sent === null ? (

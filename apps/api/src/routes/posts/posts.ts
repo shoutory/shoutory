@@ -17,10 +17,12 @@ import { activityOf, activitySchema } from "./activity.js";
 import { registerBulk } from "./bulk.js";
 import { registerDuplicate } from "./duplicate.js";
 import {
+  APPROVAL_NOTICE,
   confirmingOperations,
   firstConfirmedPost,
   HOLD_REASON,
   REQUESTERS_COLUMN,
+  SENT_BODY,
   TARGETS_COLUMN,
   targetsWithActions,
 } from "./post-detail.js";
@@ -136,6 +138,7 @@ const READ_POST = `
       FROM app.post_variants AS s WHERE s.workspace_id = p.workspace_id AND s.post_id = p.id) AS v), '[]'::jsonb) AS variants,
     ${TARGETS_COLUMN},
     ${REQUESTERS_COLUMN},
+    ${APPROVAL_NOTICE},
     ${LABELS_COLUMN},
     (SELECT jsonb_build_object('id', k.id, 'name', k.name, 'colour', k.colour, 'archived', k.archived_at IS NOT NULL)
       FROM app.campaigns AS k WHERE k.workspace_id = p.workspace_id AND k.id = p.campaign_id) AS campaign
@@ -160,9 +163,9 @@ const listQuery = signedPageQuery.extend({
 // post id resolved to its position, so a foreign or unknown id resolves to nothing and the page is empty.
 const LIST_POSTS = `
   SELECT p.id, p.status, p.author_kind, p.author_id, p.updated_at, p.current_version_id,
-    (SELECT left(v.snapshot -> 'draft' -> 'variants' -> 0 ->> 'text', 140) FROM app.post_versions AS v
-      WHERE v.workspace_id = p.workspace_id AND v.id = p.current_version_id) AS excerpt,
-    t.targets, t.published_count, t.target_count, ${LABELS_COLUMN}
+    left(coalesce(t.sent_text, (SELECT v.snapshot -> 'draft' -> 'variants' -> 0 ->> 'text' FROM app.post_versions AS v
+      WHERE v.workspace_id = p.workspace_id AND v.id = p.current_version_id)), 140) AS excerpt,
+    t.targets, t.published_count, t.target_count, ${LABELS_COLUMN}, ${APPROVAL_NOTICE}
   FROM app.posts AS p
   LEFT JOIN app.posts AS c ON c.workspace_id = $1 AND c.id = $3
   CROSS JOIN LATERAL (
@@ -171,11 +174,15 @@ const LIST_POSTS = `
         'due_at', s.due_at,
         'due_tz', s.due_tz, 'local_due', to_char(s.local_due, 'YYYY-MM-DD"T"HH24:MI'),
         'due_disambiguation', s.due_disambiguation, 'published_at', s.published_at, 'presence', s.presence, 'hold_reason', ${HOLD_REASON},
+        'unscheduled_change', s.published_at IS NULL AND b.body IS NOT NULL,
         'operation_state', (SELECT o.state FROM app.operations AS o
           WHERE o.workspace_id = s.workspace_id AND o.variant_id = s.id ORDER BY o.created_at DESC, o.id DESC LIMIT 1))
       ORDER BY s.id), '[]'::jsonb) AS targets,
-      count(*)::int AS target_count, count(s.published_at)::int AS published_count
-    FROM app.post_variants AS s WHERE s.workspace_id = p.workspace_id AND s.post_id = p.id) AS t
+      count(*)::int AS target_count, count(s.published_at)::int AS published_count,
+      (array_agg(b.body ->> 'text' ORDER BY s.id) FILTER (WHERE b.body IS NOT NULL))[1] AS sent_text
+    FROM app.post_variants AS s
+      CROSS JOIN LATERAL (SELECT ${SENT_BODY} AS body OFFSET 0) AS b
+    WHERE s.workspace_id = p.workspace_id AND s.post_id = p.id) AS t
   WHERE p.workspace_id = $1 AND p.deleted_at IS NULL AND ($4::text[] IS NULL OR p.status = ANY ($4))
     AND ($3::uuid IS NULL OR (p.updated_at <= c.updated_at AND (p.updated_at < c.updated_at OR p.id < c.id)))
     AND ($5::uuid[] IS NULL OR EXISTS (SELECT 1 FROM app.post_labels AS j
@@ -228,6 +235,7 @@ const listedTarget = z.object({
   presence: z.string(),
   hold_reason: nullableText,
   operation_state: nullableText,
+  unscheduled_change: z.boolean(),
 });
 const listedPost = z.object({
   id: z.string(),
@@ -244,6 +252,13 @@ const listedPost = z.object({
   labels: z.array(labelOutput),
 });
 
+const approvalNotice = z.object({
+  kind: z.enum(["changes_requested", "rejected", "no_approver"]),
+  request_id: z.string(),
+});
+// Only a signed-in person reads why a request ended; a key's answer carries no approval notice.
+const signedInListed = listedPost.extend({ approval_notice: approvalNotice.nullable() });
+
 function registerList(app: App): void {
   defineRoute(app, {
     method: "get",
@@ -253,6 +268,7 @@ function registerList(app: App): void {
     publicApi: true,
     page: true,
     output: listedPost,
+    sessionOutput: signedInListed,
     access: VIEW,
     params: workspaceParams,
     query: listQuery,
@@ -319,6 +335,30 @@ async function approvalOf(
   };
 }
 
+const sentBack = new Set(["request_changes", "reject"]);
+
+interface Decided {
+  readonly decision: string;
+  readonly comment: string | null;
+  readonly name: string | null;
+  readonly former_member: boolean;
+}
+
+// The note is read from the request the way the request's own page reads it, so the same people see it.
+async function noticeWithNote(tx: TenantTx, workspace: string, found: unknown) {
+  const notice = approvalNotice.nullable().parse(found);
+  if (notice === null || notice.kind === "no_approver") return notice && { ...notice, note: null };
+  const { view } = await callDefiner<{ view: { decisions: Decided[] } }>(
+    tx,
+    "SELECT app.approval_request_view($1, $2) AS view",
+    [workspace, notice.request_id],
+  );
+  const said = view.decisions.filter((one) => sentBack.has(one.decision)).at(-1);
+  // The request holds more about a decision than the post's page shows.
+  const note = said && { comment: said.comment, name: said.name, former_member: said.former_member };
+  return { ...notice, note: note ?? null };
+}
+
 // The steps of the active policy with the names of their active members, for the composer's "Submit for approval".
 async function reviewersOf(tx: TenantTx, workspace: string): Promise<ReviewerSteps | null> {
   const { reviewers } = await callDefiner<{ reviewers: unknown }>(
@@ -361,6 +401,9 @@ const targetOutput = z.object({
   local_due: nullableText,
   due_disambiguation: nullableText,
   hold_reason: nullableText,
+  unscheduled_change: z.boolean(),
+  // What the channel sends or has sent, only where the post has changed since.
+  sent: z.object({ text: z.string(), settings: settingsSchema }).nullable(),
   copy_failed: z.boolean().optional(),
   operation: operationOutput.nullable(),
   evidence: z
@@ -452,6 +495,18 @@ const postOutput = z.object({
 // Only a signed-in person may release a client's hold or lift it from under a restore's, so a key's answer
 // carries neither.
 const signedInPost = postOutput.extend({
+  // With the note of whoever sent it back or rejected it, read as the approval request itself is.
+  approval_notice: approvalNotice
+    .extend({
+      note: z
+        .object({
+          comment: nullableText,
+          name: nullableText,
+          former_member: z.boolean(),
+        })
+        .nullable(),
+    })
+    .nullable(),
   targets: z.array(
     targetOutput.extend({
       actions: z.array(z.enum([...TARGET_ACTION.options, "release"])),
@@ -480,21 +535,23 @@ function registerGet(app: App, providers: Providers, now: () => Date): void {
         sees("publish.resolve"),
       ]);
       if (!read.rows[0]) throw new Refusal("not_found", "post row not visible");
-      const { requesters, ...post } = read.rows[0];
+      const { requesters, approval_notice, ...post } = read.rows[0];
+      const person = c.get("apiKey") === undefined;
       const targets = targetsWithActions(post.targets, {
         scope,
         providers,
         authorId: post.author_id,
         requesters,
-        person: c.get("apiKey") === undefined,
+        person,
         now: now(),
       });
       const approval = await approvalOf(tx, {
         workspaceId: scope.workspaceId,
         postId: params.post_id,
         mayEdit: sees("posts.edit"),
-        bySession: c.get("apiKey") === undefined,
+        bySession: person,
       });
+      const notice = person ? await noticeWithNote(tx, scope.workspaceId, approval_notice) : null;
       const first_confirmed = (await firstConfirmedPost(tx, scope.workspaceId)) === params.post_id;
       const waiting = await confirmingOperations(tx, scope.workspaceId);
       const shown = targets.map((target) => ({
@@ -508,6 +565,7 @@ function registerGet(app: App, providers: Providers, now: () => Date): void {
         targets: shown,
         first_confirmed,
         ...approval,
+        ...(person ? { approval_notice: notice } : {}),
         activity: await activityOf(tx, scope.workspaceId, params.post_id, now()),
       };
     },

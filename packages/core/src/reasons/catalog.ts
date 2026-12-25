@@ -60,6 +60,18 @@ export const REASONS = {
     },
     fix: "posts",
   },
+  approval_nobody_can_decide: {
+    event: "approval.nobody_can_decide",
+    message: {
+      en: "Nobody can approve a post.",
+      ar: "لا أحد يستطيع الموافقة على أحد المنشورات.",
+    },
+    next_step: {
+      en: "Check the approval policy, then send it again.",
+      ar: "راجع سياسة الموافقة ثم أعد إرسال المنشور.",
+    },
+    fix: "posts",
+  },
   post_needs_a_person: {
     event: "post.needs_a_person",
     message: {

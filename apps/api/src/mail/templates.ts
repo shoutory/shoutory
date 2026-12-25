@@ -347,12 +347,9 @@ const EVENT_TEMPLATES = {
   approval_no_approver: event(
     [
       "No one can approve a post",
-      "A post is waiting for approval, but no member is able to decide on it. Open the approval policy to fix it.",
+      "No member can approve a post that is waiting, so it will not go out. Open it to check.",
     ],
-    [
-      "لا أحد يستطيع اعتماد منشور",
-      "ينتظر منشور الاعتماد لكن لا يوجد عضو يستطيع البت فيه. افتح سياسة الموافقة لتصحيح ذلك.",
-    ],
+    ["لا أحد يستطيع اعتماد منشور", "لا يستطيع أي عضو اعتماد منشور ينتظر، لذا لن يُنشر. افتحه للمراجعة."],
   ),
   approval_approved: event(
     ["Your post was approved", "A post of yours was approved. Open it to see what happens next."],

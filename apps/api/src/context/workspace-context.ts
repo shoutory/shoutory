@@ -3,7 +3,7 @@ import { type Slot, slotsOf } from "@shoutory/core/queue";
 import type { TenantTx } from "@shoutory/db/context";
 import type { HealthProvider } from "../channels/health.js";
 import { channelManifest, type StoredLimits, storedLimitsOf } from "../channels/stored-limits.js";
-import { outcomeOfPost, titleOf } from "../mcp/outcome.js";
+import { outcomeOfPost, REMOVED, titleOf } from "../mcp/outcome.js";
 import type { Outcome } from "../mcp/result.js";
 import { freeSlots, type QueueRow, readQueues } from "../routes/queues/queues.js";
 import { type AttentionInput, type AttentionItem, attentionOf, EXPIRY_DAYS } from "./attention.js";
@@ -74,8 +74,10 @@ interface Reader {
 const EXCERPT = `(SELECT left(v.snapshot -> 'draft' -> 'variants' -> 0 ->> 'text', 600) FROM app.post_versions AS v
   WHERE v.workspace_id = p.workspace_id AND v.id = p.current_version_id)`;
 
-// Each target of a post: the state of its latest send (else its schedule state) and whether that send has a read-back.
+// Each target of a post: the state of its latest send (else its schedule state), whether that send has a read-back, and
+// whether the network accepted it and still holds it.
 const TARGETS = `(SELECT coalesce(jsonb_agg(jsonb_build_object('state', coalesce(o.state, s.schedule_state),
+      'presence', s.presence, 'published', s.published_at IS NOT NULL,
       'verified', coalesce(o.state = 'published' AND EXISTS (SELECT 1 FROM app.operation_evidence AS e
         WHERE e.workspace_id = o.workspace_id AND e.operation_id = o.id AND e.level = 'read_back'), false))
     ORDER BY s.id), '[]'::jsonb)
@@ -112,13 +114,27 @@ const APPROVALS = `
   WHERE r.workspace_id = $1 AND r.state = 'open' AND p.deleted_at IS NULL
   ORDER BY r.created_at, r.id LIMIT ${POST_LIST_BOUND + 1}`;
 
+// The posts whose newest request to publish ended because nobody may decide it, while a channel still waits.
+const UNAPPROVABLE = `
+  SELECT r.post_id, r.created_at, ${EXCERPT} AS excerpt
+  FROM app.approval_requests AS r
+  JOIN app.posts AS p ON p.workspace_id = r.workspace_id AND p.id = r.post_id
+  WHERE r.workspace_id = $1 AND r.state = 'no_eligible_approver' AND r.kind IN ('publish', 'budget')
+    AND p.deleted_at IS NULL
+    AND EXISTS (SELECT 1 FROM app.post_variants AS v
+      WHERE v.workspace_id = r.workspace_id AND v.post_id = r.post_id AND v.schedule_state = 'needs_approval')
+    AND NOT EXISTS (SELECT 1 FROM app.approval_requests AS n
+      WHERE n.workspace_id = r.workspace_id AND n.post_id = r.post_id AND n.kind IN ('publish', 'budget')
+        AND (n.created_at, n.id) > (r.created_at, r.id))
+  ORDER BY r.created_at, r.id LIMIT ${POST_LIST_BOUND + 1}`;
+
 interface PostRow {
   id: string;
   status: string;
   updated_at: Date;
   happened_at?: Date;
   excerpt: string | null;
-  targets: { state: string; verified: boolean }[];
+  targets: { state: string; verified: boolean; presence: string; published: boolean }[];
 }
 
 function bounded<T>(reader: Reader, name: string, rows: T[], bound: number): T[] {
@@ -240,7 +256,8 @@ export async function readWorkspaceContext(
     channels: parts.has("channels") ? await readChannels(reader, providers) : undefined,
     queues,
     claims: attention ? await readClaims(reader, queues) : new Map(),
-    approvals: wanted("approvals") ? await readApprovals(reader) : [],
+    approvals: wanted("approvals") ? await readWaiting(reader, APPROVALS) : [],
+    unapprovable: attention ? await readWaiting(reader, UNAPPROVABLE) : [],
     needsPerson: wanted("needs_a_person")
       ? bounded(
           reader,
@@ -260,14 +277,23 @@ interface Sources {
   channels: ChannelEntry[] | undefined;
   queues: QueueRow[];
   claims: Map<string, Date[]>;
-  approvals: { post_id: string; created_at: Date; excerpt: string | null }[];
+  approvals: WaitingRow[];
+  unapprovable: WaitingRow[];
   needsPerson: PostRow[];
 }
 
-async function readApprovals(reader: Reader): Promise<Sources["approvals"]> {
-  const found = await reader.tx.query<Sources["approvals"][number]>(APPROVALS, [reader.workspace]);
+type WaitingRow = { post_id: string; created_at: Date; excerpt: string | null };
+
+async function readWaiting(reader: Reader, sql: string): Promise<WaitingRow[]> {
+  const found = await reader.tx.query<WaitingRow>(sql, [reader.workspace]);
   return bounded(reader, "approvals", found.rows, POST_LIST_BOUND);
 }
+
+const waitingOf = (row: WaitingRow) => ({
+  post_id: row.post_id,
+  title: titleOf(row.excerpt, TITLE_CHARS),
+  created_at: row.created_at,
+});
 
 async function shownParts(
   reader: Reader,
@@ -311,7 +337,7 @@ async function readOutcomes(reader: Reader): Promise<OutcomeEntry[]> {
   );
   return rows.map((row) => ({
     ...postEntry(row),
-    published: row.targets.filter((target) => target.verified).length,
+    published: row.targets.filter((target) => target.published && !REMOVED.has(target.presence)).length,
     targets: row.targets.length,
     at: (row.happened_at ?? row.updated_at).toISOString(),
   }));
@@ -330,11 +356,8 @@ async function attentionInput(reader: Reader, from: Sources): Promise<AttentionI
       slots: slotsOfRow(queue),
       claimed: from.claims.get(queue.id) ?? [],
     })),
-    approvals: from.approvals.map((row) => ({
-      post_id: row.post_id,
-      title: titleOf(row.excerpt, TITLE_CHARS),
-      created_at: row.created_at,
-    })),
+    approvals: from.approvals.map(waitingOf),
+    unapprovable: from.unapprovable.map(waitingOf),
     needsPerson: from.needsPerson.map((row) => ({
       post_id: row.id,
       title: titleOf(row.excerpt, TITLE_CHARS),

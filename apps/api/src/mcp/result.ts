@@ -30,6 +30,7 @@ export const OUTCOMES = [
   "scheduled",
   "waiting_for_approval",
   "published",
+  "removed",
   "unknown",
   "needs_a_person",
   "refused",

@@ -8,8 +8,9 @@ import { type ApiError, keyedPost } from "../http/client";
 import { SESSION_ROUTE_ID, type Session } from "../session/session";
 import { changeCopy, Listed, useChange } from "../settings/member-actions";
 import { TypedConfirm } from "../settings/typed-confirm";
+import { SHELL_ROUTE_ID, type ShellData } from "../shell/shell-data";
 import { Button } from "../ui/button";
-import { DirText } from "../ui/dir-text";
+import { DirText, isolate } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { LocalizedDateTime } from "../ui/localized";
 import { useLoad } from "./use-load";
@@ -184,7 +185,15 @@ function erasureCopy(error: ApiError) {
   return changeCopy(error);
 }
 
+// The workspaces only this person can reach: they go with the account.
+function usePersonalWorkspaces() {
+  const shell = useRouteLoaderData<ShellData>(SHELL_ROUTE_ID);
+  if (!shell || "error" in shell) return [];
+  return shell.workspaces.filter((one) => one.organization_type === "personal" && one.role === "owner");
+}
+
 function ErasureEffects() {
+  const personal = usePersonalWorkspaces();
   return (
     <>
       <p>
@@ -192,9 +201,20 @@ function ErasureEffects() {
           Your account and your memberships of every workspace and organization are deleted.
         </Trans>
       </p>
+      {personal.map((workspace) => {
+        const name = isolate(workspace.name);
+        return (
+          <p key={workspace.id}>
+            <Trans id="account.data.erasure.with_it">
+              {name} is deleted with it: its posts, files and channels. What is already live on the networks
+              stays there.
+            </Trans>
+          </p>
+        );
+      })}
       <p>
         <Trans id="account.data.erasure.stays">
-          Posts stay with their workspace. Copies in backups age out after 35 days.
+          Posts in a workspace you share stay there. Copies in backups age out after 35 days.
         </Trans>
       </p>
       <p>

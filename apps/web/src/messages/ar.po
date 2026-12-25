@@ -404,6 +404,10 @@ msgid "composer.issue.empty"
 msgstr "أضف نصًا أو ملفًا إلى {channel}"
 
 #. js-lingui-explicit-id
+msgid "composer.issue.needs_file"
+msgstr "أضف ملفًا لـ{channel}، فهذا النوع من المنشورات يتطلب ملفًا."
+
+#. js-lingui-explicit-id
 msgid "connect.secret.word.intro"
 msgstr "أضف البوت إلى المحادثة أو القناة التي تريد النشر إليها، ثم أرسل هذه الرسالة فيها:"
 
@@ -899,6 +903,82 @@ msgstr "تغيير كلمة المرور"
 #. js-lingui-explicit-id
 msgid "posts.headline.changes_requested"
 msgstr "مطلوب تعديل"
+
+#. js-lingui-explicit-id
+msgid "posts.headline.no_approver"
+msgstr "لا أحد يستطيع الموافقة على هذا المنشور"
+
+#. js-lingui-explicit-id
+msgid "posts.meaning.no_approver"
+msgstr "لن يُنشر. اطلب من المالك أو أحد المديرين مراجعة سياسة الموافقة، ثم أعد إرساله."
+
+#. js-lingui-explicit-id
+msgid "posts.target.no_approver"
+msgstr "لن يُنشر: لا أحد يستطيع الموافقة عليه"
+
+#. js-lingui-explicit-id
+msgid "posts.action.send_for_approval_again"
+msgstr "إعادة الإرسال للموافقة"
+
+#. js-lingui-explicit-id
+msgid "posts.note.rejected"
+msgstr "رفضه {who}"
+
+#. js-lingui-explicit-id
+msgid "posts.note.changes"
+msgstr "طلب {who} تعديلات"
+
+#. js-lingui-explicit-id
+msgid "posts.note.policy"
+msgstr "افتح سياسة الموافقة"
+
+#. js-lingui-explicit-id
+msgid "composer.save.refused.file"
+msgstr "لا يمكن إرسال {file} إلى {channel}. لن تُحفظ تعديلاتك الأخيرة حتى تزيله."
+
+#. js-lingui-explicit-id
+msgid "composer.save.refused.unnamed_file"
+msgstr "لا يمكن إرسال هذا الملف إلى {channel}. لن تُحفظ تعديلاتك الأخيرة حتى تزيله."
+
+#. js-lingui-explicit-id
+msgid "composer.save.refused.pixels"
+msgstr "أبعاد الصورة أو شكلها خارج حدود هذه الشبكة."
+
+#. js-lingui-explicit-id
+msgid "composer.save.refused.general"
+msgstr "لا يمكن حفظ المنشور على حاله. عدّل آخر ما أضفته أو احذفه. تعديلاتك محفوظة على هذا الجهاز."
+
+#. js-lingui-explicit-id
+msgid "composer.save.unsaved_changes"
+msgstr "تعديلاتك الأخيرة غير محفوظة."
+
+#. js-lingui-explicit-id
+msgid "composer.save.remove_from"
+msgstr "إزالته من {channel}"
+
+#. js-lingui-explicit-id
+msgid "composer.save.remove_file"
+msgstr "إزالة الملف"
+
+#. js-lingui-explicit-id
+msgid "composer.channel_off"
+msgstr "القناة {channel} متوقفة، وسيبقى المنشور موقوفًا فيها إلى أن تشغّلها."
+
+#. js-lingui-explicit-id
+msgid "posts.unscheduled_change"
+msgstr "تعديل أحدث لم يُجدول بعد"
+
+#. js-lingui-explicit-id
+msgid "composer.unscheduled.title"
+msgstr "حُفظت تعديلاتك ولم تُجدول بعد"
+
+#. js-lingui-explicit-id
+msgid "composer.unscheduled.until_updated"
+msgstr "ستُنشر النسخة المجدولة على {channel} في {time} ما لم تحدّث الجدولة."
+
+#. js-lingui-explicit-id
+msgid "composer.unscheduled.until_approved"
+msgstr "ستُنشر النسخة المجدولة على {channel} في {time} إلى أن يُوافق على النسخة الجديدة."
 
 #. js-lingui-explicit-id
 msgid "media.edit.saved"
@@ -6401,6 +6481,10 @@ msgstr "هذا المنشور المتكرر موجود بالفعل، لذا ل
 #. js-lingui-explicit-id
 msgid "recurring.editor.failed.no_variant"
 msgstr "لا يوجد في هذه المسودة ما يُنشر بعد. أضف إليها نصًا وقناة في المحرر أولًا."
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.failed.needs_file"
+msgstr "تحتاج هذه المسودة إلى ملف قبل أن تتكرر. أضفه من محرر المنشور."
 
 #. js-lingui-explicit-id
 msgid "recurring.editor.failed.meaning"
@@ -11980,7 +12064,7 @@ msgstr "سُحب طلب موافقة على منشور كتبته أو طلبت 
 
 #. js-lingui-explicit-id
 msgid "notices.approval_no_approver"
-msgstr "لا يوجد من يستطيع الموافقة على أحد الطلبات. غيّر سياسة الموافقة."
+msgstr "لا يستطيع أي عضو الموافقة على منشور ينتظر، لذا لن يُنشر. افتحه للمراجعة."
 
 #. js-lingui-explicit-id
 msgid "notices.operation_failed"
@@ -12001,10 +12085,6 @@ msgstr "تأكّد نشر منشور على {who} بعد موعده. أوقفن�
 #. js-lingui-explicit-id
 msgid "notices.open_request"
 msgstr "افتح الطلب"
-
-#. js-lingui-explicit-id
-msgid "notices.open_policy"
-msgstr "افتح سياسة الموافقة"
 
 #. js-lingui-explicit-id
 msgid "notices.unread"
@@ -17076,7 +17156,11 @@ msgstr "يُحذف حسابك وعضوياتك في كل مساحات العمل
 
 #. js-lingui-explicit-id
 msgid "account.data.erasure.stays"
-msgstr "تبقى المنشورات في مساحة عملها. وتُحذف بياناتك من النسخ الاحتياطية بعد 35 يومًا."
+msgstr "تبقى منشورات مساحات العمل المشتركة فيها. وتُحذف النسخ الاحتياطية بعد 35 يومًا."
+
+#. js-lingui-explicit-id
+msgid "account.data.erasure.with_it"
+msgstr "وتُحذف معه مساحة العمل {name} بمنشوراتها وملفاتها وقنواتها. وما نُشر على الشبكات يبقى عليها."
 
 #. js-lingui-explicit-id
 msgid "account.data.erasure.final"

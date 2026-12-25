@@ -14,6 +14,7 @@ const quiet: AttentionInput = {
   expiring: [],
   queues: [],
   approvals: [],
+  unapprovable: [],
   needsPerson: [],
 };
 const events = (input: Partial<AttentionInput>) =>
@@ -134,11 +135,13 @@ describe("attention: the whole list", () => {
       ...quiet,
       channels: [{ id: "channel-1", name: "channel", state: "needs_reconnect" }],
       approvals: [{ post_id: "post-a", title: "t", created_at: at(-30 * HOUR) }],
+      unapprovable: [{ post_id: "post-b", title: "t", created_at: at(-HOUR) }],
       needsPerson,
     });
     expect(found).toHaveLength(50);
-    expect(found.slice(0, 2).map((item) => item.event)).toEqual([
+    expect(found.slice(0, 3).map((item) => item.event)).toEqual([
       "channel.needs_reconnect",
+      "approval.nobody_can_decide",
       "approval.waiting_overdue",
     ]);
   });

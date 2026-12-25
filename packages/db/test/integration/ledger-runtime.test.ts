@@ -395,7 +395,7 @@ describe("admission by state", () => {
 
   const BY_CHANNEL: [string, string, string | null, string, boolean][] = [
     ["connected", "pending", null, "in_progress", true],
-    ["disabled", "paused", "channel_disabled", "in_progress", true],
+    ["disabled", "paused", "channel_disabled", "held", true],
     ["needs_reconnect", "blocked_reconnect", "pending", "held", true],
     ["disconnected", "blocked_reconnect", "pending", "held", true],
     ["revoked_by_provider", "blocked_reconnect", "pending", "held", true],

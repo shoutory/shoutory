@@ -404,6 +404,10 @@ msgid "composer.issue.empty"
 msgstr "Add text or a file for {channel}"
 
 #. js-lingui-explicit-id
+msgid "composer.issue.needs_file"
+msgstr "Add a file for {channel}. This kind of post needs one."
+
+#. js-lingui-explicit-id
 msgid "connect.secret.word.intro"
 msgstr "Add the bot to the chat or channel you want to publish to, then send this message there:"
 
@@ -899,6 +903,82 @@ msgstr "Change password"
 #. js-lingui-explicit-id
 msgid "posts.headline.changes_requested"
 msgstr "Changes requested"
+
+#. js-lingui-explicit-id
+msgid "posts.headline.no_approver"
+msgstr "Nobody can approve this post"
+
+#. js-lingui-explicit-id
+msgid "posts.meaning.no_approver"
+msgstr "It will not go out. Ask an owner or admin to check the approval policy, then send it again."
+
+#. js-lingui-explicit-id
+msgid "posts.target.no_approver"
+msgstr "Will not go out: nobody can approve it"
+
+#. js-lingui-explicit-id
+msgid "posts.action.send_for_approval_again"
+msgstr "Send for approval again"
+
+#. js-lingui-explicit-id
+msgid "posts.note.rejected"
+msgstr "{who} rejected it"
+
+#. js-lingui-explicit-id
+msgid "posts.note.changes"
+msgstr "{who} asked for changes"
+
+#. js-lingui-explicit-id
+msgid "posts.note.policy"
+msgstr "Open the approval policy"
+
+#. js-lingui-explicit-id
+msgid "composer.save.refused.file"
+msgstr "{file} cannot be sent to {channel}. Your latest changes are not saved until you remove it."
+
+#. js-lingui-explicit-id
+msgid "composer.save.refused.unnamed_file"
+msgstr "This file cannot be sent to {channel}. Your latest changes are not saved until you remove it."
+
+#. js-lingui-explicit-id
+msgid "composer.save.refused.pixels"
+msgstr "The picture's size or shape is outside this network's limits."
+
+#. js-lingui-explicit-id
+msgid "composer.save.refused.general"
+msgstr "This post cannot be saved as it is. Change or remove what you added last. Your changes are kept on this device."
+
+#. js-lingui-explicit-id
+msgid "composer.save.unsaved_changes"
+msgstr "Your latest changes are not saved."
+
+#. js-lingui-explicit-id
+msgid "composer.save.remove_from"
+msgstr "Remove from {channel}"
+
+#. js-lingui-explicit-id
+msgid "composer.save.remove_file"
+msgstr "Remove the file"
+
+#. js-lingui-explicit-id
+msgid "composer.channel_off"
+msgstr "{channel} is turned off. The post is held there until you turn it on."
+
+#. js-lingui-explicit-id
+msgid "posts.unscheduled_change"
+msgstr "A newer change is not scheduled yet"
+
+#. js-lingui-explicit-id
+msgid "composer.unscheduled.title"
+msgstr "Your changes are saved but not scheduled yet"
+
+#. js-lingui-explicit-id
+msgid "composer.unscheduled.until_updated"
+msgstr "{channel} will still post the scheduled version at {time} until you update the schedule."
+
+#. js-lingui-explicit-id
+msgid "composer.unscheduled.until_approved"
+msgstr "{channel} will still post the scheduled version at {time} until the new version is approved."
 
 #. js-lingui-explicit-id
 msgid "media.edit.saved"
@@ -6401,6 +6481,10 @@ msgstr "This recurring post already exists, so nothing was added. The list was r
 #. js-lingui-explicit-id
 msgid "recurring.editor.failed.no_variant"
 msgstr "This draft has nothing to post yet. Add text and a channel to it in the composer first."
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.failed.needs_file"
+msgstr "This draft needs a file before it can repeat. Add one in the composer."
 
 #. js-lingui-explicit-id
 msgid "recurring.editor.failed.meaning"
@@ -11980,7 +12064,7 @@ msgstr "An approval request on a post you wrote or asked to change was withdrawn
 
 #. js-lingui-explicit-id
 msgid "notices.approval_no_approver"
-msgstr "A request has no one who can approve it. Change the approval policy."
+msgstr "No member can approve a post that is waiting, so it will not go out. Open it to check."
 
 #. js-lingui-explicit-id
 msgid "notices.operation_failed"
@@ -12001,10 +12085,6 @@ msgstr "A post to {who} was confirmed after its time. The replacement was stoppe
 #. js-lingui-explicit-id
 msgid "notices.open_request"
 msgstr "Open the request"
-
-#. js-lingui-explicit-id
-msgid "notices.open_policy"
-msgstr "Open the approval policy"
 
 #. js-lingui-explicit-id
 msgid "notices.unread"
@@ -17078,7 +17158,11 @@ msgstr "Your account and your memberships of every workspace and organization ar
 
 #. js-lingui-explicit-id
 msgid "account.data.erasure.stays"
-msgstr "Posts stay with their workspace. Copies in backups age out after 35 days."
+msgstr "Posts in a workspace you share stay there. Copies in backups age out after 35 days."
+
+#. js-lingui-explicit-id
+msgid "account.data.erasure.with_it"
+msgstr "{name} is deleted with it: its posts, files and channels. What is already live on the networks stays there."
 
 #. js-lingui-explicit-id
 msgid "account.data.erasure.final"

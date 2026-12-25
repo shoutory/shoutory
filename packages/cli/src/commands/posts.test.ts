@@ -285,6 +285,22 @@ describe("posts list and posts status", () => {
     await printsBoth(home, argv, reading, { expected, ids });
   });
 
+  it("says a post was removed from the network once every published channel was", async () => {
+    const gone = (channel_id: string, presence: string) => ({
+      channel_id,
+      schedule_state: "settled",
+      published_at: "2027-01-02T10:00:00Z",
+      presence,
+    });
+    const run = await runSignedIn(home, ["posts", "status", listed], {
+      ...reading,
+      [`GET ${base}/posts/${listed}`]: () =>
+        json({ data: { id: listed, state: "published", targets: [gone("c4", "removed_at_provider")] } }),
+    });
+    expect(run.written.stdout).toContain("published  then removed from the network");
+    expect(run.written.stdout).toContain("published 2027-01-02T10:00:00Z  removed from the network");
+  });
+
   it("sends the status, limit and cursor it was given", async () => {
     const flags = ["--status", "draft", "--limit", "5", "--cursor", "p2"];
     const run = await runSignedIn(home, ["posts", "list", ...flags], reading);

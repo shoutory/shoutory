@@ -1,14 +1,22 @@
 import { createHash, randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { SealedSecret } from "@shoutory/core/crypto";
-import type { StorageDriver } from "@shoutory/core/storage";
+import { EnvKeyProvider } from "@shoutory/core/keys";
+import { type StorageDriver, StorageError } from "@shoutory/core/storage";
+import { createAppPool } from "@shoutory/db/pool";
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createApp } from "../../src/app.js";
 import { Refusal } from "../../src/errors/refusal.js";
 import { pendingEntries, replayLedger } from "../../src/jobs/restore-replay.js";
+import { createLogger } from "../../src/logging/logger.js";
 import { accessEntry, accessKey } from "../../src/restore/access-entry.js";
 import { restoreGuard } from "../../src/restore/guard.js";
 import { replayAccess } from "../../src/restore/replay-access.js";
 import { bodyOf, type HeadStore, headStore } from "../support/audit-seed.js";
+import { testAuth } from "../support/auth.js";
 import { addWorkspaceMember, seedOrganization, seedWorkspace, signedUser } from "../support/tenancy.js";
 import { type Fixture, startFixture } from "./auth/harness.js";
 
@@ -168,6 +176,99 @@ describe("the API refuses traffic until the replay has finished", () => {
   });
 });
 
+const SHELL = "<!doctype html><title>shell</title><script>window.booted = 1;</script>";
+let webRoot: string;
+beforeAll(async () => {
+  webRoot = await mkdtemp(join(tmpdir(), "shoutory-outage-"));
+  await mkdir(join(webRoot, "assets"));
+  await writeFile(join(webRoot, "index.html"), SHELL);
+  await writeFile(join(webRoot, "assets", "x.js"), "export const x = 1;");
+});
+afterAll(() => rm(webRoot, { recursive: true, force: true }));
+
+interface Condition {
+  pool: ReturnType<typeof createAppPool>;
+  ledger: StorageDriver;
+  end: () => Promise<unknown>;
+}
+
+const CONDITIONS: [string, () => Promise<Condition>, "restore" | "database"][] = [
+  [
+    "the database is down",
+    async () => {
+      const nowhere = "postgres://shoutory_app:app-test-secret-1@127.0.0.1:1/none";
+      const pool = createAppPool(nowhere, () => undefined);
+      return { pool, ledger: store.storage, end: () => pool.end() };
+    },
+    "database",
+  ],
+  [
+    "the record storage cannot be read",
+    async () => ({
+      pool: fx.db.pool("app"),
+      ledger: { ...store.storage, list: () => Promise.reject(new StorageError("failed")) },
+      end: async () => undefined,
+    }),
+    "restore",
+  ],
+  [
+    "the database is a restored copy",
+    async () => {
+      await one("UPDATE app.restore_state SET holding = true", []);
+      return {
+        pool: fx.db.pool("app"),
+        ledger: store.storage,
+        end: () => one("UPDATE app.restore_state SET holding = false", []),
+      };
+    },
+    "restore",
+  ],
+];
+
+const ADDRESSES: [string, boolean][] = [
+  ["/api/v1/instance/signup", false],
+  ["/sign-in", true],
+  ["/assets/x.js", true],
+  ["/llms.txt", false],
+];
+
+describe.each(CONDITIONS)("the app while %s", (_when, start, refusal) => {
+  it.each(ADDRESSES)("answers %s (a page or its file: %s)", async (path, page) => {
+    const condition = await start();
+    try {
+      const keys = new EnvKeyProvider({
+        SHOUTORY_ACTIVE_KEY_ID: "k1",
+        SHOUTORY_KEK_K1: Buffer.alloc(32, 1).toString("base64"),
+      });
+      const logger = createLogger({ secrets: [], stream: { write: () => undefined } });
+      const publicOrigin = "https://app.example.test";
+      const app = createApp({
+        publicOrigin,
+        trustedProxies: [],
+        pool: condition.pool,
+        keys,
+        logger,
+        auth: testAuth(condition.pool, keys, logger, publicOrigin),
+        ledger: condition.ledger,
+        webRoot,
+      });
+      const answer = await app.request(path, {}, { incoming: { socket: { remoteAddress: "192.0.2.7" } } });
+      if (page) {
+        expect(answer.status).toBe(200);
+        return;
+      }
+      const { error } = (await answer.json()) as {
+        error: { message: string; details?: { reason?: string } };
+      };
+      expect(answer.status).toBe(503);
+      if (refusal === "restore") expect(error.details?.reason).toBe("restore");
+      else expect(error.details).toBeUndefined();
+    } finally {
+      await condition.end();
+    }
+  });
+});
+
 // Ledger ids are time ordered, so a later entry sorts after an earlier one.
 const orderedId = (n: number) => `0190a000-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const keyOf = (id: string) => `erasure-ledger/${id}.json`;
@@ -302,11 +403,92 @@ describe("the restore guard reads only what is new and one check at a time", () 
   });
 
   it("answers 503 with the restore reason, not a defect, when the store cannot be listed", async () => {
-    const app = await guardedApp(() => Promise.reject(new Error("the store is down")));
+    const app = await guardedApp(() => Promise.reject(new StorageError("failed")));
     const answer = await app.request("/route");
     expect([answer.status, await answer.json()]).toEqual([
       503,
       { code: "service_unavailable", details: { reason: "restore" } },
     ]);
   });
+});
+
+// Last: a replay that cannot finish leaves its entry behind, which every later replay would report.
+// A copy of the database from before a person asked for their own erasure: the account, its own organization and the
+// one workspace in it.
+async function copyOfAccount(
+  ids: { user: string; home: string; ws: string },
+  deleting: boolean,
+  type = "personal",
+) {
+  await fx.admin(async (a) => {
+    await a.query('INSERT INTO auth."user" (id, name, email, email_verified) VALUES ($1, $2, $3, true)', [
+      ids.user,
+      "replay-own",
+      `${ids.user}@example.test`,
+    ]);
+    await a.query("INSERT INTO app.organizations (id, name, slug, type) VALUES ($1, $2, $2, $3)", [
+      ids.home,
+      `own-${ids.home}`,
+      type,
+    ]);
+    await a.query(
+      "INSERT INTO app.organization_members (organization_id, user_id, org_role) VALUES ($1, $2, 'owner')",
+      [ids.home, ids.user],
+    );
+    await a.query("INSERT INTO app.workspaces (id, organization_id, name, slug) VALUES ($1, $2, $3, $3)", [
+      ids.ws,
+      ids.home,
+      `own-${ids.ws}`,
+    ]);
+  });
+  await addWorkspaceMember(fx, ids.ws, ids.user, "owner");
+  if (deleting) await one("UPDATE app.workspaces SET deletion_requested_at = now() WHERE id = $1", [ids.ws]);
+}
+
+describe("a restore of a copy from before a one-person account was erased", () => {
+  it.each([
+    ["with its workspace in use", false],
+    ["with its workspace already in its 30 days", true],
+  ])("erases the person and their organization again, however often, %s", async (_label, deleting) => {
+    await emptyLedgerFolder();
+    const ids = { user: randomUUID(), home: randomUUID(), ws: randomUUID() };
+    await ledgerObject("person", ids.user);
+    await ledgerObject("organization", ids.home);
+    for (let restore = 0; restore < 2; restore++) {
+      await fx.admin((a) =>
+        a.query("DELETE FROM app.erasure_ledger WHERE subject_hmac = ANY($1)", [
+          [subjectHmac(ids.user), subjectHmac(ids.home)],
+        ]),
+      );
+      await copyOfAccount(ids, deleting);
+      const result = await replayLedger(deps());
+      // The file's one database keeps the ownerless workspaces of earlier rows, so only this one is asked of.
+      expect(result.failed).toEqual([]);
+      expect(result.ownerless).not.toContain(ids.ws);
+      expect(await one('SELECT 1 FROM auth."user" WHERE id = $1', [ids.user])).toEqual([]);
+      expect(await one("SELECT 1 FROM app.organizations WHERE id = $1", [ids.home])).toEqual([]);
+      expect(await one("SELECT 1 FROM app.workspaces WHERE id = $1", [ids.ws])).toEqual([]);
+      expect(
+        await one("SELECT DISTINCT kind FROM app.erasure_ledger WHERE subject_hmac = $1", [
+          subjectHmac(ids.home),
+        ]),
+      ).toEqual([{ kind: "organization" }]);
+    }
+  });
+
+  it.each(["personal", "team"])(
+    "erases the person and keeps a %s organization the ledger does not name, reporting its workspace",
+    async (type) => {
+      await emptyLedgerFolder();
+      const ids = { user: randomUUID(), home: randomUUID(), ws: randomUUID() };
+      await ledgerObject("person", ids.user);
+      await copyOfAccount(ids, false, type);
+      const result = await replayLedger(deps());
+      expect(result.failed).toEqual([]);
+      expect(result.ownerless).toContain(ids.ws);
+      expect(await one('SELECT 1 FROM auth."user" WHERE id = $1', [ids.user])).toEqual([]);
+      expect(await one("SELECT 1 FROM app.organizations WHERE id = $1", [ids.home])).toHaveLength(1);
+      expect(await one("SELECT 1 FROM app.workspaces WHERE id = $1", [ids.ws])).toHaveLength(1);
+    },
+  );
 });

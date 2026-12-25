@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { type OutcomeTarget, outcomeOfPost, titleOf } from "./outcome.js";
 
-const target = (state: string, verified = false): OutcomeTarget => ({ state, verified });
+const target = (state: string, verified = false, presence = "present"): OutcomeTarget => ({
+  state,
+  verified,
+  presence,
+});
+const sent = (presence: string) => target("published", true, presence);
 
 describe("the outcome of a post", () => {
   it.each([
@@ -18,9 +23,6 @@ describe("the outcome of a post", () => {
       "needs_a_person",
     ],
     ["archived", "archived", [], "refused"],
-    ["published with a read-back on every target", "published", [target("published", true)], "published"],
-    ["published with a receipt only", "published", [target("published", false)], "unknown"],
-    ["published with no target at all", "published", [], "unknown"],
     [
       "a send that needs a person, whatever the post says",
       "scheduled",
@@ -38,10 +40,44 @@ describe("the outcome of a post", () => {
     expect(outcomeOfPost(status, targets).outcome).toBe(expected);
   });
 
+  it("tells an agent what to do about a post nobody can approve, and keeps it waiting", () => {
+    const [waiting, stuck] = [false, true].map((unapprovable) =>
+      outcomeOfPost("in_review", [target("needs_approval")], unapprovable),
+    );
+    expect(stuck?.outcome).toBe("waiting_for_approval");
+    expect(stuck?.next_step).toContain("approval policy");
+    expect(waiting?.next_step).toContain("Nothing more to do");
+  });
+
   it("never says a unknown or needs-a-person outcome without a next step", () => {
     for (const state of ["needs_human", "unknown_external_state"]) {
       expect(outcomeOfPost("scheduled", [target(state)]).next_step.length).toBeGreaterThan(10);
     }
+  });
+});
+
+describe("the outcome of a published post", () => {
+  it.each([
+    ["with a read-back on every target", "published", [target("published", true)]],
+    ["with a receipt only", "published", [target("published", false)]],
+    ["taken off every channel", "removed", [sent("removed_at_provider"), sent("removal_reported")]],
+    ["taken off one channel", "published", [sent("removed_at_provider"), sent("present")]],
+    ["with a removal under way", "published", [sent("removal_pending")]],
+    ["with a removal not confirmed", "unknown", [sent("removed_at_provider"), sent("removal_unknown")]],
+    ["with no target at all, never removed", "published", []],
+  ])("%s is %s", (_name, expected, targets) => {
+    expect(outcomeOfPost("published", targets).outcome).toBe(expected);
+  });
+
+  it.each([
+    ["a removal is under way", [sent("removal_pending")], "A removal is under way. Check again in a minute."],
+    [
+      "some channels lost it",
+      [sent("removed_at_provider"), sent("present")],
+      "It was removed from some channels and is live on the others.",
+    ],
+  ])("says what comes next when %s", (_name, targets, expected) => {
+    expect(outcomeOfPost("published", targets).next_step).toBe(expected);
   });
 });
 

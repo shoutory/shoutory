@@ -951,6 +951,12 @@ BEGIN
           AND d.decider_kind = 'member' AND d.decider_id = c
           AND d.decision IN ('approve', 'request_changes', 'reject')));
   END IF;
+  -- Whoever wrote the post, or stands behind the agent that did, is told too that it will not go out.
+  IF p_type = 'approval.no_eligible_approver' THEN
+    SELECT app.acting_user(CASE WHEN p.author_kind = 'service' THEN p.origin_principal ELSE p.author_id END)
+      INTO author FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = post;
+    recipients := ARRAY(SELECT DISTINCT r FROM unnest(recipients || author) AS r WHERE r IS NOT NULL);
+  END IF;
   WITH made AS (
     INSERT INTO app.notifications (workspace_id, user_id, kind, subject_id, level, vars, source_outbox_id, xid, in_app)
       SELECT p_ws, w.user_id, made_kind, subject, made_level, made_vars, p_outbox_id, pg_current_xact_id(),

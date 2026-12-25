@@ -406,10 +406,11 @@ describe("the oldest post past its time that nothing has taken", () => {
   });
 
   it.each([
-    ["is waiting to be claimed", "connected", -600, true],
-    ["is put off by a limit of its network", "connected", 600, false],
-    ["cannot be claimed while its channel is disconnected", "disconnected", -600, false],
-  ])("counts an operation that %s", async (_title, connection, attemptIn, counted) => {
+    ["is waiting to be claimed", "connected", -600, true, false],
+    ["is put off by a limit of its network", "connected", 600, false, false],
+    ["cannot be claimed while its channel is disconnected", "disconnected", -600, false, false],
+    ["cannot be claimed in an archived workspace", "connected", -600, false, true],
+  ])("counts an operation that %s", async (_title, connection, attemptIn, counted, archived) => {
     let ws = "";
     await kit.admin((client) =>
       planting(client, async () => {
@@ -420,6 +421,7 @@ describe("the oldest post past its time that nothing has taken", () => {
           operations: [{ state: "pending", more: { next_attempt_at: next } }],
         });
         ws = space.workspace;
+        if (archived) await client.query("UPDATE app.workspaces SET archived_at = now() WHERE id = $1", [ws]);
       }),
     );
     expect((await oldest()) !== null).toBe(counted);

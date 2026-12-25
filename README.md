@@ -681,7 +681,8 @@ removed.
 
 A person can ask to be erased, and a member who manages the client portal can erase a client contact. A member with the
 workspace danger permission deletes a workspace by typing its name, and an organization's Owner deletes the organization
-the same way. A workspace or an organization waits 30 days before it is removed, and can be restored until then. Each erasure is also written as
+the same way. A workspace or an organization waits 30 days before it is removed, and can be restored until then. A personal
+organization is the exception: erasing its owner purges it at once. Each erasure is also written as
 a small object in storage, outside the database dump, so restoring a backup replays it (see the backup and restore page).
 Delete your own backups after 35 days.
 

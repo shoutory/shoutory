@@ -47,6 +47,8 @@ describe("the verdict of one post request", () => {
   });
 });
 
+const noFile = { code: "empty", field: "media", fix_hint: "add_content" };
+
 describe("what makes a variant invalid", () => {
   it.each([
     [
@@ -91,7 +93,7 @@ describe("what makes a variant invalid", () => {
     [
       "a post type no capability covers is unsupported",
       variant({ post_type: "video" }),
-      [{ code: "unsupported", field: "post_type", fix_hint: "change_post_type" }],
+      [{ code: "unsupported", field: "post_type", fix_hint: "change_post_type" }, noFile],
     ],
     [
       "a variable left in the text is named",
@@ -100,6 +102,22 @@ describe("what makes a variant invalid", () => {
     ],
   ])("%s", (_name, one, expected) => {
     expect(issuesOf([one])).toEqual(expected);
+  });
+});
+
+describe("a picture or video post with no file of its kind", () => {
+  const channel = rules({ capabilities: ["text", "image", "video"] });
+  const one = [{ media_id: MED, ...medium }];
+  it.each([
+    ["a picture post", "image", [], [noFile]],
+    ["several pictures", "multi_image", [], [noFile]],
+    ["a video post", "video", [], [noFile]],
+    ["a video post holding a picture alone", "video", one, [noFile]],
+    ["a video post whose file is not read yet", "video", [{ media_id: CH, ...medium }], []],
+    ["a text post", "text", [], []],
+  ] as const)("%s", (_name, post_type, media, expected) => {
+    const found = issuesOf([variant({ post_type, media: [...media] })], channel);
+    expect(found?.filter((issue) => issue.code === "empty")).toEqual(expected);
   });
 });
 
@@ -291,6 +309,7 @@ describe("the hints of a verdict", () => {
     ]);
     const pairs = verdict.channels.flatMap((c) => c.issues.map((i) => `${i.code}:${i.fix_hint}`));
     expect(pairs.sort()).toEqual([
+      "empty:add_content",
       "too_long:shorten_text",
       "unsupported:change_post_type",
       "variable_unresolved:fill_variable",

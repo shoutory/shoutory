@@ -4,7 +4,7 @@ import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
 import { z } from "zod";
 import type { Logger } from "../logging/logger.js";
-import { eraseUserObjects } from "./erasure.js";
+import { eraseUserObjects, personalOrganizations } from "./erasure.js";
 import { type Due, purgeSubjects } from "./purge.js";
 
 const LEDGER_FOLDER = "erasure-ledger/";
@@ -229,28 +229,62 @@ async function purgeNamed(deps: ReplayDeps, named: readonly Named[]) {
   return failed;
 }
 
+interface Found {
+  readonly entry: Entry;
+  readonly label: Label;
+}
+
+// What one walk of the copy has found: the pepper each entry was named under, and what is left for the purge.
+interface Walk {
+  readonly byHmac: Map<string, Entry>;
+  readonly labels: Map<string, Label>;
+  readonly named: Named[];
+}
+
+// A workspace or organization is put past its grace, once, for the purge.
+async function putPastGrace(deps: ReplayDeps, one: Candidate, { entry, label }: Found, walk: Walk) {
+  if (one.kind === "user" || one.kind === "portal_contact") return;
+  if (walk.named.some((other) => other.subject_id === one.subject_id)) return;
+  walk.labels.set(entry.ledgerId, label);
+  await markDeletion(deps, one, entry, label);
+  walk.named.push({ kind: one.kind, subject_id: one.subject_id, ledgerId: entry.ledgerId });
+}
+
+// A person's own organization goes before them, and only where the ledger names it: the copy may be older than a second
+// Owner, so who is in it there proves nothing.
+async function markOwnOrganizations(deps: ReplayDeps, userId: string, walk: Walk) {
+  for (const id of await personalOrganizations(deps.pool, userId)) {
+    const found = entryFor(deps, walk.byHmac, id);
+    if (found === undefined || found.entry.kind !== "organization") continue;
+    const organization = { sort_key: "", kind: "organization", subject_id: id, workspace_id: null } as const;
+    await putPastGrace(deps, organization, found, walk);
+  }
+}
+
+// A person or contact is erased at once; a workspace or organization is left for the purge.
+async function eraseOne(deps: ReplayDeps, one: Candidate, found: Found, walk: Walk) {
+  if (one.kind === "user") await markOwnOrganizations(deps, one.subject_id, walk);
+  if (one.kind === "user" || one.kind === "portal_contact") return erasePerson(deps, one, found.entry);
+  await putPastGrace(deps, one, found, walk);
+}
+
 // Erases, or puts past its grace, every subject of the copy that an entry names, and says which pepper named it. The
 // workspaces and organizations put past their grace are returned for the purge.
 async function eraseNamed(deps: ReplayDeps, byHmac: Map<string, Entry>) {
   const failed: { ledgerId: string; reason: string }[] = [];
-  const labels = new Map<string, Label>();
-  const named: Named[] = [];
+  const walk: Walk = { byHmac, labels: new Map(), named: [] };
   for await (const one of candidates(deps)) {
     const found = entryFor(deps, byHmac, one.subject_id);
     if (found === undefined || found.entry.kind !== classOf(one.kind)) continue;
-    const { entry, label } = found;
-    labels.set(entry.ledgerId, label);
+    const { ledgerId } = found.entry;
+    walk.labels.set(ledgerId, found.label);
     try {
-      if (one.kind === "user" || one.kind === "portal_contact") await erasePerson(deps, one, entry);
-      else {
-        await markDeletion(deps, one, entry, label);
-        named.push({ kind: one.kind, subject_id: one.subject_id, ledgerId: entry.ledgerId });
-      }
+      await eraseOne(deps, one, found, walk);
     } catch (error) {
-      failed.push({ ledgerId: entry.ledgerId, reason: error instanceof Error ? error.message : "failed" });
+      failed.push({ ledgerId, reason: error instanceof Error ? error.message : "failed" });
     }
   }
-  return { failed, labels, named };
+  return { failed, labels: walk.labels, named: walk.named };
 }
 
 /** Erases again every subject the ledger names that the restored database still holds, then records the entries. */

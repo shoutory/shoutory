@@ -7,6 +7,7 @@ import { callDefiner } from "../routes/definer-refusal.js";
 import { checkCells } from "../routes/imports/check.js";
 import { zoneOf } from "../routes/operations/operations.js";
 import { activitySchema } from "../routes/posts/activity.js";
+import { APPROVAL_NOTICE } from "../routes/posts/post-detail.js";
 import { verdictOutput } from "../routes/posts/posts.js";
 import type { LinkWarning } from "../routes/posts/short-links.js";
 import { approvalRequest, openRequests } from "./approval-requests.js";
@@ -138,7 +139,6 @@ interface Target extends OutcomeTarget {
   record: Record<string, unknown>;
 }
 
-// A send counts as published only when the ledger holds a read-back of it; a receipt alone is not enough.
 function targetsOf(post: Record<string, unknown>): Target[] {
   const list = Array.isArray(post.targets) ? post.targets.map(asRecord) : [];
   return list.map((target) => {
@@ -148,12 +148,29 @@ function targetsOf(post: Record<string, unknown>): Target[] {
     return {
       state,
       verified: state === "published" && evidence.some((entry) => entry.level === "read_back"),
+      presence: String(target.presence ?? "present"),
       record: target,
     };
   });
 }
 
-const statusOutcome = (post: Record<string, unknown>) => outcomeOfPost(String(post.status), targetsOf(post));
+const APPROVAL_OF = `SELECT ${APPROVAL_NOTICE} FROM app.posts AS p WHERE p.workspace_id = $1 AND p.id = $2`;
+
+// A key's answer carries no approval notice, so whether anyone may still decide is read here: the kind alone, never
+// what a reviewer wrote.
+async function statusOutcome(call: Call, key: ResolvedKey, workspace: string, post: Record<string, unknown>) {
+  const status = String(post.status);
+  if (status !== "in_review") return outcomeOfPost(status, targetsOf(post));
+  const read = { write: false, permission: "posts.view" } as const;
+  const unapprovable = await call.scoped(key, workspace, read, async (tx) => {
+    const found = await tx.query<{ approval_notice: { kind: string } | null }>(APPROVAL_OF, [
+      workspace,
+      String(post.id),
+    ]);
+    return found.rows[0]?.approval_notice?.kind === "no_approver";
+  });
+  return outcomeOfPost(status, targetsOf(post), unapprovable);
+}
 
 async function labelsAndCampaign(
   call: Call,
@@ -390,7 +407,7 @@ async function standing(call: Call, key: ResolvedKey, workspace: string, post: s
   const overBudget = targetsOf(current).some((target) => target.record.hold_reason === "over_budget");
   return {
     post_id: lower(post),
-    ...statusOutcome(current),
+    ...(await statusOutcome(call, key, workspace, current)),
     ...(overBudget ? { hold_reason: "over_budget" as const } : {}),
     ...scheduledOf(current),
   };
@@ -510,7 +527,7 @@ const getPostStatus = tool({
   name: "get_post_status",
   title: "Get a post's status",
   description:
-    "Reads where one post stands: draft, scheduled, waiting for approval, published, unknown or in need of a person. It says published only when Shoutory has read the post back from the network. Use it to follow up after scheduling. Not for changing a post, and not for finding posts (use list_posts or search).",
+    "Reads where one post stands: draft, scheduled, waiting for approval, published, removed, unknown or in need of a person. Use it to follow up after scheduling. Not for changing a post, and not for finding posts (use list_posts or search).",
   scope: "posts:read",
   kind: "read",
   input: z.strictObject({ workspace_id: workspaceId, post_id: postId }),
@@ -539,7 +556,7 @@ const getPostStatus = tool({
       post_id: String(post.id),
       status: String(post.status),
       ...(request ? { approval_request: request } : {}),
-      ...statusOutcome(post),
+      ...(await statusOutcome(call, key, workspace, post)),
       version_id: String(post.current_version_id),
       activity: activitySchema.parse(post.activity),
       targets: targetsOf(post).map((target) => ({

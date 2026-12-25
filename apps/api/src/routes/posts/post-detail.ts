@@ -15,6 +15,15 @@ import {
 // the caller may see the evidence line and $4 the attempts: a field the caller may not see is left out, never null.
 // A provider's words (the code and the excerpt of an attempt) are never selected.
 
+// What a channel sends, asked for only where it can differ from the post's present version: each call costs a read of
+// the saved versions. A published channel sends what its last confirmed publish or edit carried. `s` is the variant row,
+// `p` its post.
+export const SENT_BODY = `CASE WHEN CASE WHEN s.published_at IS NULL THEN s.frozen_version_id <> p.current_version_id
+      ELSE s.frozen_version_id IS DISTINCT FROM p.current_version_id OR EXISTS (SELECT 1 FROM app.operations AS so
+        WHERE so.workspace_id = s.workspace_id AND so.variant_id = s.id AND so.kind IN ('publish', 'edit')
+          AND so.state = 'published' AND so.frozen_version_id <> p.current_version_id) END
+    THEN app.variant_sent_body(s.workspace_id, s.id) END`;
+
 // The one reading of why a target waits: a restore's hold or a client's, which a draft can carry too, or what stops a
 // scheduled one. `s` is the variant row.
 export const HOLD_REASON = `CASE WHEN s.restore_held_at IS NOT NULL THEN 'held_restore'
@@ -29,6 +38,20 @@ export const HOLD_REASON = `CASE WHEN s.restore_held_at IS NOT NULL THEN 'held_r
             WHERE bx.workspace_id = s.workspace_id AND bx.post_id = s.post_id AND bx.kind = 'budget'
               AND bx.state = 'open')
             THEN 'over_budget' END`;
+
+// Why a post's newest request to publish ended without publishing it: sent back or rejected, or nobody left who may
+// decide. `p` is the post row.
+export const APPROVAL_NOTICE = `(SELECT CASE
+        WHEN r.state = 'changes_requested' AND p.status = 'changes_requested' THEN jsonb_build_object(
+          'kind', CASE WHEN r.closed_reason = 'rejected' THEN 'rejected' ELSE 'changes_requested' END,
+          'request_id', r.id)
+        WHEN r.state = 'no_eligible_approver' AND EXISTS (SELECT 1 FROM app.post_variants AS nv
+            WHERE nv.workspace_id = p.workspace_id AND nv.post_id = p.id AND nv.schedule_state = 'needs_approval')
+          THEN jsonb_build_object('kind', 'no_approver', 'request_id', r.id)
+      END
+      FROM app.approval_requests AS r
+      WHERE r.workspace_id = p.workspace_id AND r.post_id = p.id AND r.kind IN ('publish', 'budget')
+      ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS approval_notice`;
 
 // Who asked for each approval request of the post that is open or waits for changes (`p` is the post row).
 export const REQUESTERS_COLUMN = `coalesce((SELECT array_agg(x.requested_by) FROM app.approval_requests AS x
@@ -52,6 +75,9 @@ export const TARGETS_COLUMN = `
           'due_at', s.due_at, 'due_tz', s.due_tz, 'settings', s.settings,
           'local_due', to_char(s.local_due, 'YYYY-MM-DD"T"HH24:MI'), 'due_disambiguation', s.due_disambiguation,
           'hold_reason', ${HOLD_REASON},
+          'unscheduled_change', s.published_at IS NULL AND b.body IS NOT NULL,
+          'sent', CASE WHEN b.body IS NOT NULL
+            THEN jsonb_build_object('text', b.body -> 'text', 'settings', b.body -> 'settings') END,
           'operation', (SELECT jsonb_build_object('id', o.id, 'kind', o.kind, 'state', o.state, 'effect', o.effect,
               'reason_code', o.reason_code, 'part_index', o.part_index)
             FROM app.operations AS o WHERE o.workspace_id = s.workspace_id AND o.variant_id = s.id
@@ -76,6 +102,7 @@ export const TARGETS_COLUMN = `
                 ORDER BY o.created_at DESC, o.id DESC LIMIT 1) ORDER BY y.attempt_no DESC LIMIT 10) AS a), '[]'::jsonb))
           ELSE '{}'::jsonb END AS obj
       FROM app.post_variants AS s JOIN app.channels AS c ON c.workspace_id = s.workspace_id AND c.id = s.channel_id
+        CROSS JOIN LATERAL (SELECT ${SENT_BODY} AS body OFFSET 0) AS b
       WHERE s.workspace_id = p.workspace_id AND s.post_id = p.id) AS t), '[]'::jsonb) AS targets`;
 
 export interface RawTarget {

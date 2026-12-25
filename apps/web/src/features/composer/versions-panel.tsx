@@ -25,7 +25,7 @@ const pageSchema = z.object({
   meta: z.object({ next_cursor: z.string().nullable() }),
 });
 const oneSchema = z.object({ draft: draftSchema });
-const restoredSchema = z.object({ version_id: z.string(), pending_changes: z.array(z.string()) });
+const restoredSchema = z.object({ version_id: z.string() });
 
 const PAGE = 20;
 
@@ -48,7 +48,7 @@ interface Props {
   /** Saves what is on screen first; false when it could not be saved. */
   beforeRestore: () => Promise<boolean>;
   currentVersion: () => string | null;
-  onRestored: (doc: Doc, version: string, pending: string[]) => void;
+  onRestored: (doc: Doc, version: string) => void;
 }
 
 // The versions, newest first, a page at a time.
@@ -148,7 +148,7 @@ function useSheetActions(props: Props, base: string, onClose: () => void) {
         method: "POST",
         headers: { "If-Match": `"${props.currentVersion()}"` },
       });
-      props.onRestored(doc, done.version_id, done.pending_changes);
+      props.onRestored(doc, done.version_id);
       onClose();
     });
   return {

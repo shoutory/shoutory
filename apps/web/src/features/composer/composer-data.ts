@@ -3,6 +3,7 @@ import {
   cardSchema,
   type Draft,
   draftSchema,
+  lacksFile,
   supportsVariant,
   typeFor,
   type Variant,
@@ -87,6 +88,7 @@ const target = z.object({
   local_due: z.string().nullable().default(null),
   due_disambiguation: z.enum(["earlier", "later"]).nullable().default(null),
   hold_reason: z.string().nullable(),
+  unscheduled_change: z.boolean().optional(),
   operation: z.object({ id: z.string() }).nullable().default(null),
   actions: z.array(z.string()),
 });
@@ -403,6 +405,47 @@ export function withMedia(
   };
 }
 
+export const mediaIdsOf = (doc: Doc): string[] => [
+  ...new Set([...doc.baseMedia, ...doc.variants.flatMap((one) => mediaOf(doc, one))].map((m) => m.media_id)),
+];
+
+/**
+ * The document without one refused file. `channelId` names the only channel to take it from, so the others keep it;
+ * null takes it from everything, the card pictures included.
+ */
+export function withoutFile(
+  doc: Doc,
+  mediaId: string,
+  channelId: string | null,
+  how: Parameters<typeof withMedia>[3],
+): Doc {
+  const gone = (id: string) => id.toLowerCase() === mediaId;
+  const keep = (media: readonly Medium[]) => media.filter((one) => !gone(one.media_id));
+  const shared =
+    channelId === null && doc.baseMedia.some((one) => gone(one.media_id))
+      ? withMedia(doc, "all", keep(doc.baseMedia), how)
+      : doc;
+  return {
+    ...shared,
+    variants: shared.variants.map((variant) => {
+      if (channelId !== null && variant.channelId.toLowerCase() !== channelId) return variant;
+      const mine = mediaOf(doc, variant);
+      const own = channelId !== null || variant.mediaOverride !== null;
+      const media = keep(mine);
+      const taken =
+        own && media.length < mine.length
+          ? {
+              ...retyped(variant, media, how.kindOf, how.providerOf(variant.channelId)),
+              mediaOverride: media,
+            }
+          : variant;
+      if (!taken.card?.image || !gone(taken.card.image.media_id)) return taken;
+      const { image: _image, ...card } = taken.card;
+      return { ...taken, card };
+    }),
+  };
+}
+
 export function withVariant(doc: Doc, key: string, change: Partial<VariantDoc>): Doc {
   return {
     ...doc,
@@ -574,11 +617,15 @@ export function issuesOf(
     const one = sent[at];
     if (!provider || !one) return [];
     const found = variantIssues(variant, one, provider);
-    if (!tooMany(one, provider, files)) return found;
-    return [
-      ...found,
-      { channelId: variant.channelId, variant: variantKey(variant), key: "media", reason: "too_many" },
-    ];
+    const media = (reason: string): Issue => ({
+      channelId: variant.channelId,
+      variant: variantKey(variant),
+      key: "media",
+      reason,
+    });
+    if (lacksFile(one, (id) => files.get(id)?.mime)) found.push(media("empty"));
+    if (tooMany(one, provider, files)) found.push(media("too_many"));
+    return found;
   });
 }
 

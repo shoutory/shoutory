@@ -1,8 +1,9 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import type { ReactNode, RefObject } from "react";
 import { Button as PlainButton } from "react-aria-components";
 import { DirText, isolate } from "../../ui/dir-text";
 import { LocalizedNumber } from "../../ui/localized";
-import { type Counter, type HashtagWarning, type Issue, overBy } from "./composer-data";
+import { type Counter, type Doc, type HashtagWarning, type Issue, overBy } from "./composer-data";
 
 function Warning() {
   return (
@@ -58,7 +59,12 @@ export function useIssueWords() {
       case "too_long":
         return t({ id: "composer.issue.too_long", message: `The text is too long for ${channel}` });
       case "empty":
-        return t({ id: "composer.issue.empty", message: `Add text or a file for ${channel}` });
+        return issue.key === "media"
+          ? t({
+              id: "composer.issue.needs_file",
+              message: `Add a file for ${channel}. This kind of post needs one.`,
+            })
+          : t({ id: "composer.issue.empty", message: `Add text or a file for ${channel}` });
       case "too_many":
         return t({ id: "composer.issue.too_many", message: `There are too many files for ${channel}` });
       case "too_large":
@@ -113,26 +119,67 @@ export function Warnings({
   );
 }
 
+interface Named {
+  nameOf: (channelId: string) => string;
+  offOf: (channelId: string) => boolean;
+}
+
+/** The names of the picked channels that are turned off. */
+export const turnedOff = (doc: Doc, channels: Named) =>
+  [...new Set(doc.variants.map((variant) => variant.channelId))].filter(channels.offOf).map(channels.nameOf);
+
+/** One line for each chosen channel that is turned off: the post is still accepted, and waits. */
+export function OffLines({ names }: { names: readonly string[] }) {
+  return names.map((name) => {
+    const channel = isolate(name);
+    return (
+      <p key={name} data-testid="turned-off" className="flex items-center gap-3">
+        <Warning />
+        <Trans id="composer.channel_off">
+          {channel} is turned off. The post is held there until you turn it on.
+        </Trans>
+      </p>
+    );
+  });
+}
+
 export function ValidationPanel({
   issues,
   warnings,
-  nameOf,
+  doc,
+  unsaved,
+  refusal,
+  heading,
+  channels,
   onGo,
 }: {
   issues: readonly Issue[];
   warnings: readonly HashtagWarning[];
-  nameOf: (channelId: string) => string;
+  doc: Doc;
+  /** Says the latest changes are not saved: then nothing here says the post is fine. */
+  unsaved: ReactNode;
+  /** Why, and the button for it: outside the live region, which holds words only. */
+  refusal: ReactNode;
+  heading: RefObject<HTMLHeadingElement | null>;
+  channels: Named;
   onGo: (issue: Issue) => void;
 }) {
   const words = useIssueWords();
+  const { nameOf } = channels;
+  const off = turnedOff(doc, channels);
   return (
     <section aria-labelledby="composer-checks" data-testid="composer-checks" className="flex flex-col gap-2">
-      <h2 id="composer-checks" className="font-heading text-xl">
+      <h2 ref={heading} tabIndex={-1} id="composer-checks" className="font-heading text-xl">
         <Trans id="composer.checks.title">Checks</Trans>
       </h2>
+      {refusal}
       <div role="status">
+        {unsaved}
+        <OffLines names={off} />
         {issues.length === 0 ? (
-          <Trans id="composer.checks.ok">Nothing stops this post from being scheduled.</Trans>
+          off.length > 0 || unsaved ? null : (
+            <Trans id="composer.checks.ok">Nothing stops this post from being scheduled.</Trans>
+          )
         ) : (
           <ul className="flex flex-col gap-2">
             {issues.map((issue) => (

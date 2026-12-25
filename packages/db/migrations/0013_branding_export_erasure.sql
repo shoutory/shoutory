@@ -725,8 +725,11 @@ BEGIN
   ELSE
     UPDATE app.workspaces AS w SET archived_before_deletion = w.archived_at, archived_at = NULL
       WHERE w.organization_id = p_subject AND w.archived_at IS NOT NULL AND w.deletion_requested_at IS NULL;
+    -- A workspace already in its own 30 days is brought forward with the rest.
+    UPDATE app.workspaces AS w SET archived_at = NULL
+      WHERE w.organization_id = p_subject AND w.archived_at IS NOT NULL AND w.deletion_requested_at > past;
     UPDATE app.workspaces AS w SET deletion_requested_at = past, archived_at = past
-      WHERE w.organization_id = p_subject AND w.deletion_requested_at IS NULL;
+      WHERE w.organization_id = p_subject AND (w.deletion_requested_at IS NULL OR w.deletion_requested_at > past);
     UPDATE app.organizations AS o SET deletion_requested_at = past WHERE o.id = p_subject;
   END IF;
   INSERT INTO app.erasure_requests (subject_kind, subject_id, requested_by, subject_hmac, state, created_at)
@@ -758,7 +761,36 @@ $$;
 
 ALTER FUNCTION app.replay_ownerless_workspaces() OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.request_erasure(p_kind text, p_subject uuid, p_workspace uuid, p_request_id text, p_ip_hmac bytea, p_subject_hmac bytea) RETURNS uuid
+-- The person's own organizations: personal, theirs, with nobody else in it or in any of its workspaces.
+CREATE FUNCTION app.personal_organizations(p_user uuid) RETURNS uuid[]
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  mine uuid[];
+BEGIN
+  IF NOT coalesce(app.principal_kind() = 'user' AND app.principal_id() = p_user, false)
+     AND NOT coalesce(app.principal_kind() = 'job' AND prior = 'erasure', false) THEN
+    RAISE EXCEPTION 'personal_organizations: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'personal_organizations', true);
+  SELECT coalesce(array_agg(o.id ORDER BY o.id), '{}') INTO mine FROM app.organizations AS o
+    JOIN app.organization_members AS m ON m.organization_id = o.id AND m.user_id = p_user AND m.org_role = 'owner'
+    WHERE o.type = 'personal'
+      AND NOT EXISTS (SELECT 1 FROM app.organization_members AS x
+        WHERE x.organization_id = o.id AND x.user_id <> p_user)
+      AND NOT EXISTS (SELECT 1 FROM app.workspaces AS w
+        JOIN app.workspace_members AS y ON y.workspace_id = w.id AND y.user_id <> p_user
+        WHERE w.organization_id = o.id);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN mine;
+END
+$$;
+
+ALTER FUNCTION app.personal_organizations(p_user uuid) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.request_erasure(p_kind text, p_subject uuid, p_workspace uuid, p_request_id text, p_ip_hmac bytea, p_subject_hmac bytea, p_personal uuid[] DEFAULT '{}', p_personal_hmacs bytea[] DEFAULT '{}') RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -769,6 +801,9 @@ DECLARE
   org uuid;
   owned_workspaces text;
   owned_organizations text;
+  erased uuid[] := '{}';
+  one uuid;
+  past timestamptz;
 BEGIN
   PERFORM set_config('app.job_purpose', 'erasure_request', true);
   IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' OR p_kind NOT IN ('user', 'portal_contact') THEN
@@ -776,11 +811,21 @@ BEGIN
   END IF;
   IF p_kind = 'user' THEN
     IF p_subject IS DISTINCT FROM caller THEN RAISE EXCEPTION 'request_erasure: refused' USING ERRCODE = '42501'; END IF;
+    -- The person's own organizations are locked before who is in them is read, so nobody joins in between.
+    PERFORM 1 FROM app.organizations AS o WHERE o.type = 'personal' AND o.id IN (SELECT m.organization_id
+        FROM app.organization_members AS m WHERE m.user_id = caller AND m.org_role = 'owner')
+      ORDER BY o.id FOR NO KEY UPDATE;
+    PERFORM app.tenancy_lock(w.id) FROM (SELECT x.id FROM app.workspaces AS x
+      WHERE x.organization_id = ANY (p_personal) ORDER BY x.id) AS w;
+    erased := ARRAY(SELECT unnest(app.personal_organizations(caller)) INTERSECT SELECT unnest(p_personal) ORDER BY 1);
     SELECT string_agg(m.workspace_id::text, ', ' ORDER BY m.workspace_id) INTO owned_workspaces
       FROM app.workspace_members AS m
-      WHERE m.user_id = caller AND 'workspace.danger' = ANY (app.member_permissions(m.workspace_id, caller));
+      WHERE m.user_id = caller AND 'workspace.danger' = ANY (app.member_permissions(m.workspace_id, caller))
+        AND NOT EXISTS (SELECT 1 FROM app.workspaces AS w
+          WHERE w.id = m.workspace_id AND w.organization_id = ANY (erased));
     SELECT string_agg(m.organization_id::text, ', ' ORDER BY m.organization_id) INTO owned_organizations
       FROM app.organization_members AS m WHERE m.user_id = caller AND m.org_role = 'owner'
+        AND m.organization_id <> ALL (erased)
         AND NOT EXISTS (SELECT 1 FROM app.organization_members AS o
           WHERE o.organization_id = m.organization_id AND o.org_role = 'owner' AND o.user_id <> caller);
     IF owned_workspaces IS NOT NULL OR owned_organizations IS NOT NULL THEN
@@ -808,6 +853,22 @@ BEGIN
           AND e.subject_id = a.user_id AND e.state IN ('queued', 'applied', 'grace'))) THEN
     RAISE EXCEPTION 'request_erasure: last_admin' USING ERRCODE = 'SH409';
   END IF;
+  -- Each of them goes with the person, past its 30 days at once, every workspace of it included.
+  past := clock_timestamp() - interval '30 days 5 minutes';
+  FOREACH one IN ARRAY erased LOOP
+    -- An archived workspace takes no change of its archive date, so the date is cleared first.
+    UPDATE app.workspaces AS w SET archived_before_deletion = w.archived_at, archived_at = NULL
+      WHERE w.organization_id = one AND w.archived_at IS NOT NULL AND w.deletion_requested_at IS NULL;
+    UPDATE app.workspaces AS w SET archived_at = NULL
+      WHERE w.organization_id = one AND w.archived_at IS NOT NULL AND w.deletion_requested_at > past;
+    UPDATE app.workspaces AS w SET deletion_requested_at = past, archived_at = past
+      WHERE w.organization_id = one AND (w.deletion_requested_at IS NULL OR w.deletion_requested_at > past);
+    UPDATE app.organizations AS o SET deletion_requested_at = past WHERE o.id = one;
+    INSERT INTO app.erasure_requests (subject_kind, subject_id, requested_by, subject_hmac, state, created_at)
+      VALUES ('organization', one, caller, p_personal_hmacs[array_position(p_personal, one)], 'grace', past);
+    PERFORM app.audit_append(NULL, one, 'user', caller::text, 'organization.deletion_requested', 'organization',
+      one::text, p_request_id, p_ip_hmac, jsonb_build_object('since', past));
+  END LOOP;
   new_id := uuidv7();
   INSERT INTO app.erasure_requests (id, subject_kind, subject_id, workspace_id, requested_by, subject_hmac, state, created_at)
     VALUES (new_id, p_kind, p_subject, CASE WHEN p_kind = 'portal_contact' THEN p_workspace END, caller,
@@ -821,7 +882,7 @@ BEGIN
 END
 $$;
 
-ALTER FUNCTION app.request_erasure(p_kind text, p_subject uuid, p_workspace uuid, p_request_id text, p_ip_hmac bytea, p_subject_hmac bytea) OWNER TO shoutory_definer;
+ALTER FUNCTION app.request_erasure(p_kind text, p_subject uuid, p_workspace uuid, p_request_id text, p_ip_hmac bytea, p_subject_hmac bytea, p_personal uuid[], p_personal_hmacs bytea[]) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.request_organization_deletion(p_organization uuid, p_typed_name text, p_now timestamp with time zone, p_request_id text, p_ip_hmac bytea, p_subject_hmac bytea) RETURNS timestamp with time zone
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1579,8 +1640,11 @@ GRANT ALL ON FUNCTION app.replay_mark_deletion(p_kind text, p_subject uuid, p_su
 REVOKE ALL ON FUNCTION app.replay_ownerless_workspaces() FROM PUBLIC;
 GRANT ALL ON FUNCTION app.replay_ownerless_workspaces() TO shoutory_worker;
 
-REVOKE ALL ON FUNCTION app.request_erasure(p_kind text, p_subject uuid, p_workspace uuid, p_request_id text, p_ip_hmac bytea, p_subject_hmac bytea) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.request_erasure(p_kind text, p_subject uuid, p_workspace uuid, p_request_id text, p_ip_hmac bytea, p_subject_hmac bytea) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.personal_organizations(p_user uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.personal_organizations(p_user uuid) TO shoutory_app, shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.request_erasure(p_kind text, p_subject uuid, p_workspace uuid, p_request_id text, p_ip_hmac bytea, p_subject_hmac bytea, p_personal uuid[], p_personal_hmacs bytea[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.request_erasure(p_kind text, p_subject uuid, p_workspace uuid, p_request_id text, p_ip_hmac bytea, p_subject_hmac bytea, p_personal uuid[], p_personal_hmacs bytea[]) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.request_organization_deletion(p_organization uuid, p_typed_name text, p_now timestamp with time zone, p_request_id text, p_ip_hmac bytea, p_subject_hmac bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.request_organization_deletion(p_organization uuid, p_typed_name text, p_now timestamp with time zone, p_request_id text, p_ip_hmac bytea, p_subject_hmac bytea) TO shoutory_app;

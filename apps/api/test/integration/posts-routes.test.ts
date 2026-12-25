@@ -486,7 +486,7 @@ describe("restore of a draft that no longer resolves", () => {
     expect([restored.status, error.code, error.details]).toEqual([
       422,
       "unprocessable_content",
-      { reason: "media_unavailable" },
+      { reason: "media_unavailable", media_id: gone, channel_id: c1 },
     ]);
     expect(await versionsOf(id as string)).toHaveLength(2);
     expect(await currentOf(id as string)).toBe(head);
@@ -527,7 +527,7 @@ describe("restore of a draft whose medium the collection removed", () => {
     expect([restored.status, error.code, error.details]).toEqual([
       422,
       "unprocessable_content",
-      { reason: "media_unavailable" },
+      { reason: "media_unavailable", media_id: gone, channel_id: c1 },
     ]);
     expect(await versionsOf(id as string)).toHaveLength(2);
   });
@@ -686,6 +686,9 @@ const refusedDetails = async (answer: Response) => [
   ((await answer.json()) as { error?: { details?: unknown } }).error?.details,
 ];
 
+// A refused file is named with the channel it was refused on.
+const unavailable = (media_id: string) => ({ reason: "media_unavailable", media_id, channel_id: c1 });
+
 const STATES: [string, () => Promise<string>][] = [
   ["uploaded", () => plantMedia(ws, "uploaded")],
   ["processing", () => plantMedia(ws, "processing")],
@@ -700,8 +703,9 @@ const STATES: [string, () => Promise<string>][] = [
 ];
 describe("only ready media is attached, and only media the channel's rule takes", () => {
   it.each(STATES)("a medium that is %s is refused at create", async (_name, plant) => {
-    const answer = await call(user("editor"), "POST", base(ws), attach(await plant()));
-    expect(await refusedDetails(answer)).toEqual([422, { reason: "media_unavailable" }]);
+    const id = await plant();
+    const answer = await call(user("editor"), "POST", base(ws), attach(id));
+    expect(await refusedDetails(answer)).toEqual([422, unavailable(id)]);
   });
 
   it("a ready medium with its facts is taken, at create and at autosave", async () => {
@@ -716,14 +720,31 @@ describe("only ready media is attached, and only media the channel's rule takes"
   it("autosave refuses a medium that is still processing", async () => {
     const who = user("editor");
     const { id, version_id: first } = await dataOf(await call(who, "POST", base(ws), draftBody(variant(c1))));
-    const answer = await call(
-      who,
-      "PATCH",
-      `${base(ws)}/${id}`,
-      attach(await plantMedia(ws, "processing")),
-      match(first as string),
-    );
-    expect(await refusedDetails(answer)).toEqual([422, { reason: "media_unavailable" }]);
+    const moving = await plantMedia(ws, "processing");
+    const answer = await call(who, "PATCH", `${base(ws)}/${id}`, attach(moving), match(first as string));
+    expect(await refusedDetails(answer)).toEqual([422, unavailable(moving)]);
+  });
+
+  it.each([
+    [
+      "a shape the channel refuses",
+      () => plantMedia(ws, "ready", { mime: "image/tiff" }),
+      attach,
+      "unsupported_type",
+    ],
+    [
+      "a card picture over the card's size",
+      () => plantMedia(ws, "ready", { mime: "image/gif", bytes: 1_000_001 }),
+      (id: string) => carded(cardOf(id)),
+      "too_large",
+    ],
+    ["a deleted file", () => plantMedia(ws, "deleted"), attach, undefined],
+  ])("an autosave refusing %s names the file and the channel", async (_name, plant, body, rule) => {
+    const who = user("editor");
+    const { id, version_id: first } = await dataOf(await call(who, "POST", base(ws), draftBody(variant(c1))));
+    const file = await plant();
+    const answer = await call(who, "PATCH", `${base(ws)}/${id}`, body(file), match(first as string));
+    expect(await refusedDetails(answer)).toEqual([422, { ...unavailable(file), ...(rule ? { rule } : {}) }]);
   });
 
   // The fixture manifest allows 4 media; the rules a single medium can break are in "the fit of one medium".
@@ -732,7 +753,7 @@ describe("only ready media is attached, and only media the channel's rule takes"
     const answer = await call(user("editor"), "POST", base(ws), attach(...five));
     expect(await refusedDetails(answer)).toEqual([
       422,
-      { reason: "media_unavailable", rule: "too_many", channel_id: c1, limit: 4 },
+      { ...unavailable(five[0] as string), rule: "too_many", limit: 4 },
     ]);
   });
 });
@@ -789,7 +810,7 @@ describe("the fit of one medium matches the verdict of a save", () => {
     const saved = await call(user("editor"), "POST", base(ws), attach(id));
     const fit = (await fitRows(await fitOf(ws, id))).find((row) => row.channel_id === c1);
     if (rule) {
-      expect(await refusedDetails(saved)).toEqual([422, { reason: "media_unavailable", rule }]);
+      expect(await refusedDetails(saved)).toEqual([422, { ...unavailable(id), rule }]);
       expect(fit).toEqual({ channel_id: c1, ok: false, reason: rule });
     } else {
       expect(saved.status).toBe(201);
@@ -1193,7 +1214,7 @@ describe("a post with a link card", () => {
       base(ws),
       carded({ ...card, image: { ...card.image, ...change } }),
     );
-    expect(await refusedDetails(answer)).toEqual([422, { reason: "media_unavailable" }]);
+    expect(await refusedDetails(answer)).toEqual([422, unavailable(id)]);
   });
 });
 
@@ -1215,7 +1236,7 @@ describe("the picture of a link card, judged alike by a save and validate", () =
   it("is refused with a moving picture over the size a card takes", async () => {
     const image = await plantMedia(ws, "ready", { mime: "image/gif", bytes: 1_000_001 });
     const answer = await call(user("editor"), "POST", base(ws), carded(cardOf(image)));
-    expect(await refusedDetails(answer)).toEqual([422, { reason: "media_unavailable", rule: "too_large" }]);
+    expect(await refusedDetails(answer)).toEqual([422, { ...unavailable(image), rule: "too_large" }]);
   });
 
   it.each([
@@ -1399,7 +1420,12 @@ describe("a picture that moves", () => {
     const verdict = await call(user("editor"), "POST", `${base(ws)}/validate`, draftBody(attached));
     expect((await dataOf(verdict)).valid).toBe(false);
     const saved = await call(user("editor"), "POST", base(ws), draftBody(attached));
-    expect((await errorOf(saved)).details).toEqual({ reason: "media_unavailable", rule: "too_large" });
+    expect((await errorOf(saved)).details).toEqual({
+      reason: "media_unavailable",
+      rule: "too_large",
+      channel_id: channel,
+      media_id: moving,
+    });
   });
 });
 
@@ -1509,7 +1535,12 @@ describe("the limits a channel's own server states", () => {
     const gif = await plantMedia(ws, "ready", { mime: "image/gif" });
     const attached = draftBody(variant(mine, { media: [{ media_id: gif, alt_text: null, crop: null }] }));
     const saved = await call(user("editor"), "POST", base(ws), attached);
-    expect((await errorOf(saved)).details).toEqual({ reason: "media_unavailable", rule: "too_large" });
+    expect((await errorOf(saved)).details).toEqual({
+      reason: "media_unavailable",
+      rule: "too_large",
+      channel_id: mine,
+      media_id: gif,
+    });
     const fit = (await fitRows(await fitOf(ws, gif))).find((row) => row.channel_id === mine);
     expect(fit).toEqual({ channel_id: mine, ok: false, reason: "too_large" });
   });

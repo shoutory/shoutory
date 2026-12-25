@@ -14,6 +14,7 @@ import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
 import { Select } from "../../ui/select";
 import { cityOf } from "../../zones/zone-picker";
+import { UnscheduledMark } from "../posts/post-words";
 import { type CalendarItem, calendarAnswer, weekRange } from "./all-clients-data";
 import { AllClientsFrame, ClientDot } from "./all-clients-view";
 
@@ -42,6 +43,7 @@ function Card({ item }: { item: CalendarItem }) {
             : item.excerpt}
         </DirText>
       </Link>
+      <UnscheduledMark shown={item.unscheduled_change} />
     </li>
   );
 }

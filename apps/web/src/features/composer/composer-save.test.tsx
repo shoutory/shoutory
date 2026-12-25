@@ -1,6 +1,16 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { byText, click, closeApp, json, openApp, refusal, SESSION, settle } from "../../../test/support/app";
+import {
+  byText,
+  click,
+  closeApp,
+  json,
+  mediaRow,
+  openApp,
+  refusal,
+  SESSION,
+  settle,
+} from "../../../test/support/app";
 import {
   allById,
   byId,
@@ -360,5 +370,120 @@ describe("a conflicted draft whose other version cannot be read", () => {
     await settle();
     expect(byId("conflict-dialog")?.textContent).toContain("Their words");
     expect(byId("conflict-mine")?.getAttribute("aria-disabled")).not.toBe("true");
+  });
+});
+
+const FILE = mediaRow().id as string;
+const sharedFile = () => ({
+  media: [{ position: 0, media_id: FILE, alt_text: null, crop: null }],
+  post_type: "image",
+});
+
+// A saved post on two channels that share one file, whose next save the server refuses once.
+const edit = async (refuse: () => Response) => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const drafts = [
+    variantRow(CH.short, "Draft one", sharedFile()),
+    variantRow(CH.bytes, "Draft one", sharedFile()),
+  ];
+  let patches = 0;
+  const opened = await open((call) => {
+    if (call.method === "PATCH") return ++patches === 1 ? refuse() : patched();
+    if (call.path === `media/${FILE}`) return json({ data: mediaRow({ file_name: "tall.png" }) });
+    return call.method === "GET" && call.path === `posts/${POST}` ? detailOf(drafts) : undefined;
+  }, `/w/w1/posts/${POST}/edit`);
+  await write("Changed words");
+  await after(2000);
+  await settle();
+  return opened;
+};
+const checks = () => byId("composer-checks")?.textContent?.replace(/[\u2068\u2069]/g, "");
+const unsaid = () => {
+  expect(checks()).toContain("Your latest changes are not saved.");
+  expect(checks()).not.toContain("Nothing stops");
+};
+
+describe("a refused save says why", () => {
+  it("names the refused file and takes it from that channel alone", async () => {
+    const details = { reason: "media_unavailable", rule: "unsupported_type", media_id: FILE };
+    const { stub } = await edit(() =>
+      refusal("unprocessable_content", 422, { ...details, channel_id: CH.short }),
+    );
+    unsaid();
+    expect(checks()).toContain("tall.png cannot be sent to Short One.");
+    expect(checks()).toContain("This file type is not supported.");
+    await write("Later words");
+    unsaid();
+
+    // Once, in the checks, and the live region holds words only.
+    expect(allById("save-failure")).toHaveLength(1);
+    expect(allById("save-remove")).toHaveLength(1);
+    expect(byId("composer-checks")?.contains(byId("save-failure"))).toBe(true);
+    expect(byId("save-remove")?.closest('[role="status"]')).toBeNull();
+    expect(byId("composer-checks")?.querySelector('[role="status"] button')).toBeNull();
+
+    await click(byId("save-remove") as HTMLElement);
+    await after(2000);
+    await settle();
+    expect(document.activeElement?.id).toBe("composer-checks");
+    const body = callsOf(stub, "PATCH", `/posts/${POST}`).at(-1)?.body as {
+      draft: { variants: { channel_id: string; text: string; media: unknown[] }[] };
+    };
+    expect(body.draft.variants.map((one) => [one.channel_id, one.text, one.media.length])).toEqual([
+      [CH.short, "Later words", 0],
+      [CH.bytes, "Later words", 1],
+    ]);
+    expect(byId("save-failure")).toBeNull();
+    expect(checks()).toContain("Nothing stops");
+  });
+});
+
+describe("what clears a refused save", () => {
+  const patchedMedia = (stub: Awaited<ReturnType<typeof edit>>["stub"]) => {
+    const body = callsOf(stub, "PATCH", `/posts/${POST}`).at(-1)?.body as {
+      draft: { variants: { media: unknown[] }[] };
+    };
+    return body.draft.variants.map((one) => one.media.length);
+  };
+
+  it("takes a file that is gone from every channel", async () => {
+    const details = { reason: "media_unavailable", media_id: FILE, channel_id: CH.short };
+    const { stub } = await edit(() => refusal("unprocessable_content", 422, details));
+    expect(byId("save-remove")?.textContent).toBe("Remove the file");
+    await click(byId("save-remove") as HTMLElement);
+    await after(2000);
+    await settle();
+    expect(patchedMedia(stub)).toEqual([0, 0]);
+    expect(byId("save-failure")).toBeNull();
+  });
+
+  it("drops the refusal when the change that was refused is undone", async () => {
+    const { stub } = await edit(() => refusal("unprocessable_content", 422));
+    await write("Draft one");
+    await after(2000);
+    await settle();
+    expect(byId("save-failure")).toBeNull();
+    expect(checks()).toContain("Nothing stops");
+    expect(callsOf(stub, "PATCH", `/posts/${POST}`)).toHaveLength(1);
+  });
+
+  it("offers Save again when the server failed, and saves on the press", async () => {
+    const { stub } = await edit(() => refusal("internal_error", 500));
+    unsaid();
+    expect(allById("save-retry")).toHaveLength(1);
+    await click(byId("save-retry") as HTMLElement);
+    await settle();
+    expect(callsOf(stub, "PATCH", `/posts/${POST}`)).toHaveLength(2);
+    expect(byId("save-failure")).toBeNull();
+    expect(document.activeElement?.id).toBe("composer-checks");
+  });
+
+  it("says in general words what it cannot name, and offers no save of the same again", async () => {
+    await edit(() => refusal("unprocessable_content", 422));
+    unsaid();
+    expect(byId("save-failure")?.textContent).toContain("This post cannot be saved as it is.");
+    expect(byId("save-retry")).toBeNull();
+    await write("More words");
+    unsaid();
   });
 });

@@ -69,6 +69,7 @@ const calendarItem = z.object({
   due_tz: z.string(),
   state: z.string(),
   excerpt: z.string().nullable(),
+  unscheduled_change: z.boolean().optional(),
 });
 export type CalendarItem = z.infer<typeof calendarItem>;
 

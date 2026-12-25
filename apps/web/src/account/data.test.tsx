@@ -13,6 +13,7 @@ import {
   settle,
   stubApi,
   type,
+  WORKSPACES,
 } from "../../test/support/app";
 
 afterEach(closeApp);
@@ -143,11 +144,38 @@ describe("the limit of exports", () => {
 describe("erasing the account", () => {
   it("names what is deleted and what stays, and that there is no way back", async () => {
     const { host } = await open();
-    for (const words of [/memberships/, /posts stay with/i, /35 days/, /cannot be undone/]) {
+    const stays = /posts in a workspace you share stay there/i;
+    for (const words of [/memberships/, stays, /35 days/, /cannot be undone/]) {
       expect(host.textContent).toMatch(words);
     }
+    expect(host.textContent).not.toContain("is deleted with it");
   });
+});
 
+describe("the personal workspace in an erasure", () => {
+  const withPersonal = () => {
+    const own = { id: "w9", organization_id: "o9", name: "Mine", organization_type: "personal" };
+    return json({ data: [...WORKSPACES, { ...WORKSPACES[0], ...own }], meta: { next_cursor: null } });
+  };
+  const plain = () => (document.body.textContent ?? "").replace(/[\u2068\u2069]/g, "");
+
+  it.each([
+    [
+      "en",
+      "Mine is deleted with it: its posts, files and channels. What is already live on the networks stays there.",
+    ],
+    ["ar", "وتُحذف معه مساحة العمل Mine بمنشوراتها وملفاتها وقنواتها. وما نُشر على الشبكات يبقى عليها."],
+  ] as const)("names the personal workspace that goes with the account, in %s", async (locale, words) => {
+    stubApi({ workspaces: withPersonal });
+    await openApp(PATH, locale);
+    await settle();
+    expect(plain().split(words)).toHaveLength(2);
+    await press("erasure-open");
+    expect(plain().split(words)).toHaveLength(3);
+  });
+});
+
+describe("asking to be erased", () => {
   it("asks for the address to be typed, then for the password, then says it was asked for", async () => {
     const { host, stub } = await open(
       needsPassword("eraseMe", () => json({ data: { id: "r1", state: "queued" } }, 201)),

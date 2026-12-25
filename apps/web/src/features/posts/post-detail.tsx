@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { readZone } from "../../account/prefs";
 import { ApiError, request } from "../../http/client";
@@ -17,7 +17,7 @@ import { SelectionComment } from "../comments/comment-compose";
 import { CommentsPanel } from "../comments/comments-panel";
 import { PostFiling } from "../labels/post-filing";
 import { SharePreviewButton } from "../share-links/client-links";
-import { TargetActions } from "./post-actions";
+import { SendAgain, TargetActions } from "./post-actions";
 import { PostActivity } from "./post-activity";
 import { DuplicateButton, type Place } from "./post-effects";
 import {
@@ -25,6 +25,7 @@ import {
   detailSchema,
   evidenceLine,
   factsOfDetail,
+  type HeadlineKey,
   hasEnded,
   headlineOf,
   permalinkOf,
@@ -48,6 +49,7 @@ import {
   Summary,
   TargetLabel,
   TargetMeaning,
+  UnscheduledMark,
   usePauseReason,
 } from "./post-words";
 import { RestoreAnswers } from "./restore-answers";
@@ -253,13 +255,51 @@ interface RowProps {
   place: Place;
   covered: boolean;
   onCommentSent: () => void;
+  unapprovable: boolean;
 }
 
 // A thread is the first text and each reply after it; a first comment is not a part of it.
 const threadParts = (variant: RowProps["variant"]) =>
   1 + (variant?.parts.filter((part) => part.kind === "thread_reply").length ?? 0);
 
-function TargetRow({ target, variant, named, place, covered, onCommentSent }: RowProps) {
+type TextProps = Pick<RowProps, "target" | "variant" | "place" | "onCommentSent"> & {
+  readonly words: RefObject<HTMLParagraphElement | null>;
+};
+
+// The text that goes out, or went out. A newer one not sent yet stands below it, and a comment is made on the post's
+// present text, so only where that text is shown.
+function TargetText({ target, variant, place, words, onCommentSent }: TextProps) {
+  const sent = target.sent ?? null;
+  // Only the words can differ visibly: a change of files or settings alone leaves the present text on screen.
+  const newer =
+    sent !== null && target.published_at === null && variant !== undefined && variant.text !== sent.text;
+  const commented = variant !== undefined && (sent === null || sent.text === variant.text || newer);
+  return (
+    <>
+      <p ref={newer ? undefined : words} data-testid="target-text" className="whitespace-pre-wrap text-sm">
+        <DirText>{sent?.text ?? variant?.text ?? ""}</DirText>
+      </p>
+      <UnscheduledMark shown={target.unscheduled_change} />
+      {newer ? (
+        <p ref={words} data-testid="target-newer-text" className="whitespace-pre-wrap text-sm">
+          <DirText>{variant.text}</DirText>
+        </p>
+      ) : null}
+      {commented ? (
+        <SelectionComment
+          where={{ workspace: place.ws, postId: place.postId, versionId: place.version }}
+          variant={{ channel_id: target.channel_id, locale: target.locale }}
+          text={variant.text}
+          textRef={words}
+          onSent={onCommentSent}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function TargetRow({ target, variant, named, place, covered, onCommentSent, unapprovable }: RowProps) {
+  const unapproved = unapprovable && target.schedule_state === "needs_approval";
   const row = useRef<HTMLLIElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const words = useRef<HTMLParagraphElement>(null);
@@ -287,20 +327,15 @@ function TargetRow({ target, variant, named, place, covered, onCommentSent }: Ro
         <DirText>{named.channel}</DirText>
         <LocaleTag locale={target.locale} />
       </h3>
-      <TargetSummary target={target} named={named} />
-      <p ref={words} data-testid="target-text" className="whitespace-pre-wrap text-sm">
-        <DirText>{variant?.text ?? ""}</DirText>
-      </p>
-      {variant === undefined ? null : (
-        <SelectionComment
-          where={{ workspace: place.ws, postId: place.postId, versionId: place.version }}
-          variant={{ channel_id: target.channel_id, locale: target.locale }}
-          text={variant.text}
-          textRef={words}
-          onSent={onCommentSent}
-        />
-      )}
-      <Settings settings={target.settings} />
+      <TargetSummary target={target} named={named} unapprovable={unapproved} />
+      <TargetText
+        target={target}
+        variant={variant}
+        place={place}
+        words={words}
+        onCommentSent={onCommentSent}
+      />
+      <Settings settings={target.sent?.settings ?? target.settings} />
       {target.attempts === undefined ? null : (
         <Attempts
           attempts={target.attempts}
@@ -308,7 +343,13 @@ function TargetRow({ target, variant, named, place, covered, onCommentSent }: Ro
         />
       )}
       <RestoreAnswers place={rowPlace} target={target} channel={named.channel} covered={covered} />
-      <TargetActions place={rowPlace} target={target} named={named} parts={threadParts(variant)} />
+      <TargetActions
+        place={rowPlace}
+        target={target}
+        named={named}
+        parts={threadParts(variant)}
+        unapprovable={unapproved}
+      />
     </li>
   );
 }
@@ -332,7 +373,13 @@ function HoldNote({ reason, channel }: { reason: string | null; channel: string 
   );
 }
 
-function TargetSummary({ target, named }: { target: Target; named: Names }) {
+interface SummaryProps {
+  readonly target: Target;
+  readonly named: Names;
+  readonly unapprovable: boolean;
+}
+
+function TargetSummary({ target, named, unapprovable }: SummaryProps) {
   const facts = factsOfDetail(target);
   const word = wordOf(facts);
   const pause = usePauseReason(target.operation?.reason_code, named.provider);
@@ -354,6 +401,7 @@ function TargetSummary({ target, named }: { target: Target; named: Names }) {
           partIndex={facts.partIndex}
           effect={facts.effect}
           reason={facts.reason}
+          unapprovable={unapprovable}
         />
       </p>
       <HoldNote reason={target.hold_reason} channel={named.channel} />
@@ -379,6 +427,49 @@ function CopyFailedNote({ channel }: { channel: string }) {
         {channel}.
       </Trans>
     </p>
+  );
+}
+
+interface ReviewNoteProps {
+  readonly ws: string;
+  readonly notice: Detail["approval_notice"];
+  readonly shown: HeadlineKey;
+}
+
+// Who sent the post back or rejected it, what they wrote, and the request it was written on.
+function ReviewNote({ ws, notice, shown }: ReviewNoteProps) {
+  if (!notice || (shown !== "changes_requested" && shown !== "rejected")) return null;
+  const note = notice.note;
+  const who = !note ? null : note.former_member ? (
+    <Trans id="approval.former_member">former member</Trans>
+  ) : note.name === null ? (
+    <Trans id="activity.actor.client">Client</Trans>
+  ) : (
+    <DirText>{note.name}</DirText>
+  );
+  return (
+    <section data-testid="post-note" className="flex flex-col gap-1">
+      {who === null ? null : (
+        <p className="font-medium">
+          {shown === "rejected" ? (
+            <Trans id="posts.note.rejected">{who} rejected it</Trans>
+          ) : (
+            <Trans id="posts.note.changes">{who} asked for changes</Trans>
+          )}
+        </p>
+      )}
+      {note?.comment ? (
+        <p dir="auto" className="whitespace-pre-wrap wrap-anywhere">
+          {note.comment}
+        </p>
+      ) : null}
+      <Link
+        to={`/w/${ws}/approvals/${notice.request_id}`}
+        className="min-h-6 pointer-coarse:min-h-11 self-start text-link underline"
+      >
+        <Trans id="notices.open_request">Open the request</Trans>
+      </Link>
+    </section>
   );
 }
 
@@ -421,7 +512,25 @@ function FirstConfirmed({ ws, confirmed, waiting }: { ws: string; confirmed: boo
   );
 }
 
+// "Send for approval again" goes away with the next read; focus then moves to the headline, which says what changed.
+function useHeadlineFocus() {
+  const title = useRef<HTMLHeadingElement>(null);
+  const sentAway = useRef(false);
+  useEffect(() => {
+    if (!sentAway.current || document.activeElement !== document.body) return;
+    sentAway.current = false;
+    title.current?.focus();
+  });
+  return {
+    title,
+    settled: () => {
+      sentAway.current = true;
+    },
+  };
+}
+
 function Loaded({ ws, ready, refresh }: { ws: string; ready: Ready; refresh: () => void }) {
+  const { title, settled } = useHeadlineFocus();
   const { detail, refreshFailed: failed, readAt } = ready;
   const names = useNames(ws);
   const canEdit = useCanEditPosts(ws);
@@ -429,11 +538,11 @@ function Loaded({ ws, ready, refresh }: { ws: string; ready: Ready; refresh: () 
   const [commentsStamp, setCommentsStamp] = useState(0);
   const sentComment = () => setCommentsStamp((now) => now + 1);
   const place = { ws, postId: detail.id, version: detail.current_version_id, refresh, say };
-  const headline = headlineOf(detail.status, detail.targets.map(factsOfDetail));
+  const headline = headlineOf(detail.status, detail.targets.map(factsOfDetail), detail.approval_notice);
   return (
     <>
       <section data-testid="post-live" role="status" className="flex flex-col gap-1">
-        <h2 data-testid="post-headline" className="font-heading text-xl">
+        <h2 ref={title} tabIndex={-1} data-testid="post-headline" className="font-heading text-xl">
           <HeadlineWord headline={headline} />
         </h2>
         <p data-testid="post-summary">
@@ -448,6 +557,10 @@ function Loaded({ ws, ready, refresh }: { ws: string; ready: Ready; refresh: () 
           </p>
         )}
       </section>
+      <ReviewNote ws={ws} notice={detail.approval_notice} shown={headline.key} />
+      {headline.key === "no_approver" ? (
+        <SendAgain place={{ ...place, settled }} targets={detail.targets} />
+      ) : null}
       <PostFiling
         workspace={ws}
         postId={detail.id}
@@ -471,6 +584,7 @@ function Loaded({ ws, ready, refresh }: { ws: string; ready: Ready; refresh: () 
             place={place}
             covered={detail.approval_covers === true}
             onCommentSent={sentComment}
+            unapprovable={detail.approval_notice?.kind === "no_approver"}
           />
         ))}
       </ul>

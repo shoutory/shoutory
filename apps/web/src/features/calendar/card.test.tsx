@@ -52,6 +52,13 @@ describe("the language of a target on the card", () => {
   });
 });
 
+describe("a card whose channel has a newer change not sent yet", () => {
+  it("says so", () => {
+    const host = render(<CalendarCard item={item({ unscheduled_change: true })} channel="Acme Page" />);
+    expect(host.textContent).toContain("A newer change is not scheduled yet");
+  });
+});
+
 describe("the calendar card shows member text safely", () => {
   it.each([
     ["an image tag with a handler", '<img src="x" onerror="alert(1)">'],

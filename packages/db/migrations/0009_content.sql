@@ -2931,17 +2931,21 @@ DECLARE
   about constant jsonb := jsonb_build_object('post_id', NEW.id, 'state', NEW.status);
 BEGIN
   PERFORM set_config('app.job_purpose', 'post_events', true);
-  IF TG_OP = 'INSERT' THEN
-    INSERT INTO app.outbox (workspace_id, type, payload) VALUES (NEW.workspace_id, 'post.created', about);
-  END IF;
-  -- A post that returns to waiting after a pause, a reconnect or a retry was scheduled already, so it is not said again.
-  IF NEW.status = 'scheduled'
-      AND (TG_OP = 'INSERT' OR OLD.status IN ('draft', 'in_review', 'changes_requested', 'approved')) THEN
+  IF TG_NAME = 'post_events' THEN
+    IF TG_OP = 'INSERT' THEN
+      INSERT INTO app.outbox (workspace_id, type, payload) VALUES (NEW.workspace_id, 'post.created', about);
+    END IF;
+    IF NEW.status = 'partially_published' AND (TG_OP = 'INSERT' OR OLD.status <> NEW.status) THEN
+      INSERT INTO app.outbox (workspace_id, type, payload)
+        VALUES (NEW.workspace_id, 'post.partially_published', about);
+    END IF;
+  -- Run at commit: a post sent on to review in the same transaction was never scheduled, and it is said once.
+  ELSIF EXISTS (SELECT 1 FROM app.posts AS p
+        WHERE p.workspace_id = NEW.workspace_id AND p.id = NEW.id AND p.status = 'scheduled')
+      AND NOT EXISTS (SELECT 1 FROM app.outbox AS o
+        WHERE o.workspace_id = NEW.workspace_id AND o.xid = pg_current_xact_id() AND o.created_at >= now()
+          AND o.type = 'post.scheduled' AND o.payload ->> 'post_id' = NEW.id::text) THEN
     INSERT INTO app.outbox (workspace_id, type, payload) VALUES (NEW.workspace_id, 'post.scheduled', about);
-  END IF;
-  IF NEW.status = 'partially_published' AND (TG_OP = 'INSERT' OR OLD.status <> NEW.status) THEN
-    INSERT INTO app.outbox (workspace_id, type, payload)
-      VALUES (NEW.workspace_id, 'post.partially_published', about);
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN NULL;
@@ -4506,6 +4510,8 @@ BEGIN
     problem := app.recurrence_template_problem(recurrence_save.workspace_id, template);
     IF problem = 'template_has_no_variant' THEN
       RAISE EXCEPTION 'recurrence: template_has_no_variant' USING ERRCODE = 'SH422';
+    ELSIF problem = 'template_needs_file' THEN
+      RAISE EXCEPTION 'recurrence: template_needs_file' USING ERRCODE = 'SH422';
     ELSIF problem IS NOT NULL THEN
       RAISE EXCEPTION 'recurrence: the template is not a draft' USING ERRCODE = '22023';
     END IF;
@@ -4533,6 +4539,8 @@ BEGIN
     problem := app.recurrence_template_problem(recurrence_save.workspace_id, template);
     IF problem = 'template_has_no_variant' THEN
       RAISE EXCEPTION 'recurrence: template_has_no_variant' USING ERRCODE = 'SH422';
+    ELSIF problem = 'template_needs_file' THEN
+      RAISE EXCEPTION 'recurrence: template_needs_file' USING ERRCODE = 'SH422';
     ELSIF problem IS NOT NULL THEN
       RAISE EXCEPTION 'recurrence: the template is not a draft' USING ERRCODE = '22023';
     END IF;
@@ -4570,6 +4578,17 @@ CREATE FUNCTION app.recurrence_template_problem(workspace_id uuid, post_id uuid)
     WHEN NOT EXISTS (SELECT 1 FROM app.post_variants AS v
       WHERE v.workspace_id = recurrence_template_problem.workspace_id
         AND v.post_id = recurrence_template_problem.post_id) THEN 'template_has_no_variant'
+    -- The snapshot is what is copied, so it is what is asked: a picture or video post needs a file of its kind here.
+    WHEN EXISTS (SELECT 1 FROM app.posts AS p
+        JOIN app.post_versions AS f ON f.workspace_id = p.workspace_id AND f.id = p.current_version_id
+        CROSS JOIN LATERAL jsonb_array_elements(f.snapshot -> 'draft' -> 'variants') AS e (value)
+      WHERE p.workspace_id = recurrence_template_problem.workspace_id AND p.id = recurrence_template_problem.post_id
+        AND e.value ->> 'post_type' IN ('image', 'multi_image', 'video')
+        AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(e.value -> 'media', '[]'::jsonb)) AS m (value)
+          JOIN app.media_assets AS a ON a.workspace_id = p.workspace_id AND a.id = (m.value ->> 'media_id')::uuid
+          WHERE a.deleted_at IS NULL
+            AND (e.value ->> 'post_type' <> 'video' OR coalesce(a.mime, 'video/') LIKE 'video/%')))
+      THEN 'template_needs_file'
   END
 $$;
 
@@ -6307,6 +6326,11 @@ CREATE CONSTRAINT TRIGGER queue_media_fits AFTER INSERT ON app.post_versions DEF
 
 CREATE TRIGGER post_events AFTER INSERT OR UPDATE OF status ON app.posts FOR EACH ROW EXECUTE FUNCTION app.post_events();
 
+CREATE CONSTRAINT TRIGGER post_scheduled_new AFTER INSERT ON app.posts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (new.status = 'scheduled') EXECUTE FUNCTION app.post_events();
+
+-- A post that returns to waiting after a pause, a reconnect or a retry was scheduled already, so it is not said again.
+CREATE CONSTRAINT TRIGGER post_scheduled AFTER UPDATE OF status ON app.posts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (new.status = 'scheduled' AND old.status IN ('draft', 'in_review', 'changes_requested', 'approved')) EXECUTE FUNCTION app.post_events();
+
 CREATE TRIGGER post_media_guard AFTER INSERT OR UPDATE OF media_id ON app.post_media FOR EACH ROW EXECUTE FUNCTION app.post_media_guard();
 
 CREATE TRIGGER post_variants_revoke_grants BEFORE UPDATE OF frozen_version_id, local_due, due_tz, channel_id, locale, post_type ON app.post_variants FOR EACH ROW WHEN (((old.frozen_version_id IS DISTINCT FROM new.frozen_version_id) OR (old.local_due IS DISTINCT FROM new.local_due) OR (old.due_tz IS DISTINCT FROM new.due_tz) OR (old.channel_id IS DISTINCT FROM new.channel_id) OR (old.locale IS DISTINCT FROM new.locale) OR (old.post_type IS DISTINCT FROM new.post_type))) EXECUTE FUNCTION app.post_variant_revoke_grants();
@@ -7017,13 +7041,13 @@ REVOKE ALL ON FUNCTION app.post_unschedule(workspace_id uuid, post_id uuid, vari
 GRANT ALL ON FUNCTION app.post_unschedule(workspace_id uuid, post_id uuid, variant_ids uuid[]) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.post_variant_body(element jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.post_variant_body(element jsonb) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.sent_media(element jsonb) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.post_variant_revoke_grants() FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.post_variant_changed(p_ws uuid, p_channel uuid, p_locale text, p_frozen uuid, p_current uuid) FROM PUBLIC;
-
 REVOKE ALL ON FUNCTION app.post_variant_stored(workspace_id uuid, variant_id uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.post_write_version(workspace_id uuid, post_id uuid, expected_version uuid, snapshot jsonb, snapshot_hash bytea, kind text) FROM PUBLIC;

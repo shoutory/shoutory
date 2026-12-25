@@ -6,12 +6,17 @@ import { z } from "zod";
 import type { Logger } from "../logging/logger.js";
 import { deletePrefix } from "../storage/prefix.js";
 import type { OutboxHandlers } from "./outbox-relay.js";
+import { type PurgeDeps, purgeSubjects } from "./purge.js";
 
+/** `revoke`, `closing` and `over` are those of a purge, which an erasure runs for the person's own organizations. */
 export interface ErasureDeps {
   readonly pool: AppPool;
   readonly storage: StorageDriver;
   readonly now: Date;
   readonly logger?: Logger;
+  readonly revoke?: NonNullable<PurgeDeps["revoke"]>;
+  readonly closing?: PurgeDeps["closing"];
+  readonly over?: PurgeDeps["over"];
 }
 
 const BATCH = 50;
@@ -40,6 +45,27 @@ export async function eraseUserObjects(deps: Pick<ErasureDeps, "storage">, userI
 
 const eraseObjects = async (deps: ErasureDeps, request: Queued): Promise<boolean> =>
   request.subject_kind !== "user" || eraseUserObjects(deps, request.subject_id);
+
+/** The person's own organizations: personal, with nobody else in them. They are erased with the person. */
+export const personalOrganizations = (pool: AppPool, userId: string): Promise<string[]> =>
+  withSystem(pool, "erasure", async (tx) => {
+    const found = await tx.query<{ ids: string[] }>("SELECT app.personal_organizations($1) AS ids", [userId]);
+    return found.rows[0]?.ids ?? [];
+  });
+
+// The person's own organizations are read while their membership still says which they are, then purged at once. No
+// other subject is purged here: what else is due waits for the purge job.
+async function applyErasure(deps: ErasureDeps, request: Queued): Promise<void> {
+  const own =
+    request.subject_kind === "user" ? await personalOrganizations(deps.pool, request.subject_id) : [];
+  await withSystem(deps.pool, "erasure", (tx) =>
+    tx.query("SELECT app.apply_erasure($1, $2)", [request.request_id, deps.now]),
+  );
+  await purgeSubjects(
+    deps,
+    own.map((id) => ({ kind: "organization" as const, subject_id: id })),
+  );
+}
 
 interface Queue<T> {
   readonly name: string;
@@ -89,9 +115,7 @@ export function runErasures(deps: ErasureDeps): Promise<number> {
     id: (request) => request.request_id,
     run: async (request) => {
       if (!(await eraseObjects(deps, request))) return false;
-      await withSystem(deps.pool, "erasure", (tx) =>
-        tx.query("SELECT app.apply_erasure($1, $2)", [request.request_id, deps.now]),
-      );
+      await applyErasure(deps, request);
       return true;
     },
   });

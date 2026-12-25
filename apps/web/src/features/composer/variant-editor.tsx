@@ -38,6 +38,8 @@ export interface Channels {
   providerOf: (channelId: string) => Provider | undefined;
   /** False for a channel that needs reconnecting. */
   okOf: (channelId: string) => boolean;
+  /** True for a channel someone turned off: a post for it can be scheduled, and is held. */
+  offOf: (channelId: string) => boolean;
   layerOf: LayerOf;
 }
 
