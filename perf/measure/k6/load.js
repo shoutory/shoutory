@@ -1,7 +1,7 @@
 // A k6 breakpoint run, started by `perf/measure/k6.mjs` in the `grafana/k6` container (never installed). The load rises
 // by stages at a stated rate of new sessions a second regardless of how fast the app answers; each scenario and stage has
-// its own latency and error metric and its own abort rule (a slow or failing stage, or any dropped iteration), so the
-// breakpoint is the last stage that held. One scenario runs alone; several in one run are a mix.
+// its own latency and error metric and its own abort rule (a slow or failing stage), so the breakpoint is the last stage
+// that held. One scenario runs alone; several in one run are a mix.
 //
 // Inputs (environment): SCENARIO (a scenario name, or `mixed`), BASE_URL, ORIGIN, PLAN (a JSON object: for each scenario
 // its `stages` of {duration, target}, its `maxVus` and, in a mix, the `totals` of each stage), P95_MS, ERROR_RATE,
@@ -17,7 +17,7 @@ import http from "k6/http";
 import { Counter, Rate, Trend } from "k6/metrics";
 import { ANSWER_LIMIT_MS, dataFrom, FAILED_LINES, failedLine, gaveUp, latencyOf, routeOf } from "./answer.js";
 import { personOf, signInRequest } from "./sign-in.js";
-import { endsOf, stageAt, stageFigures, withDrops } from "./stages.js";
+import { endsOf, stageAt, stageFigures, thresholdsFor, withShortfall } from "./stages.js";
 
 const NAME = __ENV.SCENARIO;
 const BASE = __ENV.BASE_URL;
@@ -35,6 +35,8 @@ const METRICS = Object.fromEntries(
   NAMES.map((name) => [
     name,
     {
+      // Every iteration started, so a stage that made less than its plan is seen.
+      iterations: ENDS.map((_, at) => new Counter(`${name}_iterations_stage_${at}`)),
       latency: ENDS.map((_, at) => new Trend(`${name}_latency_stage_${at}`, true)),
       failure: ENDS.map((_, at) => new Rate(`${name}_failure_stage_${at}`)),
       // The answers that were the limiter's 429, so a stage they broke is not taken for the app's.
@@ -69,17 +71,9 @@ export const options = {
   // A run at a fixed rate (the recovery and the fault) has no abort rules: it measures what happens, not where it breaks.
   thresholds: Object.fromEntries(
     (__ENV.ABORT === "false" ? [] : NAMES).flatMap((name) => [
-      ...ENDS.flatMap((_, at) => [
-        [
-          `${name}_latency_stage_${at}`,
-          [{ threshold: `p(95)<${P95_MS}`, abortOnFail: true, delayAbortEval: "5s" }],
-        ],
-        [
-          `${name}_failure_stage_${at}`,
-          [{ threshold: `rate<${ERROR_RATE}`, abortOnFail: true, delayAbortEval: "5s" }],
-        ],
-      ]),
-      [`dropped_iterations{scenario:${name}}`, [{ threshold: "count==0", abortOnFail: true }]],
+      ...Object.entries(thresholdsFor(name, PLAN[name].stages, { p95Ms: P95_MS, errorRate: ERROR_RATE })),
+      // A rule that cannot fail: k6 puts a scenario's own drop count in the summary only when a threshold names it.
+      [`dropped_iterations{scenario:${name}}`, ["count>=0"]],
     ]),
   ),
 };
@@ -88,6 +82,8 @@ const stageNow = () => {
   return stageAt(ENDS, (Date.now() - exec.scenario.startTime) / 1000);
 };
 const pick = (list) => list[exec.scenario.iterationInTest % list.length];
+
+const began = () => METRICS[exec.scenario.name].iterations[stageNow()].add(1);
 
 // Each virtual user is one seeded person, with that person's session and address, so no one person's limit is the load's.
 function asPerson() {
@@ -139,6 +135,7 @@ function send(method, path, body, extra = {}, { signedIn = true, timeout } = {})
 
 // A person signing in: one password check, the costliest request a user makes, with no session and no pause.
 export function signingIn() {
+  began();
   const { body, forwardedFor } = signInRequest(exec.scenario.iterationInTest, WORLD.signIn);
   send("POST", "/api/auth/sign-in/email", body, { "x-forwarded-for": forwardedFor }, { signedIn: false });
 }
@@ -175,6 +172,7 @@ const created = (target, text) =>
 
 // A session: a client opens the lists and the calendar, with the pauses of a person between them.
 export function browsing() {
+  began();
   browse(pick(WORLD.targets));
 }
 
@@ -191,6 +189,7 @@ function browse(target) {
 
 // A user who is there all the time: a browsing round, then a pause to read it.
 export function users() {
+  began();
   browse(pick(WORLD.targets));
   sleep(1 + Math.random() * 2);
 }
@@ -201,6 +200,7 @@ const SECOND_TRIES = 3;
 // One read of a client that will not wait: it leaves after its patience and asks again, three times at most. The person
 // is picked by the arrival, since a fast stack needs few virtual users and each person has a limit of their own.
 export function spike() {
+  began();
   const { workspace } = pick(WORLD.targets);
   const { cookie, address } = personOf(WORLD.people, exec.scenario.iterationInTest + 1);
   const who = { cookie, "x-forwarded-for": address };
@@ -215,11 +215,13 @@ export function spike() {
 
 // The same session as a browsing one, in a small workspace that shares the instance with the one under load.
 export function neighbour() {
+  began();
   browse(pick(WORLD.neighbourTargets));
 }
 
 // A post held for a day a month away: the stock the admission pass has to scan past, never due during the run.
 export function scheduling() {
+  began();
   const target = pick(WORLD.targets);
   const post = created(target, `held ${exec.scenario.iterationInTest}`);
   if (post === null) return;
@@ -301,6 +303,7 @@ function png() {
 
 // An upload as the web client does it: register the file, put its bytes, say it is complete.
 export function uploads() {
+  began();
   const target = pick(WORLD.targets);
   const bytes = png();
   const base = `/api/v1/workspaces/${target.workspace}/media`;
@@ -316,12 +319,11 @@ export function uploads() {
   send("POST", `${base}/${made.id}/complete`, undefined, key());
 }
 
-// A stage's p95, failure rate and request count, in stage order. The test aborts on the first dropped iteration, so the
-// drops are those of the stage the run had reached when it ended.
+// A stage's figures in stage order, and the iterations k6 dropped over the whole scenario.
 function stagesOf(data, name) {
   const stages = stageFigures(data.metrics, name, PLAN[name]);
   const dropped = data.metrics[`dropped_iterations{scenario:${name}}`]?.values.count ?? 0;
-  return { stages: withDrops(stages, ENDS, dropped, data.state.testRunDurationMs / 1000), dropped };
+  return { stages: withShortfall(stages, data.state.testRunDurationMs / 1000, PLAN[name]), dropped };
 }
 
 // The summary the runner reads: for each scenario every stage's numbers beside its stage, and what the generator held.

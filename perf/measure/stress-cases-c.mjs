@@ -8,6 +8,7 @@ import { crc32, deflateSync } from "node:zlib";
 import { APP_URL, summary } from "../baseline/api-latency.mjs";
 import { openPortal } from "./api.mjs";
 import { ANSWER_LIMIT_MS } from "./k6/answer.js";
+import { rampArrivals } from "./k6/stages.js";
 import { figuresPhase } from "./stress-cases.mjs";
 import {
   AFTER_FAULT_SECONDS,
@@ -358,13 +359,7 @@ const SPIKE_READY_VUS = 500;
 const SPIKE = { began: 60, ended: 130 };
 
 /** The arrivals a ramping plan asks for: each stage goes in a straight line from the rate before it, which starts at 1. */
-export const plannedArrivals = (stages) =>
-  stages.reduce(
-    (sum, stage, at) =>
-      sum +
-      (((at === 0 ? 1 : stages[at - 1].target) + stage.target) / 2) * Number.parseInt(stage.duration, 10),
-    0,
-  );
+export const plannedArrivals = (stages) => rampArrivals(stages).reduce((sum, planned) => sum + planned, 0);
 
 /** What the spike sent of its plan, and what its clients did about a slow answer. A second try is not an arrival. */
 export function spikeFigures(load) {

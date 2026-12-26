@@ -4,6 +4,13 @@
 import { spawn, spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { FAILED_LINES, FAILED_MARK } from "./k6/answer.js";
+import {
+  DEFAULT_SESSION_SECONDS,
+  endsOf,
+  figureOf,
+  SESSION_SECONDS,
+  stageAt,
+} from "./k6/stages.js";
 import { LIMITS } from "./summary.mjs";
 
 const OUTPUT_BYTES = 64 * 1024;
@@ -46,10 +53,6 @@ export function mixedPlan({ stages }) {
     }),
   );
 }
-
-// The longest a session holds a VU, in seconds: browsing pauses twice for up to three seconds, the others only wait for answers.
-const SESSION_SECONDS = { browsing: 8 };
-const DEFAULT_SESSION_SECONDS = 3;
 
 /** The most VUs a scenario may take at `rate` new sessions a second: the rate times the longest session, plus half. */
 export const maxVusFor = (scenario, rate) =>
@@ -135,28 +138,54 @@ const hadDrops = (stage) => (stage.dropped ?? 0) > 0;
 const limiterCaused = (stage) =>
   (stage.limited ?? 0) > 0 && stage.limited >= Math.round(stage.failureRate * stage.requests);
 
+// The figure each stage is judged by stands in `p95`.
+const judged = (stage) => ({ ...stage, p95: stage[figureOf(stage)] });
+
+// The stage k6 stopped the run in: a threshold was crossed and the run ended short of its plan. The last figures of such a
+// stage can pass, so they do not clear it.
+function stoppedAt({ crossed, raw, stages }) {
+  if (!crossed) return -1;
+  const ran = raw.state.testRunDurationMs / 1000;
+  const ends = endsOf(stages);
+  if (ran >= ends.at(-1)) return -1;
+  return Math.min(
+    stageAt(ends, ran),
+    stages.findLastIndex((stage) => stage.requests > 0),
+  );
+}
+
+// The first stage that did not hold by its figures or its drops, or was stopped.
+function firstFailed(result) {
+  const bad = result.stages.findIndex((stage) => answeredBadly(stage) || hadDrops(stage));
+  const stopped = stoppedAt(result);
+  if (bad === -1 || (stopped !== -1 && stopped < bad)) return { first: stopped, byStop: stopped !== -1 };
+  return { first: bad, byStop: bad === stopped };
+}
+
 /**
- * The last stage that held (p95 and failure rate under the limits, no dropped iteration) and the first that did not. A
- * stage that only dropped iterations after every VU was in use is the load generator's limit, not the app's, so it is no
- * breakpoint. When every stage held there is no breakpoint inside the ramp, and the answer names why the ramp stopped
- * (`limitedBy`: the ceiling or the deadline) instead of naming the top of the ramp as a limit.
+ * The last stage that held (its figure and failure rate under the limits, its planned iterations made) and the first that
+ * did not; a stage k6 stopped the run in did not. A stage that only fell short of its plan after every VU was in use is the
+ * load generator's limit, not the app's, so it is no breakpoint. When every stage held there is no breakpoint inside the
+ * ramp, and the answer names why the ramp stopped (`limitedBy`: the ceiling or the deadline) instead of naming the top of
+ * the ramp as a limit.
  */
 export function breakpointOf(result, limitedBy = "ceiling") {
   if (!result.stages.some((stage) => stage.requests > 0))
     throw new Error("the run recorded no request in any stage, so there is nothing to judge");
-  const first = result.stages.findIndex((stage) => answeredBadly(stage) || hadDrops(stage));
-  const lastHeld = result.stages.reduce(
+  const stages = result.stages.map(judged);
+  const { first, byStop } = firstFailed({ ...result, stages });
+  const lastHeld = stages.reduce(
     (at, stage, index) => (held(stage) && (first === -1 || index < first) ? index : at),
     -1,
   );
-  const failing = result.stages[first];
+  const failing = stages[first];
   const limiter = first !== -1 && answeredBadly(failing) && (failing.limiterOnly ?? limiterCaused(failing));
   const generatorLimited =
-    first !== -1 && !limiter && !answeredBadly(failing) && result.vusMax >= result.vusCap;
+    first !== -1 && !limiter && !byStop && !answeredBadly(failing) && result.vusMax >= result.vusCap;
   const stopped =
     first === -1 ? limitedBy : limiter ? "limiter" : generatorLimited ? "generator" : "breakpoint";
   return {
-    heldRate: lastHeld === -1 ? null : result.stages[lastHeld].target,
+    heldRate: lastHeld === -1 ? null : stages[lastHeld].target,
     failedRate: stopped === "breakpoint" ? failing.target : null,
     reachedBreakpoint: stopped === "breakpoint",
     generatorLimited,
@@ -174,23 +203,27 @@ const maximum = (list) => (list.length === 0 ? null : Math.max(...list));
  */
 export function mixedBreakpointOf(result, limitedBy) {
   const names = Object.keys(result.scenarios);
-  const each = (at) => names.map((name) => ({ name, ...result.scenarios[name].stages[at] }));
+  // Each scenario is judged by its own figure before the stage takes the worst of them.
+  const each = (at) => names.map((name) => ({ name, ...judged(result.scenarios[name].stages[at]) }));
   const broke = (one) => answeredBadly(one) || hadDrops(one);
   const stages = result.scenarios[names[0]].stages.map((first, at) => {
     const now = each(at);
     const ran = now.filter((one) => one.requests > 0);
     const bad = now.filter(broke);
+    const worst = maximum(ran.map((one) => one.p95));
     return {
       target: first.total,
+      duration: first.duration,
       requests: ran.reduce((sum, one) => sum + one.requests, 0),
-      p95: maximum(ran.map((one) => one.p95)),
+      p95: worst,
+      median: worst,
       failureRate: maximum(ran.map((one) => one.failureRate)),
       dropped: now.reduce((sum, one) => sum + (one.dropped ?? 0), 0),
       limiterOnly: bad.length > 0 && bad.every(limiterCaused),
     };
   });
   const found = breakpointOf({ ...result, stages }, limitedBy);
-  const failedAt = stages.findIndex((one) => answeredBadly(one) || hadDrops(one));
+  const failedAt = firstFailed({ ...result, stages }).first;
   const heldAt = stages.findIndex((one) => one.target === found.heldRate);
   return {
     ...found,
@@ -202,7 +235,7 @@ export function mixedBreakpointOf(result, limitedBy) {
             .map((one) => one.name),
     perScenario: names.map((name) => {
       const shown = heldAt === -1 ? failedAt : heldAt;
-      const at = shown === -1 ? undefined : result.scenarios[name].stages[shown];
+      const at = shown === -1 ? undefined : each(shown).find((one) => one.name === name);
       return {
         name,
         p95: at?.p95 ?? null,
@@ -252,7 +285,7 @@ const NOTES = {
  */
 export function breakpointRow(
   scenario,
-  { heldRate, failedRate, reachedBreakpoint, invalid, stopped, dropped },
+  { heldRate, failedRate, reachedBreakpoint, invalid, stopped, stoppedOn, dropped },
 ) {
   if (stopped === "limiter")
     return { name: `k6 ${scenario} breakpoint`, value: null, notRun: NOTES.limiter() };
@@ -266,6 +299,7 @@ export function breakpointRow(
     stopped,
     dropped,
     ...(NOTES[stopped] ? { note: NOTES[stopped](heldRate) } : {}),
+    ...(stoppedOn && stopped === "breakpoint" ? { note: `k6 stopped it on ${stoppedOn}` } : {}),
   };
 }
 
@@ -354,7 +388,15 @@ export async function runScenario({
   const result = read();
   // A run the side sampler stopped did not reach its ceiling, so the ceiling is not the reason it stopped.
   // A run with no abort rules measures what happens at a fixed rate and has no breakpoint to judge.
-  const breakpoint = abort ? judge(result, stoppedBySampler ? "queue lag" : limitedBy) : null;
+  const crossed = code === THRESHOLDS_CROSSED;
+  const breakpoint = abort ? judge({ ...result, crossed }, stoppedBySampler ? "queue lag" : limitedBy) : null;
+  const named = crossed ? /thresholds on metrics '([^']+)' were crossed/.exec(output)?.[1] : undefined;
+  if (breakpoint && named) {
+    breakpoint.stoppedOn = named;
+    // A mix whose end figures all pass would otherwise name no scenario: the metrics k6 named begin with theirs.
+    if (breakpoint.failedScenarios?.length === 0)
+      breakpoint.failedScenarios = [...new Set(named.split(", ").map((metric) => metric.split("_")[0]))];
+  }
   if (breakpoint) log(`${result.scenario}: ${JSON.stringify(breakpoint)}`);
   return {
     ...result,
