@@ -6,9 +6,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 
-// With the module cache on, Vitest 5.0.5 hands Vite a Buffer for cached modules, and formatting an error thrown from
-// the TypeScript global setup then crashes with "code.charCodeAt is not a function", hiding the real error.
-// The cache is only used from the second run on, so the run is made twice.
+// An error thrown by the TypeScript global setup must reach the reader as itself, not as a crash while it is printed.
+// The module cache is read only from the second run on, so the run is made twice.
 function integrationRun() {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !name.startsWith("SHOUTORY_")),

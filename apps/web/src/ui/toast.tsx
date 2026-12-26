@@ -1,4 +1,4 @@
-// React Aria's toast is exported only as `UNSTABLE_*` in react-aria-components 1.22.1. The exact pin guards it;
+// React Aria's toast is exported only as `UNSTABLE_*` in react-aria-components. The exact pin guards it;
 // any upgrade of the package re-checks these imports and the toast tests (docs/dependencies.md).
 import {
   UNSTABLE_ToastRegion as AriaToastRegion,

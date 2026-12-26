@@ -6,7 +6,7 @@ const LOOPBACK = "127.0.0.1";
 /**
  * The browser maps the app's `.test` name through its own resolver rules, but the requests made from Node (`page.request`,
  * `request`, `route.fetch`) are made by Playwright's client, which resolves names with `dns.promises.lookup`
- * (playwright-core 1.65.1, coreBundle.js `dualStackLookup`) and finds no such name. This sends the app's name to the
+ * (playwright-core 1.66.0, coreBundle.js `dualStackLookup`) and finds no such name. This sends the app's name to the
  * loopback address, where the stack's https port is published.
  */
 export function routeAppNameToLoopback(host: string): void {

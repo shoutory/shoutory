@@ -115,8 +115,8 @@ services:
         target: /Corefile
 
   mail:
-    # Mailpit v1.33.0 (MIT), index digest read 2026-11-20, pushed 2026-10-31. SMTP on 1025, API on 8025.
-    image: axllent/mailpit:v1.33.0@sha256:9b3a463be15354c0f0eba91697d80e3e0d8a5623ef0e627cacc836bc17fd5231
+    # Mailpit v1.35.0 (MIT), index digest read 2026-12-26, pushed 2026-12-11. SMTP on 1025, API on 8025.
+    image: axllent/mailpit:v1.35.0@sha256:e8e223dffcee725fc0e54371980e4c640a8994bcc38426a381f71988ef0749ec
     environment:
       MP_DISABLE_VERSION_CHECK: "true"
     # An ephemeral host port, so two runs never collide; the stack reads it with `compose port`.

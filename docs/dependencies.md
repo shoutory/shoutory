@@ -97,43 +97,48 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Used for: the tracer API types and the global tracer registration the telemetry tests read.
 - Rejected: none; every other package here requires it as a peer.
 
-## @opentelemetry/sdk-node 0.300.0
+## @opentelemetry/sdk-node 0.302.0
 
-- Used for: starting the SDK with explicit span processors and instrumentations.
+- Used for: starting the SDK with explicit span processors and instrumentations. It brings `api-config` and `sdk-config`
+  0.302.0 (Apache-2.0).
+- Licence: Apache-2.0. This package and the other OpenTelemetry packages below except the two contrib instrumentations
+  were published 2026-12-02, those two on 2026-12-03, more than 14 days before adoption.
+- Advisories (read 2026-12-26): GHSA-773w-m6cf-ww8g names `@opentelemetry/core` up to 3.1.2, in its baggage propagator.
+  We set no propagator (`textMapPropagator: null`), so it is not reached. Take 3.2.0 once it is 14 days old.
 - Rejected: its auto-configured exporter (it exports to a default address when no endpoint is set), so the SDK is never
   started without an endpoint; a vendor agent (a second egress path).
 
-## @opentelemetry/sdk-trace 3.0.0
+## @opentelemetry/sdk-trace 3.1.2
 
 - Used for: the span processor contract and `BatchSpanProcessor`; the processor that strips query strings and userinfo from
   URL attributes wraps it.
 - Rejected: `sdk-trace-base`, which is deprecated and whose peer range excludes api 1.10.0.
 
-## @opentelemetry/exporter-trace-otlp-http 0.300.0
+## @opentelemetry/exporter-trace-otlp-http 0.302.0
 
 - Used for: sending spans to the operator's collector over Node `http`/`https`. `protobufjs`, which it pulls in, has a
   postinstall that only checks a version; it is not allowed to run (`pnpm-workspace.yaml`).
 - Rejected: the gRPC and protobuf exporters (more dependencies for the same job).
 
-## @opentelemetry/instrumentation 0.300.0
+## @opentelemetry/instrumentation 0.302.0
 
 - Used for: its `hook.mjs`, which the telemetry preload registers so the HTTP instrumentation can patch `node:http` in an
   ES-module build (the base package of the instrumentations above; it brings `import-in-the-middle` 3.5.3).
-- Licence: Apache-2.0. Published 2026-10-20, more than 14 days before adoption, on the same release train as
-  `instrumentation-http` 0.300.0.
+- Licence: Apache-2.0. Published 2026-12-02, more than 14 days before adoption, on the same release train as
+  `instrumentation-http` 0.302.0.
 - Rejected: a hand-written loader hook (infrastructure we do not reinvent).
 
-## @opentelemetry/instrumentation-http 0.300.0
+## @opentelemetry/instrumentation-http 0.302.0
 
 - Used for: spans for incoming and outgoing Node `http` requests.
 - Rejected: `auto-instrumentations-node` (a large bundle; instrumentations are listed explicitly).
 
-## @opentelemetry/instrumentation-pg 0.77.0
+## @opentelemetry/instrumentation-pg 0.79.1
 
 - Used for: spans for PostgreSQL queries.
 - Rejected: `auto-instrumentations-node`, as above.
 
-## @opentelemetry/instrumentation-undici 0.34.0
+## @opentelemetry/instrumentation-undici 0.36.1
 
 - Used for: spans for outgoing `fetch` and undici requests.
 - Rejected: `auto-instrumentations-node`, as above.
@@ -175,13 +180,13 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
   `serve-static` export is not used.
 - Rejected: a hand-written `node:http` adapter (infrastructure we do not reinvent).
 
-## @hono/zod-openapi 1.6.3
+## @hono/zod-openapi 1.6.4
 
 - Used for: declaring each route with its Zod schemas (`createRoute`, `openapi`) so validation and the OpenAPI document
   come from one definition. Its transitive `@hono/zod-validator` is never imported directly.
-- Licence: MIT. Published 2026-09-04, more than 14 days before adoption. Runtime dependencies: `openapi3-ts`,
+- Licence: MIT. Published 2026-12-04, more than 14 days before adoption. Runtime dependencies: `openapi3-ts`,
   `@asteasolutions/zod-to-openapi`, `@hono/zod-validator`.
-- Advisories: none reported by `pnpm audit --audit-level=high` at adoption.
+- Advisories: none published for the `honojs/middleware` repository from 2026-12-01 to 2026-12-26.
 - Rejected: hand-written route validation (parsers are infrastructure we do not reinvent).
 
 ## zod (apps/api)
@@ -216,7 +221,7 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - `apps/web` declares `zod` 4.6.7 too: the api client parses every answer with a schema. It also imports the error codes
   of `@shoutory/core` (a workspace package, web to core is the allowed direction). The card above holds the evaluation.
 
-## better-auth 1.7.16
+## better-auth 1.7.30
 
 - Used for: email and password sign-up and sign-in, database sessions, email verification, password reset and change,
   and the second factor (the `better-auth/plugins/two-factor` entry: TOTP, backup codes in the `encrypted` mode),
@@ -227,23 +232,29 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
   `apps/api/src/auth/`. The email OTP endpoints of the second-factor plugin are disabled. Our adapter
   wrapper stores session tokens as digests, and its built-in rate limit and telemetry are off. The breached-password
   plugin is not used: it fails closed, so `apps/api/src/auth/hibp.ts` is ours.
-- Licence: MIT. Published 2026-11-03, more than 14 days before adoption. Its runtime dependencies (package.json of the
-  pin) are `@better-auth/utils`, `@better-fetch/fetch`, `@noble/ciphers`, `@noble/hashes`, `better-call`, `defu`, `jose`,
+- Licence: MIT. Published 2026-12-07, more than 14 days before adoption. Since 1.7.21 the library logs what a sign-up
+  mail callback throws and answers success; `apps/api/src/auth/signup-gate.ts` carries the failure back so the sign-up
+  still answers an error. Its runtime
+  dependencies (package.json of the pin) are `@better-auth/utils`, `@better-fetch/fetch`, `@noble/ciphers`, `@noble/hashes`, `better-call`, `defu`, `jose`,
   `kysely`, `nanostores` and `zod`, and the `@better-auth/*` packages of the same pin (`core`, `telemetry` and the
   `drizzle`, `kysely`, `memory`, `mongo` and `prisma` adapters). We import `better-auth/minimal`, which does not load Kysely.
+- Advisories: the repository's whole list (https://github.com/better-auth/better-auth/security/advisories, 49 entries,
+  the newest of 2026-11-03, read 2026-12-26) holds none whose affected range reaches 1.7.30. The pin holds the
+  GHSA-9hm7-xhfp-cx58 fix (in since 1.7.16). Re-read at each upgrade.
+- Rejected: Auth.js (maintenance mode), Lucia (deprecated), a self-written session layer (authentication and sessions are
+  infrastructure we do not reinvent).
 
-## jose 6.2.15
+## jose 6.3.1
 
 - Used for: checking the id token of a company sign-in (`apps/api/src/auth/sso/`): `createRemoteJWKSet` with the
   `customFetch` option over the egress client, and `jwtVerify` with the injected clock and an asymmetric algorithm
   allowlist. It is imported nowhere else and is a direct dependency of `apps/api` at the exact pin the register names;
   the same release is already installed under `better-auth`.
-- Licence: MIT. Published 2026-11-01, more than 14 days before adoption. No runtime dependencies.
+- Licence: MIT. Published 2026-12-08, more than 14 days before adoption. No runtime dependencies.
 - Rejected: the Better-Auth sign-in plugins (the SSO package loads a SAML stack and fetches keys outside the egress
   client; the generic OAuth plugin fetches discovery and keys with the global `fetch`) and a hand-written JWT check
   (cryptography is not reinvented).
-- Advisories: VERIFY when the dependency is reviewed: the list of the `panva/jose` repository at 6.2.15 (access date to be
-  written in the review).
+- Advisories: none published for the `panva/jose` repository from 2026-12-01 to 2026-12-26.
 
 ## Common-password list (data, packages/core)
 
@@ -259,46 +270,41 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Rejected: the NCSC 100k list (the licence of its origin could not be verified) and a run-time download (the project forbids run-time downloads).
   The breached-password range check covers the breadth the 10,000 entries do not.
 
-## @better-auth/core 1.7.16
+## @better-auth/core 1.7.30
 
 - Used for: one import, `queueAfterTransactionHook` from `@better-auth/core/context`, which runs the sign-up mail
   enqueue after the transaction commits. It is already installed as a dependency of `better-auth` at the same release;
-  `apps/api` declares it exactly (1.7.16, the register pin) so that import is direct.
-- Licence: MIT. Published 2026-11-03 with `better-auth`, more than 14 days before adoption. Advisories: as `better-auth`.
+  `apps/api` declares it exactly (1.7.30, the register pin) so that import is direct.
+- Licence: MIT. Published 2026-12-07 with `better-auth`, more than 14 days before adoption. Advisories: as `better-auth`.
 - Rejected: reaching it through `better-auth` re-exports (the entry used is not re-exported) and a hand-written
   after-commit queue (infrastructure we do not reinvent).
-- Advisories: 1.7.16 is the register pin that carries the GHSA-9hm7-xhfp-cx58 fix; no later 1.7.x release is an
-  advisory fix (checked 2026-11-18). Re-read at each upgrade.
-- Rejected: Auth.js (maintenance mode), Lucia (deprecated), a self-written session layer (authentication and sessions are
-  infrastructure we do not reinvent).
 
-## @better-auth/oauth-provider 1.7.16
+## @better-auth/oauth-provider 1.7.30
 
 - Used for: the authorization server of the public API and the MCP endpoint (`apps/api/src/auth/oauth-provider/`):
   authorization code with PKCE `S256`, the token endpoint, refresh-token rotation with reuse detection, consent per
   reference, revocation, and the resource-indicator checks. It runs with `disableJwtPlugin: true`, so access tokens are
   opaque and stored as hashes; the `jwt` plugin is not installed. Every request to a resource is checked by our own hash
   lookup, never by a signature. Its routes join our route mount and the closed path list.
-- Licence: MIT (the package's `license` field and `LICENSE.md`, read 2026-12-20). Published 2026-11-03 with
+- Licence: MIT (the package's `license` field and `LICENSE.md`, read 2026-12-20). Published 2026-12-07 with
   `better-auth`, more than 14 days before adoption. Runtime dependencies: `jose` (already pinned above) and `zod`.
   Peer dependencies: `better-auth`, `@better-auth/core`, `@better-auth/utils`, `better-call` and `@better-fetch/fetch`, all
   at the versions already in the lockfile.
 - Rejected: a hand-written authorization server (authentication is infrastructure we do not reinvent), and the `jwt`
   plugin (a signature alone would not show a revocation or a removed member).
-- Advisories: VERIFY at the review: the advisory list of the `better-auth/better-auth` repository for this package at
-  1.7.16 (access date to be written in the review).
+- Advisories: none of the repository's whole list (read 2026-12-26) reaches this package at 1.7.30; its affected ranges
+  all end below 1.7.
 
-## @better-auth/cimd 1.7.16
+## @better-auth/cimd 1.7.30
 
 - Used for: resolving a client whose `client_id` is an HTTPS address (`apps/api/src/auth/oauth-provider/cimd.ts`): it asks
   our fetch for the client's metadata document and registers the client from it. Every outbound call runs through our
   `egressFetch`, never the package's own fetch, and our checks on the document run before the client is stored.
-- Licence: MIT (the package's `license` field, read 2026-12-20). Published 2026-11-03 with `better-auth`, more than 14
+- Licence: MIT (the package's `license` field, read 2026-12-20). Published 2026-12-07 with `better-auth`, more than 14
   days before adoption. Peer dependencies: the `better-auth` packages already in the lockfile.
 - Rejected: a hand-written metadata-document client (the document rules and the cache belong to the library), and leaving
   the package's default fetch in place (it would bypass the egress policy).
-- Advisories: VERIFY at the review: the advisory list of the `better-auth/better-auth` repository for this package at
-  1.7.16 (access date to be written in the review).
+- Advisories: the repository's whole list (read 2026-12-26) names no affected range for this package.
 
 ## pg-boss 12.41.0
 
@@ -319,37 +325,42 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
   `shoutory migrate` goes on only when no queue is partitioned or names a table other than the shared one.
 - Rejected: a hand-written queue engine (infrastructure we do not reinvent).
 
-## nodemailer 10.3.1
+## nodemailer 10.6.6
 
 - Used for: the SMTP transport of the mail sender in `apps/api/src/jobs/mail-sender.ts`. SMTP is the only built-in
   transport; the operator brings any SMTP server through `SHOUTORY_SMTP_URL`.
 - Licence: MIT-0 (`package.json` of the tarball says `MIT-0`; its `LICENSE` file is the MIT grant without the attribution
-  clause). Published 2026-10-29, more than 14 days before adoption. It has no runtime dependencies and ships its own type
+  clause). Published 2026-12-09, more than 14 days before adoption. It has no runtime dependencies and ships its own type
   declarations, so no `@types` package is added.
 - Egress: the SMTP connection is an operator-configured outbound call that does not go through `egressFetch`; it is an
   operator egress exception that the egress policy lists.
-- Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
+- Advisories (read 2026-12-26): address-parsing reports fixed in 10.6.7, 10.6.9 and 10.6.11 name this release. Every
+  address we mail, a sign-in provider's included, is checked first (`emailAddress`), which admits no space, quote,
+  comment or angle bracket, the forms those reports need. The connection-URL report fixed in 11.3.1 needs a hostile
+  URL, and ours is the operator's own. Take 10.6.11 once it is 14 days old.
 - Rejected: a hand-written SMTP client and MIME composer (infrastructure we do not reinvent).
 
-## @aws-sdk/client-s3 3.1161.0
+## @aws-sdk/client-s3 3.1189.0
 
 - Used for: the optional S3-compatible storage driver in `apps/api/src/storage/s3-driver.ts` (put, get and delete of whole
   objects). Multipart upload is not used here and would need its own card.
-- Licence: Apache-2.0. Published 2026-10-30, more than 14 days before adoption. Its install scripts: none (no package in
-  its tree needs a build script, so `strictDepBuilds` stays satisfied).
+- Licence: Apache-2.0. Published 2026-12-10, more than 14 days before adoption. No provenance attestation, so the packed
+  files of the old and new releases were compared before the upgrade. Its install scripts: none (no package in its tree
+  needs a build script, so `strictDepBuilds` stays satisfied).
 - Egress: the SDK keeps its own HTTP handler; the operator-chosen endpoint is checked at start-up (http or https, no
   userinfo, no metadata or link-local host) until the egress policy lists S3 as an operator exception.
 - Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
 - Rejected: `@aws-sdk/lib-storage` (multipart is not needed for the objects this driver writes); a hand-written SigV4 client
   (signing is infrastructure we do not reinvent); the MinIO client (its server is archived).
 
-## @aws-sdk/s3-request-presigner 3.1161.0
+## @aws-sdk/s3-request-presigner 3.1189.0
 
 - Used for: the presigned upload URLs of the S3 driver (`createS3Presigner` in `apps/api/src/storage/s3-driver.ts`), so a
   browser sends a file straight to the bucket and the API never reads its bytes. It is pinned to the version of
   `@aws-sdk/client-s3`.
-- Licence: Apache-2.0. Published 2026-10-30, more than 14 days before adoption. Its install scripts: none (the install
-  ran under `strictDepBuilds` with no build script added).
+- Licence: Apache-2.0. Published 2026-12-10, more than 14 days before adoption. No provenance attestation; its packed
+  files were compared like the client's. Its install scripts: none (the install ran under `strictDepBuilds` with no build
+  script added).
 - Egress: it opens no connection; it only signs a URL for the operator's public endpoint (`SHOUTORY_S3_PUBLIC_ENDPOINT`,
   checked at start-up like the endpoint).
 - Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
@@ -366,40 +377,43 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 ## react-dom 19.3.1
 
 - Used for: rendering the React tree into the page (`apps/web/src/main.tsx`). It is pinned to the same version as `react`.
+  In `apps/api` it is a development dependency only: `scripts/build-mail-html.mjs` renders the mail templates with
+  `react-dom/server` into the committed `src/mail/html.generated.ts`, so the running API never loads React.
 - Licence: MIT. Published 2026-10-14, more than 14 days before adoption. Its install scripts: none.
 - Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
 - Rejected: server rendering (the web app is a same-origin static build, no SSR).
 
-## react-router 8.5.1
+## react-router 8.5.4
 
 - Used for: client routing in data mode (`createBrowserRouter`) in `apps/web/src/app.tsx`. Only the library packages are
   used; the framework tooling (`@react-router/dev`) is banned by lint.
-- Licence: MIT. Published 2026-10-27, more than 14 days before adoption. Its install scripts: none.
+- Licence: MIT. Published 2026-12-09, more than 14 days before adoption. Its install scripts: none.
 - Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
 - Rejected: TanStack Router (a second routing model beside the pinned data-router loaders and actions); a hand-written
   router (infrastructure we do not reinvent).
 
-## @tailwindcss/vite 4.3.3
+## @tailwindcss/vite 4.3.5
 
 - Used for: compiling Tailwind CSS in the Vite build of `apps/web` (a development dependency; the compiled CSS ships).
-- Licence: MIT. Published 2026-07-16, more than 14 days before adoption. Its install scripts: none.
+- Licence: MIT. Published 2026-11-06, more than 14 days before adoption. Its install scripts: none.
 - Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
 - Rejected: `@tailwindcss/postcss` (one more config file for no gain); CSS-in-JS runtimes (the logical-utility lint is built
   on Tailwind class names).
 
-## @vitejs/plugin-react 6.1.2
+## @vitejs/plugin-react 6.3.1
 
 - Used for: the JSX transform and Fast Refresh in the Vite build of `apps/web` (a development dependency).
-- Licence: MIT. Published 2026-10-05, more than 14 days before adoption. Its install scripts: none.
+- Licence: MIT. Published 2026-12-02, more than 14 days before adoption. Its install scripts: none.
 - Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
 - Rejected: `@vitejs/plugin-react-swc` (a native compiler binary for no need of ours).
 
-## react-aria-components 1.22.1
+## react-aria-components 1.23.0
 
 - Used for: the accessible behaviour of the UI kit in `apps/web/src/ui` (button, text field, toast region). Components are
   styled with Tailwind; the library brings keyboard, focus and ARIA handling.
-- Licence: Apache-2.0. Published 2026-10-09 (the pin register), more than 14 days before adoption. Its install scripts:
-  none.
+- Licence: Apache-2.0. Published 2026-12-02, more than 14 days before adoption. Its install scripts: none. No provenance
+  attestation, so the packed files of the old and new releases were compared before the upgrade: no install script, new
+  host or dynamic code.
 - Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
 - Toast: the library exports its toast only with an `UNSTABLE_` prefix (`UNSTABLE_ToastRegion`, `UNSTABLE_ToastQueue`,
   `UNSTABLE_Toast`, `UNSTABLE_ToastList`, `UNSTABLE_ToastContent`). Any upgrade of this package re-checks those exports
@@ -421,11 +435,11 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Rejected: the premium scheduler packages (commercial licence); a hand-written calendar grid (the month and week layout with
   keyboard and zone handling is infrastructure we do not reinvent).
 
-## @types/react 19.3.0
+## @types/react 19.3.3
 
 - Used for: the type declarations of `react` under strict TypeScript in `apps/web` (a development dependency). Types only, no
   runtime code.
-- Licence: MIT. Published 2026-09-09, more than 14 days before adoption. Its install scripts: none.
+- Licence: MIT. Published 2026-11-25, more than 14 days before adoption. Its install scripts: none.
 - Advisories: `pnpm audit --audit-level=high` reported none after adding it.
 - Rejected: hand-written declarations (they drift from the library).
 
@@ -437,46 +451,46 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Advisories: `pnpm audit --audit-level=high` reported none after adding it.
 - Rejected: hand-written declarations (they drift from the library).
 
-## tailwindcss 4.3.3
+## tailwindcss 4.3.5
 
 - Used for: the utility classes and the `@theme` token mechanism of `apps/web` (`src/index.css`); only logical utilities are
   allowed (a contract test refuses the physical ones). A development dependency; the compiled CSS ships.
-- Licence: MIT. Published 2026-07-16, more than 14 days before adoption. Its install scripts: none.
+- Licence: MIT. Published 2026-11-06, more than 14 days before adoption. Its install scripts: none.
 - Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
 - Rejected: hand-written utility CSS (the token and logical-utility rules are built on Tailwind's names).
 
-## @fontsource-variable/bricolage-grotesque 5.3.0
+## @fontsource-variable/bricolage-grotesque 5.3.1
 
 - Used for: the Latin display and heading face of `apps/web`, self-hosted as WOFF2 files that Vite bundles and the server
   serves from the same origin (no font CDN). The variable weight axis covers 200 to 800 in one file per script subset.
-- Licence: OFL-1.1 (the SIL Open Font License; the package carries the licence text). Published 2026-07-19, more than 14 days
+- Licence: OFL-1.1 (the SIL Open Font License; the package carries the licence text). Published 2026-12-06, more than 14 days
   before adoption. Its install scripts: none.
 - Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
 - Rejected: a font CDN (the web app makes no runtime call to a third-party host for fonts); vendoring the files by hand (the package keeps the licence and
   the subsets in step with each release).
 
-## @fontsource/ibm-plex-mono 5.3.0
+## @fontsource/ibm-plex-mono 5.3.2
 
 - Used for: the face of keys, ids and code in `apps/web` (`kbd`, `code`, `samp`, `pre`), self-hosted as a WOFF2 file that
   Vite bundles and the server serves from the same origin. Weight 400, Latin subset only: that is all the screens use.
-- Licence: OFL-1.1 (the SIL Open Font License; the package carries the licence text). Published 2026-07-19, more than 14
+- Licence: OFL-1.1 (the SIL Open Font License; the package carries the licence text). Published 2026-12-06, more than 14
   days before adoption. Its install scripts: none.
 - Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
 - Rejected: the operating system's monospace face (it differs by platform, which moves every screenshot), a font CDN, and
   every weight and subset of the package (files no screen uses).
 
-## @fontsource/ibm-plex-sans 5.3.0
+## @fontsource/ibm-plex-sans 5.3.1
 
 - Used for: the Latin body and interface face of `apps/web` (weights 400, 500 and 600, Latin subset only).
-- Licence: OFL-1.1 (the SIL Open Font License; the package carries the licence text). Published 2026-07-19, more than 14 days
+- Licence: OFL-1.1 (the SIL Open Font License; the package carries the licence text). Published 2026-12-06, more than 14 days
   before adoption. Its install scripts: none.
 - Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
 - Rejected: a font CDN; Inter (the design uses IBM Plex Sans).
 
-## @fontsource/ibm-plex-sans-arabic 5.3.0
+## @fontsource/ibm-plex-sans-arabic 5.3.1
 
 - Used for: the Arabic face of `apps/web` for body, interface and headings (weights 400, 500, 600 and 700, Arabic subset only).
-- Licence: OFL-1.1 (the SIL Open Font License; the package carries the licence text). Published 2026-07-19, more than 14 days
+- Licence: OFL-1.1 (the SIL Open Font License; the package carries the licence text). Published 2026-12-06, more than 14 days
   before adoption. Its install scripts: none.
 - Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
 - Rejected: Cairo (the design uses IBM Plex Sans Arabic); a font CDN.
@@ -488,44 +502,44 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
 - Rejected: jsdom (heavier, and its extra dependencies add install weight for the same tests).
 
-## @lingui/core 6.11.0
+## @lingui/core 6.13.0
 
 - Used for: the message catalogs and the `i18n` instance of `apps/web` (`src/i18n/i18n.ts`); ICU messages with Arabic's six
   plural forms. Every message carries an explicit dotted id.
-- Licence: MIT. Published 2026-10-29, more than 14 days before adoption. Its install scripts: none.
+- Licence: MIT. Published 2026-12-11, more than 14 days before adoption. Its install scripts: none.
 - Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
 - Rejected: react-i18next and FormatJS (Lingui compiles catalogs at build time and has the macro transform the web app uses).
 
-## @lingui/react 6.11.0
+## @lingui/react 6.13.0
 
 - Used for: `I18nProvider` and the `Trans` component (through its macro) in `apps/web`. Pinned to the same version as
   `@lingui/core`.
-- Licence: MIT. Published 2026-10-29, more than 14 days before adoption. Its install scripts: none.
+- Licence: MIT. Published 2026-12-11, more than 14 days before adoption. Its install scripts: none.
 - Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
 - Rejected: a hand-written provider (infrastructure we do not reinvent).
 
-## @lingui/cli 6.11.0
+## @lingui/cli 6.13.0
 
 - Used for: reading `lingui.config.mjs` and compiling the PO catalogs for the Vite plugin (a development dependency, a peer
   of `@lingui/vite-plugin`), and `lingui check missing` in `pnpm verify`, which fails on a text without a translation.
   Catalog extraction is not run: the PO files are written by hand with explicit ids.
-- Licence: MIT. Published 2026-10-29, more than 14 days before adoption. Its install scripts: none.
+- Licence: MIT. Published 2026-12-11, more than 14 days before adoption. Its install scripts: none.
 - Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
 - Rejected: compiled catalogs committed to the repository (nothing generated is committed).
 
-## @lingui/format-po 6.11.0
+## @lingui/format-po 6.13.0
 
 - Used for: the PO catalog format named in `lingui.config.mjs` (a development dependency). PO is the format translators' tools
   read.
-- Licence: MIT. Published 2026-10-29, more than 14 days before adoption. Its install scripts: none.
+- Licence: MIT. Published 2026-12-11, more than 14 days before adoption. Its install scripts: none.
 - Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
 - Rejected: JSON catalogs (fewer translator tools read them).
 
-## @lingui/vite-plugin 6.11.0
+## @lingui/vite-plugin 6.13.0
 
 - Used for: compiling the PO catalogs when they are imported and transforming the Lingui macros with its native transform, so
   no Babel step is needed (a development dependency).
-- Licence: MIT. Published 2026-10-29, more than 14 days before adoption. Its install scripts: none.
+- Licence: MIT. Published 2026-12-11, more than 14 days before adoption. Its install scripts: none.
 - Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
 - Rejected: the Babel and SWC macro routes (extra plugin pins for the same transform).
 
@@ -553,12 +567,12 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Rejected: IANA last segments in English only (an Arabic page would show English cities), a hand-written list of about 80
   cities (drifts from CLDR and the server's zone list).
 
-## @playwright/test 1.65.1
+## @playwright/test 1.66.0
 
 - Used for: the end-to-end specs in `e2e/` (a root development dependency; nothing of it ships). It drives one Chromium
-  against the production image started from the self-host compose file. 1.65 is the first line whose fake clock answers
-  `Intl.DateTimeFormat().format(0)` with the epoch and not with the clock's time.
-- Licence: Apache-2.0. Published 2026-11-13, more than 14 days before adoption. The package has no install script; the
+  against the production image started from the self-host compose file. Its fake clock answers
+  `Intl.DateTimeFormat().format(0)` with the epoch and not with the clock's time (1.65 was the first line that did).
+- Licence: Apache-2.0. Published 2026-12-10, more than 14 days before adoption. The package has no install script; the
   browser is fetched only by `playwright install chromium`, at a revision the pinned package fixes, from the Playwright
   download hosts. It runs in CI and on a developer machine, never in the image; the stack it tests is built by compose
   from the digest-pinned base images of the Dockerfile.
@@ -566,24 +580,24 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Rejected: the Playwright container image (the browser would need the app's network namespace to keep `localhost` for the
   `__Host-` cookies), and a hand-written browser driver.
 
-## @better-auth/utils 0.5.1
+## @better-auth/utils 0.5.2
 
 - Used for: the end-to-end second-factor helper (`e2e/support/totp.ts`): `createOTP` from `@better-auth/utils/otp` and
   `base32` from `@better-auth/utils/base32` turn the secret the setup screen shows as text into the current code (a root
   development dependency; nothing of it ships). It is the library the server's own `better-auth` pin builds its codes
   with, and it is already installed at this version as a dependency of that pin.
-- Licence: MIT. Published 2026-10-24, more than 14 days before adoption.
-- Advisories: none recorded at adoption (to be re-read at each upgrade).
+- Licence: MIT. Published 2026-12-04, more than 14 days before adoption.
+- Advisories: none published for the `better-auth/utils` repository since 2026-12-01 (read 2026-12-26).
 - Rejected: hand-written TOTP (no hand-written crypto), `otpauth` and `otplib` (a second implementation beside the one
   the server uses, with more dependencies).
 
-## @axe-core/playwright 4.14.0
+## @axe-core/playwright 4.14.1
 
 - Used for: the screen quality specs in `e2e/` (a root development dependency; nothing of it ships). It runs the axe
   rules in the page Playwright drives, over every screen in both languages and both themes, and the specs require zero
   violations.
-- Licence: MPL-2.0 (on the licence allowlist). Published 2026-10-15, more than 14 days before adoption. It depends on
-  `axe-core` at `~4.14.0` (published 2026-10-05) and has a peer on `playwright-core`, which `@playwright/test` brings.
+- Licence: MPL-2.0 (on the licence allowlist). Published 2026-11-24, more than 14 days before adoption. It depends on
+  `axe-core` at `~4.14.1` (published 2026-11-16) and has a peer on `playwright-core`, which `@playwright/test` brings.
 - Install scripts: none.
 - Advisories: none recorded at adoption (to be re-read at each upgrade).
 - Rejected: a hand-written rule set (the rules are infrastructure we do not reinvent) and a separate command-line
@@ -597,10 +611,8 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
   (CC-BY-4.0, browser-support data, reached through Babel and listed once Stryker joined) is on the licence allowlist.
 - Install scripts: none.
 - Advisories: `pnpm audit --audit-level=high` reported none at adoption. Two transitive packages are held at fixed versions
-  by overrides in `pnpm-workspace.yaml` (`qs` 6.16.2 under `typed-rest-client`, `minimatch` 11.0.9, published 2026-11-16);
-  each is removed when Stryker ships the fixed version. A third override holds `ws` 8.23.0 (published 2026-11-12, past the
-  14-day rule; 8.23.1 is not) under `happy-dom`, a development dependency of the web tests, for GHSA-37g9-w4hg-h9qr; it is
-  removed when `happy-dom` ships the fixed version.
+  by overrides in `pnpm-workspace.yaml` (`qs` 6.17.2 under `typed-rest-client`, published 2026-12-10, and `minimatch`
+  11.0.10); each is removed when Stryker ships the fixed version.
 - Rejected: running the suite once per mutant through a command (it cannot map tests to mutants, so a run takes hours); a
   hosted mutation service (it would receive the source).
 
@@ -614,7 +626,7 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Rejected: the `command` runner (it reruns the whole suite per mutant); the TypeScript checker plugin (not needed: the run
   uses vitest only).
 
-## sharp 0.35.5
+## sharp 0.35.6
 
 - Used for: decoding an uploaded image in a child process (`apps/api/src/jobs/media/`), stripping every kind of metadata
   and writing the `stripped` and `thumb` derivatives. It runs with a pixel limit, no cache and one thread, never in the
@@ -622,7 +634,7 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Licence: Apache-2.0. Its prebuilt libvips comes in platform packages (`@img/sharp-libvips-*` "LGPL-3.0-or-later",
   `@img/sharp-<platform>` "Apache-2.0" or "Apache-2.0 AND LGPL-3.0-or-later"): unmodified and dynamically loaded.
   `packages/testkit/licence-allowlist.json` names these packages (`allowedPackages`), never
-  LGPL at large. Published 2026-09-27, more than 14 days before adoption.
+  LGPL at large. Published 2026-11-28 with libvips packages 1.3.5, more than 14 days before adoption.
 - Install scripts: none. The package has only a `build` script and no platform package has any (registry documents read
   2026-11-23); the install ran under `strictDepBuilds` with no build script allowed.
 - Egress: none.
@@ -688,36 +700,21 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Rejected: Debian's `ffmpeg` and `ffmpeg-static` (GPL builds, an unpinned codec set); a network-capable probe (every
   input is a local file).
 
-## temporal-polyfill 1.0.8
+## temporal-polyfill 1.0.9
 
 - Used for: the global `Temporal` in `apps/web` for browsers that lack it, so the composer computes the same moment in
   the post zone and in the member's own zone with the same time module the server uses. It is loaded only when the
   browser has no `Temporal`. The calendar library needs it as a peer (`^1.0.7`). The server keeps
   Node's native `Temporal`.
-- Licence: MIT. Published 2026-11-04, more than 14 days before adoption. Dependencies: `temporal-spec` 1.0.1 (types)
-  and `temporal-utils` 1.0.4 (MIT, published 2026-11-04). Install scripts: none for either (their `scripts` blocks hold
-  build, lint and test commands only).
+- Licence: MIT. Published 2026-11-29, more than 14 days before adoption. Dependencies: `temporal-spec` 1.0.1 (types)
+  and `temporal-utils` 1.0.5 (MIT, published 2026-11-29). Install scripts: none for either (their `scripts` blocks hold
+  build, lint and test commands only). No provenance attestation, so the packed files of the old and new releases were
+  compared before the upgrade: no install script, new host or dynamic code.
 - Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
-- Checked: it reads the same offsets as Node's native `Temporal` and `Intl` for every zone of the scheduling vector
-  table, and answers `getTimeZoneTransition` like the native one.
+- Checked at adoption (1.0.8): it reads the same offsets as Node's native `Temporal` and `Intl` for every zone of the
+  scheduling vector table, and answers `getTimeZoneTransition` like the native one.
 - Rejected: `luxon`, `moment-timezone` and `date-fns-tz` (a second zone engine that would disagree with the server in
   gaps and folds), and hand-written offset arithmetic.
-
-## @react-email/components 1.0.12
-
-- Used for: building the HTML of every mail template in both languages at development time
-  (`apps/api/scripts/build-mail-html.mjs`, run with `--write`; the `render` call is documented at
-  https://react.email/docs/utilities/render, read 2026-12-06). It is a development dependency of `apps/api` together with
-  `react` and `react-dom` 19.3.1: the committed `src/mail/html.generated.ts` holds the result, the send fills its
-  placeholders with escaped values, and React is never loaded by the running API. A contract test builds the HTML again and
-  fails when it differs from the committed file.
-- Licence: MIT. Published 2026-04-09, more than 14 days before adoption. Its 36 dependencies are the small
-  `@react-email/*` component packages, `react` and `react-dom`; the package manager's release-age and supply-chain
-  policies passed on install.
-- Advisories: none read at adoption (to be re-read at each upgrade). The registry marks this version deprecated ("Package
-  no longer supported"); the pin follows the register and the replacement is the lead's decision.
-- Rejected: hand-written HTML strings per template (a second place for escaping and direction rules), and MJML (a second
-  template language and its own runtime).
 
 ## size-limit 14.3.0 and @size-limit/file 14.3.0
 
@@ -741,14 +738,15 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
   defined with, such as the hidden-page and back-forward-cache cases); Lighthouse (a second tool for a lab score with its own
   throttling model).
 
-## @modelcontextprotocol/server 2.4.0
+## @modelcontextprotocol/server 2.5.0
 
 - Used for: the `/mcp` endpoint of the API: the per-request Streamable HTTP handler (`createMcpHandler`), the tool registry and
   the protocol envelope of the 2026-07-28 revision with the 2025-11-25 stateless leg. Server only; it holds no state between
   requests and opens no stream.
-- Licence: Apache-2.0, on the allowlist. Published 2026-10-23, more than 14 days before adoption. Its dependencies are `zod`
-  (already pinned) and `@modelcontextprotocol/core` of the same version.
-- Advisories: none read at adoption (to be re-read at each upgrade).
+- Licence: Apache-2.0, on the allowlist. Published 2026-12-08, more than 14 days before adoption. Its dependencies are `zod`
+  (already pinned), `@modelcontextprotocol/core` of the same version and `@opentelemetry/api` `~1.9.0`, which installs
+  1.9.1 (Apache-2.0, published 2026-03-25) beside the 1.10.0 we declare. The library's telemetry is off unless asked for.
+- Advisories: none published for the `modelcontextprotocol/typescript-sdk` repository from 2026-12-01 to 2026-12-26.
 - Rejected: `@modelcontextprotocol/sdk` 1.x (no 2026-07-28 envelope and no per-request handler); a hand-written JSON-RPC and
   Streamable HTTP layer (protocol code is infrastructure we do not reinvent).
 

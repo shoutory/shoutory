@@ -52,8 +52,8 @@ parts of the tables split by time included.
 With the filesystem driver, then copy the two volumes:
 
 ```
-docker run --rm -v <project>_shoutory-data:/from:ro -v "${PWD}:/to" --entrypoint tar postgres:18.6-alpine -czf /to/shoutory-data.tar.gz -C /from .
-docker run --rm -v <project>_shoutory-ledger:/from:ro -v "${PWD}:/to" --entrypoint tar postgres:18.6-alpine -czf /to/shoutory-ledger.tar.gz -C /from .
+docker run --rm -v <project>_shoutory-data:/from:ro -v "${PWD}:/to" --entrypoint tar postgres:18.7-alpine -czf /to/shoutory-data.tar.gz -C /from .
+docker run --rm -v <project>_shoutory-ledger:/from:ro -v "${PWD}:/to" --entrypoint tar postgres:18.7-alpine -czf /to/shoutory-ledger.tar.gz -C /from .
 ```
 
 Store `shoutory.dump` and the two archives where the settings files are not. Delete your own backups after 35 days; an
@@ -76,7 +76,7 @@ older one may hold data erased since, and the ledger no longer holds the access 
    database until the restored instance has signed in: copy its volume aside with
    `docker compose stop shoutory worker postgres`, then `docker volume create <project>_postgres-old` and
    `docker run --rm -v <project>_postgres-data:/from -v <project>_postgres-old:/to --entrypoint cp
-   postgres:18.6-alpine -a /from/. /to/`.
+   postgres:18.7-alpine -a /from/. /to/`.
 4. Remove the old database and its volume: `docker compose rm --stop --force postgres` and
    `docker volume rm <project>_postgres-data`.
 5. Start an empty database: `docker compose up --detach --wait postgres`. The first start creates the roles again
@@ -93,14 +93,14 @@ older one may hold data erased since, and the ledger no longer holds the access 
 
    ```
    docker compose create shoutory
-   docker run --rm -v <project>_shoutory-data:/to -v "${PWD}:/from:ro" --entrypoint tar postgres:18.6-alpine -xzf /from/shoutory-data.tar.gz -C /to
+   docker run --rm -v <project>_shoutory-data:/to -v "${PWD}:/from:ro" --entrypoint tar postgres:18.7-alpine -xzf /from/shoutory-data.tar.gz -C /to
    ```
 
    **Keep the ledger volume you have**: it is newer than your backup. Only when the volume itself is gone, put its
    newest copy back; what happened after that copy is then unknown:
 
    ```
-   docker run --rm -v <project>_shoutory-ledger:/to -v "${PWD}:/from:ro" --entrypoint tar postgres:18.6-alpine -xzf /from/shoutory-ledger.tar.gz -C /to
+   docker run --rm -v <project>_shoutory-ledger:/to -v "${PWD}:/from:ro" --entrypoint tar postgres:18.7-alpine -xzf /from/shoutory-ledger.tar.gz -C /to
    ```
 
 8. Run `restore` before the app or a worker starts, after every restore. The first command brings an older backup to the schema of
@@ -162,8 +162,8 @@ With `SHOUTORY_STATUS_TOKEN` set, `/statusz` answers its 503 with `restored_copy
   check that by hand. With the filesystem driver:
 
   ```
-  docker run --rm -v <project>_shoutory-ledger:/ledger --entrypoint cat postgres:18.6-alpine /ledger/<key>
-  docker run --rm -v <project>_shoutory-ledger:/ledger --entrypoint mv postgres:18.6-alpine /ledger/<key> /ledger/set-aside.json
+  docker run --rm -v <project>_shoutory-ledger:/ledger --entrypoint cat postgres:18.7-alpine /ledger/<key>
+  docker run --rm -v <project>_shoutory-ledger:/ledger --entrypoint mv postgres:18.7-alpine /ledger/<key> /ledger/set-aside.json
   ```
 
 ## Check the secrets

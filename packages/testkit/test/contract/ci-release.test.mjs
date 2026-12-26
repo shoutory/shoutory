@@ -32,16 +32,16 @@ const versionOf = (path) =>
 
 const PINS = {
   "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1",
-  "actions/setup-node": "949feb2413d6458794dcd2491c4babbbce0c15c1",
+  "actions/setup-node": "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
   "pnpm/action-setup": "73e46992e05b19abd31f2f3c20e0e7370d762115",
-  "googleapis/release-please-action": "45996ed1f6d02564a971a2fa1b5860e934307cf7",
+  "googleapis/release-please-action": "668c1de704f17c706ec89857d41bc761a4835d9a",
   "actions/upload-artifact": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
   "actions/download-artifact": "9000827ccba6bdab643e8b6fd33ac0654aef8333",
   "docker/setup-buildx-action": "f87e5991a6d7451dcb8d9637bfbc97413f497069",
-  "docker/login-action": "81c6f93d4bc991e510b342a00b419b3bb4efc5c6",
+  "docker/login-action": "8aa5831fb8d48d8f76594c7ddde61ae58019f550",
   "docker/build-push-action": "c3c9e263c25d99ce0380d002d59b67737d91b0dc",
-  "sigstore/cosign-installer": "6f9f17788090df1f26f669e9d70d6ae9567deba6",
-  "anchore/sbom-action": "66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c",
+  "sigstore/cosign-installer": "881c63bd87e38389154debd8331404ce7ca8a3ab",
+  "anchore/sbom-action": "dfcb83b97731532d72be422cbc51ee64adb6fd56",
   "actions/attest-build-provenance": "4d101475d8b20a2381f78447822ac1eab6504dd8",
   "actions/setup-python": "6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
   "pypa/gh-action-pypi-publish": "7245906fb61fa33a13554f9d5fb856fe61758086",
@@ -229,7 +229,7 @@ test("every action in release.yml and nightly.yml is the pinned commit; cosign a
     }
   }
   const image = workflow("release.yml").jobs.image;
-  assert.equal(usesOf(image, "sigstore/cosign-installer").with["cosign-release"], "v3.1.4");
+  assert.equal(usesOf(image, "sigstore/cosign-installer").with["cosign-release"], "v3.1.6");
   assert.equal(usesOf(image, "anchore/sbom-action").with["syft-version"], "v1.56.0");
   const text = read(".github/workflows/release.yml");
   for (const unpinned of ["attest-sbom", "metadata-action", "setup-qemu"]) {

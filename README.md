@@ -40,7 +40,7 @@ The rest of this page is for people who work on the code, and the reference for 
 ## Requirements
 
 - Node.js 26.15.1 (see `.nvmrc`)
-- pnpm 12.17.0 (the `packageManager` field selects it)
+- pnpm 12.29.0 (the `packageManager` field selects it: a pnpm already installed downloads that version itself)
 - Python 3.11 or later for `pnpm verify`; `SHOUTORY_PYTHON` names it when `python` on the path is not it
 
 ## Getting started
@@ -81,7 +81,7 @@ The S3 driver's tests run against the Versity S3 gateway, a small Apache-2.0 ser
 
 ```sh
 MSYS_NO_PATHCONV=1 docker run -d --name shoutory-s3 -p 127.0.0.1:7070:7070 --tmpfs /data \
-  versity/versitygw:v1.10.0@sha256:89cad13cc981986ee284cbafea4613f9533ce6fd5f37a2c96c4c4fb8adb3a316 \
+  versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158 \
   --access shoutory-s3-access-1 --secret shoutory-s3-secret-1 posix /data
 
 export SHOUTORY_TEST_S3_URL=http://127.0.0.1:7070
@@ -118,6 +118,19 @@ by the published `127.0.0.1:3000` port, so `SHOUTORY_PORT` and `SHOUTORY_HOST` a
 The container runs as a non-root user with a read-only filesystem, keeps uploads in the `/data` volume and the records
 a restore needs in the `/ledger` volume, and `pnpm verify --only image-smoke` (needs Docker) checks the built image end
 to end.
+
+### Updating PostgreSQL
+
+The compose file pins PostgreSQL 18.7. Take the new compose file first. An install on an earlier 18.x gets 18.7 at the
+next `up`, with no dump or restore.
+
+18.7 fixes faults that could leave a GIN index without some rows. Shoutory has one GIN index. It serves the search by tag
+in the media library. A fresh install needs nothing. After an update, rebuild the index once. This can run while the app
+is in use:
+
+```sh
+docker compose -f docker/compose.yml exec postgres psql -U postgres -d shoutory -c 'REINDEX INDEX CONCURRENTLY app.media_assets_tags_idx'
+```
 
 ### Without a mail server
 
@@ -539,7 +552,7 @@ yet. `shoutory mail check` reads the sending domain of `SHOUTORY_MAIL_FROM` and 
 records are present; a missing record is advice and the command still exits 0. What each record is and how to read it with `dig`:
 [docs/self-host/mail-authentication.md](docs/self-host/mail-authentication.md).
 
-Every mail goes out as text and as HTML. The HTML of each template in each language is built from `@react-email/components` at
+Every mail goes out as text and as HTML. The HTML of each template in each language is rendered with `react-dom/server` at
 development time and is committed (`apps/api/src/mail/html.generated.ts`); after changing a template or
 `apps/api/scripts/build-mail-html.mjs`, run `node scripts/build-mail-html.mjs --write` in `apps/api` and commit the file,
 because a contract test fails when it is stale. A

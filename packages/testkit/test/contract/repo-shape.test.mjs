@@ -53,7 +53,7 @@ const SCRIPTS = [
 
 test("package.json pins the toolchain and defines the script set", () => {
   const pkg = JSON.parse(read("package.json"));
-  assert.equal(pkg.packageManager, "pnpm@12.17.0");
+  assert.equal(pkg.packageManager, "pnpm@12.29.0");
   assert.equal(pkg.engines.node, "26.15.1");
   assert.equal(pkg.private, true);
   assert.equal(pkg.license, "AGPL-3.0-only");
@@ -63,19 +63,19 @@ test("package.json pins the toolchain and defines the script set", () => {
 
 const PINS = {
   typescript: "7.0.2",
-  vitest: "5.0.5",
-  vite: "8.3.8",
-  "@axe-core/playwright": "4.14.0",
-  "@better-auth/utils": "0.5.1",
+  vitest: "5.1.2",
+  vite: "8.4.2",
+  "@axe-core/playwright": "4.14.1",
+  "@better-auth/utils": "0.5.2",
   "@biomejs/biome": "2.6.4",
-  turbo: "2.11.10",
-  knip: "6.44.1",
-  "@playwright/test": "1.65.1",
+  turbo: "2.11.14",
+  knip: "6.55.0",
+  "@playwright/test": "1.66.0",
   "@stryker-mutator/core": "10.1.1",
   "@stryker-mutator/vitest-runner": "10.1.1",
-  "@types/node": "26.6.6",
-  "@commitlint/cli": "21.2.4",
-  "@commitlint/config-conventional": "21.2.4",
+  "@types/node": "26.6.12",
+  "@commitlint/cli": "21.3.0",
+  "@commitlint/config-conventional": "21.3.0",
   "size-limit": "14.3.0",
   "@size-limit/file": "14.3.0",
   "web-vitals": "6.2.3",

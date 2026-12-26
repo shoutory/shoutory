@@ -376,8 +376,14 @@ describe("sign-up through a provider", () => {
     ]);
   });
 
+  // Dropping a database makes PostgreSQL write out all it holds unsaved, which can take seconds on a developer's disk:
+  // the row below leaves that to a hook, so its time limit measures the sign-up.
+  const spare: Fixture[] = [];
+  afterAll(() => Promise.all(spare.map((one) => one.close())));
+
   it("a provider sign-up makes nobody an instance admin", async () => {
     const empty = await startFixture();
+    spare.push(empty);
     try {
       empty.social.install();
       expect((await configure(empty, "google")).status).toBe(200);
@@ -402,7 +408,6 @@ describe("sign-up through a provider", () => {
       expect(admins).toEqual(["absent-admin@example.test"]);
     } finally {
       empty.social.restore();
-      await empty.close();
     }
   });
 });

@@ -25,7 +25,7 @@ test("each image the Dockerfile uses is pinned by digest and says when it was re
       new RegExp(`^FROM node:${nvmrc.replaceAll(".", "\\.")}-trixie-slim@sha256:[0-9a-f]{64} AS build`),
       "builder",
     ],
-    [/^COPY --from=ghcr\.io\/pnpm\/pnpm:12\.17\.0@sha256:[0-9a-f]{64} /, "pnpm"],
+    [/^COPY --from=ghcr\.io\/pnpm\/pnpm:12\.29\.0@sha256:[0-9a-f]{64} /, "pnpm"],
     [/^FROM gcr\.io\/distroless\/nodejs26-debian13:nonroot@sha256:[0-9a-f]{64}/, "runtime"],
   ];
   for (const [pattern, name] of pins) {

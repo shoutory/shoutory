@@ -211,12 +211,13 @@ describe("sign-in and PKCE on the authorization request", () => {
     expect((await exchange(w, { clientId, code: noneOne.code })).status).toBe(400);
   });
 
-  it("a wrong try spends the code, so the right verifier no longer redeems it", async () => {
+  it("a wrong verifier leaves the code for the right one, which redeems it once", async () => {
     const approved = await approve(w, w.owner, { clientId, workspaceIds: [w.wsA] });
-    expect(approved.code).not.toBe("");
-    await exchange(w, { clientId, code: approved.code, verifier: pkce().verifier });
-    const late = await exchange(w, { clientId, code: approved.code, verifier: approved.verifier });
-    expect(late.status).toBe(400);
+    const redeem = (verifier: string) => exchange(w, { clientId, code: approved.code, verifier });
+    const wrong = await redeem(pkce().verifier);
+    expect([wrong.status, wrong.body.error]).toEqual([400, "invalid_grant"]);
+    expect((await redeem(approved.verifier)).status).toBe(200);
+    expect((await redeem(approved.verifier)).status).toBe(400);
   });
 
   it("a second authorize for a client the user already approved shows the consent page again", async () => {

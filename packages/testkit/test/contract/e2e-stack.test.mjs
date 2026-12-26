@@ -20,7 +20,7 @@ test("the e2e override pins the mail catcher by digest, publishes only to 127.0.
   assert.ok(existsSync(join(root, OVERRIDE)), `there is no ${OVERRIDE}`);
   const text = readFileSync(join(root, OVERRIDE), "utf8");
   const { services } = parse(text);
-  assert.match(services.mail.image, /^axllent\/mailpit:v1\.33\.0@sha256:[0-9a-f]{64}$/);
+  assert.match(services.mail.image, /^axllent\/mailpit:v1\.35\.0@sha256:[0-9a-f]{64}$/);
   const lines = text.split("\n");
   const at = lines.findIndex((line) => line.includes(services.mail.image));
   assert.match(lines[at - 1], /^\s*# .*\b20\d\d-\d\d-\d\d\b/, "no date above the digest");

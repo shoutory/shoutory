@@ -1,15 +1,13 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Body, Container, Head, Html, Link, render, Section, Text } from "@react-email/components";
 import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { TEMPLATES } from "../src/mail/templates.ts";
 
-// The HTML of every template in both languages, rendered here at build time with the React Email components and
-// committed. A template's layout is learned from its own text: each paragraph is a slot, and the paragraph that is the
-// link is a link. The HTML holds the placeholders `{{subject}}`, `{{link}}` and `{{p0}}`, `{{p1}}` and so on (and
-// `{{accent}}` and `{{brand}}` in a mail for the agency's client), which the send fills with HTML-escaped values, so React is never part of the API runtime. `node scripts/build-mail-html.mjs
-// --write` rewrites the committed file; the contract test builds again and compares.
+// The HTML of every template in both languages is rendered at build time and committed, so React is
+// never part of the API runtime. The send fills its `{{...}}` placeholders with HTML-escaped values.
+// `node scripts/build-mail-html.mjs --write` rewrites the committed file.
 const TARGET = join(dirname(fileURLToPath(import.meta.url)), "../src/mail/html.generated.ts");
 const LANGUAGES = { en: "ltr", ar: "rtl" };
 const LINK = "LINK-PLACEHOLDER";
@@ -30,7 +28,46 @@ const body = {
 };
 const container = { maxWidth: "560px", margin: "24px auto", backgroundColor: "#ffffff", borderRadius: "8px" };
 const section = { padding: "24px", fontSize: "16px", lineHeight: "1.5", color: "#18181b" };
-const paragraph = { margin: "0 0 16px" };
+const paragraph = { fontSize: "14px", lineHeight: "24px", margin: "0 0 16px" };
+
+// Mail clients lay out with tables far more reliably than with blocks.
+const TABLE = {
+  align: "center",
+  width: "100%",
+  border: 0,
+  cellPadding: "0",
+  cellSpacing: "0",
+  role: "presentation",
+};
+
+const oneCell = (table, row, cell) => h("table", table, h("tbody", null, h("tr", row, cell)));
+
+const block = (style, row, ...children) => oneCell({ ...TABLE, style }, row, h("td", null, ...children));
+
+const head = () =>
+  h(
+    "head",
+    null,
+    h("meta", { content: "text/html; charset=UTF-8", httpEquiv: "Content-Type" }),
+    h("meta", { name: "x-apple-disable-message-reformatting" }),
+    h("meta", { charSet: "utf-8" }),
+    h("title", null, "{{subject}}"),
+  );
+
+// The full style sits on the cell, because some mail clients drop the style of `body` itself.
+const bodyOf = (content) =>
+  h(
+    "body",
+    { style: { backgroundColor: body.backgroundColor, margin: 0 } },
+    oneCell(TABLE, null, h("td", { style: body }, content)),
+  );
+
+const link = () =>
+  h(
+    "a",
+    { href: "{{link}}", style: { color: "#067df7", textDecorationLine: "none" }, target: "_blank" },
+    "{{link}}",
+  );
 
 function layoutOf(template, locale) {
   const vars = SAMPLES.find((sample) => template.vars.safeParse(sample).success);
@@ -45,37 +82,25 @@ function layoutOf(template, locale) {
 function page(lang, dir, paragraphs, branded) {
   let slot = 0;
   const card = branded ? { ...container, borderTop: "4px solid {{accent}}" } : container;
-  const header = branded ? [h(Section, { key: "brand" }, "{{brand}}")] : [];
+  const header = branded ? [block(undefined, null, "{{brand}}")] : [];
   const parts = paragraphs.map((one) =>
     one === LINK
-      ? h(Text, { key: "link", style: paragraph }, h(Link, { href: "{{link}}" }, "{{link}}"))
-      : h(Text, { key: `p${slot}`, style: paragraph }, `{{p${slot++}}}`),
+      ? h("p", { key: "link", style: paragraph }, link())
+      : h("p", { key: `p${slot}`, style: paragraph }, `{{p${slot++}}}`),
   );
-  return {
-    slots: slot,
-    element: h(
-      Html,
-      { lang, dir },
-      h(Head, null, h("meta", { charSet: "utf-8" }), h("title", null, "{{subject}}")),
-      h(
-        Body,
-        { style: body },
-        h(Container, { style: card }, ...header, h(Section, { style: section }, ...parts)),
-      ),
-    ),
-  };
+  const content = block(card, { style: { width: "100%" } }, ...header, block(section, null, ...parts));
+  return { slots: slot, element: h("html", { dir, lang }, head(), bodyOf(content)) };
 }
 
-// The renderer writes the XHTML document type, whose address would be the one link of a mail that has none.
-const plain = (html) => html.replace(/^<!DOCTYPE[^>]*>/, "<!DOCTYPE html>");
+const render = (element) => `<!DOCTYPE html>${renderToStaticMarkup(element)}`;
 
-export async function buildHtml() {
+export function buildHtml() {
   const built = {};
   for (const [name, template] of Object.entries(TEMPLATES)) {
     built[name] = {};
     for (const [lang, dir] of Object.entries(LANGUAGES)) {
       const { slots, element } = page(lang, dir, layoutOf(template, lang), template.branded);
-      built[name][lang] = { slots, html: plain(await render(element)) };
+      built[name][lang] = { slots, html: render(element) };
     }
   }
   return [
@@ -87,4 +112,4 @@ export async function buildHtml() {
 
 export const committed = () => readFileSync(TARGET, "utf8");
 
-if (process.argv.includes("--write")) writeFileSync(TARGET, await buildHtml());
+if (process.argv.includes("--write")) writeFileSync(TARGET, buildHtml());

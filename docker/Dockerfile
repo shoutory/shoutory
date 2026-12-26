@@ -8,8 +8,8 @@ ARG SHOUTORY_RELEASE_CHANNEL=stable
 # Taken under 14 days old, until 2026-12-31: 26.15.0 and 26.15.1 are security releases (CVE-2026-143945 among them).
 # Index digest read 2026-12-26.
 FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
-# pnpm 12.17.0 is copied from its official image as it is, with no install script (published 2026-10-30; index digest read 2026-11-20).
-COPY --from=ghcr.io/pnpm/pnpm:12.17.0@sha256:172468925f0ca368313c09867081a43e298eaeb13dee8f7e4356bfad45dd8b15 /opt/pnpm /opt/pnpm
+# pnpm 12.29.0 is copied from its official image as it is, with no install script (published 2026-12-10; index digest read 2026-12-26).
+COPY --from=ghcr.io/pnpm/pnpm:12.29.0@sha256:c1e1c5314d3d41c540c138073b33094f482ebbff3e8b6f80e3ad62157664377c /opt/pnpm /opt/pnpm
 ENV PATH=/opt/pnpm:$PATH
 WORKDIR /app
 COPY . .

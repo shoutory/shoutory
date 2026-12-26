@@ -17,14 +17,14 @@ const installed = (prefix, tail) => {
 // state strategy and the cookie names. A library bump must re-read each before this passes again.
 test("the library behind the social sign-in stays on the version whose source was read", () => {
   const manifest = JSON.parse(read("apps/api/package.json"));
-  assert.equal(manifest.dependencies["better-auth"], "1.7.16");
-  assert.equal(manifest.dependencies["@better-auth/core"], "1.7.16");
+  assert.equal(manifest.dependencies["better-auth"], "1.7.30");
+  assert.equal(manifest.dependencies["@better-auth/core"], "1.7.30");
 });
 
 test("the Google and GitHub providers read their credentials from the options at call time", () => {
-  const google = installed("@better-auth+core@1.7.16", "@better-auth/core/dist/social-providers/google.mjs");
+  const google = installed("@better-auth+core@1.7.30", "@better-auth/core/dist/social-providers/google.mjs");
   assert.match(google, /createAuthorizationURL\([^)]*\)\s*\{[\s\S]*getPrimaryClientId\(options\.clientId\)/);
-  const github = installed("@better-auth+core@1.7.16", "@better-auth/core/dist/social-providers/github.mjs");
+  const github = installed("@better-auth+core@1.7.30", "@better-auth/core/dist/social-providers/github.mjs");
   assert.match(github, /options\.getUserInfo/);
 });
 
@@ -33,7 +33,7 @@ test("the OAuth state is kept in the database under a signed host-bound cookie a
   assert.match(auth, /state:\s*\{\s*name:\s*OAUTH_STATE_COOKIE/);
   assert.doesNotMatch(auth, /storeStateStrategy/);
   assert.match(read("apps/api/src/auth/cookie.ts"), /OAUTH_STATE_COOKIE = "__Host-shoutory_oauth_state"/);
-  const state = installed("better-auth@1.7.16", "better-auth/dist/state.mjs");
+  const state = installed("better-auth@1.7.30", "better-auth/dist/state.mjs");
   assert.match(state, /storeStateStrategy === "cookie"/);
   assert.match(state, /deleteVerificationByIdentifier\(getAuthStateVerificationIdentifier\(state\)\)/);
 });

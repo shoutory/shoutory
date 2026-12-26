@@ -317,8 +317,8 @@ files and records behind.
 3. Copy both volumes out (`<project>` as in the [backup guide](backup-restore.md)):
 
    ```
-   docker run --rm -v <project>_shoutory-ledger:/from:ro -v "${PWD}/ledger-copy:/to" --entrypoint cp postgres:18.6-alpine -a /from/. /to/
-   docker run --rm -v <project>_shoutory-data:/from:ro -v "${PWD}/data-copy:/to" --entrypoint cp postgres:18.6-alpine -a /from/. /to/
+   docker run --rm -v <project>_shoutory-ledger:/from:ro -v "${PWD}/ledger-copy:/to" --entrypoint cp postgres:18.7-alpine -a /from/. /to/
+   docker run --rm -v <project>_shoutory-data:/from:ro -v "${PWD}/data-copy:/to" --entrypoint cp postgres:18.7-alpine -a /from/. /to/
    ```
 
 4. Upload to the bucket, under the same names, everything in `ledger-copy` (`marks/`, `access-ledger/`,

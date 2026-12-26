@@ -45,7 +45,7 @@ import { type RegistrationAudit, registrationAudit } from "./oauth-provider/regi
 import { DISABLED_PATHS } from "./paths.js";
 import { readSession, type SessionResolver } from "./session-check.js";
 import { digestSessionTokens } from "./session-token.js";
-import { signupAllowed } from "./signup-gate.js";
+import { keepMailFailure, signupAllowed } from "./signup-gate.js";
 import {
   noteAccountCreated,
   noteUserCreated,
@@ -228,11 +228,10 @@ const writeLocale = (effects: Effects, userId: string, context: HookContext): Pr
 
 /**
  * The mail is queued after the sign-up's transaction commits: the queue then asks the pool for a connection while the
- * transaction no longer holds one, and a failing enqueue is rethrown out of the sign-up (the library otherwise
- * swallows a callback's error) instead of being answered as a success.
+ * transaction no longer holds one. A failing enqueue still fails the sign-up instead of being answered as a success.
  */
 const afterCommit = (queue: Effects["queue"], mail: QueuedMail): Promise<void> =>
-  queueAfterTransactionHook(() => queue(mail));
+  queueAfterTransactionHook(() => queue(mail).catch(keepMailFailure));
 
 // The token rides in the link's fragment, so it never reaches a server log. The library passes the request
 // when one caused the mail; without one the mail is in English.

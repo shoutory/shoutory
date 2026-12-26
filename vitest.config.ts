@@ -51,9 +51,6 @@ const integration = {
   // The second file installs the job queue's schema into the template (the db package never imports the api).
   globalSetup: ["packages/db/test/global-setup.ts", "apps/api/test/global-setup.ts"],
   setupFiles: ["packages/db/test/support/trace-unlistened-pg-errors.ts"],
-  // Vitest 5.0.5 hands Vite a Buffer for modules read from its cache, which crashes the printing of any
-  // global-setup error (vitest-dev/vitest#11682). Remove when the pinned Vitest includes that fix.
-  fsModuleCache: false,
   hookTimeout: 30_000,
 };
 
