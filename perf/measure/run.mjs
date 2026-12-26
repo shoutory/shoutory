@@ -251,7 +251,7 @@ async function waitFor(check, what, seconds = 120) {
 
 async function applyOverlay(world, password) {
   const admin = await connect(world, password);
-  for (const sql of overlaySql()) await admin.query(sql);
+  for (const sql of overlaySql(process.env.EXPLAIN === "on")) await admin.query(sql);
   await admin.end();
   docker("restart", world.database);
   await waitFor(async () => (await connect(world, password)).end().then(() => true), "the database");
@@ -991,8 +991,40 @@ async function k6Scenarios(run, world, { deadline, ...where }) {
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-// What the stack's containers said, kept before the stack is removed so a failed phase can be read afterwards. The
-// database writes its own log to a file in its data folder, so that file is read from inside the container.
+// Every database log line that carries a duration (the statements over 200 ms and their plans) and the two lines of a lock
+// wait, "still waiting for" at its start and "acquired" at its end. Picked inside the container, since the whole log of a
+// run is far larger than what a read from outside can hold.
+function saveSlowStatements(run, world, secrets) {
+  const pick = "grep -hE 'duration: |still waiting for|acquired .*Lock' $PGDATA/log/*";
+  const found = spawnSync("docker", ["exec", world.database, "sh", "-c", pick], {
+    encoding: "utf8",
+    maxBuffer: 256 << 20,
+    timeout: 60_000,
+  });
+  const kept = boundedServiceLog(found.stdout ?? "", SERVICE_LOG_BOUND);
+  writeFileSync(join(run.out, "logs", "database-slow.log"), logOrRefusal(kept, secrets));
+}
+
+// The hundred statements that took the most planning and execution time over the run. pg_stat_statements has already
+// replaced every literal, and each text is cut at 1000 characters. Asked through the database's own client, since the
+// run's connections may have gone with a restart.
+function saveStatementTotals(run, world, secrets) {
+  const sql = `SELECT coalesce(json_agg(t), '[]') FROM (
+    SELECT left(query, 1000) AS query, calls, round(total_exec_time::numeric, 1) AS total_exec_time,
+           round(mean_exec_time::numeric, 3) AS mean_exec_time, round(total_plan_time::numeric, 1) AS total_plan_time,
+           round(mean_plan_time::numeric, 3) AS mean_plan_time, plans, rows, shared_blks_hit, shared_blks_read
+      FROM pg_stat_statements WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+      ORDER BY pg_stat_statements.total_exec_time + pg_stat_statements.total_plan_time DESC LIMIT 100) t`;
+  const psql = ["exec", world.database, "psql", "-U", "postgres", "-d", "shoutory", "-At", "-c", sql];
+  const asked = spawnSync("docker", psql, { encoding: "utf8", maxBuffer: 64 << 20, timeout: 60_000 });
+  const failure = JSON.stringify({ unavailable: `psql exited ${asked.status}`, stderr: asked.stderr });
+  const text = asked.status === 0 ? asked.stdout : failure;
+  writeFileSync(join(run.out, "logs", "pg-stat-statements.json"), logOrRefusal(text, secrets));
+}
+
+// What the stack's containers said, kept before the stack is removed on every run, so a failed phase and a stall in a
+// healthy one can both be read afterwards. The database writes its own log to a file in its data folder, so that file is
+// read from inside the container.
 function saveStackLogs(run, world) {
   const inStack = (args) => world.stackModule.composeInStack(args, true);
   const parts = [
@@ -1007,6 +1039,8 @@ function saveStackLogs(run, world) {
   // The artifact is public: a text that holds one of the stack's secrets is replaced by a refusal naming it.
   const secrets = stackSecrets(world.stack.env);
   writeFileSync(join(run.out, "logs", "stack.log"), logOrRefusal(text, secrets));
+  saveSlowStatements(run, world, secrets);
+  saveStatementTotals(run, world, secrets);
   for (const service of APP_SERVICES) {
     // A service the suite does not run is unknown to compose, which answers no ids.
     const ids = inStack(["ps", "--all", "-q", service]).stdout.trim().split("\n").filter(Boolean);
@@ -1021,8 +1055,6 @@ function saveStackLogs(run, world) {
     }
   }
 }
-
-const unhealthy = (run) => run.phases.some((one) => one.status === "failed" || one.status === "incomplete");
 
 // A connection to a database that no longer answers never finishes closing, and the run must not wait for it.
 const closing = (client) => Promise.race([client?.end().catch(() => undefined), sleep(10_000)]);
@@ -1209,7 +1241,7 @@ async function withStack(run, suite) {
       markSkipped(run, "profile", minutes.profile, NOT_RUN[0][1]);
     }
   } finally {
-    if (world.stack && unhealthy(run)) saveStackLogs(run, world);
+    if (world.stack) saveStackLogs(run, world);
     await Promise.all([world.client, world.watch].map((client) => closing(client)));
     world.stack?.down();
     if (world.files) world.simulatorModule?.removeSimulatorFiles(world.files);

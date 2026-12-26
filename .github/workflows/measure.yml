@@ -31,6 +31,11 @@ on:
         description: guarantees only, the total sessions a second the recovery phase starts from; it halves it until a hold as long as the one before the kill is within the limits (not taken from a capacity run)
         type: number
         default: 30
+      explain:
+        description: a diagnosis run only, on logs the plan of every database statement over 200 ms with auto_explain, which adds time to every statement, so the timings of such a run are not the ones to compare
+        type: choice
+        options: ["off", "on"]
+        default: "off"
 
 permissions: {}
 
@@ -76,6 +81,7 @@ jobs:
           SUITE: ${{ inputs.suite || 'soak' }}
           RECOVERY_RATE: ${{ inputs.recovery_rate || 30 }}
           SOAK_RATE: ${{ inputs.soak_rate }}
+          EXPLAIN: ${{ inputs.explain || 'off' }}
       # The k6 work folder holds a session cookie and is never uploaded; a raw file over 40 MB is dropped and named in the
       # log, to stay under the 500 MB artifact quota.
       - name: Keep the artifact free of the session file and under its size cap

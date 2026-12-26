@@ -31,6 +31,42 @@ test("every top-level declaration that names APP_ORIGIN imports it", () => {
   );
 });
 
+// A diagnosis run that ends healthy still has to leave the service logs to read, so the save does not wait for a failure.
+test("the stack's logs are saved whether or not a phase failed, before the stack is removed", () => {
+  const body = bodyOf("withStack");
+  const save = body.search(/saveStackLogs\(run, world\)/);
+  assert.notEqual(save, -1, "withStack saves the logs");
+  assert.match(body.slice(0, save).split("\n").at(-1), /^\s*if \(world\.stack\) $/);
+  assert.ok(save < body.indexOf("world.stack?.down()"), "and before the stack goes down");
+});
+
+test("the database overlay turns auto_explain on only when the explain input is on", () => {
+  assert.match(bodyOf("applyOverlay"), /overlaySql\(process\.env\.EXPLAIN === "on"\)/);
+});
+
+test("the database's slow statements and lock waits are kept in their own bounded, secret-checked file", () => {
+  const body = bodyOf("saveSlowStatements");
+  assert.match(body, /duration: /, "the lines that carry a duration are taken");
+  assert.match(body, /still waiting for/, "and the line that starts a lock wait");
+  assert.match(body, /acquired/, "and the line that ends it");
+  assert.match(body, /database-slow\.log/);
+  assert.match(body, /boundedServiceLog\([^)]*SERVICE_LOG_BOUND\)/);
+  assert.match(body, /logOrRefusal\(/);
+  assert.match(bodyOf("saveStackLogs"), /saveSlowStatements\(/);
+});
+
+// The per-phase lists hold the ten heaviest statements and are reset at each phase, so the statement that costs the ledger
+// tick its time can fall out of both.
+test("the heaviest hundred statements of the run are written before the stack stops, behind the secret check", () => {
+  const body = bodyOf("saveStatementTotals");
+  assert.match(body, /ORDER BY pg_stat_statements\.total_exec_time \+ pg_stat_statements\.total_plan_time DESC LIMIT 100/);
+  for (const column of ["calls", "mean_exec_time", "total_plan_time", "plans", "shared_blks_read"])
+    assert.match(body, new RegExp(column), `the file carries ${column}`);
+  assert.match(body, /pg-stat-statements\.json/);
+  assert.match(body, /logOrRefusal\(/);
+  assert.match(bodyOf("saveStackLogs"), /saveStatementTotals\(/);
+});
+
 test("the volume sources belong to a third person, never to the helper who owns the load targets", () => {
   const body = bodyOf("slimSources");
   assert.doesNotMatch(body, /world\.helper/);

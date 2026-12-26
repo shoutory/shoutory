@@ -4,27 +4,40 @@
 import { leaksIn } from "../../e2e/support/canary.ts";
 
 // The settings the measurement run adds with ALTER SYSTEM; the shipped compose file keeps its defaults. Parameters are
-// never logged (a statement's values are customer content). auto_explain is sampled so the lean breakpoint pass is not
-// slowed by per-node timing.
+// never logged (a statement's values are customer content). A lock wait is logged once it lasts as long as
+// deadlock_timeout, whose default of 1 s would hide the shorter ones.
 export const OVERLAY = {
-  shared_preload_libraries: ["pg_stat_statements", "auto_explain"],
+  shared_preload_libraries: ["pg_stat_statements"],
   "pg_stat_statements.track": "all",
+  "pg_stat_statements.track_utility": "off",
+  "pg_stat_statements.track_planning": "on",
   compute_query_id: "on",
   track_io_timing: "on",
-  "auto_explain.log_min_duration": "500ms",
-  "auto_explain.sample_rate": "0.05",
-  "auto_explain.log_parameter_max_length": "0",
+  log_min_duration_statement: "200ms",
   log_lock_waits: "on",
+  deadlock_timeout: "100ms",
   logging_collector: "on",
   log_destination: "jsonlog",
   log_parameter_max_length: "0",
   log_parameter_max_length_on_error: "0",
 };
 
+// The plan of every statement over 200 ms, those inside database functions too. It times every statement, so only a
+// diagnosis run loads it.
+export const EXPLAIN_OVERLAY = {
+  shared_preload_libraries: ["pg_stat_statements", "auto_explain"],
+  "auto_explain.log_min_duration": "200ms",
+  "auto_explain.sample_rate": "1",
+  "auto_explain.log_nested_statements": "on",
+  "auto_explain.log_analyze": "on",
+  "auto_explain.log_timing": "off",
+  "auto_explain.log_parameter_max_length": "0",
+};
+
 // A list setting takes one quoted name per item: a single quoted "a,b" is read as one library called "a,b".
 // https://www.postgresql.org/docs/18/sql-altersystem.html (read 2026-12-08)
-export const overlaySql = () =>
-  Object.entries(OVERLAY).map(
+export const overlaySql = (explain = false) =>
+  Object.entries(explain ? { ...OVERLAY, ...EXPLAIN_OVERLAY } : OVERLAY).map(
     ([name, value]) =>
       `ALTER SYSTEM SET ${name} = ${[value]
         .flat()

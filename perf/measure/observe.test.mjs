@@ -3,7 +3,9 @@ import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import {
   boundedServiceLog,
+  EXPLAIN_OVERLAY,
   logOrRefusal,
+  OVERLAY,
   observed,
   overlaySql,
   recordLoss,
@@ -102,13 +104,48 @@ for (const row of [
   });
 }
 
+// The ledger tick spends its time waiting on statements that run inside database functions, so a plan is wanted for
+// every statement over 200 ms, nested ones included, not for a sample of the ones over 500 ms.
+test("a diagnosis run logs each statement over 200 ms with its plan, those inside functions too", () => {
+  assert.equal(OVERLAY.log_min_duration_statement, "200ms");
+  assert.equal(EXPLAIN_OVERLAY["auto_explain.log_min_duration"], "200ms");
+  assert.equal(EXPLAIN_OVERLAY["auto_explain.sample_rate"], "1");
+  assert.equal(EXPLAIN_OVERLAY["auto_explain.log_nested_statements"], "on");
+  assert.equal(EXPLAIN_OVERLAY["auto_explain.log_analyze"], "on");
+  assert.equal(EXPLAIN_OVERLAY["auto_explain.log_timing"], "off");
+  assert.equal(EXPLAIN_OVERLAY["auto_explain.log_parameter_max_length"], "0");
+});
+
+// auto_explain with log_analyze instruments every statement, nested ones too, so it adds time to each.
+test("auto_explain is loaded and configured only when the run asks for it", () => {
+  assert.ok(overlaySql().every((sql) => !sql.includes("auto_explain")));
+  const asked = overlaySql(true);
+  assert.ok(asked.includes("ALTER SYSTEM SET auto_explain.log_min_duration = '200ms'"));
+});
+
+// Utility statements would crowd the planned ones out of the top list, and without planning time a slow plan reads as a
+// slow execution. https://www.postgresql.org/docs/18/pgstatstatements.html (read 2026-12-09)
+test("pg_stat_statements counts nested statements and planning time, and no utility statement", () => {
+  assert.equal(OVERLAY["pg_stat_statements.track"], "all");
+  assert.equal(OVERLAY["pg_stat_statements.track_utility"], "off");
+  assert.equal(OVERLAY["pg_stat_statements.track_planning"], "on");
+});
+
+// A lock wait is logged once it lasts as long as deadlock_timeout, whose default of 1 s hides every wait under it.
+test("a lock wait of 100 ms is logged, when it starts and when it ends", () => {
+  assert.equal(OVERLAY.log_lock_waits, "on");
+  assert.equal(OVERLAY.deadlock_timeout, "100ms");
+});
+
 test("the preloaded libraries are given to ALTER SYSTEM as two separate names", () => {
-  const statement = overlaySql().find((sql) => sql.includes("shared_preload_libraries"));
+  const statement = overlaySql(true).find((sql) => sql.includes("shared_preload_libraries"));
   assert.equal(statement, "ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements', 'auto_explain'");
 });
 
 test("every other overlay setting is a single quoted value", () => {
-  const others = overlaySql().filter((sql) => !sql.includes("shared_preload_libraries"));
-  assert.ok(others.length > 0);
-  for (const sql of others) assert.match(sql, /^ALTER SYSTEM SET [\w.]+ = '[^',]+'$/);
+  for (const asked of [false, true]) {
+    const others = overlaySql(asked).filter((sql) => !sql.includes("shared_preload_libraries"));
+    assert.ok(others.length > 0);
+    for (const sql of others) assert.match(sql, /^ALTER SYSTEM SET [\w.]+ = '[^',]+'$/);
+  }
 });
