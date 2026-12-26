@@ -67,6 +67,40 @@ test("the heaviest hundred statements of the run are written before the stack st
   assert.match(bodyOf("saveStackLogs"), /saveStatementTotals\(/);
 });
 
+// The audit reads cumulative statistics, which the stack's removal ends, and what it holds reaches the public summary.
+test("the database audit is taken before the stack goes, on a connection of its own, behind the secret check", () => {
+  const body = bodyOf("withStack");
+  const audit = body.search(/saveAudit\(run, world\)/);
+  assert.notEqual(audit, -1, "withStack takes the audit");
+  assert.match(body.slice(0, audit).split("\n").at(-1), /^\s*if \(world\.stack\) await $/);
+  assert.ok(audit < body.indexOf("world.stack?.down()"));
+  const taker = bodyOf("saveAudit");
+  assert.match(taker, /world\.connect\(/, "a connection of its own, as the observer's may be lost");
+  assert.match(taker, /statement_timeout/, "and no read of it is unbounded");
+  assert.match(taker, /takeAudit\(/);
+  assert.match(taker, /world\.targets/, "the sample workspace is a seeded one");
+  assert.match(taker, /logOrRefusal\(/);
+  assert.match(taker, /run\.audit = /);
+});
+
+const listOf = (name) => {
+  const from = source.indexOf(`const ${name} =`);
+  assert.notEqual(from, -1, `run.mjs lists ${name}`);
+  return source.slice(from, source.indexOf("\n  ]", from));
+};
+
+test("the write burst runs in the capacity suite before the k6 phase, so the last statement totals are the mixed run's", () => {
+  const body = listOf("capacityPhases");
+  const burst = body.search(/"write-burst", minutes\.writeBurst/);
+  assert.notEqual(burst, -1, "the capacity suite has the phase");
+  assert.ok(burst < body.search(/"k6", /), "ahead of the k6 phase");
+  const phase = bodyOf("writeBurstPhase");
+  assert.match(phase, /observed\(run, world, "write-burst"/);
+  assert.match(phase, /writeBurstPlan\(/);
+  assert.match(phase, /abort: false/, "a fixed rate has no abort rule");
+  assert.match(phase, /writeBurstRows\(/);
+});
+
 test("the volume sources belong to a third person, never to the helper who owns the load targets", () => {
   const body = bodyOf("slimSources");
   assert.doesNotMatch(body, /world\.helper/);

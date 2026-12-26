@@ -20,6 +20,8 @@ import {
   SCENARIOS,
   scenarioRows,
   stagesFor,
+  writeBurstPlan,
+  writeBurstRows,
 } from "./k6.mjs";
 
 const stage = (target, p95, failureRate, requests = 50, dropped = 0) => ({
@@ -871,6 +873,77 @@ test("the failure lines of a run are asked of k6 and kept, however much it says 
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
+});
+
+// The write burst is a fixed rate of the scheduling session (a post made, then scheduled: two commits that each wake the
+// stream readers), measured in its second stage so the ramp up from one a second is not in the numbers.
+test("the write burst warms up for ten seconds and then holds one rate as its own scenario", () => {
+  const plan = writeBurstPlan({ rate: 30, seconds: 45 });
+  assert.deepEqual(Object.keys(plan), ["writeBurst"]);
+  assert.deepEqual(plan.writeBurst.stages, [
+    { duration: "10s", target: 30 },
+    { duration: "45s", target: 30 },
+  ]);
+  assert.equal(plan.writeBurst.maxVus, maxVusFor("writeBurst", 30));
+  assert.ok(!RUNNABLE.some((one) => one.name === "writeBurst"), "the capacity ramps do not run it");
+});
+
+const BURST_RESULT = {
+  stages: [
+    { requests: 100, p95: 900, failureRate: 0.5 },
+    { requests: 2700, p95: 41.5, failureRate: 0.002 },
+  ],
+  raw: { metrics: { writeBurst_latency_stage_1: { values: { med: 12.25, "p(95)": 41.5, max: 380 } } } },
+};
+const BURST_WAITS = {
+  waits: {
+    "api|Lock|object": 4,
+    "worker|Lock|object": 3,
+    "api|IO|DataFileRead": 9,
+    "api|Lock|transactionid": 5,
+  },
+};
+const BURST_NAMES = [
+  "write burst request p50",
+  "write burst request p95",
+  "write burst request max",
+  "write burst failure rate",
+  "write burst requests per second",
+  "write burst NOTIFY lock samples",
+  "write burst notification queue peak",
+];
+
+const BURST_ROWS = [
+  {
+    why: "a complete hold stage gives its median, p95, maximum, failure rate and request rate",
+    given: { result: BURST_RESULT, sampled: { ...BURST_WAITS, notificationQueuePeak: 0.5 }, seconds: 45 },
+    want: [12.25, 41.5, 380, 0.002, 60, 7, 0.5],
+  },
+  {
+    why: "a result with no hold stage is not measured, with the reason, for every k6 row",
+    given: { result: { stages: [BURST_RESULT.stages[0]], raw: { metrics: {} } }, sampled: null, seconds: 45 },
+    want: BURST_NAMES.map(() => null),
+  },
+];
+
+for (const row of BURST_ROWS) {
+  test(`writeBurstRows: ${row.why}`, () => {
+    const rows = writeBurstRows(row.given);
+    for (const [at, name] of BURST_NAMES.entries()) {
+      const found = rows.find((one) => one.name === name);
+      assert.ok(found, `${name} has a row`);
+      assert.equal(found.value, row.want[at], name);
+      assert.equal(found.info, true, `${name} is measured, not judged`);
+      assert.equal(typeof found.notRun === "string", row.want[at] === null, `${name} says why it has none`);
+    }
+  });
+}
+
+test("the write burst without NOTIFY is not run, and the row says how it could be", () => {
+  const row = writeBurstRows(BURST_ROWS[0].given).find((one) => one.name === "write burst without NOTIFY");
+  assert.equal(row.value, null);
+  assert.match(row.notRun, /outbox_notify_trigger/);
+  assert.match(row.notRun, /notifications_notify_trigger/);
 });
 
 test("every write of the load that the API keys carries an Idempotency-Key", async () => {

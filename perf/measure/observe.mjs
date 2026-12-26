@@ -250,6 +250,7 @@ export async function observed(run, world, name, work) {
     return await work();
   } finally {
     const sampled = await sampler.stop();
+    if (run.sampled) run.sampled[name] = sampled;
     const found = await after(world.watch, before);
     run.rows.push(watchedRow(name, sampled.stoppedEarly ?? found.unread));
     run.statements.push(...found.statements.map((one) => ({ ...one, phase: name })));
