@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { windowsOf } from "./guarantees.mjs";
 import {
   chooseSoakRate,
+  DEAD_TUPLES_SQL,
   growthRows,
   largestMemory,
   memorySlope,
@@ -224,17 +225,23 @@ test("memory parse: a text that is not a docker stats MemUsage is refused, not r
   assert.throws(() => parseMemoryBytes("--"), /MemUsage/);
 });
 
-// Twenty minutes of soak: two samples in its first ten minutes, two in its last ten.
+// Twenty minutes of soak: two samples in its first ten minutes, two in its last ten. The tables' live rows let
+// autovacuum wait for 200 dead ones.
 const grown = (dead, claims) =>
-  [0, 570, 630, 1200].map((second, at) => ({ second, deadTuples: dead[at], claims: claims[at] }));
+  [0, 570, 630, 1200].map((second, at) => ({
+    second,
+    deadTuples: dead[at],
+    deadLimit: 200,
+    claims: claims[at],
+  }));
 const claimed = (calls, totalMs) => ({ calls, totalMs });
 const STEADY_CLAIMS = [claimed(0, 0), claimed(100, 200), claimed(200, 400), claimed(300, 600)];
 
 const GROWTH = [
   { why: "a steady soak passes", dead: [100, 100, 120, 120], claims: STEADY_CLAIMS, pass: [true, true] },
   {
-    why: "exactly twice the first is allowed",
-    dead: [100, 100, 200, 200],
+    why: "exactly autovacuum's trigger is allowed, though it tripled since the start",
+    dead: [60, 60, 200, 200],
     claims: STEADY_CLAIMS,
     pass: [true, true],
   },
@@ -265,13 +272,24 @@ for (const one of GROWTH) {
       rows.map((row) => row.pass),
       one.pass,
     );
-    // Neither breaks a guarantee: the first span starts from empty statistics, and autovacuum works in growing steps.
+    // Dead rows break no guarantee, as autovacuum works in growing steps; the claim time is judged.
     assert.deepEqual(
       rows.map((row) => row.finding === true),
-      [true, true],
+      [true, false],
     );
   });
 }
+
+test("soak growth: the dead rows' limit is autovacuum's trigger over the last ten minutes", () => {
+  const samples = grown([1, 1, 1, 1], STEADY_CLAIMS).map((one, at) => ({ ...one, deadLimit: at * 100 }));
+  const [dead] = growthRows({ samples, seconds: 1200 });
+  assert.equal(dead.limit, 250);
+});
+
+test("the dead rows and the rows autovacuum waits for are read in one statement", () => {
+  assert.match(DEAD_TUPLES_SQL, /sum\(n_dead_tup\)/);
+  assert.match(DEAD_TUPLES_SQL, /sum\(50 \+ 0\.2 \* n_live_tup\)/);
+});
 
 test("soak growth: a long soak with no sample in its last ten minutes is a miss", () => {
   const rows = growthRows({ samples: grown([1, 1, 1, 1], STEADY_CLAIMS).slice(0, 2), seconds: 1200 });
