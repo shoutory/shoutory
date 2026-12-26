@@ -15,10 +15,7 @@ import { useRefusalWord } from "../approval-words";
 // Before: what will be approved. After: one line per request, because each is decided on its own and one that is
 // refused leaves the others approved.
 type Phase =
-  | { at: "ask" }
-  | { at: "busy" }
-  | { at: "failed"; error: ApiError }
-  | { at: "done"; answer: BulkAnswer };
+  { at: "ask" } | { at: "busy" } | { at: "failed"; error: ApiError } | { at: "done"; answer: BulkAnswer };
 
 /** What the dialog shows of a request; the all-clients queue passes its own rows. */
 type BulkItem = Pick<InboxItem, "request_id" | "preview" | "version_no">;

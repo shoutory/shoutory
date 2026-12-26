@@ -109,9 +109,7 @@ function Grants({ apps }: { apps: readonly AppGroup[] }) {
 }
 
 type Checked =
-  | { status: "idle" | "busy" }
-  | { status: "done"; apps: AppGroup[] }
-  | { status: "failed"; error: ApiError };
+  { status: "idle" | "busy" } | { status: "done"; apps: AppGroup[] } | { status: "failed"; error: ApiError };
 
 function Check({ read }: { read: () => Promise<AppGroup[]> }) {
   const [checked, setChecked] = useState<Checked>({ status: "idle" });

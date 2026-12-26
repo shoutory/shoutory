@@ -32,9 +32,7 @@ import { ChannelHealth, useChannelHealth } from "./channel-health";
 import { ReconnectOf, useSignIn } from "./channels-hub";
 
 type State =
-  | { status: "loading" }
-  | { status: "failed"; error: ApiError }
-  | { status: "ready"; row: Channel };
+  { status: "loading" } | { status: "failed"; error: ApiError } | { status: "ready"; row: Channel };
 
 function useChannel(base: string) {
   const [state, setState] = useState<State>({ status: "loading" });

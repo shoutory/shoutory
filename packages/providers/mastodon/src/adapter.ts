@@ -108,8 +108,7 @@ type Reply =
   | { readonly ok: false; readonly status: number | undefined; readonly result: ProviderResult };
 
 type Found<T> =
-  | { readonly found: true; readonly value: T }
-  | { readonly found: false; readonly result: ProviderResult };
+  { readonly found: true; readonly value: T } | { readonly found: false; readonly result: ProviderResult };
 
 const MAX_ANSWER_BYTES = 512 * 1024;
 

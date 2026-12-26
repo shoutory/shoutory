@@ -171,8 +171,7 @@ const botSchema = z.object({
 export type Bot = z.infer<typeof botSchema>;
 
 export type Found<T> =
-  | { readonly found: true; readonly value: T }
-  | { readonly found: false; readonly result: ProviderResult };
+  { readonly found: true; readonly value: T } | { readonly found: false; readonly result: ProviderResult };
 
 const memberSchema = z.object({
   status: z.string().max(32),

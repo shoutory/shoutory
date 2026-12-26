@@ -36,9 +36,7 @@ const asksFirst = (one: Platform) =>
   one.needs_instance_host || one.needs_login_hint || one.needs_public_origin || one.secret_kind !== null;
 
 type PlatformsState =
-  | { status: "loading" }
-  | { status: "failed"; error: ApiError }
-  | { status: "ready"; platforms: Platform[] };
+  { status: "loading" } | { status: "failed"; error: ApiError } | { status: "ready"; platforms: Platform[] };
 
 function usePlatforms(ws: string) {
   const [state, setState] = useState<PlatformsState>({ status: "loading" });

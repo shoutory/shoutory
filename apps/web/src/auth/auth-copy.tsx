@@ -3,14 +3,7 @@ import type { ReactNode } from "react";
 import type { ApiError } from "../http/client";
 
 export type Screen =
-  | "sign-in"
-  | "challenge"
-  | "step-up"
-  | "step-up-code"
-  | "sign-up"
-  | "reset"
-  | "link"
-  | "admin-link";
+  "sign-in" | "challenge" | "step-up" | "step-up-code" | "sign-up" | "reset" | "link" | "admin-link";
 export interface Words {
   what: ReactNode;
   meaning: ReactNode;

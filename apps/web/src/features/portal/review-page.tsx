@@ -16,15 +16,7 @@ const answerSchema = z.object({ state: z.enum(["opened", "dead", "consumed", "se
 const sessionSchema = z.object({ state: z.enum(["ready", "none"]) });
 
 type Phase =
-  | "loading"
-  | "ready"
-  | "opened"
-  | "dead"
-  | "consumed"
-  | "sent"
-  | "wrong_device"
-  | "stale"
-  | "failed";
+  "loading" | "ready" | "opened" | "dead" | "consumed" | "sent" | "wrong_device" | "stale" | "failed";
 
 const post = (path: string, body: unknown) =>
   request(answerSchema, path, { method: "POST", body }).then((answer) => answer.state);

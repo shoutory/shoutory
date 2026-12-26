@@ -32,9 +32,7 @@ const readApps = async (_schema: z.ZodType<AppGroup[]>, path: string) =>
   mergedByApp(await requestPages(listSchema, path));
 
 type Open =
-  | { mode: "grant"; app: AppGroup; grant: AppGrant; own: boolean }
-  | { mode: "app"; app: AppGroup }
-  | null;
+  { mode: "grant"; app: AppGroup; grant: AppGrant; own: boolean } | { mode: "app"; app: AppGroup } | null;
 
 const appName = (app: AppGroup) => app.name ?? app.client_id;
 

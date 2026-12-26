@@ -14,10 +14,7 @@ export const EVERGREEN_LIMITS = {
 
 /** Why an item cannot be used at all right now, decided by the reader from the stored facts. */
 export type ItemBlock =
-  | "channel_not_in_queue"
-  | "channel_not_connected"
-  | "source_deleted"
-  | "media_unavailable";
+  "channel_not_in_queue" | "channel_not_connected" | "source_deleted" | "media_unavailable";
 /** Why a slot stays free. */
 export type MissReason = ItemBlock | "pool_empty" | "too_soon" | "within_gap";
 

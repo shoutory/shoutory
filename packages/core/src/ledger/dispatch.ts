@@ -162,11 +162,7 @@ export interface PollFacts {
 // process and takes again is uploaded anew. A 404 never rejects: an attached medium answers 404, so it says nothing of
 // readiness. Whatever a poll answers, it has no effect.
 export type PollMove =
-  | { row: 13 }
-  | { row: 14 }
-  | { row: 16 }
-  | { row: "resend" }
-  | { row: "wait"; checkInSeconds: number };
+  { row: 13 } | { row: 14 } | { row: 16 } | { row: "resend" } | { row: "wait"; checkInSeconds: number };
 
 export function pollMove(result: CallResult, facts: PollFacts): PollMove {
   if (result.ok) {
