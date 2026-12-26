@@ -93,7 +93,6 @@ test(".nvmrc names the exact Node patch", () => {
 
 const WORKSPACE_SETTINGS = [
   "minimumReleaseAge: 20160",
-  "minimumReleaseAgeExclude: []",
   "strictDepBuilds: true",
   "trustPolicy: no-downgrade",
   "blockExoticSubdeps: true",
@@ -110,6 +109,10 @@ for (const setting of WORKSPACE_SETTINGS) {
     assert.ok(lines("pnpm-workspace.yaml").some((line) => line.trim() === setting));
   });
 }
+
+test("pnpm-workspace.yaml carries the release age exclusion list", () => {
+  assert.ok(lines("pnpm-workspace.yaml").some((line) => line.startsWith("minimumReleaseAgeExclude:")));
+});
 
 test(".npmrc holds the registry line only", () => {
   const active = lines(".npmrc").filter((line) => line.trim() && !line.trim().startsWith("#"));

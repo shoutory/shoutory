@@ -50,8 +50,22 @@ const SHAPES = Object.entries(FORMS).flatMap(([form, write]) => {
   ];
 });
 
+const dated = (name) => () => exclusion(`\n  - "${name}" # until 2026-12-01`);
+const EXACT = [
+  ["a@1.0.0", 0],
+  ["@scope/a@1.0.0-rc.1", 0],
+  ["a", 1],
+  ["@scope/a", 1],
+  ["@scope/*", 1],
+  ["a@1", 1],
+  ["a@^1.0.0", 1],
+  ["a@1.0.x", 1],
+  ["a@1.0.0 || 1.0.1", 1],
+].map(([name, count]) => [`a dated exclusion of ${name} ${count ? "fails" : "passes"}`, dated(name), count]);
+
 const CASES = [
   ...SHAPES,
+  ...EXACT,
   ["a GPL package fails", () => licence("GPL-3.0"), 1],
   ["an allowed licence passes", () => licence("MIT"), 0],
   ["a permissive licence of a transitive tool passes", () => licence("Python-2.0"), 0],

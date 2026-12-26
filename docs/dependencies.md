@@ -4,7 +4,8 @@ One evaluation card per runtime dependency, added in the same change that adds t
 pinned in `package.json` and need no card.
 
 Each card records: the package and its exact pin, what it is used for, its licence, the date it was published (at least
-14 days before adoption), maintainers and known advisories, and the alternatives that were rejected.
+14 days before adoption, or younger when it matters to this product and was examined and found safe), maintainers and
+known advisories, and the alternatives that were rejected.
 
 ## yaml 2.9.1
 
@@ -143,13 +144,19 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Advisories: none reported by `pnpm audit --audit-level=high` at adoption.
 - Rejected: `node:http(s).Agent` with a custom lookup (the fallback; undici gives per-origin pools and timeouts with less code).
 
-## hono 4.13.16
+## hono 4.13.28
 
-- Used for: the HTTP framework of `apps/api` (routing, `bodyLimit`, `secureHeaders`, `getConnInfo` through the node adapter).
-- Licence: MIT. Published 2026-11-01, more than 14 days before adoption (the first release that fixes five advisories of 4.13.14). It has no
-  runtime dependencies and one npm maintainer.
-- Advisories: the five high advisories of earlier lines are all in optional middleware (JWT, serveStatic, CORS, ALB adapter),
-  which an import rule bans; `pnpm audit --audit-level=high` reported none at adoption.
+- Used for: the HTTP framework of `apps/api` (routing, `bodyLimit`, `secureHeaders`, `streamSSE`, `getConnInfo` through the
+  node adapter).
+- Licence: MIT. Published 2026-12-22, taken on 2026-12-26, under 14 days old: a HEAD request on a route that answers with a
+  stream (a stored download, the live-update stream) left that stream open, and this is the first 4.x release that cancels it.
+  It has no runtime dependencies, no install scripts and one npm maintainer.
+- Examined before the install: every source change from 4.13.26 and whether this code reaches it; the published package
+  against that of 4.13.26 (each changed built file has its source change in the tag, except two `require` lines of the unused
+  CSS helper that swapped places); the provenance (same repository and release workflow); the issues opened since its release.
+- Advisories: none covers 4.13.28 in the project's own list, the GitHub database or osv.dev (read 2026-12-26). The 4.x line
+  gets security fixes only, until the end of April 2027. Optional middleware with past advisories (JWT, serveStatic, CORS,
+  ALB adapter) is banned by an import rule.
 - Rejected: Fastify (kept as the fallback); Express (no typed validation layer).
 
 ## @hono/node-server 2.1.6

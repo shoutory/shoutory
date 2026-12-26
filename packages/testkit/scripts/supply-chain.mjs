@@ -93,10 +93,13 @@ export function resolutionProblems(lock) {
     .map(([id]) => `${id} resolves from outside the registry`);
 }
 
+const EXACT_VERSION = /^(@[^@/*\s]+\/)?[^@/*\s]+@\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
+
 export function exclusionProblems(workspaceText, today) {
   const list = parseDocument(workspaceText).get("minimumReleaseAgeExclude", true);
   return (list?.items ?? []).flatMap((item) => {
     const name = String(item.value ?? item);
+    if (!EXACT_VERSION.test(name)) return [`exclusion names no exact version: ${name}`];
     const until = item.comment?.match(/\buntil (\d{4}-\d{2}-\d{2})/)?.[1];
     if (!until) return [`exclusion has no "until" date: ${name}`];
     return until < today ? [`exclusion expired on ${until}: ${name}`] : [];

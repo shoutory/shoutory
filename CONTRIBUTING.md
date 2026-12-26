@@ -5,8 +5,9 @@ Thank you for helping. Security problems are reported privately, see [SECURITY.m
 ## Setup
 
 Use Node.js 26.13.1 and the pnpm version named in `package.json`, then `pnpm install --frozen-lockfile`. Dependencies
-are pinned exactly, and a package must be at least 14 days old before we adopt it. `pnpm verify` also needs Python 3.11
-or later; `SHOUTORY_PYTHON` names it when `python` on the path is not it.
+are pinned exactly, and a release under 14 days is adopted only when it matters to this product and was examined and
+found safe. `pnpm verify` also needs Python 3.11 or later; `SHOUTORY_PYTHON` names it when `python` on the path is not
+it.
 
 ## Before you open a pull request
 

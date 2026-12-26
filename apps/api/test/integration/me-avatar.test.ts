@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { StorageDriver } from "@shoutory/core/storage";
 import sharp from "sharp";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
 import { animatedGif, declaredPng, png } from "../support/images.js";
 import { signedUser } from "../support/tenancy.js";
@@ -43,7 +43,7 @@ interface Sent {
   stream?: ReadableStream<Uint8Array>;
   query?: string;
 }
-function call(method: "GET" | "PUT" | "DELETE", body?: Buffer, sent: Sent = {}) {
+function call(method: "GET" | "HEAD" | "PUT" | "DELETE", body?: Buffer, sent: Sent = {}) {
   const who = sent.who === undefined ? alice : sent.who;
   const headers: Record<string, string> = {
     ...(sent.csrf === false ? {} : WEB),
@@ -169,6 +169,31 @@ describe("a profile picture", () => {
     expect(await storage.head(keyOf(alice))).toBeNull();
     expect(await sessionAvatarOf(alice)).toBeNull();
     expect((await call("GET")).status).toBe(404);
+  });
+
+  it("a HEAD answers with the GET's headers and ends the stream it opened", async () => {
+    expect((await call("PUT", await png(20, 20))).status).toBe(200);
+    const read = await call("GET");
+    await read.arrayBuffer();
+    let ended = false;
+    const opened = new ReadableStream<Uint8Array>({
+      cancel: () => {
+        ended = true;
+      },
+    });
+    const get = vi.spyOn(storage, "get").mockResolvedValueOnce(opened);
+    try {
+      const head = await call("HEAD");
+      expect(head.status).toBe(200);
+      expect(head.body).toBeNull();
+      for (const name of ["content-type", "etag", "cache-control", "x-content-type-options"])
+        expect(head.headers.get(name)).toBe(read.headers.get(name));
+      expect(get).toHaveBeenCalledTimes(1);
+      expect(ended).toBe(true);
+    } finally {
+      get.mockRestore();
+    }
+    expect((await call("DELETE")).status).toBe(204);
   });
 
   it("removing a picture that is not there is still 204", async () => {

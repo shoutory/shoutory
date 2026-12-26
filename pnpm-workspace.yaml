@@ -3,21 +3,17 @@ packages:
   - packages/*
   - packages/providers/*
 
-# 14 days in minutes. An exclusion is a time-boxed emergency and carries a dated comment.
+# 14 days in minutes. An entry below is allowed only for a release under 14 days that matters to this product and was
+# examined and found safe. It names the exact version and the day that version turns 14 days old.
 minimumReleaseAge: 20160
-minimumReleaseAgeExclude: []
+minimumReleaseAgeExclude:
+  - hono@4.13.28 # until 2027-01-05
 
 strictDepBuilds: true
 trustPolicy: no-downgrade
 blockExoticSubdeps: true
 saveExact: true
 strictPeerDependencies: true
-
-# 2026-12-22: GHSA-fchq-xxfc-3c5m (hono 4.13.16, low severity) is in the AWS Lambda adapter, which no code here imports. The
-# fixed 4.13.26 is under the 14-day rule until 2026-12-26; take it then and remove this entry and the one in osv-scanner.toml.
-audit:
-  ignore:
-    - GHSA-fchq-xxfc-3c5m
 
 # 2026-11-21: the Stryker mutation runner (a development tool; no commit runs it) pulls vulnerable versions of two
 # packages. `typed-rest-client` pins qs 6.15.1 exactly: GHSA-4mjr-xmp4-gh2g, GHSA-6pq8-jhm2-2vcw, GHSA-q8mj-m7cp-5q26,

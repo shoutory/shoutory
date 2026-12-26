@@ -66,5 +66,6 @@ code never lands in this repository, and this repository never branches on a clo
 - Time comes in as an input; zone arithmetic goes through the Temporal helper.
 - Tailwind logical properties only (no `left` or `right`); user-visible text goes through Lingui.
 - Tests: written first, one level per behaviour, table-driven for repeated cases, never skipped or retried.
-- Dependencies: exact pins, at least 14 days old, an evaluation card in `docs/dependencies.md`.
+- Dependencies: exact pins, at least 14 days old (younger only when the release matters to this product and was examined
+  and found safe), an evaluation card in `docs/dependencies.md`.
 - Commits: `type(scope): imperative summary`, one behaviour each.
