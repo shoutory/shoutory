@@ -8,6 +8,7 @@ packages:
 minimumReleaseAge: 20160
 minimumReleaseAgeExclude:
   - hono@4.13.28 # until 2027-01-05
+  - "@hono/node-server@2.1.13" # until 2026-12-29
 
 strictDepBuilds: true
 trustPolicy: no-downgrade

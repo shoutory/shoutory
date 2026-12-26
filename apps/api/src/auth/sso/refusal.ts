@@ -16,6 +16,7 @@ const SSO_REASONS = [
   "endpoint_not_https",
   "endpoint_refused",
   "email_unverified",
+  "email_invalid",
   "groups_too_many",
   "groups_too_large",
   "groups_overage",

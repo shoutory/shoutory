@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createServer as createTcpServer, type Socket } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { egressFetch } from "../../src/egress/client.js";
 import { EgressError } from "../../src/egress/errors.js";
@@ -352,6 +353,24 @@ describe("egressFetch size and total time", () => {
   });
 });
 
+// Accepts and never answers the TLS handshake, so a call to it stays waiting for its connection.
+async function silentTlsServer() {
+  const held: Socket[] = [];
+  const server = createTcpServer((socket) => held.push(socket));
+  const port = await listenLoopback(server);
+  const operator = createOperatorPolicy({
+    allowCidrs: ["127.0.0.0/8"],
+    ports: [port],
+    schemes: ["https:"],
+    lookup: local().lookup,
+  });
+  const close = () => {
+    for (const socket of held) socket.destroy();
+    server.close();
+  };
+  return { port, close, policy: { request: { kind: "user_url" } as const, operator } };
+}
+
 describe("egressFetch caller's signal", () => {
   it("a signal that aborts ends a sent call at once, as a possible effect, long before its own time limit", async () => {
     handler = () => undefined;
@@ -372,6 +391,22 @@ describe("egressFetch caller's signal", () => {
     );
     expect([failure.class, failure.effect]).toEqual(["network", "possible"]);
     expect(Date.now() - began).toBeLessThan(2_000);
+  });
+
+  it("a signal that aborts while the connection is still being made ends the call at once", async () => {
+    const silent = await silentTlsServer();
+    const caller = new AbortController();
+    setTimeout(() => caller.abort(), 150);
+    const began = Date.now();
+    try {
+      const request = { url: `https://slow.test:${silent.port}/`, connectTimeoutMs: 4_000, timeoutMs: 8_000 };
+      const failure = await refusal(egressFetch({ ...request, signal: caller.signal }, silent.policy));
+      expect(Date.now() - began).toBeLessThan(2_000);
+      // Nothing was sent, yet an abort carries no code, so the effect is read as possible: never sent twice.
+      expect([failure.class, failure.effect]).toEqual(["network", "possible"]);
+    } finally {
+      silent.close();
+    }
   });
 
   it("a signal that is already aborted refuses the call before any connection is opened", async () => {

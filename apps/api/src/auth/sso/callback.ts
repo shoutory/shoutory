@@ -1,3 +1,4 @@
+import { emailAddress } from "../paths.js";
 import type { IdTokenClaims } from "./id-token.js";
 import { SsoRefusal } from "./refusal.js";
 
@@ -55,6 +56,8 @@ export function readIdentity(claims: IdTokenClaims, groupsClaim: string): SsoIde
   if (!emailVouched(claims) || typeof claims.email !== "string" || claims.email === "") {
     throw new SsoRefusal("email_unverified");
   }
+  const address = emailAddress.safeParse(claims.email);
+  if (!address.success) throw new SsoRefusal("email_invalid");
   const name = typeof claims.name === "string" ? claims.name.slice(0, MAX_NAME) : "";
-  return { sub: claims.sub, email: claims.email.toLowerCase(), name, groups: groupsOf(claims, groupsClaim) };
+  return { sub: claims.sub, email: address.data.toLowerCase(), name, groups: groupsOf(claims, groupsClaim) };
 }

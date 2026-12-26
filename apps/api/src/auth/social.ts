@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { EgressRequest, EgressResponse } from "@shoutory/provider-sdk/egress";
 import { z } from "zod";
+import { emailAddress } from "./paths.js";
 import {
   GITHUB_API_HOST,
   type SocialCredentials,
@@ -20,6 +21,8 @@ export interface SocialCell {
   enforced: boolean;
   /** The provider answered with an address it does not vouch for. */
   unverified: boolean;
+  /** The provider vouched for something our rule does not take as an address. */
+  addressRefused: boolean;
   /** The second factor replaced the new session with a challenge. */
   twoFactor: boolean;
   /** The identifier of the challenge that replaced the session. */
@@ -37,6 +40,7 @@ export const newSocialCell = (): SocialCell => ({
   open: false,
   enforced: false,
   unverified: false,
+  addressRefused: false,
   twoFactor: false,
   userCreated: false,
   linked: false,
@@ -100,7 +104,12 @@ async function identity(
     cell.unverified = true;
     return null;
   }
-  const lowered = email.toLowerCase();
+  const address = emailAddress.safeParse(email);
+  if (!address.success) {
+    cell.addressRefused = true;
+    return null;
+  }
+  const lowered = address.data.toLowerCase();
   cell.email = lowered;
   cell.accountId = profile.id;
   // An address on a domain that requires the company sign-in makes no account and no session here.

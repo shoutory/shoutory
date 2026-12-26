@@ -132,6 +132,7 @@ describe("the pages the server sends the browser back to", () => {
     ["expired", "Your sign-in expired"],
     ["unavailable", "Shoutory is not reachable right now"],
     ["provider_refused", "Your company account did not accept the sign-in"],
+    ["address_refused", "Your company account's email address cannot be used here"],
     ["anything-else", "Your company account did not accept the sign-in"],
   ])("the error page for %s says it in words, never the server's text", async (reason, words) => {
     stubApi();

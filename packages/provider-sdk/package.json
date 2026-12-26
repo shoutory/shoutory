@@ -100,7 +100,7 @@
   },
   "dependencies": {
     "@shoutory/core": "workspace:*",
-    "undici": "8.12.3",
+    "undici": "8.14.1",
     "zod": "4.6.7"
   }
 }

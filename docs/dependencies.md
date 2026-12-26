@@ -28,6 +28,8 @@ known advisories, and the alternatives that were rejected.
 ## pg 8.23.1
 
 - Used for: the PostgreSQL client behind the migration runner, the start-up check and the test database harness.
+  `apps/api` uses it in `jobs/install.ts`, for the owner's check of the queue rows before the queue library
+  upgrades its schema and for giving the worker its rights back when that upgrade fails.
 - Licence: MIT. Published 2026-09-30, more than 14 days before adoption. Its native binding (`pg-native`) is an optional
   peer that is not installed.
 - Advisories: `pnpm audit --audit-level=high` reported none at adoption (to be re-read at each upgrade).
@@ -36,7 +38,8 @@ known advisories, and the alternatives that were rejected.
 
 ## @types/pg 8.23.1
 
-- Used for: the type declarations of `pg` under strict TypeScript (a development dependency of `packages/db`).
+- Used for: the type declarations of `pg` under strict TypeScript (a development dependency of `packages/db`,
+  and of `apps/api` for the client in `jobs/install.ts`).
 - Licence: MIT. Published 2026-08-17, more than 14 days before adoption. Types only, no runtime code.
 - Advisories: none reported by `pnpm audit --audit-level=high` at adoption.
 - Rejected: hand-written declarations (they drift from the library).
@@ -135,13 +138,14 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Used for: spans for outgoing `fetch` and undici requests.
 - Rejected: `auto-instrumentations-node`, as above.
 
-## undici 8.12.3
+## undici 8.14.1
 
 - Used for: the egress client in `packages/provider-sdk` (an `Agent` with a custom connect-time `lookup` that pins the connection
   to a checked address, per-host keep-alive, `request` with manual redirects). Node bundles undici but exports no `Agent`, so the
   npm package is needed.
-- Licence: MIT. Published 2026-10-19, more than 14 days before adoption. It has no runtime dependencies.
-- Advisories: none reported by `pnpm audit --audit-level=high` at adoption.
+- Licence: MIT. Published 2026-12-04, more than 14 days before adoption. It has no runtime dependencies.
+- Advisories: none reported by `pnpm audit --audit-level=high` at adoption. It fixes GHSA-w33r-f3gw-3gch; before 8.14 an
+  abort did not end a request still waiting for its connection.
 - Rejected: `node:http(s).Agent` with a custom lookup (the fallback; undici gives per-origin pools and timeouts with less code).
 
 ## hono 4.13.28
@@ -159,12 +163,16 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
   ALB adapter) is banned by an import rule.
 - Rejected: Fastify (kept as the fallback); Express (no typed validation layer).
 
-## @hono/node-server 2.1.6
+## @hono/node-server 2.1.13
 
 - Used for: serving the Hono app on Node (`serve`) and reading the socket peer address (`getConnInfo`).
-- Licence: MIT. Published 2026-11-02, more than 14 days before adoption (the first release that fixes two advisories of 2.1.5). It has no
+- Licence: MIT. Published 2026-12-15, taken on 2026-12-26, under 14 days old: it fixes advisories in how this server
+  reads a request, and 2.1.6 could send an error's text, or an empty success, for an answer it could not send. It has no
   runtime dependencies.
-- Advisories: none reported by `pnpm audit --audit-level=high` at adoption. Its `serve-static` export is not used.
+- A path with `%2e` dot segments is now refused with 400.
+- Advisories: the project's list (https://github.com/honojs/node-server/security/advisories, read 2026-12-26) has
+  GHSA-9p9w-j23h-x3px, GHSA-2qhq-466j-6xf6, GHSA-2vv2-chgx-hvvc and GHSA-fc93-c74h-77mv fixed by 2.1.13. Its
+  `serve-static` export is not used.
 - Rejected: a hand-written `node:http` adapter (infrastructure we do not reinvent).
 
 ## @hono/zod-openapi 1.6.3
@@ -292,15 +300,23 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Advisories: VERIFY at the review: the advisory list of the `better-auth/better-auth` repository for this package at
   1.7.16 (access date to be written in the review).
 
-## pg-boss 12.38.0
+## pg-boss 12.41.0
 
 - Used for: the job queue's wake-ups and schedules in `apps/api/src/jobs/` (the worker role). The operation ledger, not the
   queue, holds the truth; jobs carry ids only. `shoutory migrate` installs its schema as the owner role, and the worker
   starts it with `migrate: false` as the `shoutory_worker` role.
-- Licence: MIT. Published 2026-10-13, more than 14 days before adoption. Its runtime dependencies are `cron-parser`,
+- Licence: MIT. Published 2026-12-04, more than 14 days before adoption. Its runtime dependencies are `cron-parser`,
   `rrule-temporal`, `serialize-error` (all MIT) and `pg` (already pinned at 8.23.1); `@opentelemetry/api` is a peer
-  that `apps/api` already declares.
-- Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
+  that `apps/api` already declares. The lockfile takes `cron-parser` 5.10.7 (published 2026-11-25) and `rrule-temporal`
+  2.3.1 (published 2026-12-04, without provenance); neither has an install script, nor has pg-boss.
+- Advisories: 12.41.0 fixes GHSA-hv8m-hv26-jwwv (a role that could write `bam` had its commands run by the owner's
+  migration), and 12.40.1 fixed GHSA-p8x9-v595-qp53 (SQL injection through `createQueue` options) (the project's list,
+  read 2026-12-26). `pnpm audit --audit-level=high` reported none. Re-read at each upgrade.
+- What the worker role may do on the `pgboss` schema (`apps/api/src/jobs/install.ts`): read every table; write `job`,
+  `schedule` and `instance`; delete from `job_dependency`; add a queue, and update only the columns the library's upkeep
+  sets in `queue` and `version`. It may not write `bam`, `subscription`, `warning` or `queue_stats`, nor change a queue's
+  table, and a table a later release adds gets nothing until it is listed. Because it can add a queue,
+  `shoutory migrate` goes on only when no queue is partitioned or names a table other than the shared one.
 - Rejected: a hand-written queue engine (infrastructure we do not reinvent).
 
 ## nodemailer 10.3.1
@@ -624,21 +640,26 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Rejected: the client's `Content-Type` and the file extension (both are chosen by the sender); `mmmagic` and `libmagic`
   bindings (native modules).
 
-## FFmpeg 9.0.2 (ffprobe and ffmpeg, stream copy only)
+## FFmpeg 9.0.3 (ffprobe and ffmpeg, stream copy only)
 
 - Used for: `ffprobe` and `ffmpeg` in the production image (`/usr/local/bin`). `ffprobe` reads the size, duration and
   codec of an uploaded video; `ffmpeg` then copies its first picture and first sound, without re-encoding, into the same
   container with no container, stream or chapter metadata (`-map_metadata -1`, `-fflags +bitexact`), so a location or
   device tag never reaches a provider. Built from source in the `ffmpeg` stage of `docker/Dockerfile` and copied into
   both runtime targets; no distro package.
-- Source: `https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz`, released 2026-09-18 (more than 14 days before adoption), pinned
-  by `ADD --checksum=sha256:8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e` (12,040,788 bytes).
-- Signature: checked once, at pin time (2026-11-23), with `gpg --verify` of `ffmpeg-9.0.2.tar.xz.asc` against
-  `ffmpeg-devel.asc` from ffmpeg.org: a good signature made 2026-09-18 by the key with fingerprint
+- Source: `ffmpeg-9.0.3.tar.xz`, released 2026-11-28 (more than 14 days before adoption), 12,088,292 bytes, sha256
+  `ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da`. The sha256 is what is trusted, not the place it
+  came from. The stage tries three places in order, over https only, and checks what arrives: ffmpeg.org
+  (`https://ffmpeg.org/releases/`), Buildroot's mirror (`https://sources.buildroot.net/ffmpeg/`) and Fedora's lookaside
+  cache (`https://src.fedoraproject.org/repo/pkgs/rpms/ffmpeg/`, addressed by the sha512 in Fedora's `sources` file,
+  read 2026-12-26). A source that fails or gives other bytes is left for the next; if none gives the pinned file the
+  build stops.
+- Signature: checked once, at pin time (2026-12-26), with `gpg --verify` of `ffmpeg-9.0.3.tar.xz.asc` against
+  `ffmpeg-devel.asc` from ffmpeg.org: a good signature made 2026-11-28 by the key with fingerprint
   `FCF9 86EA 15E6 E293 A564 4F10 B432 2F04 D676 58D8`, the fingerprint https://ffmpeg.org/download.html names (read
-  2026-11-23). Limit: the key, the page and the tarball all come from ffmpeg.org, so this shows the tarball matches the
-  key the site names, not that the key is the maintainers'. The `.pq.asc` post-quantum signatures the page also lists were
-  not checked. The build verifies only the sha256.
+  2026-12-26). Limit: the key, the page and the tarball all come from ffmpeg.org, so this shows the tarball matches the
+  key the site names, not that the key is the maintainers'. The `.pq.asc` post-quantum signatures the page also
+  lists were not checked. The build verifies only the sha256.
 - Licence: LGPL-2.1-or-later, as built: no `--enable-gpl`, no `--enable-nonfree`, no external libraries. The
   image test reads `-buildconf` of both binaries and fails on either option.
 - Configure line: `--disable-everything --disable-autodetect --disable-network --disable-doc --disable-ffplay
@@ -650,19 +671,20 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
   an mp4, runs the shipped copy, and fails if ffprobe or the copy's bytes still show it or the picture changed.
   `--disable-autodetect` also leaves out zlib, so a QuickTime file with a compressed `moov` cannot be probed and is to
   be rejected as unreadable.
-- Source offer: the source is the unmodified upstream tarball above, so the URL, the sha256 and the configure line are the
-  whole offer; they are in `docker/Dockerfile` at the tag of each release. Libraries are linked statically into the
-  binary; it links only glibc (`libc`, `libm`) dynamically.
-- Size and build: stripped on amd64, `ffmpeg` 3.89 MB and `ffprobe` 3.66 MB (2026-11-25). The stage builds in a few
-  minutes cold and about 1 second cached (12 cores).
-- Build packages (VERIFY): `gcc`, `make`, `libc6-dev` and `xz-utils` come from Debian 13's package index at build time and
-  are not pinned, because they are never shipped and a pin would break at each Debian security rebuild. Seen 2026-11-23:
-  gcc 4:14.2.0-1 (GCC 14.2.0-19), make 4.4.1-2, libc6-dev 2.41-12+deb13u5, xz-utils 5.8.1-1+deb13u2. Verify by reading the
-  version lines of a fresh stage build. A `libc6-dev` newer than the glibc of the distroless runtime would stop the
+- Source offer: the source is the unmodified upstream tarball above, so the URLs, the sha256 and the configure
+  line are the whole offer; they are in `docker/Dockerfile` at the tag of each release. Libraries are linked
+  statically into the binary; it links only glibc (`libc`, `libm`) dynamically.
+- Size and build: stripped on amd64, `ffmpeg` 3.89 MB and `ffprobe` 3.66 MB (measured on 9.0.2, 2026-11-25).
+  The stage builds in a few minutes cold and about 1 second cached (12 cores).
+- Build packages (VERIFY): `gcc`, `make`, `libc6-dev`, `xz-utils`, `curl` and `ca-certificates` come from Debian 13's
+  package index at build time and are not pinned, because they are never shipped and a pin would break at each Debian
+  security rebuild. Seen 2026-11-23: gcc 4:14.2.0-1 (GCC 14.2.0-19); seen 2026-12-26: make 4.4.1-2, libc6-dev
+  2.41-12+deb13u6, xz-utils 5.8.1-1+deb13u2, curl 8.14.1-2+deb13u7, ca-certificates 20250419+deb13u1. Verify by reading
+  the version lines of a fresh stage build. A `libc6-dev` newer than the glibc of the distroless runtime would stop the
   binary from starting there; the image smoke test runs it in the runtime image and fails on that.
 - Egress: none; the binary has no network protocol.
-- Upgrade: a manual, reviewed bump of the version, the sha256 and this card; Renovate has no rule for the tarball. A new
-  release is adopted only after 14 days.
+- Upgrade: a manual, reviewed bump of the version, the sha256, the sha512 in Fedora's address and this card;
+  Renovate has no rule for the tarball. A new release is adopted only after 14 days.
 - Rejected: Debian's `ffmpeg` and `ffmpeg-static` (GPL builds, an unpinned codec set); a network-capable probe (every
   input is a local file).
 

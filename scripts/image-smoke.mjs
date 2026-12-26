@@ -1,8 +1,12 @@
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { disagreement } from "./image-smoke-figures.mjs";
+
+const execFileAsync = promisify(execFile);
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (path) => readFileSync(join(root, path), "utf8");
@@ -352,10 +356,10 @@ function startCollector() {
   ]);
 }
 
-async function waitFor(label, attempts, check) {
+async function waitFor(label, attempts, check, every = 2_000) {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     if (check()) return;
-    await sleep(2_000);
+    await sleep(every);
   }
   throw new SmokeFailure(`${label} did not happen in time`);
 }
@@ -442,11 +446,16 @@ function checkSpans() {
 }
 
 const MiB = 1024 * 1024;
-// A process of the container that holds 100 MiB and keeps one processor busy, long enough for two reports.
-const BURN = `const held = Buffer.alloc(100 * ${MiB}, 1);
-const end = Date.now() + 90_000;
+// A process of the container that holds 100 MiB and keeps one processor busy until the figures are read. Its own end,
+// after three minutes, only covers a run that never gets there.
+const BURN = `require("node:fs").writeFileSync("/tmp/burn.pid", String(process.pid));
+const held = Buffer.alloc(100 * ${MiB}, 1);
+const end = Date.now() + 180_000;
 while (Date.now() < end) {}
 process.exit(held[0] - 1);`;
+const END_BURN = `process.kill(Number(require("node:fs").readFileSync("/tmp/burn.pid", "utf8")), "SIGKILL")`;
+// Longer than one report of the copy, so that the processor time of a later report lies wholly inside the load.
+const SETTLE_MS = 35_000;
 // A process that takes memory until the kernel kills it, and asks to be the one killed rather than the app.
 const HOG = `require("node:fs").writeFileSync("/proc/self/oom_score_adj", "1000");
 const held = []; for (;;) held.push(Buffer.alloc(32 * ${MiB}, 1));`;
@@ -460,33 +469,68 @@ const bytesOf = (usage) => {
   return Number(value) * 1024 ** (["KiB", "MiB", "GiB"].indexOf(unit) + 1);
 };
 
+// Reads docker stats over and over beside the script's other work, each reading with the time it came back.
+function watchStats() {
+  const args = ["stats", "--no-stream", "--format", "{{.CPUPerc}};{{.MemUsage}}", `${id}-app`];
+  const readings = [];
+  let stopped = false;
+  const read = async () => {
+    while (!stopped) {
+      const { stdout } = await execFileAsync("docker", args, { env, timeout: 60_000 });
+      const [cpu, memory] = stdout.trim().split(";");
+      readings.push({ at: Date.now(), cpu: Number.parseFloat(cpu), memory: bytesOf(memory) });
+    }
+  };
+  const ended = read().then(
+    () => null,
+    (error) => error,
+  );
+  return {
+    readings,
+    async stop() {
+      stopped = true;
+      const error = await ended;
+      if (error) throw new SmokeFailure(`docker stats: ${error.message}`);
+    },
+  };
+}
+
+// A minute's first row holds one sample, taken a moment before it is written; the next report raises it to the
+// minute's highest, which no single reading of docker answers to.
+async function firstRowOfANewMinute(readings) {
+  // A row seen before docker's first answer would have nothing to be held against.
+  await waitFor("a first docker stats reading", 60, () => readings.length > 0, 1_000);
+  const noted = sql("SELECT max(minute) FROM app.copy_minutes");
+  expect(noted, "the copy reported no minute");
+  let row;
+  await waitFor(
+    "a new minute being reported",
+    120,
+    () => {
+      const later = `SELECT row_to_json(m) FROM app.copy_minutes m WHERE minute > '${noted}' ORDER BY minute LIMIT 1`;
+      row = JSON.parse(sql(later) || "null");
+      return row !== null;
+    },
+    1_000,
+  );
+  return { found: row, seenAt: Date.now() };
+}
+
 async function containerFigures() {
   step("the copy's processor time, memory and limits agree with docker, and a killed child is counted");
   docker(["update", "--cpus", "1", "--memory", "512m", "--memory-swap", "512m", `${id}-app`]);
   docker(["exec", "-d", `${id}-app`, NODE, "-e", BURN]);
-  // The copy's memory is the highest of a minute's samples, so docker is asked all along and its highest kept.
-  let cpu = "";
-  let held = 0;
-  for (let taken = 0; taken < 8; taken += 1) {
-    await sleep(8_000);
-    const stats = docker(["stats", "--no-stream", "--format", "{{.CPUPerc}};{{.MemUsage}}", `${id}-app`]);
-    const [now, memory] = stats.stdout.trim().split(";");
-    cpu = now;
-    held = Math.max(held, bytesOf(memory));
-  }
-  const newest =
-    "SELECT row_to_json(m) FROM app.copy_minutes m WHERE cpu_used IS NOT NULL ORDER BY minute DESC LIMIT 1";
-  const found = JSON.parse(sql(newest) || "null");
-  const said = `the copy says ${JSON.stringify(found)}, docker stats says ${cpu} and ${Math.round(held / MiB)} MiB`;
-  expect(found, "the copy reported no processor figure");
+  await sleep(SETTLE_MS);
+  const stats = watchStats();
+  const { found, seenAt } = await firstRowOfANewMinute(stats.readings).finally(stats.stop);
+  expect(found.cpu_used !== null, "the copy reported no processor figure");
   expect(
     found.cpu_allowed === 1 && found.mem_limit === 512 * MiB,
-    `the limits are not the ceilings: ${said}`,
+    `the limits are not the ceilings: the copy says ${JSON.stringify(found)}`,
   );
-  const apart = Math.abs(found.cpu_used / found.cpu_allowed - Number.parseFloat(cpu) / 100);
-  expect(apart <= 0.1, `processor use differs by more than 10 points: ${said}`);
-  const margin = Math.max(held * 0.1, 32 * MiB);
-  expect(Math.abs(found.mem_peak - held) <= margin, `memory differs: ${said}`);
+  const apart = disagreement(found, stats.readings, seenAt);
+  expect(apart === null, apart);
+  docker(["exec", `${id}-app`, NODE, "-e", END_BURN]);
   docker(["exec", `${id}-app`, NODE, "-e", HOG], { allowFailure: true });
   await waitFor(
     "the kill being counted",

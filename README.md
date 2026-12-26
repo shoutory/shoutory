@@ -39,7 +39,7 @@ The rest of this page is for people who work on the code, and the reference for 
 
 ## Requirements
 
-- Node.js 26.13.1 (see `.nvmrc`)
+- Node.js 26.15.1 (see `.nvmrc`)
 - pnpm 12.17.0 (the `packageManager` field selects it)
 - Python 3.11 or later for `pnpm verify`; `SHOUTORY_PYTHON` names it when `python` on the path is not it
 
@@ -151,7 +151,7 @@ else ([Running the API](#running-the-api)).
 `SHOUTORY_WORKER_HEALTH_PORT` matters only where the worker runs as a container of its own.
 
 The image carries `ffprobe` and `ffmpeg` (LGPL-2.1-or-later, no GPL or nonfree options) in `/usr/local/bin`. They are
-built from the unmodified FFmpeg 9.0.2 source in the `ffmpeg` stage of [`docker/Dockerfile`](docker/Dockerfile), which
+built from the unmodified FFmpeg 9.0.3 source in the `ffmpeg` stage of [`docker/Dockerfile`](docker/Dockerfile), which
 holds the tarball URL, its sha256 and the configure line; the build has no encoder or decoder, reads and writes local
 files only and has no network protocol. The image sets `SHOUTORY_FFPROBE_PATH` and `SHOUTORY_FFMPEG_PATH` to them, and
 the compose file leaves both as the image set them, so videos are accepted on a compose install too; to turn video off

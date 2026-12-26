@@ -114,6 +114,7 @@ const SELECTIONS = [
   ["the base tsconfig", ["tsconfig.base.json"], {}, ["e2e", "image-smoke"], []],
   ["the docker ignore file", [".dockerignore"], {}, ["e2e", "image-smoke"], []],
   ["the image smoke script", ["scripts/image-smoke.mjs"], {}, ["e2e", "image-smoke"], []],
+  ["the image smoke figures", ["scripts/image-smoke-figures.mjs"], {}, ["e2e", "image-smoke"], []],
   ["a test-kit source", ["packages/testkit/src/a.ts"], {}, ALWAYS, ["e2e", "image-smoke"]],
   ["the check command", ["scripts/verify.mjs"], {}, STEPS.map((step) => step.name), []],
   ["the workflow", [".github/workflows/ci.yml"], {}, STEPS.map((step) => step.name), []],

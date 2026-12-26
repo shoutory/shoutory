@@ -5,7 +5,8 @@ import { SOCIAL_PROVIDERS } from "./social-credentials.js";
 
 export const AUTH_BASE = "/api/auth";
 
-const email = z.email().max(320);
+// What counts as an address, typed here or handed over by a sign-in provider.
+export const emailAddress = z.email().max(320);
 // A password that is only checked against the stored one (sign-in, confirmation) has a bound and no policy.
 const password = z.string().min(1).max(128);
 const userOut = z.object({ name: z.string(), email: z.string(), emailVerified: z.boolean() });
@@ -91,7 +92,7 @@ const PASSWORD_PATHS: readonly AuthPath[] = [
     ),
     forced: { revokeOtherSessions: true },
   },
-  post("/request-password-reset", "public", z.strictObject({ email }), status),
+  post("/request-password-reset", "public", z.strictObject({ email: emailAddress }), status),
   {
     method: "POST",
     path: `${AUTH_BASE}/invite/join`,
@@ -135,7 +136,7 @@ export const AUTH_PATHS: readonly AuthPath[] = [
     path: `${AUTH_BASE}/sign-up/email`,
     policy: "public",
     ours: false,
-    body: z.strictObject({ name: personName, email, password: passwordPolicy }),
+    body: z.strictObject({ name: personName, email: emailAddress, password: passwordPolicy }),
     answer: z.object({ user: userOut }),
   },
   {
@@ -143,7 +144,7 @@ export const AUTH_PATHS: readonly AuthPath[] = [
     path: `${AUTH_BASE}/sign-in/email`,
     policy: "public",
     ours: false,
-    body: z.strictObject({ email, password }),
+    body: z.strictObject({ email: emailAddress, password }),
     answer: z.union([sessionOut, challengeOut]),
   },
   {
@@ -160,7 +161,7 @@ export const AUTH_PATHS: readonly AuthPath[] = [
     policy: "public",
     ours: true,
     // The password, where the screen still holds it, tells the account's owner from whoever only knows the address.
-    body: z.strictObject({ email, password: password.optional() }),
+    body: z.strictObject({ email: emailAddress, password: password.optional() }),
   },
   {
     method: "POST",
@@ -174,7 +175,7 @@ export const AUTH_PATHS: readonly AuthPath[] = [
     path: `${AUTH_BASE}/sign-in/magic-link`,
     policy: "public",
     ours: true,
-    body: z.strictObject({ email }),
+    body: z.strictObject({ email: emailAddress }),
   },
   {
     method: "POST",
@@ -190,7 +191,7 @@ export const AUTH_PATHS: readonly AuthPath[] = [
     path: `${AUTH_BASE}/email-change`,
     policy: "step_up",
     ours: true,
-    body: z.strictObject({ newEmail: email }),
+    body: z.strictObject({ newEmail: emailAddress }),
   },
   {
     method: "POST",
@@ -207,7 +208,7 @@ export const AUTH_PATHS: readonly AuthPath[] = [
     body: z.strictObject({
       token: z.string().min(1).max(256),
       name: personName.optional(),
-      email: email.optional(),
+      email: emailAddress.optional(),
       password: passwordPolicy.optional(),
     }),
   },
@@ -232,14 +233,14 @@ export const AUTH_PATHS: readonly AuthPath[] = [
     path: `${AUTH_BASE}/sso/discover`,
     policy: "public",
     ours: true,
-    body: z.strictObject({ email }),
+    body: z.strictObject({ email: emailAddress }),
   },
   {
     method: "POST",
     path: `${AUTH_BASE}/sso/start`,
     policy: "public",
     ours: true,
-    body: z.strictObject({ email }),
+    body: z.strictObject({ email: emailAddress }),
   },
   {
     method: "POST",

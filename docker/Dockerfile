@@ -4,9 +4,10 @@
 # Build:  docker build -f docker/Dockerfile --build-arg SHOUTORY_RELEASE_CHANNEL=stable -t shoutory .
 ARG SHOUTORY_RELEASE_CHANNEL=stable
 
-# Node 26.13.1 on Debian 13 slim, same glibc as the runtime base below. The tag was last updated 2026-11-24.
-# Index digest read 2026-11-29.
-FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS build
+# Node 26.15.1 on Debian 13 slim, same glibc as the runtime base below. The tag was last updated 2026-12-19.
+# Taken under 14 days old, until 2026-12-31: 26.15.0 and 26.15.1 are security releases (CVE-2026-143945 among them).
+# Index digest read 2026-12-26.
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
 # pnpm 12.17.0 is copied from its official image as it is, with no install script (published 2026-10-30; index digest read 2026-11-20).
 COPY --from=ghcr.io/pnpm/pnpm:12.17.0@sha256:172468925f0ca368313c09867081a43e298eaeb13dee8f7e4356bfad45dd8b15 /opt/pnpm /opt/pnpm
 ENV PATH=/opt/pnpm:$PATH
@@ -24,15 +25,28 @@ RUN rm -rf node_modules apps/*/node_modules packages/*/node_modules packages/pro
 
 # ffprobe and ffmpeg, an LGPL-only build from pinned FFmpeg source that reads and writes local files only (the probe of an
 # uploaded video, and its stream copy without metadata). The toolchain comes from Debian's package index at build time and
-# is never copied out; the shipped input is the tarball, FFmpeg 9.0.2 of 2026-09-18, pinned by sha256 (its signature was
+# is never copied out; the shipped input is the tarball, FFmpeg 9.0.3 of 2026-11-28, pinned by sha256 (its signature was
 # checked once against the release key; docs/dependencies.md).
-# The same Debian 13 base as the build stage above, so the binary links the glibc the distroless runtimes carry. Index digest read 2026-11-20.
-FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS ffmpeg
+# The same Debian 13 base as the build stage above, so the binary links the glibc the distroless runtimes carry. Index digest read 2026-12-26.
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS ffmpeg
 RUN apt-get -o Acquire::Retries=5 update \
-  && apt-get -o Acquire::Retries=5 install -y --no-install-recommends gcc make libc6-dev xz-utils \
+  && apt-get -o Acquire::Retries=5 install -y --no-install-recommends gcc make libc6-dev xz-utils curl ca-certificates \
   && rm -rf /var/lib/apt/lists/*
-ADD --checksum=sha256:8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz /src/ffmpeg.tar.xz
 WORKDIR /src
+# ffmpeg.org does not always answer, so two other places that keep the same tarball follow it. The sha256 is what is
+# trusted, not the place: a source that fails, or gives other bytes, is left for the next one.
+RUN version=9.0.3; \
+  sha256=ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da; \
+  file="ffmpeg-$version.tar.xz"; \
+  for url in "https://ffmpeg.org/releases/$file" \
+    "https://sources.buildroot.net/ffmpeg/$file" \
+    "https://src.fedoraproject.org/repo/pkgs/rpms/ffmpeg/$file/sha512/028458a64e990bf9a042a69688eee1ee17d14878398f813e0d99700a2cb38fc420640967f78e037f3ac3f67e02452b638940ac0705828d7ae038d191a420a4b7/$file"; do \
+    curl --fail --silent --show-error --location --proto =https --proto-redir =https --max-redirs 5 \
+      --connect-timeout 20 --max-time 300 --retry 2 --retry-delay 5 --retry-all-errors -o ffmpeg.tar.xz "$url" \
+      && echo "$sha256  ffmpeg.tar.xz" | sha256sum -c - && exit 0; \
+    rm -f ffmpeg.tar.xz; \
+  done; \
+  echo "no source gave the pinned file" >&2; exit 1
 # No GPL or nonfree option, no network, no encoder or decoder, one protocol (file), the two demuxers a video upload needs
 # and the three muxers that write its copy back in the container it came in.
 RUN tar -xJf ffmpeg.tar.xz --strip-components=1 \
@@ -86,10 +100,10 @@ COPY --from=build /data /data
 COPY --from=build /ledger /ledger
 
 # The debug image, for support only (a release builds it with `--target debug`): the same files on the distroless
-# debug variant, which adds a busybox shell. Node 26.13.1 on Debian 13, the debug build of the same distroless source
-# commit as the default image below (`node --version` prints v26.13.1 in both); uploaded 2026-11-25T20:54:24Z per the
-# registry's tag list. Index digest read 2026-11-29.
-FROM gcr.io/distroless/nodejs26-debian13:debug-nonroot@sha256:9a4f8edc7ad17de23070f6991b43362b6de4c0c0c586c7f5b3153922462f1b02 AS debug
+# debug variant, which adds a busybox shell. Node 26.15.1 on Debian 13, the debug build of the same distroless source
+# commit as the default image below (`node --version` prints v26.15.1 in both); uploaded 2026-12-17T20:55:48Z per the
+# registry's tag list. Index digest read 2026-12-26.
+FROM gcr.io/distroless/nodejs26-debian13:debug-nonroot@sha256:1c7362037d3f97c9d77c4954e8a4ac527242478237e13190f36244c518ed1f57 AS debug
 ARG SHOUTORY_RELEASE_CHANNEL
 WORKDIR /app
 COPY --from=ffmpeg /usr/local/bin/ffprobe /usr/local/bin/ffprobe
@@ -108,10 +122,10 @@ VOLUME /data
 VOLUME /ledger
 ENTRYPOINT ["/nodejs/bin/node", "--import", "/app/apps/api/dist/telemetry/preload.js", "/app/apps/api/dist/main.js"]
 
-# Distroless Node 26.13.1 on Debian 13, the nonroot variant, built from distroless source commit
-# d80a5ba65a6abbacd7f441962bdba2ab57e81379 and uploaded 2026-11-25T20:54:24Z per the registry's tag list (the image
-# config carries no date). Index digest read 2026-11-29.
-FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:a84242e747fbb5aaaa0180c273b6f7130ca34b3300082192ef58eea96089eb3c
+# Distroless Node 26.15.1 on Debian 13, the nonroot variant, built from distroless source commit
+# 31643d7fe6f3df9ba717cfce78a8ed49078f1ef1 and uploaded 2026-12-17T20:55:48Z per the registry's tag list (the image
+# config carries no date). Index digest read 2026-12-26.
+FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:1999add58ac3e8267655ac284abb7a518edd4bc39c2d41fa77beb50844421661
 ARG SHOUTORY_RELEASE_CHANNEL
 WORKDIR /app
 COPY --from=ffmpeg /usr/local/bin/ffprobe /usr/local/bin/ffprobe

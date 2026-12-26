@@ -11,7 +11,7 @@ import { currentSsoCell, type SsoFailure } from "./cell.js";
 import { createDiscoveryCache, type Discovery, discover } from "./discovery.js";
 import { foldedAddress } from "./domains.js";
 import { verifyProviderIdToken } from "./id-token.js";
-import { SsoRefusal } from "./refusal.js";
+import { type SsoReason, SsoRefusal } from "./refusal.js";
 import { tokenRequest } from "./token-request.js";
 
 export interface SsoDeps {
@@ -118,18 +118,18 @@ async function exchange(deps: SsoDeps, config: Config, found: Discovery, body: U
 
 const challengeOf = (verifier: string): string => createHash("sha256").update(verifier).digest("base64url");
 
+const FAILURES: Partial<Record<SsoReason, SsoFailure>> = {
+  email_unverified: "unverified",
+  email_invalid: "address_refused",
+};
+
 // What the cell records for the handler: the refusal word, and the word the browser is sent back with.
 function refuse(error: SsoRefusal): null {
   const cell = currentSsoCell();
   if (!cell) return null;
   cell.refusal = error.reason;
-  const failure: SsoFailure =
-    error.reason === "email_unverified"
-      ? "unverified"
-      : error.reason.startsWith("groups_")
-        ? "no_access"
-        : "provider_refused";
-  cell.failure = cell.failure ?? failure;
+  const other = error.reason.startsWith("groups_") ? "no_access" : "provider_refused";
+  cell.failure = cell.failure ?? FAILURES[error.reason] ?? other;
   return null;
 }
 

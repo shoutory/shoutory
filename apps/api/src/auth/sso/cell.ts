@@ -10,7 +10,13 @@ export interface SsoDecision {
 }
 
 /** The word the browser is sent back with when a step refuses. */
-export type SsoFailure = "unverified" | "no_access" | "provider_refused" | "expired" | "unavailable";
+export type SsoFailure =
+  | "unverified"
+  | "address_refused"
+  | "no_access"
+  | "provider_refused"
+  | "expired"
+  | "unavailable";
 
 /** What one company sign-in learns while the library runs it; the handler reads it afterwards. */
 export interface SsoCell {
@@ -26,6 +32,7 @@ export interface SsoCell {
   /** The key the library files the account under. */
   accountKey: string | undefined;
   failure: SsoFailure | undefined;
+  /** The finer word of the step that refused, for the log. */
   refusal: SsoReason | undefined;
 }
 

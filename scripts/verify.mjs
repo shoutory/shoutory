@@ -119,6 +119,7 @@ const IMAGE_INPUTS = [
   "tsconfig*.json",
   ".dockerignore",
   "scripts/image-smoke.mjs",
+  "scripts/image-smoke-figures.mjs",
 ];
 
 export const STEPS = [

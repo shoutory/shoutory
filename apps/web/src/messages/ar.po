@@ -9491,6 +9491,14 @@ msgid "auth.social.unverified.meaning"
 msgstr "وثّق عنوان البريد هناك ثم حاول مجدداً، أو سجّل الدخول بطريقة أخرى."
 
 #. js-lingui-explicit-id
+msgid "auth.social.address_refused.what"
+msgstr "لا يمكن استخدام هذا البريد الإلكتروني هنا"
+
+#. js-lingui-explicit-id
+msgid "auth.social.address_refused.meaning"
+msgstr "لم يتغير شيء. استخدم حسابًا ببريد إلكتروني آخر."
+
+#. js-lingui-explicit-id
 msgid "auth.social.not_linked.what"
 msgstr "تعذّر ربط تسجيل الدخول هذا بحساب"
 
@@ -13618,6 +13626,14 @@ msgstr "لم يتحقق حساب شركتك من هذا البريد"
 #. js-lingui-explicit-id
 msgid "auth.sso.unverified.meaning"
 msgstr "اطلب ممن يدير تسجيل الدخول في شركتك أن يتحقق منه، ثم حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "auth.sso.address_refused.what"
+msgstr "لا يمكن استخدام بريد حساب شركتك هنا"
+
+#. js-lingui-explicit-id
+msgid "auth.sso.address_refused.meaning"
+msgstr "لم يتغير شيء. اطلب من المسؤول عن حسابات شركتك تغيير البريد."
 
 #. js-lingui-explicit-id
 msgid "auth.sso.no_access.what"

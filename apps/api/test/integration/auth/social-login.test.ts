@@ -198,6 +198,45 @@ describe("GitHub identity", () => {
   });
 });
 
+describe("an address the provider vouches for that is not an address", () => {
+  const countUsers = () =>
+    fx.admin(async (client) =>
+      Number((await client.query('SELECT count(*) FROM auth."user"')).rows[0].count),
+    );
+  const signIn = {
+    google: (email: string) =>
+      googleLogin(`bad-${++counter}`, { sub: `bad-sub-${counter}`, email, email_verified: true }),
+    github: (email: string) => {
+      const profile = { id: 4000 + ++counter, emails: [{ email, primary: true, verified: true }] };
+      fx.social.github.set(`bad-${counter}`, profile);
+      return login(fx, "github", `bad-${counter}`);
+    },
+  };
+
+  it.each([
+    ["google", "no at sign", "not-an-address"],
+    ["google", "a line break inside", "a\r\nbcc:x@example.test"],
+    ["github", "no at sign", "not-an-address"],
+    ["github", "an ampersand before the at sign", "a&b@example.test"],
+  ] as const)("a %s address with %s makes no user and no session", async (provider, _title, email) => {
+    const before = [await countUsers(), await totalSessions()];
+    const { response } = await signIn[provider](email);
+    expect([await countUsers(), await totalSessions()]).toEqual(before);
+    expect(where(response)).toMatchObject({ path: FAILED_PATH, reason: "address_refused" });
+  });
+
+  it("logs the refusal with its word and never the address", async () => {
+    const from = fx.logged.length;
+    await signIn.google("logged-but-no-address");
+    const written = fx.logged.slice(from);
+    const refusals = written.filter((line) => line.includes("social_sign_in_refused"));
+    expect(refusals.map((line) => JSON.parse(line))).toEqual([
+      expect.objectContaining({ provider: "google", reason: "address_refused" }),
+    ]);
+    expect(written.join("")).not.toContain("logged-but-no-address");
+  });
+});
+
 describe("linking by a verified email", () => {
   it("a verified social login matching an unverified local account does not link and does not sign in", async () => {
     const email = unique("prehijack");

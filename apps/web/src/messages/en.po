@@ -9491,6 +9491,14 @@ msgid "auth.social.unverified.meaning"
 msgstr "Verify the email address there and try again, or sign in another way."
 
 #. js-lingui-explicit-id
+msgid "auth.social.address_refused.what"
+msgstr "This email address cannot be used here"
+
+#. js-lingui-explicit-id
+msgid "auth.social.address_refused.meaning"
+msgstr "Nothing was changed. Use an account with another email address."
+
+#. js-lingui-explicit-id
 msgid "auth.social.not_linked.what"
 msgstr "That sign-in could not be connected to an account"
 
@@ -13620,6 +13628,14 @@ msgstr "Your company account has not verified this email"
 #. js-lingui-explicit-id
 msgid "auth.sso.unverified.meaning"
 msgstr "Ask the person who runs your company sign-in to verify it, then try again."
+
+#. js-lingui-explicit-id
+msgid "auth.sso.address_refused.what"
+msgstr "Your company account's email address cannot be used here"
+
+#. js-lingui-explicit-id
+msgid "auth.sso.address_refused.meaning"
+msgstr "Nothing was changed. Ask whoever runs your company's accounts to change the address."
 
 #. js-lingui-explicit-id
 msgid "auth.sso.no_access.what"

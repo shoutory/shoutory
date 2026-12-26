@@ -29,6 +29,14 @@ const LIBRARY_ERRORS: Readonly<Record<string, SsoFailure>> = {
 const refuse = (ctx: Ctx, reason: SsoFailure, cookies: readonly string[] = []): Response =>
   sendTo(ctx, FAILED_PATH, withoutSession(cookies), reason);
 
+// A provider's answer that is refused leaves one line, with the finer word of the step where one refused:
+// closed words only, never anything the provider or person sent.
+function refuseAnswer(ctx: Ctx, cell: SsoCell, reason: SsoFailure, cookies: readonly string[] = []) {
+  const line = { event: "sso_sign_in_refused", provider: "sso", reason: cell.refusal ?? reason };
+  ctx.auth.logger.warn(line, "the company sign-in was refused");
+  return refuse(ctx, reason, cookies);
+}
+
 async function providerFor(ctx: Ctx, email: string): Promise<string | undefined> {
   const domain = emailDomain(email);
   if (domain === undefined) return undefined;
@@ -116,7 +124,9 @@ async function finishSignIn(ctx: Ctx, cell: SsoCell, cookies: string[]): Promise
   if (!created) throw new Refusal("internal_error", "the company sign-in's session could not be read back");
   try {
     const way = [created.userId, "sso", cell.accountKey];
-    if (!(await sessionStands(ctx.auth, created, LINKED_ACCOUNT, way))) return refuse(ctx, "no_access");
+    if (!(await sessionStands(ctx.auth, created, LINKED_ACCOUNT, way))) {
+      return refuseAnswer(ctx, cell, "no_access");
+    }
     await settle(ctx, cell, created.userId, created.id);
     await audit(ctx, "auth.sign_in", created.userId, "sso");
     if (cell.decision?.outcome === "link") await audit(ctx, "auth.sso_link", created.userId, "sso");
@@ -149,8 +159,10 @@ export async function ssoCallback(ctx: Ctx): Promise<Response> {
     cell.caller = { requestId: ctx.c.get("requestId"), ipHmac: ctx.auth.ipHmac(ctx.ip) };
     const returned = await runLibraryCallback(ctx, cell, social);
     if (social.twoFactor) return await challenge(ctx, cell, social, returned.cookies);
-    if (returned.error !== undefined) return refuse(ctx, reasonOf(cell, returned.error), returned.cookies);
-    if (!liveSessionCookie(returned.cookies)) return refuse(ctx, "provider_refused");
+    if (returned.error !== undefined) {
+      return refuseAnswer(ctx, cell, reasonOf(cell, returned.error), returned.cookies);
+    }
+    if (!liveSessionCookie(returned.cookies)) return refuseAnswer(ctx, cell, "provider_refused");
     return await finishSignIn(ctx, cell, returned.cookies);
   } catch (error) {
     if (error instanceof Refusal && error.code === "too_many_requests") return refuse(ctx, "unavailable");

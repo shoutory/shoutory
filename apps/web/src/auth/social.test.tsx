@@ -116,6 +116,7 @@ describe("where the provider sends the browser back", () => {
     ["denied", /cancelled/i],
     ["throttled", /too many attempts/i],
     ["unavailable", /not reachable/i],
+    ["address_refused", /this email address cannot be used here/i],
     ["a-word-nobody-sent", /did not accept the sign-in/i],
   ])("reason %s shows its own words and a way back", async (reason, words) => {
     stubApi();

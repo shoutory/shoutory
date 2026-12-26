@@ -10,6 +10,14 @@ const read = (path) => readFileSync(join(root, path), "utf8");
 const dockerfile = existsSync(join(root, "docker/Dockerfile")) ? read("docker/Dockerfile") : "";
 const lines = dockerfile.split("\n");
 const nvmrc = read(".nvmrc").trim();
+// One string per instruction: comment lines left out, continuation lines joined.
+const instructions = (block) =>
+  block
+    .filter((line) => !line.trimStart().startsWith("#"))
+    .join("\n")
+    .replaceAll(/\\\n\s*/g, "")
+    .split("\n")
+    .filter(Boolean);
 
 test("each image the Dockerfile uses is pinned by digest and says when it was read", () => {
   const pins = [
@@ -90,17 +98,8 @@ test("the ffmpeg stage uses the build stage's base and a checksummed FFmpeg tarb
   const base = lines.find((line) => /^FROM node:\S+ AS build$/.test(line))?.replace(/ AS build$/, "");
   assert.equal(lines[at], `${base} AS ffmpeg`, "the ffmpeg stage is not on the build stage's base digest");
   const end = lines.findIndex((line, index) => index > at && line.startsWith("FROM "));
-  const stage = lines.slice(at, end).join("\n");
-  assert.match(
-    stage,
-    /^ADD --checksum=sha256:[0-9a-f]{64} https:\/\/ffmpeg\.org\/releases\/ffmpeg-\d+\.\d+\.\d+\.tar\.xz /m,
-  );
-  // The one configure command, comments left out and continuation lines joined: its words are exactly these.
-  const command = lines
-    .slice(at, end)
-    .filter((line) => !line.trimStart().startsWith("#"))
-    .join("\n")
-    .replaceAll(/\\\n/g, " ");
+  // The one configure command: its words are exactly these.
+  const command = instructions(lines.slice(at, end)).join("\n");
   const configures = command.match(/\.\/configure\b[^&|;\n]*/g) ?? [];
   assert.equal(configures.length, 1, "the ffmpeg stage must run ./configure exactly once");
   const options = configures[0].split(/\s+/).slice(1).filter(Boolean).sort();
@@ -117,9 +116,67 @@ test("the ffmpeg stage uses the build stage's base and a checksummed FFmpeg tarb
   ]);
 });
 
+test("the ffmpeg stage builds the release whose signature was checked, and the pages name it", () => {
+  const [version, sha256] = ["9.0.3", "ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da"];
+  const at = lines.findIndex((line) => / AS ffmpeg$/.test(line));
+  const end = lines.findIndex((line, index) => index > at && line.startsWith("FROM "));
+  const stage = instructions(lines.slice(at, end));
+  for (const pinned of [version, sha256]) {
+    assert.equal(stage.join("\n").split(pinned).length, 2, `${pinned} does not stand exactly once`);
+  }
+  const fetch = stage.findIndex((line) => line.startsWith("RUN ") && line.includes("sha256sum -c"));
+  assert.ok(fetch > 0, "no RUN that checks the sha256");
+  assert.ok(stage[fetch].includes(`version=${version};`), "the version is not pinned in the RUN");
+  assert.ok(stage[fetch].includes(`sha256=${sha256};`), "the sha256 is not pinned in the RUN");
+  // A source that fails the download or the check is left for the next one; only a proven file ends the step well.
+  assert.match(
+    stage[fetch],
+    /curl [^;]*-o ffmpeg\.tar\.xz "\$url" && echo "\$sha256 {2}ffmpeg\.tar\.xz" \| sha256sum -c - && exit 0;/,
+  );
+  assert.match(stage[fetch], /no source gave the pinned file" >&2; exit 1$/);
+  const unpacked = stage.findIndex((line) => /\btar -x/.test(line));
+  assert.ok(unpacked > fetch, "tar runs before the file is proven");
+  for (const page of ["README.md", "docs/dependencies.md"]) {
+    assert.match(read(page), new RegExp(`FFmpeg ${version.replaceAll(".", "\\.")}\\b`), page);
+  }
+});
+
+test("the FFmpeg source comes over https only, from ffmpeg.org first and two other hosts, with bounded tries", () => {
+  const fetch = instructions(lines).find((line) => line.includes("sha256sum -c")) ?? "";
+  const sources = fetch.match(/\b[a-z]+:\/\/[^\s"]+/g) ?? [];
+  assert.match(sources[0] ?? "", /^https:\/\/ffmpeg\.org\/releases\/\$file$/);
+  for (const source of sources) assert.match(source, /^https:\/\//);
+  const hosts = new Set(sources.map((source) => source.split("/")[2]));
+  assert.ok(hosts.size >= 3, `only ${hosts.size} hosts`);
+  for (const option of [
+    "--fail",
+    "--location",
+    "--proto =https",
+    "--proto-redir =https",
+    "--connect-timeout \\d+",
+    "--max-time \\d+",
+    "--retry \\d+",
+    "--retry-delay \\d+",
+  ]) {
+    assert.match(fetch, new RegExp(`curl [^;&]*${option}(?= )`), option);
+  }
+});
+
+test("no RUN fetches from the network without checking a checksum in the same RUN", () => {
+  for (const run of instructions(lines).filter((line) => line.startsWith("RUN "))) {
+    // Packages from apt-get are checked by apt itself.
+    const rest = run
+      .slice("RUN ".length)
+      .split(/&&|\|\||;/)
+      .filter((command) => !command.trim().startsWith("apt-get "))
+      .join(" ");
+    if (!/\b(curl|wget|git (clone|fetch))\b|:\/\//.test(rest)) continue;
+    assert.match(rest, /\bsha(256|512)sum (-c|--check)\b/, run);
+  }
+});
+
 test("every ADD of a URL carries a sha256 checksum", () => {
   const adds = lines.filter((line) => /^ADD\b/.test(line) && /\bhttps?:\/\//.test(line));
-  assert.ok(adds.length > 0, "no ADD of a URL to check");
   for (const add of adds) assert.match(add, /^ADD --checksum=sha256:[0-9a-f]{64} https?:\/\//, add);
 });
 
@@ -139,13 +196,14 @@ test("the nonroot and debug runtime stages copy ffprobe and ffmpeg from the one 
   }
 });
 
-test("the Dockerfile uses no package runner, corepack or downloader, and apt-get only in the ffmpeg stage with retries", () => {
+test("the Dockerfile uses no package runner or corepack, and curl and apt-get only in the ffmpeg stage", () => {
   assert.ok(dockerfile.length > 0, "there is no docker/Dockerfile");
-  for (const word of ["npx", "dlx", "corepack", "curl", "wget"]) {
+  for (const word of ["npx", "dlx", "corepack", "wget"]) {
     assert.doesNotMatch(dockerfile, new RegExp(`\\b${word}\\b`), word);
   }
   for (const stage of dockerfile.split(/^(?=FROM )/m)) {
     const own = /^FROM .* AS ffmpeg$/m.test(stage.split("\n")[0]);
+    if (!own) assert.doesNotMatch(instructions(stage.split("\n")).join("\n"), /\bcurl\b/, "curl elsewhere");
     if (!own)
       assert.doesNotMatch(stage, /\bapt-get\b/, `apt-get outside the ffmpeg stage: ${stage.split("\n")[0]}`);
     for (const call of stage.match(/\bapt-get\b[^\n]*/g) ?? []) {

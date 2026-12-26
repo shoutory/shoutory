@@ -154,6 +154,11 @@ const ROWS: [string, (email: string) => Attempt, string][] = [
     "unverified",
   ],
   ["a groups overage claim", (e) => ({ grant: g(e, { _claim_names: { groups: "src1" } }) }), "no_access"],
+  [
+    "an email claim that is not an address",
+    (e) => ({ grant: g(e, { email: "not-an-address" }) }),
+    "address_refused",
+  ],
 ];
 
 describe("a callback that must be refused, with no session and no cookie", () => {
@@ -169,6 +174,19 @@ describe("a callback that must be refused, with no session and no cookie", () =>
       undefined,
       before + (made.twice ? 1 : 0),
     ]);
+  });
+
+  it("logs the refusal with its word and never the address", async () => {
+    const co = await company(fx);
+    const email = `logged-${currentNumber()}@${co.domain}`;
+    const from = fx.logged.length;
+    await attempt(fx, sim, email, { grant: g(email, { email: "logged-but-no-address" }) });
+    const written = fx.logged.slice(from);
+    const refusals = written.filter((line) => line.includes("sso_sign_in_refused"));
+    expect(refusals.map((line) => JSON.parse(line))).toEqual([
+      expect.objectContaining({ provider: "sso", reason: "email_invalid" }),
+    ]);
+    expect(written.join("")).not.toMatch(/logged-but-no-address|logged-\d+@/);
   });
 
   it("a subject longer than the database keeps is refused before any account is made", async () => {

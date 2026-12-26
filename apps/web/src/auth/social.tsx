@@ -152,6 +152,14 @@ const REASONS: Record<string, { what: ReactNode; meaning: ReactNode }> = {
       </Trans>
     ),
   },
+  address_refused: {
+    what: <Trans id="auth.social.address_refused.what">This email address cannot be used here</Trans>,
+    meaning: (
+      <Trans id="auth.social.address_refused.meaning">
+        Nothing was changed. Use an account with another email address.
+      </Trans>
+    ),
+  },
   not_linked: {
     what: <Trans id="auth.social.not_linked.what">That sign-in could not be connected to an account</Trans>,
     meaning: (

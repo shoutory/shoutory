@@ -115,6 +115,18 @@ const SSO_REASONS: Record<string, { what: ReactNode; meaning: ReactNode }> = {
       </Trans>
     ),
   },
+  address_refused: {
+    what: (
+      <Trans id="auth.sso.address_refused.what">
+        Your company account's email address cannot be used here
+      </Trans>
+    ),
+    meaning: (
+      <Trans id="auth.sso.address_refused.meaning">
+        Nothing was changed. Ask whoever runs your company's accounts to change the address.
+      </Trans>
+    ),
+  },
   no_access: {
     what: <Trans id="auth.sso.no_access.what">This sign-in does not give you access</Trans>,
     meaning: (

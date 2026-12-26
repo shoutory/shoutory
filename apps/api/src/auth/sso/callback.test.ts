@@ -64,6 +64,18 @@ describe("what a verified id token says about the person", () => {
   });
 });
 
+describe("an email claim that is not an address", () => {
+  it.each([
+    ["has no at sign", "not-an-address"],
+    ["has a line break", "person@home.example.test\r\nbcc:x@example.test"],
+    ["has an ampersand before the at sign", "a&b@home.example.test"],
+    ["has no domain ending", "person@home"],
+    ["is longer than 320 characters", `${"a".repeat(310)}@example.test`],
+  ])("is refused when it %s", (_title, email) => {
+    expect(reasonOf({ email })).toBe("email_invalid");
+  });
+});
+
 describe("a Microsoft Entra ID token", () => {
   const ENTRA = "https://login.microsoftonline.com/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/v2.0";
   const NO_CLAIM = { email_verified: undefined };

@@ -17,6 +17,7 @@ const NAMES: Readonly<Record<SocialId, string>> = { google: "Google", github: "G
 type Reason =
   | "sso_required"
   | "unverified"
+  | "address_refused"
   | "not_linked"
   | "closed"
   | "state"
@@ -55,6 +56,14 @@ export const withoutSession = (cookies: readonly string[]): string[] =>
 
 const refuse = (ctx: Ctx, reason: Reason, cookies: readonly string[] = []): Response =>
   sendTo(ctx, FAILED_PATH, withoutSession(cookies), reason);
+
+// A provider's answer that is refused leaves one line: the closed word, never anything the provider or the
+// person sent.
+function refuseAnswer(ctx: Ctx, provider: SocialId, reason: Reason, cookies: readonly string[] = []) {
+  const line = { event: "social_sign_in_refused", provider, reason };
+  ctx.auth.logger.warn(line, "the provider sign-in was refused");
+  return refuse(ctx, reason, cookies);
+}
 
 const configured = (ctx: Ctx, provider: string): provider is SocialId =>
   (ctx.auth.social.configured() as readonly string[]).includes(provider);
@@ -152,6 +161,7 @@ async function runLibraryCallback(ctx: Ctx, provider: SocialId, cell: SocialCell
 function reasonOf(cell: SocialCell, error: string): Reason {
   if (cell.enforced) return "sso_required";
   if (cell.unverified) return "unverified";
+  if (cell.addressRefused) return "address_refused";
   if (error === "unable_to_create_user" && cell.email !== undefined && !cell.open) return "closed";
   return LIBRARY_ERRORS[error] ?? "provider_refused";
 }
@@ -163,7 +173,7 @@ async function finishSignIn(ctx: Ctx, provider: SocialId, cell: SocialCell, cook
   try {
     const way = [created.userId, provider, cell.accountId];
     if (!(await sessionStands(ctx.auth, created, LINKED_ACCOUNT, way)))
-      return refuse(ctx, "provider_refused");
+      return refuseAnswer(ctx, provider, "provider_refused");
     await audit(ctx, "auth.sign_in", created.userId, "social", provider);
     if (cell.linked) await audit(ctx, "auth.social_link", created.userId, "social", provider);
     const earlier = (await ctx.auth.resolveSession(ctx.c.req.raw.headers))?.session;
@@ -192,7 +202,9 @@ async function complete(ctx: Ctx, provider: SocialId): Promise<Response> {
     }
     return sendTo(ctx, MFA_PATH, withoutSession(returned.cookies));
   }
-  if (returned.error !== undefined) return refuse(ctx, reasonOf(cell, returned.error), returned.cookies);
+  if (returned.error !== undefined) {
+    return refuseAnswer(ctx, provider, reasonOf(cell, returned.error), returned.cookies);
+  }
   if (liveSessionCookie(returned.cookies)) return finishSignIn(ctx, provider, cell, returned.cookies);
   return finishLink(ctx, provider, cell, returned.cookies);
 }
