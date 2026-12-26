@@ -3,8 +3,7 @@ import type { CredentialService, Usable } from "../../channels/credentials.js";
 import type { ChannelFacts, Operation } from "./held.js";
 
 export type Access =
-  | { readonly kind: "ok"; readonly account: AccountAccess }
-  | Exclude<Usable, { readonly kind: "ok" }>;
+  { readonly kind: "ok"; readonly account: AccountAccess } | Exclude<Usable, { readonly kind: "ok" }>;
 
 export const factsOf = (channel: ChannelFacts) => ({
   instanceHost: channel.instance_host ?? undefined,

@@ -25,13 +25,7 @@ export interface PurgeDeps {
 const stopping = (deps: PurgeDeps): boolean => deps.closing?.aborted === true || deps.over?.() === true;
 
 export type PurgeOutcome =
-  | "purged"
-  | "waiting"
-  | "objects_left"
-  | "revoke_pending"
-  | "not_due"
-  | "gone"
-  | "failed";
+  "purged" | "waiting" | "objects_left" | "revoke_pending" | "not_due" | "gone" | "failed";
 
 const BATCH = 50;
 

@@ -67,7 +67,7 @@ const PINS = {
   vite: "8.4.2",
   "@axe-core/playwright": "4.14.1",
   "@better-auth/utils": "0.5.2",
-  "@biomejs/biome": "2.6.4",
+  "@biomejs/biome": "2.6.11",
   turbo: "2.11.14",
   knip: "6.55.0",
   "@playwright/test": "1.66.0",

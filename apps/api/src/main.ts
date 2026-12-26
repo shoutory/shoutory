@@ -78,9 +78,7 @@ export interface RunningServer extends RunningWorker {
   readonly port: number;
 }
 export type Started =
-  | { readonly exitCode: number }
-  | { readonly server: RunningServer }
-  | { readonly worker: RunningWorker };
+  { readonly exitCode: number } | { readonly server: RunningServer } | { readonly worker: RunningWorker };
 
 /**
  * What a plug-in build adds to the server; the self-host start has none.

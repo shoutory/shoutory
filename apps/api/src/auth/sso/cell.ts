@@ -11,12 +11,7 @@ export interface SsoDecision {
 
 /** The word the browser is sent back with when a step refuses. */
 export type SsoFailure =
-  | "unverified"
-  | "address_refused"
-  | "no_access"
-  | "provider_refused"
-  | "expired"
-  | "unavailable";
+  "unverified" | "address_refused" | "no_access" | "provider_refused" | "expired" | "unavailable";
 
 /** What one company sign-in learns while the library runs it; the handler reads it afterwards. */
 export interface SsoCell {

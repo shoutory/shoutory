@@ -9,12 +9,7 @@ import { EgressError } from "@shoutory/provider-sdk/egress/errors";
 export type FeedFetch = (request: EgressRequest) => Promise<EgressResponse>;
 
 export type FeedFailure =
-  | "address_not_allowed"
-  | "too_large"
-  | "fetch_failed"
-  | "error_status"
-  | "encoded_reply"
-  | "not_a_feed";
+  "address_not_allowed" | "too_large" | "fetch_failed" | "error_status" | "encoded_reply" | "not_a_feed";
 
 export type FeedRead =
   | {

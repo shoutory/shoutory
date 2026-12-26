@@ -115,8 +115,7 @@ export async function openShortener(
 }
 
 type Shortened =
-  | { readonly verdict: "ok"; readonly shortUrl: string }
-  | { readonly verdict: Exclude<Verdict, "ok"> };
+  { readonly verdict: "ok"; readonly shortUrl: string } | { readonly verdict: Exclude<Verdict, "ok"> };
 
 export interface CallOptions {
   readonly timeoutMs: number;

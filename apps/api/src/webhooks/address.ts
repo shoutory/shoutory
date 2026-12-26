@@ -11,8 +11,7 @@ export interface WebhookEgress {
 }
 
 export type CheckedAddress =
-  | { readonly ok: true; readonly url: string; readonly resolved: boolean }
-  | { readonly ok: false };
+  { readonly ok: true; readonly url: string; readonly resolved: boolean } | { readonly ok: false };
 
 const MAX_LENGTH = 2048;
 // A name that does not exist and a resolver that cannot answer now both leave the address unresolved.
