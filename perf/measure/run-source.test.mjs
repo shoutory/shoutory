@@ -101,6 +101,16 @@ test("the write burst runs in the capacity suite before the k6 phase, so the las
   assert.match(phase, /writeBurstRows\(/);
 });
 
+test("the containers' CPU is sampled around every phase of a stress suite and written beside it", () => {
+  assert.match(bodyOf("withStack"), /sampledPhase\(run, world, suite, name, work\)/);
+  const from = source.indexOf("const sampledPhase =");
+  const wrap = source.slice(from, source.indexOf("\n};", from));
+  assert.match(wrap, /suite\.startsWith\("stress-"\)/);
+  assert.match(wrap, /startCpuSamples\(/);
+  assert.match(wrap, /cpu-\$\{name\}\.json/);
+  assert.doesNotMatch(source, /spawnSync\("docker", \["stats"/, "and never by blocking the run");
+});
+
 test("the volume sources belong to a third person, never to the helper who owns the load targets", () => {
   const body = bodyOf("slimSources");
   assert.doesNotMatch(body, /world\.helper/);

@@ -32,6 +32,7 @@ import { DAY_MS, plantStatements } from "../calendar-kit.mjs";
 import { burstWork, prepareBurst, startStackFor } from "../queue-load.mjs";
 import { measureRoutes, openPortal, ROUTES } from "./api.mjs";
 import { takeAudit } from "./audit.mjs";
+import { startCpuSamples } from "./cpu-samples.mjs";
 import {
   breakpointRow,
   k6Args,
@@ -325,9 +326,13 @@ async function setup(run, world, suite) {
   Object.assign(world, { files, stack });
   world.app = containerOf(stack.project, "shoutory");
   if (split) world.worker = containerOf(stack.project, "worker");
-  world.processes = APP_SERVICES.flatMap((service) =>
-    containerOf(stack.project, service).split("\n").filter(Boolean),
+  world.services = APP_SERVICES.flatMap((service) =>
+    containerOf(stack.project, service)
+      .split("\n")
+      .filter(Boolean)
+      .map((id, at) => [at === 0 ? service : `${service}-${at + 1}`, id]),
   );
+  world.processes = world.services.map(([, id]) => id);
   world.database = containerOf(stack.project, "postgres");
   world.databaseHost = docker(
     "inspect",
@@ -749,26 +754,6 @@ async function claimLagSeconds(client) {
   return found.rows[0].lag;
 }
 
-function sampleContainers(world, samples, began) {
-  const timer = setInterval(() => {
-    for (const [name, id] of [
-      ["database", world.database],
-      ["app", world.app],
-    ]) {
-      const ran = spawnSync("docker", ["stats", "--no-stream", "--format", "{{.CPUPerc}}", id], {
-        encoding: "utf8",
-      });
-      if (ran.status === 0)
-        samples.push({
-          second: Math.round((Date.now() - began) / 1000),
-          name,
-          cpuPercent: Number.parseFloat(ran.stdout),
-        });
-    }
-  }, 5000);
-  return () => clearInterval(timer);
-}
-
 // A workspace of the helper person's with one connected simulator channel; `number` makes the channel's webhook id.
 const webhookId = (number) => `9${String(number).padStart(17, "0")}`;
 
@@ -911,8 +896,7 @@ function k6Invoke(run, options) {
 // around it; `plan` and `limitedBy` come from the stages the run was given.
 async function k6Run(run, world, { queueBound, ...options }) {
   const { scenario } = options;
-  const samples = [];
-  const stopSampling = sampleContainers(world, samples, Date.now());
+  const sampling = startCpuSamples({ containers: { database: world.database, app: world.app } });
   try {
     const result = await observed(run, world, `k6-${scenario}`, () =>
       k6Invoke(run, {
@@ -920,6 +904,7 @@ async function k6Run(run, world, { queueBound, ...options }) {
         shouldStop: async () => queueBound && (await claimLagSeconds(world.watch)) > CLAIM_LAG_STOP_S,
       }),
     );
+    const samples = await sampling.stop();
     const saturated = firstSaturated(samples, SHARES);
     run.bottleneck ??= saturated?.name ?? null;
     run.breakpoints[scenario] = {
@@ -931,7 +916,7 @@ async function k6Run(run, world, { queueBound, ...options }) {
     run.write(`k6-${scenario}.json`, { ...result, containerCpu: samples });
     return run.breakpoints[scenario];
   } finally {
-    stopSampling();
+    await sampling.stop();
   }
 }
 
@@ -1245,6 +1230,20 @@ const provingPhases = (run, world, minutes) =>
     }),
   );
 
+// A stress case's phase also writes what every container of the stack took of the processor while it ran.
+const sampledPhase = (run, world, suite, name, work) => {
+  if (!suite.startsWith("stress-")) return work;
+  return async (limits) => {
+    const containers = Object.fromEntries([["database", world.database], ...world.services]);
+    const sampling = startCpuSamples({ containers });
+    try {
+      return await work(limits);
+    } finally {
+      run.write(`cpu-${name}.json`, await sampling.stop());
+    }
+  };
+};
+
 // The phases that need the stack, in order; the stack and its connections are closed whatever happens.
 async function withStack(run, suite) {
   const world = {};
@@ -1272,7 +1271,7 @@ async function withStack(run, suite) {
     };
     const measuring = phasesOf[suite](run, world, minutes);
     for (const [name, minutes, work] of measuring) {
-      await phaseAfter(run, "setup", name, minutes, work);
+      await phaseAfter(run, "setup", name, minutes, sampledPhase(run, world, suite, name, work));
     }
     if (suite === "capacity") {
       for (const [name, reason] of NOT_RUN) run.rows.push({ name, value: null, notRun: reason });
