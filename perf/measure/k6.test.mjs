@@ -699,7 +699,10 @@ test("runScenario: a threshold k6 crossed reaches the judge, and the metric it n
   // A mix whose end figures all pass still says whose rule stopped it.
   assert.deepEqual(result.breakpoint.failedScenarios, ["browsing"]);
   assert.equal(result.breakpoint.stoppedOn, "browsing_latency_stage_0");
-  assert.equal(breakpointRow("browsing", result.breakpoint).note, "k6 stopped it on browsing_latency_stage_0");
+  assert.equal(
+    breakpointRow("browsing", result.breakpoint).note,
+    "k6 stopped it on browsing_latency_stage_0",
+  );
 });
 
 test("stage ends add up the durations in seconds and minutes", () => {

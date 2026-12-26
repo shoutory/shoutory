@@ -65,7 +65,10 @@ test("each drain sample keeps how long the oldest due operation has waited uncla
     samples.map((one) => one.oldestDueSeconds),
     [{ pending: 2, retry_wait: 34 }, {}],
   );
-  assert.match(asked[0], /min\(next_attempt_at\)\s+FILTER \(WHERE state IN \('pending', 'retry_wait'\) AND next_attempt_at <= /);
+  assert.match(
+    asked[0],
+    /min\(next_attempt_at\)\s+FILTER \(WHERE state IN \('pending', 'retry_wait'\) AND next_attempt_at <= /,
+  );
 });
 
 // A load that only a stop ends, as k6 does, and it then fails too: the work's error is the one to read.

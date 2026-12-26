@@ -4,13 +4,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { FAILED_LINES, FAILED_MARK } from "./k6/answer.js";
-import {
-  DEFAULT_SESSION_SECONDS,
-  endsOf,
-  figureOf,
-  SESSION_SECONDS,
-  stageAt,
-} from "./k6/stages.js";
+import { DEFAULT_SESSION_SECONDS, endsOf, figureOf, SESSION_SECONDS, stageAt } from "./k6/stages.js";
 import { LIMITS } from "./summary.mjs";
 
 const OUTPUT_BYTES = 64 * 1024;
@@ -397,6 +391,16 @@ function firstFailures(stream) {
 const withFailures = (failed, output) =>
   [...failed, ...output.split("\n").filter((line) => !line.includes(FAILED_MARK))].join("\n");
 
+/** Adds to the verdict of a run k6 stopped the metrics its log names. */
+function nameStop(breakpoint, output) {
+  const named = /thresholds on metrics '([^']+)' were crossed/.exec(output)?.[1];
+  if (!breakpoint || !named) return;
+  breakpoint.stoppedOn = named;
+  // A mix whose end figures all pass would otherwise name no scenario: the metrics k6 named begin with theirs.
+  if (breakpoint.failedScenarios?.length === 0)
+    breakpoint.failedScenarios = [...new Set(named.split(", ").map((metric) => metric.split("_")[0]))];
+}
+
 export async function runScenario({
   args,
   name,
@@ -443,13 +447,7 @@ export async function runScenario({
   // A run with no abort rules measures what happens at a fixed rate and has no breakpoint to judge.
   const crossed = code === THRESHOLDS_CROSSED;
   const breakpoint = abort ? judge({ ...result, crossed }, stoppedBySampler ? "queue lag" : limitedBy) : null;
-  const named = crossed ? /thresholds on metrics '([^']+)' were crossed/.exec(output)?.[1] : undefined;
-  if (breakpoint && named) {
-    breakpoint.stoppedOn = named;
-    // A mix whose end figures all pass would otherwise name no scenario: the metrics k6 named begin with theirs.
-    if (breakpoint.failedScenarios?.length === 0)
-      breakpoint.failedScenarios = [...new Set(named.split(", ").map((metric) => metric.split("_")[0]))];
-  }
+  if (crossed) nameStop(breakpoint, output);
   if (breakpoint) log(`${result.scenario}: ${JSON.stringify(breakpoint)}`);
   return {
     ...result,

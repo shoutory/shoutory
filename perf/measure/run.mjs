@@ -316,6 +316,25 @@ function selfTest(run, world) {
   });
 }
 
+function placeContainers(world, project, split) {
+  world.app = containerOf(project, "shoutory");
+  if (split) world.worker = containerOf(project, "worker");
+  world.services = APP_SERVICES.flatMap((service) =>
+    containerOf(project, service)
+      .split("\n")
+      .filter(Boolean)
+      .map((id, at) => [at === 0 ? service : `${service}-${at + 1}`, id]),
+  );
+  world.processes = world.services.map(([, id]) => id);
+  world.database = containerOf(project, "postgres");
+  world.databaseHost = docker(
+    "inspect",
+    "-f",
+    "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
+    world.database,
+  );
+}
+
 async function setup(run, world, suite) {
   if (suite === "capacity" || suite === "scale") selfTest(run, world);
   assertAlone();
@@ -324,22 +343,7 @@ async function setup(run, world, suite) {
   if (split) process.env[world.stackModule.COMPOSE_EXTRA_VARIABLE] = composeOf(suite);
   const { files, stack } = await startStackFor(world.stackModule, world.simulatorModule);
   Object.assign(world, { files, stack });
-  world.app = containerOf(stack.project, "shoutory");
-  if (split) world.worker = containerOf(stack.project, "worker");
-  world.services = APP_SERVICES.flatMap((service) =>
-    containerOf(stack.project, service)
-      .split("\n")
-      .filter(Boolean)
-      .map((id, at) => [at === 0 ? service : `${service}-${at + 1}`, id]),
-  );
-  world.processes = world.services.map(([, id]) => id);
-  world.database = containerOf(stack.project, "postgres");
-  world.databaseHost = docker(
-    "inspect",
-    "-f",
-    "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
-    world.database,
-  );
+  placeContainers(world, stack.project, split);
   const { SHOUTORY_POSTGRES_PASSWORD: password } = process.env;
   await applyOverlay(world, password);
   run.pinning = pinCores(world);
@@ -1323,6 +1327,19 @@ function chosen(scaleName) {
   return { suite, rate, scale: { ...SCALES[scaleName], minutes: SUITE_MINUTES[suite][scaleName] } };
 }
 
+// What the summary records about a suite beside the machine.
+function suiteFacts(one, suite, rate) {
+  if (suite === "guarantees")
+    return {
+      recoveryRatePerSecond: rate,
+      recoveryRateUsed: one.recoveryFound?.rate ?? null,
+      recoveryRatesTried: one.recoveryFound?.tried ?? [],
+    };
+  if (suite === "soak")
+    return { soakRatePerSecond: one.soakRate?.rate ?? null, soakRateSource: one.soakRate?.source ?? null };
+  return {};
+}
+
 async function main() {
   const [scaleName, out] = process.argv.slice(2);
   if (!SCALES[scaleName] || !out)
@@ -1351,16 +1368,7 @@ async function main() {
           pinning: one.pinning ?? null,
           scale: scaleName,
           suite,
-          ...(suite === "guarantees"
-            ? {
-                recoveryRatePerSecond: rate,
-                recoveryRateUsed: one.recoveryFound?.rate ?? null,
-                recoveryRatesTried: one.recoveryFound?.tried ?? [],
-              }
-            : {}),
-          ...(suite === "soak"
-            ? { soakRatePerSecond: one.soakRate?.rate ?? null, soakRateSource: one.soakRate?.source ?? null }
-            : {}),
+          ...suiteFacts(one, suite, rate),
         },
       }),
   });

@@ -41,7 +41,14 @@ const median = (values) => {
 // the largest shift, when and by how much) says what to fix; it carries selectors, addresses without a query and numbers only.
 // https://web.dev/articles/optimize-lcp for the parts, https://github.com/GoogleChrome/web-vitals for the fields (read 2026-12-09).
 const ATTRIBUTED = {
-  lcp: ["target", "url", "timeToFirstByte", "resourceLoadDelay", "resourceLoadDuration", "elementRenderDelay"],
+  lcp: [
+    "target",
+    "url",
+    "timeToFirstByte",
+    "resourceLoadDelay",
+    "resourceLoadDuration",
+    "elementRenderDelay",
+  ],
   cls: ["largestShiftTarget", "largestShiftValue", "largestShiftTime", "loadState"],
 };
 const COLLECT = `${WEB_VITALS}

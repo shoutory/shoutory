@@ -145,7 +145,10 @@ test("the worst post is named with its operation, its channel and the refusal it
       refusedAt: refusals[0].at,
     },
   );
-  assert.equal(worstSinceRefusal([found[2]], refusals, () => 1.2), null);
+  assert.equal(
+    worstSinceRefusal([found[2]], refusals, () => 1.2),
+    null,
+  );
 });
 
 test("the post judged is the one furthest past its own channel's rate", () => {

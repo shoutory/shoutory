@@ -12,25 +12,25 @@ function running(answer: () => Promise<unknown>) {
   return { tick, loop };
 }
 
+function capture() {
+  const lines: { level: string; fields: unknown; message: unknown }[] = [];
+  const keep = (level: string) => (fields: unknown, message: unknown) =>
+    void lines.push({ level, fields, message });
+  const captured = {
+    info: keep("info"),
+    warn: keep("warn"),
+    error: keep("error"),
+    child: () => captured,
+  };
+  return { captured, lines };
+}
+
+const after = (ms: number, end: () => unknown) => () =>
+  new Promise((resolve) => setTimeout(resolve, ms)).then(end);
+
 describe("the line for a slow run of a loop", () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
-
-  function capture() {
-    const lines: { level: string; fields: unknown; message: unknown }[] = [];
-    const keep = (level: string) => (fields: unknown, message: unknown) =>
-      void lines.push({ level, fields, message });
-    const captured = {
-      info: keep("info"),
-      warn: keep("warn"),
-      error: keep("error"),
-      child: () => captured,
-    };
-    return { captured, lines };
-  }
-
-  const after = (ms: number, end: () => unknown) => () =>
-    new Promise((resolve) => setTimeout(resolve, ms)).then(end);
 
   it.each([
     { tookMs: 100, logged: false },

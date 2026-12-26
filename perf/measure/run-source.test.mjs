@@ -59,7 +59,10 @@ test("the database's slow statements and lock waits are kept in their own bounde
 // tick its time can fall out of both.
 test("the heaviest hundred statements of the run are written before the stack stops, behind the secret check", () => {
   const body = bodyOf("saveStatementTotals");
-  assert.match(body, /ORDER BY pg_stat_statements\.total_exec_time \+ pg_stat_statements\.total_plan_time DESC LIMIT 100/);
+  assert.match(
+    body,
+    /ORDER BY pg_stat_statements\.total_exec_time \+ pg_stat_statements\.total_plan_time DESC LIMIT 100/,
+  );
   for (const column of ["calls", "mean_exec_time", "total_plan_time", "plans", "shared_blks_read"])
     assert.match(body, new RegExp(column), `the file carries ${column}`);
   assert.match(body, /pg-stat-statements\.json/);
@@ -76,7 +79,11 @@ test("the database audit is taken before the stack goes, on a connection of its 
   assert.ok(audit < body.indexOf("world.stack?.down()"));
   const taker = bodyOf("saveAudit");
   // The stress suites have a `world.connect` of their own, by role, so the run's helper is called.
-  assert.match(taker, /await connect\(world, password\)/, "a connection of its own, as the observer's may be lost");
+  assert.match(
+    taker,
+    /await connect\(world, password\)/,
+    "a connection of its own, as the observer's may be lost",
+  );
   assert.match(taker, /statement_timeout/, "and no read of it is unbounded");
   assert.match(taker, /takeAudit\(/);
   assert.match(taker, /world\.targets/, "the sample workspace is a seeded one");

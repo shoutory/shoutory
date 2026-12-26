@@ -115,9 +115,7 @@ export function withShortfall(stages, ranSeconds, { users = false } = {}) {
   const planned = users ? [] : rampArrivals(stages);
   return stages.map((stage, at) => {
     const short =
-      !users &&
-      ends[at] <= ranSeconds &&
-      stage.iterations < Math.floor(planned[at] * PLANNED_SHARE + 1e-6);
+      !users && ends[at] <= ranSeconds && stage.iterations < Math.floor(planned[at] * PLANNED_SHARE + 1e-6);
     return { ...stage, dropped: short ? Math.floor(planned[at]) - stage.iterations : 0 };
   });
 }

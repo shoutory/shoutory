@@ -72,7 +72,10 @@ test("the planned read is the one the claim makes", () => {
     readFileSync(new URL("../../packages/db/migrations/0004_platform.sql", import.meta.url), "utf8"),
   );
   const claim = migration.slice(migration.indexOf("CREATE FUNCTION app.outbox_claim"));
-  const picked = claim.slice(claim.indexOf("SELECT o.created_at, o.id, o.xid"), claim.indexOf("FOR UPDATE OF o"));
+  const picked = claim.slice(
+    claim.indexOf("SELECT o.created_at, o.id, o.xid"),
+    claim.indexOf("FOR UPDATE OF o"),
+  );
   const planned = squeezed(CLAIM_PICK)
     .replace("$1::text[]", "outbox_claim.only_types")
     .replaceAll("$1::text[]", "outbox_claim.only_types")

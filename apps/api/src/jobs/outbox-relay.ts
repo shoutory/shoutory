@@ -151,7 +151,7 @@ const SLOW_RUN_MS = 250;
  * Runs `run` and logs its name and duration when it took longer than 250 ms, whether it ended or failed. `details`, read
  * after the run, adds the run's own breakdown to that line.
  */
-export async function timedRun<T>(
+async function timedRun<T>(
   loop: string,
   logger: Logger,
   run: () => Promise<T>,
