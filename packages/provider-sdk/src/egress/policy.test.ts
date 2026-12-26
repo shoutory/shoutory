@@ -1,9 +1,102 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { egressFetch } from "./client.js";
 import { EgressError } from "./errors.js";
 import { checkUrl, createOperatorPolicy } from "./policy.js";
 
 const userUrl = { kind: "user_url" } as const;
 const strict = createOperatorPolicy({ allowCidrs: [] });
+
+const dnsError = (code: string) => Object.assign(new Error(code), { code });
+const fails = (code: string) => () => Promise.reject(dnsError(code));
+const gives = (address: string) => () => Promise.resolve([address]);
+const silent = () => new Promise<string[]>(() => undefined);
+
+function named(families: { resolve4: () => Promise<string[]>; resolve6: () => Promise<string[]> }) {
+  const system = vi.fn(async () => [{ address: "10.0.0.9", family: 4 as const }]);
+  const policy = (allowCidrs: string[]) =>
+    createOperatorPolicy({ allowCidrs, names: { ask: () => families, system } });
+  return { system, policy };
+}
+
+describe("how a name is looked up", () => {
+  it("takes the addresses the name server gives and leaves the system lookup alone", async () => {
+    const { system, policy } = named({ resolve4: gives("93.184.216.34"), resolve6: gives("2606:2800::1") });
+    await expect(policy(["10.0.0.0/8"]).lookup("a.example.test")).resolves.toEqual([
+      { address: "93.184.216.34", family: 4 },
+      { address: "2606:2800::1", family: 6 },
+    ]);
+    expect(system).not.toHaveBeenCalled();
+  });
+
+  it.each(["ETIMEOUT", "ESERVFAIL", "EREFUSED", "ECONNREFUSED"])(
+    "a name with no answer (%s) never reaches the system lookup and reads as a passing failure",
+    async (code) => {
+      const { system, policy } = named({ resolve4: fails(code), resolve6: fails(code) });
+      await expect(policy(["10.0.0.0/8"]).lookup("a.example.test")).rejects.toMatchObject({
+        code: "EAI_AGAIN",
+      });
+      expect(system).not.toHaveBeenCalled();
+    },
+  );
+
+  it("asks the system for a name that does not exist only where a private range is allowed", async () => {
+    const { system, policy } = named({ resolve4: fails("ENOTFOUND"), resolve6: fails("ENOTFOUND") });
+    await expect(policy([]).lookup("db.internal")).rejects.toMatchObject({ code: "ENOTFOUND" });
+    expect(system).not.toHaveBeenCalled();
+    await expect(policy(["10.0.0.0/8"]).lookup("db.internal")).resolves.toEqual([
+      { address: "10.0.0.9", family: 4 },
+    ]);
+    expect(system).toHaveBeenCalledWith("db.internal");
+  });
+
+  it("does not ask the system for a name that exists without an address", async () => {
+    const { system, policy } = named({ resolve4: fails("ENODATA"), resolve6: fails("ENOTFOUND") });
+    await expect(policy(["10.0.0.0/8"]).lookup("a.example.test")).rejects.toMatchObject({ code: "ENODATA" });
+    expect(system).not.toHaveBeenCalled();
+  });
+});
+
+describe("what a lookup leaves alone", () => {
+  it("asks the system one name at a time, also after one failed", async () => {
+    const { system, policy } = named({ resolve4: fails("ENOTFOUND"), resolve6: fails("ENOTFOUND") });
+    const open = policy(["10.0.0.0/8"]);
+    let running = 0;
+    let most = 0;
+    system.mockImplementation(async () => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((done) => setTimeout(done, 5));
+      running -= 1;
+      throw dnsError("ENOTFOUND");
+    });
+    await Promise.allSettled(["a.internal", "b.internal", "c.internal"].map((host) => open.lookup(host)));
+    expect([system.mock.calls.length, most]).toEqual([3, 1]);
+  });
+
+  it("is not held by a family that never answers beside one that gave an address", async () => {
+    const { policy } = named({ resolve4: gives("93.184.216.34"), resolve6: silent });
+    await expect(policy([]).lookup("a.example.test")).resolves.toEqual([
+      { address: "93.184.216.34", family: 4 },
+    ]);
+  });
+
+  it("gives an address literal back without asking anyone", async () => {
+    const { system, policy } = named({ resolve4: fails("ENOTFOUND"), resolve6: fails("ENOTFOUND") });
+    await expect(policy([]).lookup("93.184.216.34")).resolves.toEqual([
+      { address: "93.184.216.34", family: 4 },
+    ]);
+    expect(system).not.toHaveBeenCalled();
+  });
+
+  it("a name server that refuses fails the call as dns, with nothing sent", async () => {
+    const { policy } = named({ resolve4: fails("EREFUSED"), resolve6: fails("EREFUSED") });
+    const call = egressFetch(
+      { url: "https://a.example.test/in" },
+      { request: userUrl, operator: policy([]) },
+    );
+    await expect(call).rejects.toMatchObject({ class: "dns", effect: "none" });
+  });
+});
 
 describe("the operator allowlist", () => {
   const allowTen = createOperatorPolicy({ allowCidrs: ["10.0.0.0/8"] });

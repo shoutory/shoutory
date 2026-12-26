@@ -9,7 +9,7 @@
 //      one at a time, and each lag is the time from the start of the request to the arrival of its event.
 // The database clock is never used: the database runs in another machine.
 import { assertAlone, call, machine, registerFounder, session, summary } from "./baseline/api-latency.mjs";
-import { DAY_MS, move, openStream, plantSql } from "./calendar-kit.mjs";
+import { DAY_MS, move, openStream, plantStatements } from "./calendar-kit.mjs";
 import { startStackFor } from "./queue-load.mjs";
 
 const POSTS = 1000;
@@ -42,8 +42,9 @@ async function seedWorkspace(sql, signIn, webhook) {
   // the case of a table that has no statistics yet.
   for (const table of TABLES) sql(`ALTER TABLE app.${table} SET (autovacuum_enabled = false)`);
   // The range posts are due 20 to 60 days ahead; the posts to move (and one to warm the stream) sooner, outside the range.
-  sql(plantSql({ ...plant, count: POSTS, from: 20, to: 60 }));
-  sql(plantSql({ ...plant, count: MOVES + 1, from: 3, to: 10, labels: 0 }));
+  for (const statement of plantStatements({ ...plant, count: POSTS, from: 20, to: 60 })) sql(statement);
+  for (const statement of plantStatements({ ...plant, count: MOVES + 1, from: 3, to: 10, labels: 0 }))
+    sql(statement);
   return { workspace, plant };
 }
 
@@ -73,7 +74,7 @@ async function calendarReads(sql, workspace, plant) {
   const stampsAfterRun = analyzedAt(sql);
   sql("ANALYZE");
   const withStatistics = await timedReads(path, POSTS);
-  sql(plantSql({ ...plant, count: 1, from: 30, to: 31 }));
+  for (const statement of plantStatements({ ...plant, count: 1, from: 30, to: 31 })) sql(statement);
   const truncated = (await call("GET", path)).json.data.truncated;
   const atCap = await timedReads(path, POSTS);
   return {

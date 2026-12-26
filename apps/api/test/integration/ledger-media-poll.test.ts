@@ -15,10 +15,12 @@ import { createFsDriver } from "../../src/storage/fs-driver.js";
 import { ledgerCredentials } from "../support/ledger-credentials.js";
 import {
   admin,
+  attemptedBefore,
   ledger,
   newWorkspace,
   opOf,
   plant,
+  queueOf,
   rows,
   useDispatchEnv,
   workerPool,
@@ -66,6 +68,7 @@ const options = (logger = quiet, over: Record<string, unknown> = {}) => {
     credentials: ledgerCredentials(workerPool(), { registry, adapters, fetchFor }),
     owner: "owner-poll",
     closing: new AbortController().signal,
+    boss: queueOf(),
     storage,
   };
 };
@@ -76,6 +79,7 @@ beforeAll(async () => {
   sim = await startMastodonSimulator({ now: () => new Date() });
   dir = await mkdtemp(join(tmpdir(), "shoutory-media-poll-"));
   storage = createFsDriver(dir);
+  await queueOf().createQueue(provider.queueName, { policy: "short", retryLimit: 0 });
 });
 afterAll(async () => {
   await sim.close();
@@ -321,6 +325,28 @@ describe("media that become ready", () => {
   });
 });
 
+describe("a ready video the network refuses for its rate", () => {
+  it("goes back to pending with a wake-up", async () => {
+    reset();
+    const made = await processing();
+    sim.faults.failNext("POST /api/v1/statuses", {
+      kind: "respond",
+      status: 429,
+      body: { error: "x" },
+      headers: { "retry-after": "60" },
+    });
+    await poll();
+    expect(await progressOf(made.id)).toMatchObject({ state: "pending", effect: "none" });
+    const wakeUps = await rows(
+      `SELECT 1 FROM pgboss.job WHERE name = $1 AND singleton_key LIKE 'due:%' AND state = 'created'
+         AND start_after > now() + interval '50 seconds'`,
+      [provider.queueName],
+    );
+    expect(wakeUps).toHaveLength(1);
+    await rows("UPDATE app.rate_buckets SET paused_until = NULL");
+  });
+});
+
 describe("the lateness of a poll", () => {
   it("never starts the commit when no lateness is left: retry_wait, and the sweep ends it missed", async () => {
     reset();
@@ -339,21 +365,25 @@ describe("the lateness of a poll", () => {
 });
 
 describe("a processing operation that waits or ends", () => {
-  // [attempts already used, the state a passed deadline leaves]: the provider is not asked
+  // [attempts already used, how many of them were refused for the limit, the state a passed deadline leaves]: the
+  // provider is not asked
   it.each([
-    [0, "retry_wait"],
-    [5, "failed"],
+    [0, 0, "retry_wait"],
+    [5, 0, "failed"],
+    [4, 4, "retry_wait"],
   ] as const)(
-    "with %i attempts used, a passed deadline leaves %s with no effect and no status",
-    async (used, state) => {
+    "with %i attempts used, %i of them refused, a passed deadline leaves %s with no effect and no status",
+    async (used, refused, state) => {
       reset();
       const made = await processing();
+      await attemptedBefore(made.id, Array<string>(refused).fill("rate_limited"));
       await rows(
         "UPDATE app.operations SET processing_deadline = now() - interval '1 second', attempt_count = $2 WHERE id = $1",
         [made.id, used],
       );
       await poll();
-      expect(await progressOf(made.id)).toMatchObject({ state, effect: "none", commits: 0 });
+      // The only sends are the refused ones planted above: the deadline sends nothing.
+      expect(await progressOf(made.id)).toMatchObject({ state, effect: "none", commits: refused });
       expect(polls()).toHaveLength(0);
       expect(statuses()).toEqual([]);
     },

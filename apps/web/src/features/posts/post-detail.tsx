@@ -256,6 +256,7 @@ interface RowProps {
   covered: boolean;
   onCommentSent: () => void;
   unapprovable: boolean;
+  readAt: Date;
 }
 
 // A thread is the first text and each reply after it; a first comment is not a part of it.
@@ -298,7 +299,8 @@ function TargetText({ target, variant, place, words, onCommentSent }: TextProps)
   );
 }
 
-function TargetRow({ target, variant, named, place, covered, onCommentSent, unapprovable }: RowProps) {
+function TargetRow(props: RowProps) {
+  const { target, variant, named, place, covered, onCommentSent, unapprovable, readAt } = props;
   const unapproved = unapprovable && target.schedule_state === "needs_approval";
   const row = useRef<HTMLLIElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -320,14 +322,14 @@ function TargetRow({ target, variant, named, place, covered, onCommentSent, unap
     <li
       ref={row}
       data-testid="post-target"
-      data-word={wordOf(factsOfDetail(target))}
+      data-word={wordOf(factsOfDetail(target), readAt)}
       className="flex flex-col items-start gap-2 rounded-md border border-border px-5 py-4"
     >
       <h3 ref={heading} tabIndex={-1} data-testid="target-heading" className="font-medium">
         <DirText>{named.channel}</DirText>
         <LocaleTag locale={target.locale} />
       </h3>
-      <TargetSummary target={target} named={named} unapprovable={unapproved} />
+      <TargetSummary target={target} named={named} unapprovable={unapproved} readAt={readAt} />
       <TargetText
         target={target}
         variant={variant}
@@ -377,11 +379,12 @@ interface SummaryProps {
   readonly target: Target;
   readonly named: Names;
   readonly unapprovable: boolean;
+  readonly readAt: Date;
 }
 
-function TargetSummary({ target, named, unapprovable }: SummaryProps) {
+function TargetSummary({ target, named, unapprovable, readAt }: SummaryProps) {
   const facts = factsOfDetail(target);
-  const word = wordOf(facts);
+  const word = wordOf(facts, readAt);
   const pause = usePauseReason(target.operation?.reason_code, named.provider);
   const line = word === "published" ? evidenceLine(target) : null;
   const address = permalinkOf(target.evidence);
@@ -401,7 +404,9 @@ function TargetSummary({ target, named, unapprovable }: SummaryProps) {
           partIndex={facts.partIndex}
           effect={facts.effect}
           reason={facts.reason}
+          kind={facts.kind}
           unapprovable={unapprovable}
+          readAt={readAt}
         />
       </p>
       <HoldNote reason={target.hold_reason} channel={named.channel} />
@@ -585,6 +590,7 @@ function Loaded({ ws, ready, refresh }: { ws: string; ready: Ready; refresh: () 
             covered={detail.approval_covers === true}
             onCommentSent={sentComment}
             unapprovable={detail.approval_notice?.kind === "no_approver"}
+            readAt={readAt}
           />
         ))}
       </ul>

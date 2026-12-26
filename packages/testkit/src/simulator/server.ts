@@ -8,7 +8,9 @@ interface SimRequest {
   readonly params: Readonly<Record<string, string>>;
   readonly query: URLSearchParams;
   readonly headers: Readonly<Record<string, string>>;
+  /** Empty when the body was larger than is kept, which `maxBodyBytes` allows; `bodyBytes` is its length. */
   readonly body: Buffer;
+  readonly bodyBytes: number;
 }
 
 export interface SimReply {
@@ -37,17 +39,19 @@ export interface Simulator {
 }
 
 const MAX_RECORDED_REQUESTS = 1000;
-const MAX_BODY_BYTES = 1_048_576;
+const MAX_KEPT_BYTES = 1_048_576;
 
-async function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
-  const chunks: Buffer[] = [];
+// Past the bytes that are kept the body is only counted, so a large upload takes no memory here.
+async function readBody(request: IncomingMessage, most: number) {
+  let chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY_BYTES) return undefined;
-    chunks.push(chunk as Buffer);
+    if (size > most) return undefined;
+    if (size <= MAX_KEPT_BYTES) chunks.push(chunk as Buffer);
+    else chunks = [];
   }
-  return Buffer.concat(chunks);
+  return { body: Buffer.concat(chunks), bodyBytes: size };
 }
 
 type Routes = Readonly<Record<string, Handler>>;
@@ -60,6 +64,7 @@ interface State {
   readonly timers: Set<NodeJS.Timeout>;
   readonly context: SimContext;
   readonly before: ((route: string) => void | Promise<void>) | undefined;
+  readonly maxBodyBytes: number;
   effects: number;
   requestsSeen: number;
 }
@@ -67,6 +72,8 @@ interface State {
 export interface SimulatorOptions {
   /** Runs before an armed fault or the route's handler, so before any effect. */
   readonly before?: (route: string) => void | Promise<void>;
+  /** The largest body taken, 1 MiB by default. What is past 1 MiB is counted and not kept. */
+  readonly maxBodyBytes?: number | undefined;
 }
 
 function matchRoute(routes: Routes, method: string, path: string) {
@@ -137,15 +144,15 @@ async function handle(state: State, request: IncomingMessage, response: ServerRe
   const method = request.method ?? "GET";
   const route = matchRoute(state.routes, method, url.pathname);
   if (!route) return send(response, { status: 404, body: { error: "no such route" } });
-  const body = await readBody(request);
-  if (body === undefined) return send(response, { status: 413, body: { error: "body too large" } });
+  const read = await readBody(request, state.maxBodyBytes);
+  if (read === undefined) return send(response, { status: 413, body: { error: "body too large" } });
   const seen: SimRequest = {
     method,
     path: url.pathname,
     params: route.params,
     query: url.searchParams,
     headers: plainHeaders(request),
-    body,
+    ...read,
   };
   state.requestsSeen += 1;
   state.requests.push(seen);
@@ -161,6 +168,7 @@ export async function startSimulator(routes: Routes, options: SimulatorOptions =
   const state: State = {
     routes,
     before: options.before,
+    maxBodyBytes: options.maxBodyBytes ?? MAX_KEPT_BYTES,
     faults: createFaultQueue(),
     requests: [],
     late: new Set(),

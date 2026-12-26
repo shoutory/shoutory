@@ -71,9 +71,9 @@ function mapped(error: unknown): StorageError {
   if (error instanceof StorageError) return error;
   const code = (error as NodeJS.ErrnoException | null)?.code ?? "";
   if (code === "EEXIST") return new StorageError("exists");
-  if (code === "ENOTSUP" || code === "EXDEV") return new StorageError("unsupported");
-  if (code === "EACCES" || code === "EPERM") return new StorageError("denied");
-  return new StorageError("failed");
+  if (code === "ENOTSUP" || code === "EXDEV") return new StorageError("unsupported", code);
+  if (code === "EACCES" || code === "EPERM") return new StorageError("denied", code);
+  return new StorageError("failed", code);
 }
 
 async function guarded<T>(run: () => Promise<T>): Promise<T> {

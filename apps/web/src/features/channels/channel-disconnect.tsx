@@ -260,6 +260,7 @@ const quiet = {
   partIndex: 0,
   outcome: null,
   holdReason: null,
+  dueAt: null,
 } as const;
 
 function Waiting({

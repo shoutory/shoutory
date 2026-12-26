@@ -31,7 +31,7 @@ import { snapshotOf } from "@shoutory/provider-sdk/snapshot";
 import { z } from "zod";
 import { Refusal } from "../errors/refusal.js";
 import type { Logger } from "../logging/logger.js";
-import { type PortalSession, resolvePortal, withPortal } from "../portal/session.js";
+import { type PortalSession, withPortal } from "../portal/session.js";
 import type { Scoped } from "../routes/define-route.js";
 import { definerRefusal } from "../routes/definer-refusal.js";
 import { type CredentialService, deadlineFetch, ensureSalt, expiryOf, sealedParams } from "./credentials.js";
@@ -432,12 +432,6 @@ export class ConnectService {
       return { authorize_url: started.url };
     };
     return scoped(true, store, { answer: true });
-  }
-
-  // The live connect session behind a request's device cookie, or undefined.
-  async linkSessionOf(headers: Headers): Promise<PortalSession | undefined> {
-    const session = await resolvePortal(this.#deps.pool, headers);
-    return session?.linkKind === "connect" ? session : undefined;
   }
 
   async #linkFacts(session: PortalSession) {

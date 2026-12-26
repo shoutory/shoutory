@@ -128,9 +128,14 @@ function failureOf(response: Response, json: unknown, now: Date, sent: boolean):
       : errorResult({ ...NO_EFFECT, errorClass: "retryable_before_send", ...code });
     return { ...failed, httpStatus: status };
   }
-  const revoked = status === 401 || (name !== undefined && TOKEN_ERRORS.has(name));
-  const errorClass = revoked ? "auth_revoked" : "permanent";
+  const errorClass = refusalClass(status, name);
   return { ...errorResult({ ...NO_EFFECT, errorClass, ...code }), httpStatus: status };
+}
+
+function refusalClass(status: number, name: string | undefined) {
+  // The PDS asks for a proof with its nonce before it does anything, and says nothing about the sign-in by that.
+  if (status === 401 && name === "use_dpop_nonce") return "retryable_before_send";
+  return status === 401 || (name !== undefined && TOKEN_ERRORS.has(name)) ? "auth_revoked" : "permanent";
 }
 
 /** Runs one request and answers it as a reply: a success, or the result its failure is. */

@@ -213,21 +213,19 @@ function members(field: string | null, parameter: "q" | "a"): [string, number, n
 }
 
 describe("the rate limit headers of a publicApi route", () => {
-  const FULL = [
-    ["ip", 300, 60],
-    ["api_user", 1200, 60],
-  ];
+  const ADDRESS = [["ip", 300, 60]];
+  const PERSON = [["session_user", 1200, 60]];
   // Both buckets are set and stopped, so the counts the headers state are exact.
   it.each([
-    ["a 200", 100, 5, `/items/${KNOWN_ITEM}`, 200, FULL, [99, 4], ["1200", "4", "60"]],
-    ["a 429 from the address bucket", 0, 5, "/items-open", 429, FULL.slice(0, 1), [0], ["300", "0", "60"]],
-    ["a 429 from the user bucket", 100, 0, `/items/${KNOWN_ITEM}`, 429, FULL, [99, 0], ["1200", "0", "60"]],
+    ["a 200", 100, 5, `/items/${KNOWN_ITEM}`, 200, PERSON, [4], ["1200", "4", "60"]],
+    ["a 429 from the address bucket", 0, 5, "/items-open", 429, ADDRESS, [0], ["300", "0", "60"]],
+    ["a 429 from the user bucket", 100, 0, `/items/${KNOWN_ITEM}`, 429, PERSON, [0], ["1200", "0", "60"]],
   ] as const)(
     "state the policy, the current limit and the X- fields on %s",
     async (_name, ipTokens, userTokens, route, status, policy, left, [limit, remaining, reset]) => {
       const from = peer();
       await freeze("ip", ipSubject(from), ipTokens);
-      await freeze("api_user", viewer.id, userTokens);
+      await freeze("session_user", viewer.id, userTokens);
       const answer =
         route === "/items-open"
           ? await get("/api/v1/fixture/open", undefined, from)
@@ -295,12 +293,14 @@ describe("a publicApi route whose limiter cannot reach its database", () => {
 
 describe("the principal buckets of a publicApi route", () => {
   it("never let one user's empty bucket refuse another user of the same workspace", async () => {
+    // An earlier test emptied this bucket.
+    await freeze("session_user", viewer.id, 100);
     expect((await get(at(ws, `/items/${KNOWN_ITEM}`), owner)).status).toBe(200);
     expect((await get(at(ws, `/items/${KNOWN_ITEM}`), viewer)).status).toBe(200);
     await fx.admin((client) =>
       client.query(
-        "UPDATE app.rate_buckets SET tokens = 0, refilled_at = clock_timestamp() + interval '1 hour' WHERE scope = 'api_user' AND key = $1",
-        [pepperDigest(pepper, "api_user", owner.id)],
+        "UPDATE app.rate_buckets SET tokens = 0, refilled_at = clock_timestamp() + interval '1 hour' WHERE scope = 'session_user' AND key = $1",
+        [pepperDigest(pepper, "session_user", owner.id)],
       ),
     );
     const refused = await get(at(ws, `/items/${KNOWN_ITEM}`), owner);
@@ -315,11 +315,11 @@ describe("the principal buckets of a publicApi route", () => {
     ["a 500 from an answer that fails its schema", () => at(ws, "/broken"), 500],
   ] as const)("take one token that is never given back for %s", async (_name, path, status) => {
     const from = peer();
-    await freeze("api_user", viewer.id, 100);
+    await freeze("session_user", viewer.id, 100);
     const answer = await get(path(), viewer, from);
     expect(answer.status).toBe(status);
-    expect(await stored("api_user", viewer.id, 1200)).toBe(99);
-    expect(await ipLeft(from)).toBe(299);
+    expect(await stored("session_user", viewer.id, 1200)).toBe(99);
+    expect(await ipLeft(from)).toBe(300);
   });
 });
 
@@ -328,6 +328,8 @@ describe("the principal buckets of a publicApi route", () => {
 // RateLimit-Policy header every one of them carries.
 describe("what a publicApi route discloses", () => {
   it("tells 401 and 403 apart, and answers one 404 body and header set for a missing id, a foreign workspace and a workspace the caller is not in", async () => {
+    // An earlier test emptied this bucket, and the owner calls twice here.
+    await freeze("session_user", owner.id, 100);
     const unauthenticated = await get(at(ws, `/items/${KNOWN_ITEM}`));
     const forbidden = await get(at(ws, "/edit"), viewer);
     const missing = await get(at(ws, `/items/${MISSING_ITEM}`), owner);
@@ -357,7 +359,7 @@ describe("what a publicApi route discloses", () => {
 describe("the request log of a publicApi route", () => {
   it("writes one row per request, with the route template and no query string, after the answer", async () => {
     // An earlier test emptied this bucket a moment ago; a refusal by it is logged in the instance table, not here.
-    await freeze("api_user", owner.id, 100);
+    await freeze("session_user", owner.id, 100);
     const answer = await get(at(ws, `/items/${KNOWN_ITEM}`), owner);
     const requestId = answer.headers.get("x-request-id") ?? "";
     await requestLogSettled(fx.app);
@@ -380,7 +382,7 @@ describe("the request log of a publicApi route", () => {
     const from = peer();
     await freeze("ip", ipSubject(from), 0);
     const byAddress = (await get("/api/v1/fixture/open", undefined, from)).headers.get("x-request-id") ?? "";
-    await freeze("api_user", viewer.id, 0);
+    await freeze("session_user", viewer.id, 0);
     const answer = await get(at(ws, `/items/${KNOWN_ITEM}`), viewer);
     expect(answer.status).toBe(429);
     const byUser = answer.headers.get("x-request-id") ?? "";
@@ -425,7 +427,7 @@ describe("the request log when its write fails", () => {
       client.query(`ALTER FUNCTION app.api_log_write${signature} RENAME TO api_log_write_off`),
     );
     try {
-      await freeze("api_user", owner.id, 100);
+      await freeze("session_user", owner.id, 100);
       const answer = await get(at(ws, `/items/${KNOWN_ITEM}`), owner);
       expect(answer.status).toBe(200);
       const requestId = answer.headers.get("x-request-id") ?? "";
@@ -439,5 +441,183 @@ describe("the request log when its write fails", () => {
         client.query(`ALTER FUNCTION app.api_log_write_off${signature} RENAME TO api_log_write`),
       );
     }
+  });
+});
+
+// A member route that is not publicApi, and one that reads a body.
+const MINE = "/api/me/connected-apps";
+const LINK = "/api/me/upload-link";
+const BAD_COOKIE = { cookie: "shoutory_session=not-a-session-1" };
+let first: User;
+let second: User;
+
+beforeAll(async () => {
+  [first, second] = (await Promise.all(
+    ["first", "second"].map((name) => signedUser(fx, `payer-${name}`)),
+  )) as [User, User];
+  for (const user of [first, second]) await addWorkspaceMember(fx, ws, user.id, "viewer");
+}, 60_000);
+
+describe("who pays for a signed-in person's call", () => {
+  it("is not the address, for a live session", async () => {
+    const from = peer();
+    expect((await get(at(ws, `/items/${KNOWN_ITEM}`), owner, from)).status).toBe(200);
+    expect(await ipLeft(from)).toBe(300);
+  });
+
+  it("people behind one address each keep their own allowance", async () => {
+    const from = peer();
+    await freeze("ip", ipSubject(from), 1);
+    for (const user of [first, second]) {
+      expect((await get(at(ws, `/items/${KNOWN_ITEM}`), user, from)).status).toBe(200);
+    }
+    for (const user of [first, second]) {
+      expect(await stored("session_user", user.id, 1200)).toBe(1199);
+    }
+    expect(await ipLeft(from)).toBe(1);
+  });
+
+  it("one address's empty bucket refuses neither another address nor a signed-in person", async () => {
+    const [emptied, spared] = [peer(), peer()];
+    await freeze("ip", ipSubject(emptied), 0);
+    const item = at(ws, `/items/${KNOWN_ITEM}`);
+    expect((await get(item, undefined, emptied)).status).toBe(429);
+    expect((await get(item, undefined, spared)).status).toBe(401);
+    expect((await get(item, first, emptied)).status).toBe(200);
+    expect((await get(MINE, first, emptied)).status).toBe(200);
+  });
+});
+
+describe("who pays for a call that is refused", () => {
+  it.each([
+    ["a call with no session", "ip", {}],
+    ["a call with a cookie no session stands behind", "ip", BAD_COOKIE],
+    ["a signed-in person past their own limit", "session_user", undefined],
+  ] as const)("a route with no limit today refuses past its limit: %s", async (_name, scope, headers) => {
+    const from = peer();
+    await freeze(scope, scope === "ip" ? ipSubject(from) : second.id, 0);
+    const answer = await get(MINE, headers ? undefined : second, from, headers ?? {});
+    expect(answer.status).toBe(429);
+    expect((await errorOf(answer)).code).toBe("too_many_requests");
+    expect(Number(answer.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
+  });
+
+  it("a flood from one address writes no log row once refused", async () => {
+    const from = peer();
+    await freeze("ip", ipSubject(from), 0);
+    const ids: string[] = [];
+    for (let call = 0; call < 5; call += 1) {
+      const answer = await get(at(ws, `/items/${KNOWN_ITEM}`), undefined, from);
+      expect(answer.status).toBe(429);
+      ids.push(answer.headers.get("x-request-id") ?? "");
+    }
+    await requestLogSettled(fx.app);
+    const found = await fx.admin((client) =>
+      client.query(
+        `SELECT request_id FROM app.api_request_log WHERE request_id = ANY($1)
+         UNION ALL
+         SELECT request_id FROM app.api_request_log_instance WHERE request_id = ANY($1)`,
+        [ids],
+      ),
+    );
+    expect(found.rows).toEqual([]);
+  });
+});
+
+describe("who pays when a call proves nobody", () => {
+  type Sent = Parameters<Fixture["request"]>[1];
+  it.each([
+    ["no session on a member route", MINE, () => ({}), 401],
+    ["a cookie no session stands behind, on a member route", MINE, () => ({ headers: BAD_COOKIE }), 401],
+    [
+      "a cookie no session stands behind, on a publicApi route",
+      "items",
+      () => ({ headers: BAD_COOKIE }),
+      401,
+    ],
+    ["a key nobody holds", "/api/v1/me", () => ({ headers: { authorization: "Bearer not-a-key-1" } }), 401],
+    [
+      "a write from another site",
+      LINK,
+      () => ({
+        body: { token: "no-link-1" },
+        headers: { cookie: first.cookie, "sec-fetch-site": "cross-site" },
+      }),
+      403,
+    ],
+    [
+      "a body of the wrong type",
+      LINK,
+      () => ({
+        body: { token: "no-link-1" },
+        headers: { cookie: first.cookie, "content-type": "text/plain" },
+      }),
+      415,
+    ],
+    [
+      "an input that fails validation",
+      `${MINE}?limit=none`,
+      () => ({ headers: { cookie: first.cookie } }),
+      400,
+    ],
+  ] as [string, string, () => Sent, number][])(
+    "a call that proves nobody spends the address's token, whatever refused it: %s",
+    async (_name, path, sent, status) => {
+      const from = peer();
+      const answer = await fx.request(path === "items" ? at(ws, `/items/${KNOWN_ITEM}`) : path, {
+        ...sent(),
+        peer: from,
+      });
+      expect(answer.status).toBe(status);
+      expect(await ipLeft(from)).toBe(299);
+    },
+  );
+});
+
+describe("who pays on the sign-in routes", () => {
+  it("is the address, once, for a signed-out session read", async () => {
+    const from = peer();
+    expect((await get("/api/auth/get-session", undefined, from)).status).toBe(401);
+    expect(await ipLeft(from)).toBe(299);
+  });
+
+  it("is the sign-in route's own bucket alone for a sign-in that fails", async () => {
+    const from = peer();
+    const full = (await fx.admin((c) => c.query("SELECT capacity FROM app.bucket_limits('login_ip')")))
+      .rows[0].capacity as number;
+    const answer = await fx.request("/api/auth/sign-in/email", {
+      peer: from,
+      body: { email: "nobody-payer@example.test", password: "not-the-password-1" },
+    });
+    expect(answer.status).toBe(401);
+    expect(await stored("login_ip", ipSubject(from), full)).toBe(full - 1);
+    expect(await ipLeft(from)).toBe(300);
+  });
+});
+
+describe("a member route while the database is down", () => {
+  const nowhere = "postgres://nobody:none@127.0.0.1:1/none";
+
+  it.each([
+    ["without a cookie", () => ({})],
+    ["with a cookie", () => ({ cookie: owner.cookie })],
+  ] as const)("answers 503 with Retry-After, %s", async (_name, headers) => {
+    const dead = createAppPool(nowhere, () => undefined);
+    const down = fx.appOn(nowhere, { limiter: createRateLimiter({ pool: dead, pepper }) });
+    try {
+      const answer = await fx.request(MINE, { peer: peer(), headers: headers() }, down);
+      expect(answer.status).toBe(503);
+      expect((await errorOf(answer)).code).toBe("service_unavailable");
+      expect(answer.headers.get("retry-after")).not.toBeNull();
+    } finally {
+      await dead.end();
+    }
+  });
+});
+
+describe("a person's own limit", () => {
+  it("a person's automation at its limit does not lock them out of the app", async () => {
+    await freeze("api_user", first.id, 0);
+    expect((await get(at(ws, `/items/${KNOWN_ITEM}`), first)).status).toBe(200);
   });
 });

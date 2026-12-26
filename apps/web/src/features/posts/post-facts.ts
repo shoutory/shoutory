@@ -226,6 +226,7 @@ export const factsOfDetail = (target: Target): Facts => ({
   partIndex: target.operation?.part_index ?? 0,
   outcome: shownOutcome(target.evidence),
   holdReason: target.hold_reason,
+  dueAt: target.due_at,
 });
 
 const SOON_MS = 60_000;
@@ -278,6 +279,7 @@ export interface Facts {
   readonly partIndex: number;
   readonly outcome: string | null;
   readonly holdReason: string | null;
+  readonly dueAt: string | null;
 }
 
 export const factsOfList = (target: ListTarget): Facts => ({
@@ -291,11 +293,13 @@ export const factsOfList = (target: ListTarget): Facts => ({
   partIndex: 0,
   outcome: null,
   holdReason: target.hold_reason,
+  dueAt: target.due_at,
 });
 
 export type WordKey =
   | "draft"
   | "pending"
+  | "waiting_turn"
   | "awaiting_approval"
   | "on_hold"
   | "held_restore"
@@ -397,7 +401,18 @@ function stateWord(facts: Facts, state: string): WordKey {
   return OPERATION_WORDS.has(state) ? (state as WordKey) : "unknown";
 }
 
-export function wordOf(facts: Facts): WordKey {
+// Whether the time had already come when the answer was read.
+const isPast = (dueAt: string | null, readAt: Date | undefined): boolean =>
+  dueAt !== null && readAt !== undefined && Date.parse(dueAt) < readAt.getTime();
+
+// A post that nothing holds and whose time had come waits for the network, not for its time.
+export function wordOf(facts: Facts, readAt?: Date): WordKey {
+  const word = wordOfState(facts);
+  const late = word === "pending" && facts.holdReason === null && isPast(facts.dueAt, readAt);
+  return late ? "waiting_turn" : word;
+}
+
+function wordOfState(facts: Facts): WordKey {
   if (PRESENCE_WORDS.has(facts.presence)) return facts.presence as WordKey;
   const nothingOut = facts.state === null || facts.state === "cancelled";
   if (facts.holdReason === "held_restore" && nothingOut) return "held_restore";
@@ -438,6 +453,7 @@ const CLASS_OF_WORD: Partial<Record<WordKey, Class>> = {
   published_draft_delivered: "not_live",
   published_scheduled: "not_live",
   pending: "waiting",
+  waiting_turn: "waiting",
   on_hold: "attention",
   held_restore: "attention",
   awaiting_approval: "approval",

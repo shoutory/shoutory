@@ -3,6 +3,8 @@ import {
   bucketKey,
   callTimeoutMs,
   denialMove,
+  lineInterval,
+  lineWait,
   providersArgument,
   rereadOutcome,
   sweepArguments,
@@ -121,5 +123,32 @@ describe("bucketKey", () => {
     ["a null instance column", { keyName: "instance" }, { ...channel, instance_host: null }],
   ])("refuses %s", (_name, over, ch) => {
     expect(() => key(over, ch)).toThrow();
+  });
+});
+
+describe("lineInterval", () => {
+  const limit = (max: number, windowSeconds: number, spentBy = "turn") => ({ max, windowSeconds, spentBy });
+  // [case, the manifest's limits, the seconds between two places of a channel's line]
+  const ROWS: [string, ReturnType<typeof limit>[], number][] = [
+    ["a burst limit", [limit(5, 2)], 0.4],
+    ["the slowest of two", [limit(1, 1), limit(20, 60)], 3],
+    ["only what a turn spends", [limit(300, 300), limit(30, 1800, "upload"), limit(30, 1800, "delete")], 1],
+    ["no limit", [], 0],
+  ];
+  it.each(ROWS)("%s gives its interval", (_name, limits, seconds) => {
+    expect(lineInterval(limits as never)).toBeCloseTo(seconds);
+  });
+});
+
+describe("lineWait", () => {
+  // [case, the bucket's wait, the last place in seconds from now, the wait]
+  const ROWS: [string, number, number | null, number][] = [
+    ["no line: the bucket's own wait", 7, null, 7],
+    ["joins behind the last place", 0, 30, 40],
+    ["a bucket that waits longer than the line", 90, 30, 90],
+    ["a place far past the longest retry wait is kept as it is", 0, 2000, 2010],
+  ];
+  it.each(ROWS)("%s", (_name, bucketWaitSeconds, lastPlaceInSeconds, wait) => {
+    expect(lineWait({ bucketWaitSeconds, lastPlaceInSeconds, intervalSeconds: 10 })).toBe(wait);
   });
 });

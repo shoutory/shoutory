@@ -1,8 +1,12 @@
 import { strict as assert } from "node:assert";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { registerHooks } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { dataFrom } from "./k6/answer.js";
-import { signInRequest } from "./k6/sign-in.js";
-import { endsOf, withDrops } from "./k6/stages.js";
+import { dataFrom, gaveUp, latencyOf } from "./k6/answer.js";
+import { personOf, signInRequest } from "./k6/sign-in.js";
+import { endsOf, stageFigures, withDrops } from "./k6/stages.js";
 import {
   breakpointOf,
   breakpointRow,
@@ -492,6 +496,49 @@ for (const row of ANSWERS) {
   });
 }
 
+test("no two virtual users share a person up to the number of people, and above it they start again", () => {
+  const people = Array.from({ length: 200 }, (_, at) => at);
+  const taken = Array.from({ length: 200 }, (_, at) => personOf(people, at + 1));
+  assert.equal(new Set(taken).size, 200);
+  assert.deepEqual(
+    [personOf(people, 201), personOf(people, 401)],
+    [personOf(people, 1), personOf(people, 1)],
+  );
+});
+
+test("a request's latency holds its wait for a connection, which already holds the connecting", () => {
+  assert.equal(latencyOf({ duration: 100, blocked: 900, connecting: 800 }), 1000);
+});
+
+test("a client gave up when its time ran out, not when the connection failed another way", () => {
+  assert.equal(gaveUp({ status: 0, error_code: 1050 }), true);
+  assert.equal(gaveUp({ status: 0, error_code: 1220 }), false);
+  assert.equal(gaveUp({ status: 200, error_code: 0 }), false);
+});
+
+// Metrics as k6 wrote them for a stage that ran; the second stage has none, as k6 leaves out what got no sample.
+test("a stage the load was stopped before is one with no request", () => {
+  const metrics = {
+    spike_failure_stage_0: { type: "rate", contains: "default", values: { rate: 0, passes: 0, fails: 100 } },
+    spike_latency_stage_0: { type: "trend", contains: "time", values: { "p(95)": 54.66733, med: 20.13055 } },
+  };
+  const plan = {
+    stages: [
+      { duration: "10s", target: 10 },
+      { duration: "10s", target: 500 },
+    ],
+  };
+  const [ran, never] = stageFigures(metrics, "spike", plan);
+  assert.deepEqual([ran.requests, ran.p95, ran.median, ran.failureRate], [100, 54.66733, 20.13055, 0]);
+  assert.deepEqual([never.requests, never.p95, never.failureRate, never.unanswered], [0, null, null, 0]);
+  // The requests at or over the p95 limit, which over many stages say whether their joint p95 is under it.
+  metrics.spike_slow_stage_0 = { type: "counter", contains: "default", values: { count: 3 } };
+  assert.deepEqual(
+    stageFigures(metrics, "spike", plan).map((one) => one.slow),
+    [3, 0],
+  );
+});
+
 const DROPS = [
   { why: "drops at 23 s are the third stage's", elapsed: 23, dropped: 5, at: 2 },
   { why: "an end exactly on a boundary belongs to the next stage", elapsed: 20, dropped: 5, at: 2 },
@@ -556,3 +603,149 @@ for (const row of RUN_ENDS) {
     assert.equal(lines.length, row.want === null ? 0 : 1, "a run with no breakpoint logs no breakpoint line");
   });
 }
+
+// k6's own modules, which exist only inside k6, stood in for so that the script's requests can be read here.
+const K6_STANDINS = {
+  k6: "export const sleep = () => {};",
+  "k6/crypto": "export const sha256 = () => '0';",
+  "k6/data": "export class SharedArray { constructor(name, make) { return make(); } }",
+  "k6/execution":
+    "export default { scenario: { name: 'x', iterationInTest: 0, startTime: 0 }, vu: { idInTest: 1 } };",
+  "k6/http": "export default { request: (...args) => globalThis.k6Request(...args) };",
+  "k6/metrics": "export class Trend { add() {} } export { Trend as Counter, Trend as Rate };",
+};
+
+async function loadScript(plan = { x: { stages: [{ duration: "10s", target: 1 }], maxVus: 1 } }) {
+  const hooks = registerHooks({
+    resolve: (specifier, context, next) =>
+      specifier in K6_STANDINS
+        ? { url: `data:text/javascript,${encodeURIComponent(K6_STANDINS[specifier])}`, shortCircuit: true }
+        : next(specifier, context),
+  });
+  globalThis.__ENV = { PLAN: JSON.stringify(plan), SCENARIO: "case" };
+  globalThis.open = () =>
+    JSON.stringify({ people: [{ cookie: "c", address: "a" }], targets: [{ workspace: "w", channel: "h" }] });
+  try {
+    // Each plan is its own instance of the script, which reads its plan once.
+    return await import(`./k6/load.js?${Object.keys(plan).join("-")}`);
+  } finally {
+    hooks.deregister();
+  }
+}
+
+// The two scenarios of every stress case's load, stopped in its third stage of six.
+test("the summary of a load stopped before its last stages is still written, for each of its scenarios", async () => {
+  const names = ["browsing", "publishing"];
+  const stages = Array.from({ length: 6 }, () => ({ duration: "10s", target: 1 }));
+  const script = await loadScript(Object.fromEntries(names.map((name) => [name, { stages, maxVus: 1 }])));
+  const metrics = {};
+  for (const name of names)
+    for (let at = 0; at < 3; at += 1) {
+      metrics[`${name}_failure_stage_${at}`] = { values: { rate: 0, passes: 0, fails: 10 } };
+      metrics[`${name}_latency_stage_${at}`] = { values: { "p(95)": 20 } };
+    }
+  const files = script.handleSummary({ metrics, state: { testRunDurationMs: 25_000 } });
+  const { scenarios } = JSON.parse(files["/out/case.json"]);
+  for (const name of names)
+    assert.deepEqual(
+      scenarios[name].stages.map((one) => one.requests),
+      [10, 10, 10, 0, 0, 0],
+      name,
+    );
+});
+
+const POSTS = "/api/v1/workspaces/w/posts";
+const POST_ID = "0199a0aa-0000-7000-8000-000000000001";
+const FAILURES = [
+  {
+    why: "a refusal is written with its route, status and code",
+    answer: { status: 409, body: '{"error":{"code":"version_conflict"}}' },
+    want: /^failed request at=\S+Z route=POST \/api\/v1\/workspaces\/w\/posts\/\{id\}\/publish status=409 code=version_conflict$/,
+  },
+  {
+    why: "no answer is written with the client's error, without its ids",
+    answer: { status: 0, body: "", error: `Post "${POSTS}/${POST_ID}/publish": EOF` },
+    want: /status=0 code=none error=Post "\/api\/v1\/workspaces\/w\/posts\/\{id\}\/publish": EOF$/,
+  },
+];
+
+for (const row of FAILURES) {
+  test(`a failed request of a stress load leaves a line: ${row.why}`, async (t) => {
+    const script = await loadScript();
+    globalThis.__ENV.LOG_FAILED = "true";
+    const warn = t.mock.method(console, "warn", () => undefined);
+    globalThis.k6Request = (_method, url) => ({
+      timings: { duration: 1, blocked: 0 },
+      ...(url.endsWith("/publish") ? row.answer : { status: 201, body: `{"data":{"id":"${POST_ID}"}}` }),
+    });
+    script.publishing();
+    assert.equal(warn.mock.calls.length, 1);
+    assert.match(warn.mock.calls[0].arguments[0], row.want);
+  });
+}
+
+test("a load writes no failure line unless asked, and one user writes 50 at most", async (t) => {
+  const script = await loadScript({
+    x: { stages: [{ duration: "10s", target: 1 }], maxVus: 2 },
+    y: { stages: [], maxVus: 1 },
+  });
+  const warn = t.mock.method(console, "warn", () => undefined);
+  globalThis.k6Request = () => ({ status: 503, body: "", timings: { duration: 1, blocked: 0 } });
+  script.publishing();
+  assert.equal(warn.mock.calls.length, 0);
+  globalThis.__ENV.LOG_FAILED = "true";
+  for (let at = 0; at < 60; at += 1) script.publishing();
+  assert.equal(warn.mock.calls.length, 50);
+});
+
+test("the failure lines of a run are asked of k6 and kept, however much it says after them", async () => {
+  const base = {
+    image: "k6",
+    scenario: "case1",
+    plan: {},
+    baseUrl: "b",
+    origin: "o",
+    workDir: "w",
+    outDir: "r",
+    scriptDir: "s",
+    name: "n",
+  };
+  assert.ok(k6Args({ ...base, logFailed: true }).includes("LOG_FAILED=true"));
+  assert.ok(!k6Args(base).includes("LOG_FAILED=true"));
+  const folder = mkdtempSync(join(tmpdir(), "measure-k6-"));
+  const says = `for (let at = 0; at < 60; at += 1) process.stderr.write('msg="failed request ' + at + '"\\n');
+    process.stderr.write('x'.repeat(200000));`;
+  try {
+    await runScenario({
+      command: process.execPath,
+      args: ["-e", says],
+      name: "measure-k6-test",
+      read: () => MIXED_RESULT,
+      outputFile: join(folder, "k6.log"),
+      abort: false,
+    });
+    const kept = readFileSync(join(folder, "k6.log"), "utf8")
+      .split("\n")
+      .filter((line) => line.includes("failed request"));
+    assert.equal(kept.length, 50);
+    assert.match(kept[0], /failed request 0"/);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("every write of the load that the API keys carries an Idempotency-Key", async () => {
+  const sent = [];
+  globalThis.k6Request = (method, url, _body, { headers }) => {
+    sent.push({ method, path: url.replace("undefined", ""), key: headers["idempotency-key"] });
+    return { status: 201, body: '{"data":{"id":"i","url":"/put"}}', timings: { duration: 1, blocked: 0 } };
+  };
+  const script = await loadScript();
+  for (const scenario of [script.publishing, script.scheduling, script.uploads]) scenario();
+  const posts = sent.filter((one) => one.method === "POST");
+  assert.equal(posts.length, 6, "a create and a publish, a create and a schedule, a register and a complete");
+  assert.deepEqual(
+    posts.filter((one) => !one.key).map((one) => one.path),
+    [],
+  );
+});

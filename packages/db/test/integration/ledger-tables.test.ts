@@ -323,7 +323,7 @@ const REASONS: Record<string, string[]> = {
   ],
   blocked_reconnect: ["pending", "provider_accepted", "unknown_external_state"],
   provider_accepted: ["awaiting_user_action"],
-  missed: ["media_copy_failed"],
+  missed: ["media_copy_failed", "provider_not_accepting"],
   needs_human: [
     "past_due_after_reconnect",
     "awaiting_user_timeout",
@@ -332,7 +332,7 @@ const REASONS: Record<string, string[]> = {
     "credential_unavailable",
   ],
   cancelled: ["policy", "workspace_deleted"],
-  failed: ["media_rejected"],
+  failed: ["media_rejected", "worker_stopped"],
 };
 const EVERY_REASON = Object.values(REASONS).flat();
 const LEASED = ["claimed", "dispatching", "reconciling", "processing", "provider_accepted"];
@@ -346,6 +346,8 @@ const SCOPED: [string, string, Record<string, unknown>, boolean][] = [
     LEASE,
     true,
   ]),
+  ["a lease end with no owner in claimed", "claimed", { lease_expires_at: SOON }, false],
+  ["a lease owner with no end in claimed", "claimed", { lease_owner: "worker-1" }, false],
   ["a lease in pending", "pending", LEASE, false],
   ["a lease in published", "published", LEASE, false],
   ["blocked_since in pending", "pending", { blocked_since: SOON }, false],

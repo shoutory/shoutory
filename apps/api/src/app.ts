@@ -29,7 +29,7 @@ import type { TargetFetchFor } from "./notify/targets/send.js";
 import { registerDiscovery } from "./public/discovery.js";
 import { createCursorCodec } from "./public/v1/pagination.js";
 import type { EventHub } from "./realtime/hub.js";
-import { restoreGuard } from "./restore/guard.js";
+import { RestoreCheck, restoreGuard } from "./restore/guard.js";
 import { registerAdmin } from "./routes/admin/admin.js";
 import { registerCopies } from "./routes/admin/copies.js";
 import { registerAdminLifecycle } from "./routes/admin/lifecycle.js";
@@ -312,11 +312,11 @@ const failureHandler =
   };
 
 // What the load balancer, the orchestrator and the operator's monitor ask.
-function registerProbes(app: App, options: AppOptions): void {
+function registerProbes(app: App, options: AppOptions, restore: RestoreCheck | undefined): void {
   const { pool, keys, ledger, auth, logger, statusToken: token } = options;
   const jobsInstalled = options.runsWorker ? () => appSeesJobTables(pool) : undefined;
-  registerHealth(app, { pool, keys, ledger, jobsInstalled });
-  registerStatus(app, { pool, ledger, auth, logger, token, now: options.now });
+  registerHealth(app, { pool, keys, ledger, restore, jobsInstalled });
+  registerStatus(app, { pool, ledger, restore, auth, logger, token, now: options.now });
 }
 
 function registerAdminRoutes(
@@ -417,11 +417,16 @@ function registerStorageRoutes(
   if (options.scratchDir) registerUserAvatar(app, storage, options.scratchDir);
 }
 
-// With a ledger, traffic waits while a restore's replay is due.
-const restoreGuards = (options: AppOptions): MiddlewareHandler<AppEnv>[] =>
-  options.ledger
-    ? [restoreGuard({ pool: options.pool, ledger: options.ledger, logger: options.logger })]
-    : [];
+// Who is asking, and then, with a ledger, whether traffic waits while a restore's replay is due. The requests, the probe
+// and the status address share the check returned.
+function guardTraffic(app: App, { pool, ledger, logger, trustedProxies }: AppOptions) {
+  app.use("*", clientContext(trustedProxies));
+  if (!ledger) return undefined;
+  const deps = { pool, ledger, logger };
+  const check = new RestoreCheck(deps);
+  app.use("*", restoreGuard(deps, check));
+  return check;
+}
 
 // Deleting an organization and the operator's users and workspaces; the data export and erasure routes need storage.
 function registerLifecycleRoutes(app: App, options: AppOptions): void {
@@ -467,9 +472,9 @@ export function createApp(options: AppOptions): App {
   sandboxDownloads(app); // before secureHeaders: it sets the page policy after the handler, this must come after it
   const contentSecurityPolicy = cspFor(scriptSources, options.presigner?.origins ?? []);
   app.use("*", secureHeaders({ contentSecurityPolicy, xFrameOptions: "DENY" }));
-  app.use("*", clientContext(options.trustedProxies), ...restoreGuards(options));
+  const restore = guardTraffic(app, options);
   app.onError(failureHandler(options.logger));
-  registerProbes(app, options);
+  registerProbes(app, options, restore);
   registerAuthRoutes(app, options.auth);
   mountOAuthMetadata(app, options.auth);
   registerOrganizations(app, options.auth);

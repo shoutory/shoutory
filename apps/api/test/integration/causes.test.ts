@@ -95,15 +95,23 @@ const minuteRow =
   };
 
 /** Targets on two channels of one network: the failed ones are spread as given. */
-const endings = (failed: number, sent: number, failingChannels: 1 | 2) => (world: World) =>
-  inSpace(world, async (client, space) => {
-    const other = await plantChannel(client, space.workspace, "causes-other");
-    for (let at = 0; at < failed + sent; at += 1)
-      await plantTarget(client, space, {
-        channel: failingChannels === 2 && at % 2 === 0 ? other : space.channel,
-        operations: [{ state: at < failed ? "failed" : "published", settled: ago((at + 1) * MINUTE) }],
-      });
-  });
+const endings =
+  (failed: number, sent: number, failingChannels: 1 | 2, bad: object = { state: "failed" }) =>
+  (world: World) =>
+    inSpace(world, async (client, space) => {
+      const other = await plantChannel(client, space.workspace, "causes-other");
+      for (let at = 0; at < failed + sent; at += 1)
+        await plantTarget(client, space, {
+          channel: failingChannels === 2 && at % 2 === 0 ? other : space.channel,
+          operations: [
+            {
+              ...(at < failed ? (bad as { state: string }) : { state: "published" }),
+              settled: ago((at + 1) * MINUTE),
+            },
+          ],
+        });
+    });
+const NOT_ACCEPTED = { state: "missed", more: { reason_code: "provider_not_accepting" } };
 
 const pending = (state: string, more: Record<string, unknown>): Target => ({
   schedule: "in_progress",
@@ -275,6 +283,12 @@ const CAUSES: Planted[] = [
     [{ cause: "network_failing", provider_id: "fixture" }],
   ],
   ["five of its last ten failed", endings(5, 5, 2), []],
+  [
+    "six of a network's last ten endings were missed because it did not accept them",
+    endings(6, 4, 2, NOT_ACCEPTED),
+    [{ cause: "network_failing", provider_id: "fixture" }],
+  ],
+  ["six of its last ten were missed for another reason", endings(6, 4, 2, { state: "missed" }), []],
   ["the failures are all one channel's of two", endings(6, 4, 1), []],
   ["only four endings, all failed", endings(4, 0, 2), []],
   ["80 of 100 usable connections are used", connections(80), [{ cause: "connections_high" }]],

@@ -46,7 +46,10 @@ const DATABASE_COUNTERS = [
 const IO_COUNTERS = ["reads", "writes", "hits", "evictions", "fsyncs"];
 const numbers = (record, names) => Object.fromEntries(names.map((name) => [name, Number(record[name] ?? 0)]));
 
-/** The cumulative counters now: per table, WAL, the database, I/O by backend type, and the NOTIFY queue's fill. */
+// Checkpoints by the clock against those the server was asked for, mostly because the WAL filled up.
+const CHECKPOINT_COUNTERS = ["num_timed", "num_requested"];
+
+/** The cumulative counters now: per table, WAL, checkpoints, the database, I/O by backend type, and the NOTIFY queue's fill. */
 export async function snapshot(client) {
   const tables = await client.query(
     `SELECT format('%I.%I', schemaname, relname) AS name, ${TABLE_COUNTERS.join(", ")}, n_live_tup, n_dead_tup
@@ -60,6 +63,9 @@ export async function snapshot(client) {
     `SELECT backend_type || '/' || object || '/' || context AS name, ${IO_COUNTERS.join(", ")} FROM pg_stat_io`,
   );
   const queue = await client.query("SELECT pg_notification_queue_usage() AS used");
+  const checkpoints = await client.query(
+    `SELECT ${CHECKPOINT_COUNTERS.join(", ")} FROM pg_stat_checkpointer`,
+  );
   return {
     tables: Object.fromEntries(
       tables.rows.map((one) => [
@@ -72,6 +78,7 @@ export async function snapshot(client) {
       ]),
     ),
     wal: numbers(wal.rows[0], WAL_COUNTERS),
+    checkpoints: numbers(checkpoints.rows[0], CHECKPOINT_COUNTERS),
     database: numbers(database.rows[0], DATABASE_COUNTERS),
     io: Object.fromEntries(io.rows.map((one) => [one.name, numbers(one, IO_COUNTERS)])),
     notificationQueueUsed: Number(queue.rows[0].used),
@@ -97,6 +104,7 @@ export function diff(before, after) {
   return {
     tables: Object.fromEntries(moved),
     wal: delta(after.wal, before.wal, WAL_COUNTERS),
+    checkpoints: delta(after.checkpoints, before.checkpoints, CHECKPOINT_COUNTERS),
     database: delta(after.database, before.database, DATABASE_COUNTERS),
     io: changed(
       Object.entries(after.io).map(([name, one]) => [name, delta(one, before.io[name], IO_COUNTERS)]),
@@ -133,12 +141,15 @@ export async function liveListeners(client) {
 }
 
 /**
- * Samples pg_stat_activity once a second by process name and wait event, with the lock edges and the NOTIFY queue's
- * fill, until stopped. `stop()` answers the counts and the distinct edges seen.
+ * Samples pg_stat_activity once a second by process name and wait event, with the lock edges, the NOTIFY queue's fill
+ * and the oldest open transaction, until stopped. `stop()` answers the counts, the distinct edges seen and, per sample
+ * that had one, that transaction's age in seconds, its id when it wrote and its process. A look that fails ends the
+ * sampling, and `stop()` says why in `stoppedEarly`.
  */
 export function startSampler(client, intervalMs = 1000) {
   const waits = new Map();
   const edges = new Map();
+  const oldest = [];
   let queuePeak = 0;
   let samples = 0;
   const sample = async () => {
@@ -159,12 +170,28 @@ export function startSampler(client, intervalMs = 1000) {
       queuePeak,
       Number((await client.query("SELECT pg_notification_queue_usage() AS used")).rows[0].used),
     );
+    const open = await client.query(
+      `SELECT coalesce(nullif(application_name, ''), backend_type) AS name, backend_xid::text AS xid,
+              extract(epoch FROM clock_timestamp() - xact_start) AS seconds
+         FROM pg_stat_activity
+        WHERE datname = current_database() AND xact_start IS NOT NULL AND pid <> pg_backend_pid()
+        ORDER BY xact_start LIMIT 1`,
+    );
+    for (const one of open.rows) {
+      oldest.push({ sample: samples, name: one.name, xid: one.xid, seconds: Number(one.seconds) });
+    }
     samples += 1;
   };
   let running = Promise.resolve();
+  let stoppedEarly;
   const timer = setInterval(() => {
-    running = running.then(sample);
+    // Looks already queued behind the failed one are not made.
+    running = running.then(() => (stoppedEarly === undefined ? sample() : undefined)).catch(failed);
   }, intervalMs);
+  const failed = (error) => {
+    clearInterval(timer);
+    stoppedEarly = error.message;
+  };
   return {
     async stop() {
       clearInterval(timer);
@@ -174,9 +201,47 @@ export function startSampler(client, intervalMs = 1000) {
         waits: Object.fromEntries(waits),
         lockWaits: Object.fromEntries(edges),
         notificationQueuePeak: queuePeak,
+        oldestTransaction: oldest,
+        stoppedEarly,
       };
     },
   };
+}
+
+// What the database shows once the work is over, or why it could not be read.
+async function after(client, before) {
+  try {
+    const changes = diff(before, await snapshot(client));
+    return { changes, statements: await topStatements(client) };
+  } catch (error) {
+    // The work's own end stands; its file and its row say the database was not read.
+    return { unread: error.message, statements: [] };
+  }
+}
+
+const watchedRow = (name, why) => ({
+  name: `${name}: the database was watched to the end`,
+  value: why === undefined ? 0 : 1,
+  limit: 1,
+  unit: "violations",
+  pass: why === undefined,
+  violations: why === undefined ? [] : [why],
+});
+
+/** Snapshots, a per-second sampler and a statement reset around one piece of work; the diff and the sample go to a file. */
+export async function observed(run, world, name, work) {
+  await resetStatements(world.watch);
+  const before = await snapshot(world.watch);
+  const sampler = startSampler(world.watch);
+  try {
+    return await work();
+  } finally {
+    const sampled = await sampler.stop();
+    const found = await after(world.watch, before);
+    run.rows.push(watchedRow(name, sampled.stoppedEarly ?? found.unread));
+    run.statements.push(...found.statements.map((one) => ({ ...one, phase: name })));
+    run.write(`db-${name}.json`, { ...found, sampled, disk: `${run.freeGiB(run.disk)} GiB free` });
+  }
 }
 
 /**

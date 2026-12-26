@@ -27,10 +27,13 @@ export const SIMULATOR_HOSTS = {
   telegram: ["api.telegram.org"],
   discord: ["discord.com"],
   mastodon: [MASTODON_HOST],
-  bluesky: ["alice.example", "bob.example", "pds.example", "auth.example", "plc.directory"],
+  bluesky: ["alice.example", "bob.example", "pds.example", "auth.example", "plc.directory", "video.bsky.app"],
 } as const;
 
 export const ALL_HOSTS: readonly string[] = Object.values(SIMULATOR_HOSTS).flat();
+
+/** Names the run's certificate also holds, for webhook receivers that a measurement starts beside the simulators. */
+export const RECEIVER_HOSTS: readonly string[] = ["hooks.test", "silent.test"];
 
 // The name the app is opened by, on the published https port; its certificate names it too, and the simulators container
 // answers to it on the network so a container that calls the app reaches it. A name under the reserved `.test` domain, not `localhost`: the app treats a localhost origin as not public, and a

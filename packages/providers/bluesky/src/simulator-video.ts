@@ -18,14 +18,14 @@ export function videoRoutes(
   const jobs = new Map<string, unknown>();
   const upload: Handler = (request) => {
     if (!authorized(request.headers)) return refusedCall;
-    if (request.headers["content-type"] !== "video/mp4" || request.body.length === 0)
+    if (request.headers["content-type"] !== "video/mp4" || request.bodyBytes === 0)
       return { status: 400, body: { error: "InvalidRequest" } };
     const jobId = `job-${jobs.size + 1}`;
     const blob = {
       $type: "blob",
       ref: { $link: `bafyvideo${jobs.size + 1}` },
       mimeType: "video/mp4",
-      size: request.body.length,
+      size: request.bodyBytes,
     };
     const job = { jobId, did: request.query.get("did"), state: "JOB_STATE_COMPLETED", blob };
     jobs.set(jobId, job);

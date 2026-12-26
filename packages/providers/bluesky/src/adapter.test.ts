@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { inspect } from "node:util";
 import { refreshClassOf } from "@shoutory/core/channels";
 import { SealedSecret } from "@shoutory/core/crypto";
-import type { ExchangeInput, RefreshInput } from "@shoutory/provider-sdk/adapter";
+import type { AdapterContext, ExchangeInput, RefreshInput } from "@shoutory/provider-sdk/adapter";
 import { EgressError } from "@shoutory/provider-sdk/egress/errors";
 import type { ProviderResult } from "@shoutory/provider-sdk/result";
 import { describe, expect, it } from "vitest";
@@ -227,6 +227,58 @@ describe("the DPoP nonce (floor)", () => {
     expect(answer.effect).toBe("none");
     expect(net.sim.created()).toBe(0);
     expect(net.seen.filter(({ url }) => url.endsWith("createRecord"))).toHaveLength(2);
+  });
+});
+
+describe("a nonce the PDS keeps asking for", () => {
+  const video = {
+    items: [{ mime: "video/mp4", size: 8, altText: null, durationMs: 1000 }],
+    read: async () => ({ bytes: new Uint8Array(8), altText: null }),
+  };
+  const call = { idempotencyKey: "nonce-marker-1", text: "t", account: accountOf(makeKeys()) };
+
+  it.each<[string, string, (context: AdapterContext) => Promise<ProviderResult>]>([
+    ["a read", "getRecord", (context) => createBlueskyAdapter().readBack(context, call)],
+    [
+      "the service token of a video",
+      "getServiceAuth",
+      (context) => createBlueskyAdapter().prepare({ ...context, media: video }, { ...call, mediaIds: [] }),
+    ],
+    ["the create", "createRecord", (context) => createBlueskyAdapter().commit(context, call)],
+  ])("a nonce refused twice on %s says nothing about the sign-in", async (_name, method, run) => {
+    const net = await network({ nonceChallenges: 2 });
+    const answer = await run(net.context);
+    expect(answer).toMatchObject({
+      ok: false,
+      effect: "none",
+      errorClass: "retryable_before_send",
+      providerCode: "use_dpop_nonce",
+      httpStatus: 401,
+    });
+    expect(net.seen.filter(({ url }) => url.includes(method))).toHaveLength(2);
+  });
+
+  it("two calls at once both succeed, each with the nonce now in force", async () => {
+    const net = await network();
+    const adapter = createBlueskyAdapter();
+    const answers = await Promise.all(
+      ["nonce-marker-2", "nonce-marker-3"].map((idempotencyKey) =>
+        adapter.commit(net.context, { ...call, idempotencyKey }),
+      ),
+    );
+    expect(answers.map((answer) => answer.errorClass ?? "ok")).toEqual(["ok", "ok"]);
+    expect(net.sim.created()).toBe(2);
+  });
+
+  it.each([
+    ["no error name", {}],
+    ["another name", { error: "InsufficientScope" }],
+    ["an expired token", { error: "ExpiredToken" }],
+  ])("a 401 with %s is still a revoked sign-in", async (_name, body) => {
+    const net = await network({ nonces: false });
+    net.sim.faults.failNext("GET /xrpc/com.atproto.repo.getRecord", { kind: "respond", status: 401, body });
+    const answer = await createBlueskyAdapter().readBack(net.context, call);
+    expect(answer).toMatchObject({ ok: false, errorClass: "auth_revoked", httpStatus: 401 });
   });
 });
 

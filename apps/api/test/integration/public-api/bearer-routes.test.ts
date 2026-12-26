@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { generateApiKey, keyDigest } from "../../../src/auth/api-key.js";
 import { ipSubject } from "../../../src/auth/throttle.js";
-import type { RouteRegister } from "../../../src/routes/define-route.js";
+import { type RouteRegister, requestLogSettled } from "../../../src/routes/define-route.js";
 import { leaks as canaryLeaks } from "../../support/canary.js";
 import {
   handled,
@@ -82,6 +82,15 @@ function bearerRoutes({ defineRoute }: RouteRegister): void {
       writes.count += 1;
       return { ok: true };
     },
+  });
+  defineRoute({
+    method: "get",
+    path: `${WS_TEMPLATE}/step-up`,
+    policy: "step_up",
+    access: { workspace: "workspace_id", permission: "posts.view" },
+    params,
+    output: ITEM,
+    handler: () => ({ id: "x", title: "y" }),
   });
   defineRoute({
     method: "post",
@@ -432,14 +441,14 @@ describe("every answer of a bearer route", () => {
 });
 
 describe("the buckets of a key", () => {
-  it("states the address, key and creator buckets on a 200, in that order", async () => {
+  it("states the key and creator buckets on a 200, in that order, and no address bucket", async () => {
     const { key } = await mint(owner.id);
     const answer = await call(item(ws), bearer(key));
     expect(answer.status).toBe(200);
     const names = [...(answer.headers.get("ratelimit-policy") ?? "").matchAll(/"([a-z_]+)"/g)].map(
       (m) => m[1],
     );
-    expect(names).toEqual(["ip", "api_key", "api_user"]);
+    expect(names).toEqual(["api_key", "api_user"]);
   });
 
   it("refuses with 429 and Retry-After when the key's own bucket is empty, before the handler", async () => {
@@ -454,7 +463,7 @@ describe("the buckets of a key", () => {
     expect(handled.count).toBe(before);
   });
 
-  it("gives the key's token back when the creator's bucket refuses, and never gives back the address token", async () => {
+  it("gives the key's token back when the creator's bucket refuses, and never spends the address's token", async () => {
     const { id, key } = await mint(owner.id);
     const from = peer();
     await freeze("api_key", id, 100);
@@ -468,14 +477,91 @@ describe("the buckets of a key", () => {
     const left = await stored("api_key", id, 600);
     expect(left).toBeGreaterThanOrEqual(100);
     expect(left).toBeLessThanOrEqual(100 + (elapsed * 600) / 60);
+    expect(await stored("ip", ipSubject(from), 300)).toBe(300);
+  });
+
+  it("shares the creator's bucket between two keys of one person, and their signed-in call leaves it alone", async () => {
+    const [one, two] = [await mint(owner.id), await mint(owner.id)];
+    await freeze("api_user", owner.id, 5);
+    expect((await call(item(ws), bearer(one.key))).status).toBe(200);
+    expect(await stored("api_user", owner.id, 1200)).toBe(4);
+    // A take restarts the refill, so each count is stopped again before the next call.
+    await freeze("api_user", owner.id, 4);
+    expect((await call(item(ws), bearer(two.key))).status).toBe(200);
+    expect(await stored("api_user", owner.id, 1200)).toBe(3);
+    await freeze("api_user", owner.id, 3);
+    const own = `${WS_TEMPLATE.replace("{workspace_id}", ws)}/items/${KNOWN_ITEM}`;
+    expect((await call(own, { cookie: owner.cookie })).status).toBe(200);
+    expect(await stored("api_user", owner.id, 1200)).toBe(3);
+  });
+});
+
+describe("who pays on a bearer route", () => {
+  it("refuses a person past their signed-in limit in the app, and still answers their key", async () => {
+    const creator = await signedUser(fx, "key-spent-in-app");
+    await addWorkspaceMember(fx, ws, creator.id, "admin");
+    const { key } = await mint(creator.id);
+    await freeze("session_user", creator.id, 0);
+    const own = `${WS_TEMPLATE.replace("{workspace_id}", ws)}/items/${KNOWN_ITEM}`;
+    expect((await call(own, { cookie: creator.cookie })).status).toBe(429);
+    expect((await call(item(ws), bearer(key))).status).toBe(200);
+  });
+
+  it("takes one token of the signed-in bucket, and none of the address's, for a step-up it refuses", async () => {
+    const person = await signedUser(fx, "key-step-up");
+    await addWorkspaceMember(fx, ws, person.id, "admin");
+    await fx.admin((client) =>
+      client.query(
+        "UPDATE app.session_step_ups SET at = clock_timestamp() - interval '11 minutes' WHERE user_id = $1",
+        [person.id],
+      ),
+    );
+    const from = peer();
+    const answer = await fx.request(`${WS_TEMPLATE.replace("{workspace_id}", ws)}/step-up`, {
+      peer: from,
+      headers: { cookie: person.cookie },
+    });
+    expect(answer.status).toBe(403);
+    expect((await errorOf(answer)).code).toBe("step_up_required");
+    expect(await stored("session_user", person.id, 1200)).toBe(1199);
+    expect(await stored("ip", ipSubject(from), 300)).toBe(300);
+  });
+});
+
+describe("what the address pays for on a bearer route", () => {
+  const rows = (requestId: string) =>
+    fx.admin((client) =>
+      client.query(
+        `SELECT request_id FROM app.api_request_log WHERE request_id = $1
+         UNION ALL
+         SELECT request_id FROM app.api_request_log_instance WHERE request_id = $1`,
+        [requestId],
+      ),
+    );
+
+  it("answers a valid key from an address whose bucket is empty", async () => {
+    const { key } = await mint(owner.id);
+    const from = peer();
+    await freeze("ip", ipSubject(from), 0);
+    expect((await fx.request(item(ws), { peer: from, headers: bearer(key) })).status).toBe(200);
+  });
+
+  it("spends the address's token for api_key in the URL, and answers 400", async () => {
+    const { key } = await mint(owner.id);
+    const from = peer();
+    const answer = await fx.request(`${item(ws)}?api_key=${key}`, { peer: from, headers: bearer(key) });
+    expect(answer.status).toBe(400);
     expect(await stored("ip", ipSubject(from), 300)).toBe(299);
   });
 
-  it("shares the creator's bucket between the key and the creator's own calls", async () => {
+  it("spends nothing and writes no log row for access_token in the URL", async () => {
     const { key } = await mint(owner.id);
-    await freeze("api_user", owner.id, 5);
-    expect((await call(item(ws), bearer(key))).status).toBe(200);
-    expect(await stored("api_user", owner.id, 1200)).toBe(4);
+    const from = peer();
+    const answer = await fx.request(`${item(ws)}?access_token=${key}`, { peer: from });
+    expect(answer.status).toBe(401);
+    expect(await stored("ip", ipSubject(from), 300)).toBe(300);
+    await requestLogSettled(fx.app);
+    expect((await rows(answer.headers.get("x-request-id") ?? "")).rows).toEqual([]);
   });
 });
 

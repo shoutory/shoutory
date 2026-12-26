@@ -955,6 +955,7 @@ describe("the ledger tables are written only by ledger definers", () => {
         "lateness_deadline",
         "lease_expires_at",
         "lease_owner",
+        "lost_claims",
         "next_attempt_at",
         "next_check_at",
         "next_escalation_at",

@@ -34,6 +34,12 @@ const STEP_MINUTES = {
   capacity: stepLimits("capacity"),
   guarantees: stepLimits("guarantees"),
   scale: stepLimits("scale"),
+  "stress-a": stepLimits("stress-a"),
+  "stress-b": stepLimits("stress-b"),
+  "stress-c": stepLimits("stress-c"),
+  "stress-d": stepLimits("stress-d"),
+  "stress-e": stepLimits("stress-e"),
+  "stress-f": stepLimits("stress-f"),
   soak: (() => {
     const found = /\(inputs\.scale == 'smoke' && (\d+) \|\| (\d+)\)/.exec(workflow);
     return found ? { smoke: Number(found[1]), full: Number(found[2]) } : undefined;
@@ -53,6 +59,10 @@ test("the stack takes one more compose file only when the run names it, after th
     "-f",
     "perf/measure/compose.measure.yml",
   ]);
+});
+
+test("a run that names several compose files, with commas, takes each in the order named", () => {
+  assert.deepEqual(composeFiles("one.yml,two.yml").slice(-4), ["-f", "one.yml", "-f", "two.yml"]);
 });
 
 test("the capacity suite's phase minutes sum under the workflow's step timeout, counting only the scenarios that run", () => {
@@ -100,6 +110,27 @@ test("the scale suite's budgets are its four phases and the calibration at the w
   });
   assert.equal(wholeMinutes("scale", full), 116);
   assert.equal(wholeMinutes("scale", smoke), 54);
+});
+
+test("the large-database suite's budgets leave room to plant its rows and purge them", () => {
+  const { full, smoke } = SUITE_MINUTES["stress-d"];
+  assert.deepEqual(full, { setup: 25, case11: 27, case16: 15, case17: 180 });
+  assert.deepEqual(smoke, { setup: 15, case11: 27, case16: 13, case17: 38 });
+});
+
+test("the limited suite has a budget for the full disks and for the large uploads", () => {
+  const { full, smoke } = SUITE_MINUTES["stress-e"];
+  assert.deepEqual(full, { setup: 25, case9: 18, case12: 38 });
+  assert.deepEqual(smoke, { setup: 15, case9: 18, case12: 38 });
+});
+
+test("the fault suite gives each of its seven cases a budget, the same at both scales", () => {
+  const { full, smoke } = SUITE_MINUTES["stress-f"];
+  assert.deepEqual(
+    Object.keys(full).slice(1),
+    [1, 2, 3, 4, 5, 6, 7].map((n) => `caseF${n}`),
+  );
+  assert.deepEqual({ ...smoke, setup: full.setup }, full);
 });
 
 // Each suite's step timeout must outlast the suite at every phase's limit: a phase budget raised past it would be cut by
@@ -193,6 +224,25 @@ test("a phase that already left its own failed row is not given a second one", a
     });
     assert.equal(run.rows.length, 1);
     assert.equal(run.rows[0].note, "the second run failed");
+  } finally {
+    done();
+  }
+});
+
+// A command's error names the command first and its cause last, so a long one keeps both ends.
+test("a long failure is noted by its beginning and its end", async () => {
+  const { run, done } = newRun();
+  const message = `docker compose up exited 1: ${"Container started | ".repeat(40)}invalid size: '-1'`;
+  const fail = async () => {
+    throw new Error(message);
+  };
+  try {
+    await phase(run, "setup", 1, fail);
+    await guarded(run, fail).catch(() => undefined);
+    for (const note of [run.phases[0].note, run.rows[0].note, run.failed]) {
+      assert.equal(note.length, 300);
+      assert.match(note, /^docker compose up exited 1: .* … .*invalid size: '-1'$/);
+    }
   } finally {
     done();
   }

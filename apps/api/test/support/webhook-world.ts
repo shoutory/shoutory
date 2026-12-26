@@ -7,6 +7,7 @@ import { createLogger } from "../../src/logging/logger.js";
 import type { WebhookEgress } from "../../src/webhooks/address.js";
 import { keys } from "../integration/auth/harness.js";
 import { startWorld, type World } from "./public-posts-world.js";
+import { addWorkspaceMember, seedOrganization, seedWorkspace } from "./tenancy.js";
 
 // The world of the delivery tests: the app with webhook routes, a fake receiver behind its egress client, the two
 // worker parts driven by hand on a clock the test moves, and the delivery rows as they are stored.
@@ -192,6 +193,13 @@ export async function makeEndpoint(
   });
   expect(answer.status).toBe(201);
   return ((await answer.json()) as { data: Endpoint }).data;
+}
+
+/** A further workspace, in an organization of its own, whose endpoints the foreign user can make. */
+export async function makeWorkspace(w: World): Promise<string> {
+  const workspace = await seedWorkspace(w.fx, await seedOrganization(w.fx, w.foreign.id));
+  await addWorkspaceMember(w.fx, workspace, w.foreign.id, "owner");
+  return workspace;
 }
 
 export const dropEndpoints = (w: World) => w.fx.admin((a) => a.query("DELETE FROM app.webhook_endpoints"));

@@ -13,11 +13,12 @@ import { type CredentialService, channelProvidersOf } from "../../channels/crede
 import type { Logger } from "../../logging/logger.js";
 import { STOP_WAIT_MS } from "../../shutdown.js";
 import { sendDueNotices } from "../notices/notices.js";
-import { type IntervalLoop, intervalLoop } from "../outbox-relay.js";
+import { AT_ONCE, type IntervalLoop, intervalLoop } from "../outbox-relay.js";
 import { refuseEgress } from "./held.js";
 import { pollStep } from "./poll.js";
 import { reconcileStep } from "./reconcile.js";
 import { finishRevoking } from "./revoking.js";
+import { wake } from "./wake.js";
 
 const TICK_MS = 30_000;
 // Targets taken in one call; the database caps a call at 500.
@@ -44,54 +45,24 @@ interface AdmissionRow extends Partial<Admitted> {
   readonly wake_at: Date | null;
 }
 
-const bossDb = (tx: TenantTx) => ({
-  executeSql: (text: string, values?: unknown[]) => tx.query(text, values),
-});
-
-// An operation that is claimable now is woken at once. One that becomes claimable later is woken by a job deferred to
-// the end of its due second: the database gives the due instant, and the start is absolute so that the length of this
-// transaction cannot move it. The key is the due second, so operations due in one second share one job that starts
-// after all of them are due, and operations due in different seconds never share one.
-async function wakeAdmitted(
-  tx: TenantTx,
-  boss: Pick<PgBoss, "send">,
-  rows: readonly (Admitted & { readonly wake_at: Date | null })[],
-): Promise<void> {
-  const db = bossDb(tx);
-  for (const queue of new Set(rows.filter((row) => row.wake_at === null).map((row) => row.queue)))
-    await boss.send(queue, {}, { db, singletonKey: queue, retryLimit: 0 });
-  const deferred = new Map<string, { queue: string; second: number }>();
-  for (const { queue, wake_at } of rows) {
-    if (wake_at === null) continue;
-    const second = Math.floor(wake_at.getTime() / 1000);
-    deferred.set(`due:${queue}:${second}`, { queue, second });
-  }
-  // In key order, so two admissions committing together never take the unique index of the keys in opposite orders.
-  const inOrder = [...deferred].sort(([a], [b]) => (a < b ? -1 : 1));
-  for (const [singletonKey, { queue, second }] of inOrder) {
-    const startAfter = new Date((second + 1) * 1000).toISOString();
-    await boss.send(queue, {}, { db, singletonKey, startAfter, retryLimit: 0 });
-  }
-}
-
-// The wake-up is sent inside the transaction of `tx`: a rollback leaves no job, and a commit never leaves an operation
-// without its job.
 export async function admitAndWake(
   tx: TenantTx,
   boss: Pick<PgBoss, "send">,
   registry: Registry,
-): Promise<{ admitted: readonly Admitted[]; refused: readonly Refused[] }> {
-  if (registry.manifests.length === 0) return { admitted: [], refused: [] };
+): Promise<{ admitted: readonly Admitted[]; refused: readonly Refused[]; sentBack: number }> {
+  if (registry.manifests.length === 0) return { admitted: [], refused: [], sentBack: 0 };
   const { rows: all } = await tx.query<AdmissionRow>("SELECT * FROM app.admit_due_targets($1, $2::jsonb)", [
     ADMIT_BATCH,
     JSON.stringify(providersArgument(registry.manifests)),
   ]);
-  const rows = all.filter((row): row is AdmissionRow & Admitted => row.state !== "refused");
-  const refused = all
+  // A post sent back for approval left the line with no operation: nothing to wake, and its event tells the author.
+  const left = all.filter((row) => row.state !== "needs_approval");
+  const rows = left.filter((row): row is AdmissionRow & Admitted => row.state !== "refused");
+  const refused = left
     .filter((row) => row.state === "refused")
     .map((row) => ({ variant_id: row.variant_id, reason: String(row.reason) }));
-  await wakeAdmitted(tx, boss, rows);
-  return { admitted: rows, refused };
+  await wake(tx, boss, rows);
+  return { admitted: rows, refused, sentBack: all.length - left.length };
 }
 
 export interface LedgerTickOptions {
@@ -151,14 +122,18 @@ async function wakePublish(
 async function admission(
   { pool, boss, registry, logger }: Pick<LedgerTickOptions, "pool" | "boss" | "registry" | "logger">,
   closing: AbortSignal,
-): Promise<void> {
-  for (let batch = 0; batch < MAX_ADMIT_BATCHES && !closing.aborted; batch++) {
-    const { admitted, refused } = await withSystem(pool, "ledger", (tx) => admitAndWake(tx, boss, registry));
+): Promise<boolean> {
+  // A short batch does not show the end: a post another session holds is passed over. A call that takes nothing does.
+  let took = true;
+  for (let batch = 0; batch < MAX_ADMIT_BATCHES && took && !closing.aborted; batch++) {
+    const answer = await withSystem(pool, "ledger", (tx) => admitAndWake(tx, boss, registry));
+    const { admitted, refused, sentBack } = answer;
     // Ids and the reason only: a refused target is marked, so it is named here once for each marker period.
     for (const row of refused)
       logger.warn({ variant: row.variant_id, reason: row.reason }, "scheduled post refused by admission");
-    if (admitted.length + refused.length < ADMIT_BATCH) return;
+    took = admitted.length + refused.length + sentBack > 0;
   }
+  return took;
 }
 
 interface SweepAnswer {
@@ -202,7 +177,10 @@ export function createLedgerTick({
   const wake = () => wakePublish(step, boss, registry, adapters);
   const sweep = sweeper(pool, logger, wake);
   const admitBacklog = () => admission({ pool, boss, registry, logger }, closing.signal);
-  async function tick(): Promise<void> {
+  // Answers whether posts may still wait; an admission that failed answers no, so a broken database is not asked in a
+  // hot loop.
+  async function tick(): Promise<boolean> {
+    let waiting = false;
     // One reading of the clock for the whole tick: both sweeps see the same live list.
     const sweeps = sweepsAt(registry, clock());
     await step("expired leases", sweep("SELECT app.sweep_expired_leases($1::jsonb) AS n", sweeps.leases));
@@ -212,11 +190,15 @@ export function createLedgerTick({
     await step("revoking credentials", () =>
       finishRevoking({ pool, credentials, providers, logger, closing: closing.signal }),
     );
-    await step("notices", () => sendDueNotices({ pool, logger }));
-    await step("admission", admitBacklog);
-    // A post is admitted before it is due, so the wake-up of admission can come early: waking the queues at the end of
+    await step("admission", async () => {
+      waiting = await admitBacklog();
+    });
+    // A post is admitted before it is due, so the wake-up of admission can come early: waking the queues here in
     // every tick sends it when it falls due, and covers a wake-up that was lost.
     await wake();
+    // Last: telling people never holds back sending.
+    await step("notices", () => sendDueNotices({ pool, logger }));
+    return waiting;
   }
   // Read-backs and media polls run on a loop of their own: a provider that answers slowly never delays admission or
   // the sweeps.
@@ -224,18 +206,29 @@ export function createLedgerTick({
     const shared = { pool, logger, registry, adapters, fetchFor, resolveTxt, credentials, owner, clock };
     await step("reconcile", () => reconcileStep({ ...shared, closing: closing.signal }));
     await step("media poll", () =>
-      pollStep({ ...shared, closing: closing.signal, ...(storage === undefined ? {} : { storage }) }),
+      pollStep({ ...shared, boss, closing: closing.signal, ...(storage === undefined ? {} : { storage }) }),
     );
     // A resend must reach the publish queue at once.
     await wake();
   }
-  const loops = [
+  const loops = ledgerLoops(tick, reconcile, logger, intervalMs);
+  return { tick: async () => void (await tick()), reconcile, ...together(loops, closing) };
+}
+
+function ledgerLoops(
+  tick: () => Promise<boolean>,
+  reconcile: () => Promise<void>,
+  logger: Logger,
+  intervalMs: number,
+): readonly IntervalLoop[] {
+  // While posts wait the next tick follows at once; the sweeps and the notices still run between the batches.
+  const admitting = async () => ((await tick()) ? AT_ONCE : undefined);
+  return [
     // The first tick runs at once: a post that fell due while the worker was down is admitted at the start, not one
     // interval later. Later ticks follow the interval, and one loop never runs two ticks together.
-    intervalLoop("ledger tick", tick, logger, intervalMs, STOP_WAIT_MS, 0),
+    intervalLoop("ledger tick", admitting, logger, intervalMs, STOP_WAIT_MS, 0),
     intervalLoop("ledger reconcile", reconcile, logger, intervalMs, STOP_WAIT_MS),
   ];
-  return { tick, reconcile, ...together(loops, closing) };
 }
 
 function together(loops: readonly IntervalLoop[], closing: AbortController): IntervalLoop {

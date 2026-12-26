@@ -51,6 +51,8 @@ type Show = "all" | "attention" | (typeof STATUS_FILTERS)[number];
 interface Ready {
   status: "ready";
   rows: ListRow[];
+  /** When the rows were last read. */
+  readAt: Date;
   next: string | null;
   more: "idle" | "busy" | "failed";
   /** How many posts Needs attention looked at when they did not end within the bound. */
@@ -89,7 +91,8 @@ async function readAttention(ws: string, narrow: Narrowed): Promise<Ready> {
     cursor = page.meta.next_cursor;
     read += 1;
   } while (cursor !== null && read < ATTENTION_PAGES);
-  return { status: "ready", rows, next: null, more: "idle", checked: cursor === null ? null : loaded };
+  const checked = cursor === null ? null : loaded;
+  return { status: "ready", rows, readAt: new Date(), next: null, more: "idle", checked };
 }
 
 async function readFirst(ws: string, show: Show, narrow: Narrowed): Promise<Ready> {
@@ -98,7 +101,8 @@ async function readFirst(ws: string, show: Show, narrow: Narrowed): Promise<Read
     ws,
     narrowed(narrow, new URLSearchParams(show === "all" ? {} : { status: show })),
   );
-  return { status: "ready", rows: page.data, next: page.meta.next_cursor, more: "idle", checked: null };
+  const next = page.meta.next_cursor;
+  return { status: "ready", rows: page.data, readAt: new Date(), next, more: "idle", checked: null };
 }
 
 function useList(ws: string, show: Show, narrow: Narrowed) {
@@ -145,7 +149,8 @@ function useList(ws: string, show: Show, narrow: Narrowed) {
           if (now.status !== "ready") return now;
           const known = new Set(now.rows.map((one) => one.id));
           const fresh = page.data.filter((one) => !known.has(one.id));
-          return { ...now, rows: [...now.rows, ...fresh], next: page.meta.next_cursor, more: "idle" };
+          const rows = [...now.rows, ...fresh];
+          return { ...now, rows, readAt: new Date(), next: page.meta.next_cursor, more: "idle" };
         });
       },
       (error: unknown) => {
@@ -160,7 +165,7 @@ function useList(ws: string, show: Show, narrow: Narrowed) {
   return { state, loadMore, retry: () => setAttempt((now) => now + 1) };
 }
 
-function RowTime({ row }: { row: ListRow }) {
+function RowTime({ row, readAt }: { row: ListRow; readAt: Date }) {
   const waiting = row.targets
     .filter((one) => one.due_at !== null && wordOf(factsOfList(one)) === "pending")
     .flatMap((one) => {
@@ -169,7 +174,11 @@ function RowTime({ row }: { row: ListRow }) {
     })
     .sort((a, b) => a.at.getTime() - b.at.getTime())[0];
   if (waiting) {
-    return (
+    return waiting.at < readAt ? (
+      <Trans id="posts.row.was_due">
+        Was due <LocalizedDateTime value={waiting.at} timeZone={waiting.zone} />
+      </Trans>
+    ) : (
       <Trans id="posts.row.goes_out">
         Goes out <LocalizedDateTime value={waiting.at} timeZone={waiting.zone} />
       </Trans>
@@ -220,9 +229,10 @@ interface RowProps {
   ws: string;
   names: (id: string) => Names;
   bulk: Bulk | null;
+  readAt: Date;
 }
 
-function Row({ row, ws, names, bulk }: RowProps) {
+function Row({ row, ws, names, bulk, readAt }: RowProps) {
   const facts = row.targets.map(factsOfList);
   const headline = headlineOf(row.status, facts, row.approval_notice);
   return (
@@ -273,7 +283,7 @@ function Row({ row, ws, names, bulk }: RowProps) {
               <LocaleTag locale={one.locale} />
               {": "}
               <TargetLabel
-                word={wordOf(factsOfList(one))}
+                word={wordOf(factsOfList(one), readAt)}
                 provider={named.provider}
                 channel={named.channel}
               />
@@ -283,7 +293,7 @@ function Row({ row, ws, names, bulk }: RowProps) {
         })}
       </ul>
       <span className="text-sm text-text-muted">
-        <RowTime row={row} /> · <Author kind={row.author_kind} />
+        <RowTime row={row} readAt={readAt} /> · <Author kind={row.author_kind} />
       </span>
     </li>
   );
@@ -402,7 +412,7 @@ function Rows({ state, ws, loadMore, bulk }: RowsProps) {
     <>
       <ul className="flex flex-col gap-3">
         {state.rows.map((row) => (
-          <Row key={row.id} row={row} ws={ws} names={names} bulk={bulk} />
+          <Row key={row.id} row={row} ws={ws} names={names} bulk={bulk} readAt={state.readAt} />
         ))}
       </ul>
       {state.next === null ? null : (

@@ -114,12 +114,13 @@ const worst = (list) => (list.length === 0 ? null : Math.max(...list));
 
 /**
  * The windows of a mixed k6 result, one per stage of `stageSeconds` (ten by default): for each the worst p95 and error rate of
- * the scenarios that answered.
+ * the scenarios that planned sessions in it. One that planned some and answered none leaves both unobserved.
  */
 export function windowsOf(result, stageSeconds = WINDOW_SECONDS) {
   const lists = Object.values(result.scenarios).map((one) => one.stages);
   return lists[0].map((_, at) => {
-    const answered = lists.map((stages) => stages[at]).filter((one) => one.requests > 0);
+    const planned = lists.map((stages) => stages[at]).filter((one) => one.target !== 0);
+    const answered = planned.every((one) => one.requests > 0) ? planned : [];
     return {
       start: at * stageSeconds,
       p95: worst(answered.map((one) => one.p95)),
@@ -131,16 +132,22 @@ export function windowsOf(result, stageSeconds = WINDOW_SECONDS) {
 const bad = (one, limits) =>
   one.p95 === null || one.errorRate === null || one.p95 >= limits.p95Ms || one.errorRate >= limits.errorRate;
 
+// One good window between bad ones is chance, not recovery.
+const WINDOWS_HELD = 3;
+
 /**
  * Seconds from `since` until p95 and errors are back under the limits, from windows of {start, p95, errorRate} in seconds
- * from the start of the run: the first good window after the first bad one that the disturbance caused. No bad window is
- * no visible impact; a run that never came back answers null.
+ * from the start of the run: the first of three good windows in a row after the first bad one that the disturbance caused.
+ * No bad window is no visible impact; a run that never came back answers null.
  */
 export function recoveredAfter(windows, since, limits = LIMITS) {
   const after = windows.filter((one) => one.start + WINDOW_SECONDS > since);
   const worst = after.findIndex((one) => bad(one, limits));
   if (worst === -1) return { seconds: 0, impact: false };
-  const back = after.slice(worst).find((one) => !bad(one, limits));
+  const held = (from) =>
+    from + WINDOWS_HELD <= after.length &&
+    after.slice(from, from + WINDOWS_HELD).every((one) => !bad(one, limits));
+  const back = after.find((_, at) => at > worst && held(at));
   return back ? { seconds: back.start - since, impact: true } : null;
 }
 

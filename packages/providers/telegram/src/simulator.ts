@@ -19,6 +19,8 @@ export interface TelegramSimulator extends Simulator {
   issueToken(): string;
   arm(operation: MatrixOperation | "upload", fault: MatrixFault): void;
   stored(): readonly StoredPost[];
+  /** The chat each stored message was sent to, by its external id. */
+  channels(): Readonly<Record<string, string>>;
   /** A person writes in a chat the bot is in; `channel` posts reach the bot as channel posts. */
   say(chat: { id: number; type: "channel" | "supergroup"; title: string }, text: string): void;
   /** What `getChatMember` answers for the bot in a chat (an administrator by default). */
@@ -49,6 +51,7 @@ interface Message {
 interface State {
   readonly tokens: Map<string, Bot>;
   readonly messages: Map<string, Message>;
+  readonly channels: Record<string, string>;
   readonly byId: Map<number, string>;
   readonly updates: { update_id: number; [key: string]: unknown }[];
   readonly members: Map<number, Readonly<Record<string, unknown>>>;
@@ -128,6 +131,7 @@ function store(
   const externalId = `${kind}:${ids.join(",")}`;
   const reply = replyToExternalId === undefined ? {} : { replyToExternalId };
   state.messages.set(externalId, { externalId, kind, text, ...reply });
+  state.channels[externalId] = String(chatId);
   for (const id of ids) state.byId.set(id, externalId);
   return ids.map((id) => ({ message_id: id, chat: { id: chatId }, date: 1 }));
 }
@@ -269,6 +273,7 @@ export async function startTelegramSimulator(): Promise<TelegramSimulator> {
   const state: State = {
     tokens: new Map(),
     messages: new Map(),
+    channels: {},
     byId: new Map(),
     updates: [],
     members: new Map(),
@@ -293,6 +298,7 @@ export async function startTelegramSimulator(): Promise<TelegramSimulator> {
       simulator.faults.failNext(route, answerTo(fault));
     },
     stored: () => [...state.messages.values()].map(({ kind: _kind, ...post }) => post),
+    channels: () => state.channels,
     say(chat, text): void {
       const post = { text, chat };
       state.chats.set(chat.id, chat.type);

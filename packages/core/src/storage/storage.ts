@@ -11,9 +11,19 @@ export type StorageErrorKind =
   | "denied"
   | "failed";
 
+// One word, as `ENOSPC` or `NoSuchBucket`: a text, a path or a host never passes.
+const CODE = /^[A-Za-z][A-Za-z0-9_]{1,63}$/;
+// The names a failure has when nothing named it.
+const SAYS_NOTHING = new Set(["Error", "Unknown"]);
+
 export class StorageError extends Error {
-  constructor(readonly kind: StorageErrorKind) {
-    super(`storage refused the operation: ${kind}`);
+  /** `code` is the system's or the store's own name for the failure; it becomes the `cause`, for the log. */
+  constructor(
+    readonly kind: StorageErrorKind,
+    code?: string,
+  ) {
+    const named = code !== undefined && !SAYS_NOTHING.has(code) && CODE.test(code);
+    super(`storage refused the operation: ${kind}`, named ? { cause: code } : undefined);
     this.name = "StorageError";
   }
 }

@@ -42,7 +42,7 @@ const calendarQuery = z
     message: "the range is from before to, and at most 62 days",
   });
 
-// Coverage is asked once for each distinct post of the page, not once for each row.
+// Coverage is asked once for the whole page, which asks the rule once for each kind of post in it.
 const ITEMS = `
   WITH page AS MATERIALIZED (
     SELECT v.variant_id, v.post_id, v.channel_id, v.provider_id, v.due_at, v.local_due, v.due_tz, v.state,
@@ -62,13 +62,13 @@ const ITEMS = `
     ORDER BY v.due_at, v.variant_id
     LIMIT ${MAX_ITEMS + 1}),
   covers AS MATERIALIZED (
-    SELECT d.post_id, app.approval_covers($1, d.post_id) AS covered
-    FROM (SELECT DISTINCT page.post_id FROM page) AS d)
+    SELECT c.post_id
+    FROM app.approval_covered_posts($1, ARRAY(SELECT DISTINCT page.post_id FROM page)) AS c (post_id))
   SELECT page.variant_id, page.post_id, page.channel_id, page.provider_id, page.due_at, page.local_due, page.due_tz,
     page.state, page.hold_reason, page.author_kind, page.author_id, page.excerpt, page.labels, page.schedule_state,
     page.presence, page.published_at, page.operation_state, page.operation_effect, page.locale,
-    page.unscheduled_change, page.requesters, covers.covered AS approval_covers
-  FROM page JOIN covers ON covers.post_id = page.post_id
+    page.unscheduled_change, page.requesters, covers.post_id IS NOT NULL AS approval_covers
+  FROM page LEFT JOIN covers ON covers.post_id = page.post_id
   ORDER BY page.due_at, page.variant_id`;
 
 interface Row {

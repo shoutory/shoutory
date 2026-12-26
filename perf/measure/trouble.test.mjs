@@ -1,6 +1,65 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { burstPhase, faultPhase, recoveryPhase, secondNetwork } from "./trouble.mjs";
+import { alongside, burstPhase, faultPhase, recoveryPhase, sampleDrain, secondNetwork } from "./trouble.mjs";
+
+// Columns: state, open, waiting out a back-off (not late), past its time and waiting for a later try.
+const DRAINS = [
+  {
+    why: "a sample with nothing due ends the wait, whatever waits",
+    options: undefined,
+    want: [{ open: {}, waiting: 2 }],
+  },
+  {
+    why: "asked to, the wait goes on until nothing waits",
+    options: { untilNoneWaits: true },
+    want: [
+      { open: {}, waiting: 2 },
+      { open: { pending: 1 }, waiting: 0 },
+      { open: {}, waiting: 0 },
+    ],
+  },
+];
+
+for (const row of DRAINS) {
+  test(`the drain's samples count who waits for a later try: ${row.why}`, async () => {
+    const answers = [[["retry_wait", "2", "2", "2"]], [["pending", "1", "0", "0"]], []];
+    const asked = [];
+    const world = {
+      rows: (sql) => {
+        asked.push(sql);
+        return answers[Math.min(asked.length, answers.length) - 1];
+      },
+      sleep: async () => undefined,
+    };
+    const samples = [];
+    await sampleDrain(world, Date.now(), samples, row.options);
+    assert.deepEqual(
+      samples.map(({ open, waiting }) => ({ open, waiting })),
+      row.want,
+    );
+    assert.match(asked[0], /state = 'pending' AND next_attempt_at > clock_timestamp\(\)/);
+  });
+}
+
+// A load that only a stop ends, as k6 does, and it then fails too: the work's error is the one to read.
+test("a run whose work fails stops its load at once and throws the work's error", {
+  timeout: 2000,
+}, async () => {
+  const stops = [];
+  let end;
+  const load = new Promise((_, failed) => {
+    end = failed;
+  });
+  const world = {
+    stopK6: (scenario) => {
+      stops.push(scenario);
+      end(new Error("k6 ended with 137"));
+    },
+  };
+  const work = Promise.reject(new Error("no commit in flight"));
+  await assert.rejects(alongside(world, "case2", [load, work]), /no commit in flight/);
+  assert.deepEqual(stops, ["case2"]);
+});
 
 // The glue of the three phases over a stubbed world: the database answers by what the query asks, the simulators' control
 // and Docker write down what they were told, and the waits are shortened so no phase takes more than a second.
@@ -66,6 +125,7 @@ function worldOf(over = {}) {
         : { stages: [stage(40)], scenarios: { browsing: { stages: [stage(40)] } } };
     },
     burst: burstOf(over),
+    people: async () => [{ cookie: "person-1" }, { cookie: "person-2" }],
     ...over.world,
   };
 }
@@ -506,6 +566,29 @@ test("second network: one workspace holds every chat of the one bot, each connec
   assert.equal(new Set(targets.map((one) => one.channel)).size, 3);
   assert.ok(targets.every((one) => one.workspace === "ws-1"));
   assert.equal(new Set(said.map(([id]) => id)).size, 3, "each chat is a different chat");
+});
+
+test("second network: the connect word is waited for up to 120 s", async () => {
+  const connect = (answersAt) => {
+    let asked = 0;
+    const call = async (method) => {
+      const state = method === "GET" && ++asked >= answersAt ? "matched" : "waiting";
+      return { json: { data: { id: "id-1", word: "word-1", challenge_id: "challenge-1", state } } };
+    };
+    const world = worldOf({
+      world: {
+        refill: () => undefined,
+        client: { query: async () => ({ rows: [] }) },
+        simulatorModule: { simulators: () => ({ telegramTokens: { journey: "bot-token-1" } }) },
+        say: async () => undefined,
+        sleep: async () => undefined,
+        call,
+      },
+    });
+    return secondNetwork(world, 1);
+  };
+  assert.equal((await connect(120)).length, 1);
+  await assert.rejects(connect(121), /connect word in 120 s/);
 });
 
 const controlled = (world) => world.log.filter(([kind]) => kind === "control").map(([, body]) => body);

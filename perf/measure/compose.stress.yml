@@ -1,0 +1,66 @@
+# Measurement only: two copies of the API and two workers behind a load balancer. Used as one more `-f` file after
+# `perf/measure/compose.measure.yml`, which splits the API from the worker.
+services:
+  # The balancer publishes the app's port, so neither copy of the API does.
+  shoutory:
+    ports: !reset []
+    environment:
+      SHOUTORY_INSTANCE_NAME: api-1
+    # The answered requests are counted in the log, so it is rotated only at a size no run reaches, whatever the daemon's
+    # defaults say (https://docs.docker.com/engine/logging/drivers/json-file/).
+    logging: &whole-log
+      driver: json-file
+      options:
+        max-size: "1g"
+
+  # A second copy of the API, a service of its own so that the balancer can name and health-check each. It repeats what the
+  # e2e file adds to the app.
+  shoutory2:
+    extends:
+      file: compose.yml
+      service: shoutory
+    build: !reset null
+    ports: !reset []
+    env_file: !reset []
+    logging: *whole-log
+    environment:
+      SHOUTORY_ROLE: api
+      SHOUTORY_INSTANCE_NAME: api-2
+      SHOUTORY_ACTIVE_KEY_ID: ${SHOUTORY_ACTIVE_KEY_ID:?set SHOUTORY_ACTIVE_KEY_ID}
+      SHOUTORY_KEK_K1: ${SHOUTORY_KEK_K1:?set SHOUTORY_KEK_K1}
+      SHOUTORY_AUDIT_SIGNING_KEY_ID: ${SHOUTORY_AUDIT_SIGNING_KEY_ID:?set SHOUTORY_AUDIT_SIGNING_KEY_ID}
+      SHOUTORY_AUDIT_SIGNING_KEY: ${SHOUTORY_AUDIT_SIGNING_KEY:?set SHOUTORY_AUDIT_SIGNING_KEY}
+      SHOUTORY_TRUSTED_PROXIES: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+      SHOUTORY_EGRESS_ALLOW_CIDRS: 172.30.77.0/24
+      NODE_EXTRA_CA_CERTS: /e2e-ca/ca.pem
+    volumes:
+      - type: bind
+        source: ${SHOUTORY_E2E_CA_DIR:-/nonexistent}
+        target: /e2e-ca
+        read_only: true
+    dns:
+      - ${SHOUTORY_E2E_DNS_IP:-127.0.0.1}
+    depends_on: !override
+      migrate:
+        condition: service_completed_successfully
+      mail:
+        condition: service_healthy
+      dns:
+        condition: service_started
+
+  worker:
+    deploy:
+      replicas: 2
+
+  caddy:
+    # Caddy 2.11.9 (Apache-2.0), index digest read 2026-12-25, pushed 2026-11-13.
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ../perf/measure/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      shoutory:
+        condition: service_healthy
+      shoutory2:
+        condition: service_healthy

@@ -1,10 +1,14 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import type { Client } from "pg";
 import { describe, expect, it } from "vitest";
 import { plantAgent } from "../support/agent-seed.js";
 import { approvalDb } from "../support/approval-db.js";
 import {
   freshWorkspace,
+  makeAgentPost,
+  markAsked,
   markNeedsApproval,
+  type PlantPost,
   plantChannel,
   plantPolicy,
   plantPost,
@@ -118,6 +122,226 @@ describe("the coverage function by who wrote the post", () => {
       post,
     ]);
     expect(asked.rows[0]?.covered).toBe(expected);
+  });
+});
+
+const COVERED = "SELECT app.approval_covered_posts($1, $2::uuid[]) AS post";
+
+const coveredOf = async (ws: string, posts: string[]): Promise<string[]> => {
+  const answer = await t.exec(seat(U.editor, ws), COVERED, [ws, posts]);
+  expect(answer.error).toBeUndefined();
+  return answer.rows.map((row) => row.post as string).sort();
+};
+
+// A draft of its own channel, by the editor unless another author or second writer is named.
+const draftOf = async (client: Client, ws: string, o: PlantPost = {}) =>
+  (await plantPost(client, ws, { ...o, state: "draft" })).post;
+
+interface Page {
+  ask: string[];
+  expected: string[];
+}
+
+// A post of an unmarked author whose one target is frozen at the version the marked editor saved, while the post's
+// present version is by the author again.
+async function frozenByMarked(client: Client, ws: string) {
+  await plantPolicy(client, ws);
+  await markNeedsApproval(client, ws, U.editor);
+  const planted = await plantPost(client, ws, { state: "scheduled", author: U.approver, editedBy: U.editor });
+  const present = await plantVersion(client, ws, planted.post, 2, U.approver);
+  await client.query("UPDATE app.posts SET current_version_id = $2 WHERE id = $1", [planted.post, present]);
+  return planted;
+}
+
+const PAGES: [string, (client: Client, ws: string) => Promise<Page>][] = [
+  [
+    "no policy, with a marked author",
+    async (client, ws) => {
+      await markNeedsApproval(client, ws, U.editor);
+      return { ask: [await draftOf(client, ws)], expected: [] };
+    },
+  ],
+  [
+    "an active policy and a marked author",
+    async (client, ws) => {
+      await plantPolicy(client, ws);
+      await markNeedsApproval(client, ws, U.editor);
+      const post = await draftOf(client, ws);
+      return { ask: [post], expected: [post] };
+    },
+  ],
+  [
+    "a marked second writer and an unmarked author",
+    async (client, ws) => {
+      await plantPolicy(client, ws);
+      await markNeedsApproval(client, ws, U.editor);
+      const post = await draftOf(client, ws, { author: U.approver, editedBy: U.editor });
+      const alone = await draftOf(client, ws, { author: U.approver });
+      return { ask: [post, alone], expected: [post] };
+    },
+  ],
+  [
+    "a target frozen at a version the marked person saved, the present one by another",
+    async (client, ws) => {
+      const { post } = await frozenByMarked(client, ws);
+      return { ask: [post], expected: [post] };
+    },
+  ],
+  [
+    "that version once its target is published",
+    async (client, ws) => {
+      const { post } = await frozenByMarked(client, ws);
+      await client.query(
+        "UPDATE app.post_variants SET schedule_state = 'settled', published_at = now() WHERE post_id = $1",
+        [post],
+      );
+      return { ask: [post], expected: [] };
+    },
+  ],
+  [
+    "a policy limited to one origin",
+    async (client, ws) => {
+      await plantPolicy(client, ws);
+      await markNeedsApproval(client, ws, U.editor);
+      await client.query("UPDATE app.approval_policies SET covered_origins = $2 WHERE workspace_id = $1", [
+        ws,
+        ["csv"],
+      ]);
+      const [ui, csv] = [await draftOf(client, ws), await draftOf(client, ws)];
+      await client.query("UPDATE app.posts SET origin = 'csv' WHERE id = $1", [csv]);
+      return { ask: [ui, csv], expected: [csv] };
+    },
+  ],
+  [
+    "a supervised agent and no policy",
+    async (client, ws) => {
+      const { key } = await plantAgent(client, {
+        ws,
+        createdBy: U.editor,
+        policy: { mode: "supervised" },
+      });
+      const post = await draftOf(client, ws, { author: key });
+      await makeAgentPost(client, post, key);
+      return { ask: [post, await draftOf(client, ws)], expected: [post] };
+    },
+  ],
+  [
+    "a post sent for approval",
+    async (client, ws) => {
+      await plantPolicy(client, ws);
+      const post = await draftOf(client, ws);
+      await markAsked(client, post, U.editor);
+      return { ask: [post], expected: [post] };
+    },
+  ],
+  [
+    "an inactive policy",
+    async (client, ws) => {
+      await plantPolicy(client, ws);
+      await markNeedsApproval(client, ws, U.editor);
+      await client.query("UPDATE app.approval_policies SET active = false WHERE workspace_id = $1", [ws]);
+      return { ask: [await draftOf(client, ws)], expected: [] };
+    },
+  ],
+  [
+    "two posts of one author where one was sent for approval",
+    async (client, ws) => {
+      await plantPolicy(client, ws);
+      const [asked, plain] = [await draftOf(client, ws), await draftOf(client, ws)];
+      await markAsked(client, asked, U.editor);
+      return { ask: [plain, asked], expected: [asked] };
+    },
+  ],
+];
+
+describe("coverage asked for a page of posts", () => {
+  it.each(PAGES)("names the posts that need approval: %s", async (_title, plant) => {
+    const { ws, ask, expected } = await t.admin(async (client) => {
+      const home = await freshWorkspace(client);
+      return { ws: home, ...(await plant(client, home)) };
+    });
+    expect(await coveredOf(ws, ask)).toEqual([...expected].sort());
+  });
+
+  // A covered post of another workspace, so a function that skipped its workspace would name it.
+  const coveredElsewhere = () =>
+    t.admin(async (client) => {
+      const ws = await freshWorkspace(client);
+      await plantPolicy(client, ws);
+      await markNeedsApproval(client, ws, U.editor);
+      return { ws, post: await draftOf(client, ws) };
+    });
+
+  it("refuses a caller of another workspace", async () => {
+    const theirs = await coveredElsewhere();
+    const mine = await coveredElsewhere();
+    const answer = await t.exec(seat(U.editor, mine.ws), COVERED, [theirs.ws, [theirs.post]]);
+    expect(answer.error?.code).toBe("42501");
+  });
+
+  it("never names a post of another workspace given in the list", async () => {
+    const theirs = await coveredElsewhere();
+    const mine = await coveredElsewhere();
+    expect(await coveredOf(mine.ws, [theirs.post, mine.post])).toEqual([mine.post]);
+  });
+
+  it.each([
+    [1001, undefined],
+    [1002, "22023"],
+  ])("takes a list of %i posts or refuses it with %s", async (length, code) => {
+    const ws = await t.admin((client) => freshWorkspace(client));
+    const posts = Array.from({ length }, () => randomUUID());
+    const answer = await t.exec(seat(U.editor, ws), COVERED, [ws, posts]);
+    expect(answer.error?.code).toBe(code);
+  });
+});
+
+// The calls of the one rule made by one statement: the counters also hold what the connection ran before, so two looks.
+const coverageCalls = (ws: string, posts: string[]) =>
+  t.admin(async (client) => {
+    const look = async () =>
+      Number(
+        (
+          await client.query(
+            `SELECT coalesce(sum(calls), 0) AS calls FROM pg_stat_xact_user_functions
+             WHERE schemaname = 'app' AND funcname = 'approval_coverage'`,
+          )
+        ).rows[0].calls,
+      );
+    await client.query("BEGIN");
+    await client.query("SET LOCAL track_functions = 'all'");
+    const before = await look();
+    const named = (await client.query(COVERED, [ws, posts])).rowCount;
+    const calls = (await look()) - before;
+    await client.query("ROLLBACK");
+    return { named, calls };
+  });
+
+describe("how often the rule is asked for a page", () => {
+  const AUTHORS = [U.editor, U.approver];
+  const page = (policy: boolean) =>
+    t.admin(async (client) => {
+      const ws = await freshWorkspace(client);
+      if (policy) await plantPolicy(client, ws);
+      await markNeedsApproval(client, ws, U.editor);
+      const channels = [await plantChannel(client, ws)];
+      const posts: string[] = [];
+      for (let at = 0; at < 20; at++)
+        posts.push(await draftOf(client, ws, { author: AUTHORS[at % 2], channels }));
+      return { ws, posts };
+    });
+
+  it("asks once for each of the two kinds of post among 20", async () => {
+    const { ws, posts } = await page(true);
+    const { named, calls } = await coverageCalls(ws, posts);
+    expect(named).toBe(10);
+    expect(calls).toBeGreaterThanOrEqual(1);
+    expect(calls).toBeLessThanOrEqual(2);
+  });
+
+  it("asks never where there is no policy and no supervised agent", async () => {
+    const { ws, posts } = await page(false);
+    expect(await coverageCalls(ws, posts)).toEqual({ named: 0, calls: 0 });
   });
 });
 

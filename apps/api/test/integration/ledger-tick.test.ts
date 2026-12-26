@@ -23,6 +23,7 @@ import { runTurn } from "../../src/jobs/ledger/turn.js";
 import { startWorker } from "../../src/jobs/worker.js";
 import { createLogger } from "../../src/logging/logger.js";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
+import { type Backlog, openBacklog } from "../support/ledger-backlog.js";
 import { connectChannel, ledgerCredentials } from "../support/ledger-credentials.js";
 import { connectThrough, seedDueTarget, seedWorkspace } from "../support/ledger-seed.js";
 
@@ -363,6 +364,8 @@ describe("a lost wake-up", () => {
       queue: "publish.fixture",
       owner: "owner-w",
       closing: new AbortController().signal,
+      // The queue is stopped by here: a wake-up is accepted and dropped.
+      boss: { send: async () => "job" },
     });
     const made = await admin(async (a) =>
       a.query("SELECT id, state FROM app.operations WHERE variant_id = $1", [variant]),
@@ -397,6 +400,130 @@ describe("a backlog larger than one admission batch", () => {
     );
     expect(made.rows[0].n).toBe(105);
   }, 30_000);
+});
+
+// The posts of one call to the database, and the calls of one tick.
+const ADMIT_BATCH = 100;
+const MAX_ADMIT_BATCHES = 5;
+const MORE_THAN_ONE_TICK = MAX_ADMIT_BATCHES * ADMIT_BATCH + 5;
+
+describe("a backlog past one tick's admissions", () => {
+  let backlog: Backlog;
+  beforeAll(async () => {
+    backlog = await openBacklog(inject("shoutoryTemplate"));
+  });
+  afterAll(() => backlog.drop());
+
+  it("is admitted whole by the running loop, with no wait for its interval", async () => {
+    const home = await backlog.plant(MORE_THAN_ONE_TICK);
+    const { tick } = backlog.looping(simulator.url);
+    tick.start();
+    try {
+      for (let tries = 0; tries < 300 && (await backlog.admitted(home)) < MORE_THAN_ONE_TICK; tries++)
+        await sleep(100);
+      expect(await backlog.admitted(home)).toBe(MORE_THAN_ONE_TICK);
+    } finally {
+      await tick.stop();
+    }
+  }, 60_000);
+
+  it("is admitted past a post another session holds, which a later tick takes", async () => {
+    const home = await backlog.plant(ADMIT_BATCH + 5);
+    const { tick } = backlog.looping(simulator.url);
+    await backlog.inOwn(async (holder) => {
+      await holder.query("BEGIN");
+      await holder.query(
+        `SELECT 1 FROM app.posts WHERE id =
+           (SELECT post_id FROM app.post_variants WHERE workspace_id = $1 ORDER BY id LIMIT 1) FOR UPDATE`,
+        [home],
+      );
+      await tick.tick();
+      expect(await backlog.admitted(home)).toBe(ADMIT_BATCH + 4);
+      await holder.query("ROLLBACK");
+    });
+    await tick.tick();
+    expect(await backlog.admitted(home)).toBe(ADMIT_BATCH + 5);
+  }, 60_000);
+
+  it("ends with a stop, the rest left for the next start", async () => {
+    const home = await backlog.plant(MORE_THAN_ONE_TICK);
+    let stopped: Promise<void> | undefined;
+    const { tick, sent } = backlog.looping(simulator.url, () => {
+      stopped ??= tick.stop();
+    });
+    tick.start();
+    for (let tries = 0; tries < 300 && stopped === undefined; tries++) await sleep(20);
+    await stopped;
+    const left = [await backlog.admitted(home), sent.ticks];
+    await sleep(500);
+    expect([await backlog.admitted(home), sent.ticks]).toEqual(left);
+    expect(left[0]).toBe(ADMIT_BATCH);
+  }, 60_000);
+});
+
+describe("a whole batch of posts sent back for approval", () => {
+  let backlog: Backlog;
+  beforeAll(async () => {
+    backlog = await openBacklog(inject("shoutoryTemplate"));
+  });
+  afterAll(() => backlog.drop());
+
+  it("does not hold back the posts due after them, and wakes a queue for those alone", async () => {
+    const covered = await backlog.plant(ADMIT_BATCH);
+    await backlog.cover(covered);
+    const after = await backlog.beside(3);
+    let woken = 0;
+    const { tick } = backlog.looping(simulator.url, () => {
+      woken += 1;
+    });
+    tick.start();
+    try {
+      for (let tries = 0; tries < 100 && (await backlog.admitted(after)) < 3; tries++) await sleep(100);
+      expect([await backlog.admitted(after), await backlog.admitted(covered), woken]).toEqual([3, 0, 1]);
+    } finally {
+      await tick.stop();
+    }
+  }, 60_000);
+});
+
+describe("the ledger loop with nothing it can admit", () => {
+  let backlog: Backlog;
+  beforeAll(async () => {
+    backlog = await openBacklog(inject("shoutoryTemplate"));
+  });
+  afterAll(() => backlog.drop());
+
+  it("rests when nothing is due", async () => {
+    await backlog.plant(0);
+    const { tick, sent } = backlog.looping(simulator.url);
+    tick.start();
+    try {
+      await sleep(1_500);
+      expect(sent.ticks).toBe(1);
+    } finally {
+      await tick.stop();
+    }
+  });
+
+  it("rests when admission fails", async () => {
+    const home = await backlog.plant(1);
+    const privilege = (verb: string) =>
+      backlog.inOwn(
+        async (a) =>
+          void (await a.query(`${verb} EXECUTE ON FUNCTION app.admit_due_targets(int, jsonb)
+            ${verb === "GRANT" ? "TO" : "FROM"} shoutory_worker`)),
+      );
+    await privilege("REVOKE");
+    const { tick, sent } = backlog.looping(simulator.url);
+    tick.start();
+    try {
+      await sleep(1_500);
+      expect([sent.ticks, await backlog.admitted(home)]).toEqual([1, 0]);
+    } finally {
+      await tick.stop();
+      await privilege("GRANT");
+    }
+  });
 });
 
 describe("a post held while its channel is away", () => {
@@ -512,6 +639,41 @@ describe("one failing step of the tick", () => {
       a.query("SELECT count(*)::int AS n FROM app.operations WHERE variant_id = $1", [variant]),
     );
     expect(made.rows[0].n).toBe(1);
+  });
+});
+
+describe("a tick whose notices are slow", () => {
+  it("has the due post admitted and its queue woken while the notices are still held", async () => {
+    await admin(async (a) => void (await a.query("DELETE FROM pgboss.job WHERE name = 'publish.fixture'")));
+    const queue = boss();
+    await queue.start();
+    const variant = await admin((a) => seedDueTarget(a, ws));
+    const tick = createLedgerTick({
+      pool: db.pool("worker"),
+      boss: queue,
+      registry,
+      logger,
+      adapters: { [fixtureManifest.id]: createFixtureAdapter({ baseUrl: simulator.url }) },
+      credentials: credentials(),
+    });
+    let running: Promise<void> = Promise.resolve();
+    try {
+      await admin(async (holder) => {
+        await holder.query("BEGIN");
+        // Of all the tick's steps only the look for notices reads the feeds.
+        await holder.query("LOCK TABLE app.rss_feeds IN ACCESS EXCLUSIVE MODE");
+        running = tick.tick();
+        const deadline = Date.now() + 2_500;
+        while (Date.now() < deadline && ((await operationsOf(variant)) === 0 || (await jobs()) === 0))
+          await sleep(50);
+        // Admission queues a wake-up of its own, so there may be two.
+        expect([await operationsOf(variant), (await jobs()) > 0]).toEqual([1, true]);
+        await holder.query("ROLLBACK");
+      });
+    } finally {
+      await running;
+      await queue.stop({ graceful: true });
+    }
   });
 });
 

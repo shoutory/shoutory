@@ -1,9 +1,9 @@
 import { z } from "zod";
 
 // A job payload carries nothing that grants authority, so every schema is strict and a `role` or workspace field is
-// refused. A housekeeping queue is daily upkeep or a purge: its job may wait without the queue being behind.
+// refused. A housekeeping queue is upkeep or a purge: its job may wait without the queue being behind.
 export const JOB_QUEUES = {
-  ensure_partitions: { payload: z.strictObject({}), cron: "17 2 * * *", housekeeping: true },
+  ensure_partitions: { payload: z.strictObject({}), cron: "17 * * * *", housekeeping: true },
   // One run goes over every retention class.
   purge_expired: { payload: z.strictObject({}), cron: "41 2 * * *", housekeeping: true },
   media_gc: { payload: z.strictObject({}), cron: "11 3 * * *", housekeeping: true },

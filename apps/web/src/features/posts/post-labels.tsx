@@ -22,6 +22,7 @@ export function useFailureWords(): (errorClass: string, closed: boolean) => stri
     auth_revoked: t({ id: "posts.attempt.error.auth_revoked", message: "access was withdrawn" }),
     permanent: t({ id: "posts.attempt.error.permanent", message: "refused" }),
     unknown: t({ id: "posts.attempt.error.unknown", message: "unknown failure" }),
+    stopped: t({ id: "posts.attempt.error.stopped", message: "interrupted on our side, will be sent again" }),
   };
   const endings = {
     retryable_before_send: t({
@@ -32,6 +33,7 @@ export function useFailureWords(): (errorClass: string, closed: boolean) => stri
       id: "posts.attempt.error.retryable_after_send.closed",
       message: "failed after sending, will not retry",
     }),
+    stopped: t({ id: "posts.attempt.error.stopped.closed", message: "interrupted on our side" }),
   };
   const other = t({ id: "posts.attempt.other", message: "Other" });
   return (errorClass, closed) => word(closed ? { ...failures, ...endings } : failures, errorClass, other);

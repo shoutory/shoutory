@@ -45,6 +45,10 @@ Write the file with `-f` and copy it out, as above; piping the dump through a sh
 file on some systems. The last command removes the copy inside the container, which would otherwise sit in its
 writable layer.
 
+Leave no session of your own open in a transaction (a `psql` left after `BEGIN`, say), before the dump or after it. It
+keeps the locks it took and holds back the database's other work for as long as it is open, the job that makes the next
+parts of the tables split by time included.
+
 With the filesystem driver, then copy the two volumes:
 
 ```
@@ -186,7 +190,8 @@ new value.
 - Look at the network before you post a failed or missed post again.
 - A channel whose access was renewed after the backup may ask to be connected again.
 - Do not load a dump into a running database. A database swapped under a running app is served for up to 10 seconds,
-  so stop the app and every worker first (`docker compose stop shoutory worker`).
+  so stop the app and every worker first (`docker compose stop shoutory worker`). Rows replaced in place in a running
+  database (a data-only restore, `COPY`) while the ledger storage cannot be read are not seen at all.
 
 ## Test your backups
 

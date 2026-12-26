@@ -92,7 +92,9 @@ async function abortQuietly(
     await multipart.abort(target.key, target.uploadId);
   } catch (error) {
     const storageError = error instanceof StorageError ? error.kind : "unexpected";
-    logger.warn({ mediaId: target.mediaId, storageError }, "a multipart upload could not be aborted");
+    const storageCode = error instanceof StorageError ? error.cause : undefined;
+    const what = { mediaId: target.mediaId, storageError, storageCode };
+    logger.warn(what, "a multipart upload could not be aborted");
   }
 }
 

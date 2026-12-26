@@ -12,9 +12,10 @@ import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
 import { startFixtureOAuthSimulator } from "@shoutory/testkit/fixture-oauth/simulator";
 import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ipSubject } from "../../src/auth/throttle.js";
 import { leaks } from "../support/canary.js";
 import { FAKE_CLIENT } from "../support/oauth-fake.js";
-import { cookieNamed, DEVICE_COOKIE } from "../support/portal.js";
+import { bucketTokens, cookieNamed, DEVICE_COOKIE, newToken } from "../support/portal.js";
 import { sendAsSessionsEnd } from "../support/session-ends.js";
 import { drainBucket, postShareOpen, type ShareKind } from "../support/share.js";
 import { addWorkspaceMember, seedOrganization, seedWorkspace, signedUser } from "../support/tenancy.js";
@@ -419,6 +420,19 @@ describe("what a connect session may spend", () => {
     const viaIp = await approved(await authorizeUrl(await startAs(v)));
     await drainBucket(fx, "connect_link_ip", v.peer);
     expect(reasonOf(await callbackAs(v, viaIp))).toBe("rate_limited");
+  });
+
+  it("a return with a cookie that opens nothing takes one portal read of its address", async () => {
+    const peer = freshPeer();
+    const stranger = () =>
+      callbackAs(
+        { token: "", peer, link: "", cookie: `${DEVICE_COOKIE}=${newToken()}` },
+        new URLSearchParams({ state: "unknown-state-1" }),
+      );
+    expect(reasonOf(await stranger())).toBe("sign_in");
+    expect(Math.round((await bucketTokens(fx, "portal_read", ipSubject(peer))) ?? 0)).toBe(119);
+    await drainBucket(fx, "portal_read", ipSubject(peer));
+    expect(reasonOf(await stranger())).toBe("rate_limited");
   });
 
   it("CSRF: the H-09 start POST from another origin, or without the web client header, starts nothing", async () => {

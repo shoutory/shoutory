@@ -9,6 +9,7 @@ import {
   makeEnv,
   opOf,
   plant,
+  queueOf,
   READ_BACK_ONLY,
   rows,
   takeBack,
@@ -50,6 +51,7 @@ async function sendThroughOutage(e: Env, id: string, meanwhile: (e: Env, id: str
       queue: e.queueName,
       owner: "owner-cut",
       closing: new AbortController().signal,
+      boss: queueOf(),
     });
     return lines;
   } finally {

@@ -6,7 +6,7 @@ import {
   type TestDatabase,
   withAdminClient,
 } from "@shoutory/db/testing";
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from "vitest";
 import {
   createOutboxRelay,
   type OutboxHandlers,
@@ -259,6 +259,108 @@ describe("the outbox relay's types", () => {
     const record: Handler = async (event) => void seen.push(event.type);
     await relay({ "test.kept": record, "test.left": record }, 5, filter).tick();
     expect(seen).toEqual(delivered);
+  });
+});
+
+const tries = async () => {
+  const found = await admin((a) =>
+    a.query("SELECT id, attempts, claimed_until IS NULL AS free FROM app.outbox"),
+  );
+  return new Map(
+    (found.rows as { id: string; attempts: number; free: boolean }[]).map(({ id, ...left }) => [id, left]),
+  );
+};
+const emptied = () => admin((a) => a.query("DELETE FROM app.outbox"));
+
+// A handler that takes `costs` on the clock given to the relay, and counts its runs by event.
+function slowHandler(costs: number) {
+  let at = 0;
+  const runs = new Map<string, number>();
+  const handler: Handler = async (event) => {
+    runs.set(event.id, (runs.get(event.id) ?? 0) + 1);
+    at += costs;
+  };
+  return { runs, handler, now: () => at };
+}
+
+describe("the outbox relay and the tries of what it claimed", () => {
+  const BEATEN = { types: ["test.slow"], handlerTimeoutMs: 30 * 60_000, heartbeatMs: 60_000 };
+  // [the lane, what each handler takes, how many of three claimed events it begins]
+  it.each<[string, Partial<OutboxRelayOptions>, number, number]>([
+    ["that takes all other types", { excludeTypes: ["test.other"] }, 250_000, 1],
+    ["with room for one more handler", { types: ["test.slow"] }, 200_000, 2],
+    ["that beats its claim", BEATEN, 200_000, 2],
+  ])("a lane %s gives back what it cannot begin, with its try", async (_name, lane, costs, begun) => {
+    await emptied();
+    const ids = await Promise.all([plant("test.slow"), plant("test.slow"), plant("test.slow")]);
+    const slow = slowHandler(costs);
+    expect(await relay({ "test.slow": slow.handler }, 5, { ...lane, now: slow.now }).tick()).toBe(begun);
+    const left = await tries();
+    for (const id of ids) {
+      const ran = slow.runs.get(id) ?? 0;
+      expect(left.get(id)).toEqual({ attempts: ran, free: true });
+    }
+    // What was given back is claimable at once.
+    expect(await relay({ "test.slow": slow.handler }, 5, lane).tick()).toBe(3 - begun);
+  });
+
+  it("no event's tries exceed its handler runs under two slow relays, and none ends dead unrun", async () => {
+    await emptied();
+    const ids = await Promise.all(Array.from({ length: 12 }, () => plant("test.slow")));
+    const slow = slowHandler(100_000);
+    const make = () => relay({ "test.slow": slow.handler }, 12, { now: slow.now });
+    const [a, b] = [make(), make()];
+    for (let round = 0; round < 8; round++) await Promise.all([a.tick(), b.tick()]);
+    const left = await tries();
+    expect(ids.map((id) => [slow.runs.get(id), left.get(id)?.attempts])).toEqual(ids.map(() => [1, 1]));
+    expect(await Promise.all(ids.map(deadAt))).toEqual(ids.map(() => null));
+  });
+});
+
+describe("what the outbox relay gives back, and what it leaves", () => {
+  // The rows these leave behind would be claimed by the tests that follow.
+  afterEach(emptied);
+
+  it("a relay that stops gives back what it has not begun", async () => {
+    await emptied();
+    const ids = await Promise.all([plant("test.slow"), plant("test.slow"), plant("test.slow")]);
+    const ran: string[] = [];
+    let stopped: Promise<void> | undefined;
+    const stopping = relay({
+      "test.slow": async (event) => {
+        ran.push(event.id);
+        stopped = stopping.stop();
+      },
+    });
+    await stopping.tick();
+    await stopped;
+    expect(ran).toHaveLength(1);
+    const left = await tries();
+    for (const id of ids.filter((one) => one !== ran[0]))
+      expect(left.get(id)).toEqual({ attempts: 0, free: true });
+  });
+
+  // [what another relay did with the second event meanwhile, what it leaves of that row]
+  it.each([
+    ["claimed it", "attempts = attempts + 1", { attempts: 2, free: false }],
+    ["claimed it and gave it back", "claimed_until = NULL", { attempts: 1, free: true }],
+  ])("leaves a row alone when another relay has %s", async (_name, theirs, after) => {
+    await emptied();
+    const ids = await Promise.all([plant("test.slow"), plant("test.slow")]);
+    const ran: string[] = [];
+    let at = 0;
+    await relay(
+      {
+        "test.slow": async (event) => {
+          ran.push(event.id);
+          await setLease(ids.find((id) => id !== event.id) as string, theirs);
+          at += 290_000;
+        },
+      },
+      5,
+      { now: () => at },
+    ).tick();
+    expect((await tries()).get(ids.find((id) => id !== ran[0]) as string)).toEqual(after);
   });
 });
 

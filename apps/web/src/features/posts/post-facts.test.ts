@@ -12,6 +12,7 @@ const facts = (change: Partial<Facts>): Facts => ({
   partIndex: 0,
   outcome: null,
   holdReason: null,
+  dueAt: null,
   ...change,
 });
 const waiting = facts({});

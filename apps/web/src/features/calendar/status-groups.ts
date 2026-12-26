@@ -69,5 +69,6 @@ export function factsOfItem(item: CalendarItem): Facts {
     partIndex: 0,
     outcome: null,
     holdReason: item.hold_reason,
+    dueAt: item.due_at,
   };
 }

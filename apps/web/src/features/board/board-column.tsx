@@ -92,6 +92,7 @@ export function BoardColumnView(props: Props) {
               key={card.id}
               ws={ws}
               card={card}
+              readAt={state.readAt}
               canEdit={props.canEdit}
               place={{
                 ws,

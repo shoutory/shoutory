@@ -29,12 +29,19 @@ export interface Operation {
   readonly idempotency_marker: string;
   readonly frozen_version_id: string | null;
   readonly attempt_count: number;
+  /** The sends the network did not take, for its limit or because the call never left. */
+  readonly refusals: number;
+  readonly refused_uploads: number;
   readonly lateness_left_seconds: number;
   readonly locale: string | null;
   readonly step_cursor: string | null;
   readonly provider_refs: unknown;
   /** The remote id an edit or delete acts on: the one the publish of its part answered with. */
   readonly target_external_id: string | null;
+  /** The first part of a post: it takes its place in its channel's line. */
+  readonly lines_up: boolean;
+  /** A post that has not waited yet, while one that fell due before it does. */
+  readonly behind: boolean;
 }
 
 export interface ChannelFacts {
@@ -69,6 +76,7 @@ export async function readOperation(pool: AppPool, claim: Claim): Promise<Operat
     tx.query<Operation>(
       `SELECT o.id, o.workspace_id, o.channel_id, o.variant_id, o.part_index, o.provider_id, o.idempotency_marker,
               o.frozen_version_id, o.attempt_count, o.step_cursor, o.provider_refs,
+              r.refused AS refusals, r.refused_uploads,
               extract(epoch FROM o.lateness_deadline + o.blocked_total - clock_timestamp())::float8 AS lateness_left_seconds,
               (SELECT v.locale FROM app.post_variants v WHERE v.workspace_id = o.workspace_id AND v.id = o.variant_id) AS locale,
               coalesce(
@@ -77,8 +85,13 @@ export async function readOperation(pool: AppPool, claim: Claim): Promise<Operat
                    AND p.part_index = o.part_index ORDER BY p.settled_at DESC LIMIT 1),
                 CASE WHEN o.part_index = 0 THEN
                   (SELECT v.external_id FROM app.post_variants v WHERE v.workspace_id = o.workspace_id AND v.id = o.variant_id)
-                END) AS target_external_id
-         FROM app.operations o WHERE o.id = $1`,
+                END) AS target_external_id,
+              o.kind = 'publish' AND o.part_index = 0 AS lines_up,
+              o.kind = 'publish' AND o.part_index = 0 AND o.next_attempt_at <= o.due_at AND EXISTS (
+                SELECT 1 FROM app.operations w WHERE w.workspace_id = o.workspace_id AND w.channel_id = o.channel_id
+                  AND w.state = 'pending' AND w.kind = 'publish' AND w.part_index = 0
+                  AND (w.due_at, w.id) < (o.due_at, o.id) AND w.next_attempt_at > clock_timestamp()) AS behind
+         FROM app.operations o CROSS JOIN LATERAL app.ledger_refusals(o.workspace_id, o.id) AS r WHERE o.id = $1`,
       [claim.id],
     ),
   );
@@ -86,10 +99,16 @@ export async function readOperation(pool: AppPool, claim: Claim): Promise<Operat
   return rows[0];
 }
 
+// The attempts that count against a post: a publish the network did not accept waits until its window ends.
+export const countedAttempts = ({ claim, operation }: Held): number =>
+  operation.attempt_count - (claim.kind === "publish" ? operation.refusals : 0);
+
 // Waits are seconds from now, counted by the database clock, never by this process's clock.
 export interface MoveChanges {
   readonly reasonCode?: string;
   readonly waitSeconds?: number;
+  // A time the database already holds, as its own text, so that no digit of it is lost.
+  readonly attemptAt?: string;
   readonly checkInSeconds?: number;
   readonly queue?: string;
   readonly horizonDays?: number;
@@ -118,6 +137,7 @@ export async function fencedMove(
     ...(changes.checkInSeconds === undefined ? {} : { checkInSeconds: changes.checkInSeconds }),
     ...(changes.processingSeconds === undefined ? {} : { processingInSeconds: changes.processingSeconds }),
     changes: {
+      ...(changes.attemptAt === undefined ? {} : { next_attempt_at: changes.attemptAt }),
       ...(changes.stepCursor === undefined ? {} : { step_cursor: changes.stepCursor }),
       ...(changes.reasonCode === undefined ? {} : { reason_code: changes.reasonCode }),
       ...(changes.queue === undefined ? {} : { queue: changes.queue }),

@@ -35,6 +35,8 @@ export interface DiscordSimulator extends Simulator {
   reset(): void;
   arm(operation: MatrixOperation, fault: MatrixFault): void;
   stored(): readonly StoredPost[];
+  /** The webhook each stored message was sent to, by the message's id. */
+  channels(): Readonly<Record<string, string>>;
   files(): readonly SentFile[];
 }
 
@@ -45,6 +47,7 @@ interface Message {
 
 interface State {
   messages: Map<string, Message>;
+  channels: Record<string, string>;
   files: SentFile[];
 }
 
@@ -143,6 +146,7 @@ const execute =
     }
     const message = { id: `2234567890123${String(state.messages.size + 1).padStart(5, "0")}`, content };
     state.messages.set(message.id, message);
+    state.channels[message.id] = String(request.params.id);
     state.files.push(...files);
     effect();
     return request.query.get("wait") === "true"
@@ -209,7 +213,7 @@ function answerTo(fault: MatrixFault) {
 }
 
 export async function startDiscordSimulator(): Promise<DiscordSimulator> {
-  const state: State = { messages: new Map(), files: [] };
+  const state: State = { messages: new Map(), channels: {}, files: [] };
   const simulator = await startSimulator({
     [ROUTES.commit]: execute(state),
     "GET /api/webhooks/:id/:token": readWebhook,
@@ -240,6 +244,7 @@ export async function startDiscordSimulator(): Promise<DiscordSimulator> {
     urlFor: (host = "discord.com") => `https://${host}/api/webhooks/${WEBHOOK_ID}/${WEBHOOK_TOKEN}`,
     reset(): void {
       state.messages = new Map();
+      state.channels = {};
       state.files = [];
       (simulator.requests as unknown[]).length = 0;
     },
@@ -248,6 +253,7 @@ export async function startDiscordSimulator(): Promise<DiscordSimulator> {
     },
     stored: () =>
       [...state.messages.values()].map((message) => ({ externalId: message.id, text: message.content })),
+    channels: () => state.channels,
     files: () => state.files,
   };
 }

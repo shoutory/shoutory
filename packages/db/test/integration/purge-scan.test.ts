@@ -134,6 +134,14 @@ async function run(klass: string): Promise<{ removed: number; plan: PlanNode[] }
 
 const INDEXED = ["Index Scan", "Index Only Scan", "Bitmap Heap Scan"];
 
+// The classes whose table the removal reads whole, each with why no index may hold its time.
+const READ_WHOLE = [
+  {
+    class: "app.rate_buckets",
+    why: "every take rewrites the time, so an index would end its heap-only updates",
+  },
+];
+
 // The columns by which an operation names another, and whether an index leads each, the workspace aside.
 const SELF_KEYS = `
   SELECT a.attname AS name, EXISTS (SELECT 1 FROM pg_index AS i WHERE i.indrelid = f.conrelid
@@ -172,7 +180,7 @@ describe("what a removal relies on in the schema", () => {
 
 describe("the nightly removal", () => {
   // The batch is the part under the limit: the scan that has to find nothing without reading every row.
-  it.each(CLASSES)(
+  it.each(CLASSES.filter((one) => READ_WHOLE.every((whole) => whole.class !== one.class)))(
     "$class finds its rows through an index on a table where none has expired",
     async ({ class: klass, table_name: table }) => {
       const { removed, plan } = await run(klass);
@@ -187,6 +195,19 @@ describe("the nightly removal", () => {
       expect(INDEXED).toContain(scan["Node Type"]);
       const condition = nodes(scan).find((node) => node["Index Cond"] !== undefined)?.["Index Cond"];
       expect(condition).toMatch(/<=? \(?'/);
+    },
+    40_000,
+  );
+
+  it.each(READ_WHOLE)(
+    "$class is read once, in one scan: $why",
+    async ({ class: klass }) => {
+      const { removed, plan } = await run(klass);
+      expect(removed).toBe(0);
+      const table = klass.split(".")[1];
+      const reads = plan.filter((node) => node["Relation Name"] === table).map((node) => node["Node Type"]);
+      expect(reads.filter((type) => type === "Seq Scan")).toHaveLength(1);
+      expect(reads.filter((type) => INDEXED.includes(type))).toEqual([]);
     },
     40_000,
   );

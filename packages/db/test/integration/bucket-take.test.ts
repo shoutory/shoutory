@@ -1,12 +1,15 @@
+import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Pool, PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import type { TenantCtx } from "../../src/context/with-tenant.js";
 import {
   cloneTemplate,
   readTestEnv,
   type TestDatabase,
   withAdminClient,
 } from "../../src/testing/template.js";
+import { openTx } from "../support/race.js";
 
 const env = readTestEnv();
 
@@ -188,6 +191,36 @@ describe("bucket_take race", () => {
     } finally {
       one.release(!clean);
       two.release(!clean);
+    }
+  });
+});
+
+// An update that changes an indexed column writes every index again and leaves a dead row that its page keeps.
+describe("bucket_take: what a take writes", () => {
+  let db: TestDatabase;
+  beforeAll(async () => {
+    db = await cloneTemplate(env, inject("shoutoryTemplate"));
+  });
+  afterAll(() => db.drop());
+  const TAKES = 5;
+  const ledger: TenantCtx = { principalKind: "job", principalId: randomUUID(), jobPurpose: "ledger" };
+
+  it.each([
+    ["bucket_take", "auth", null, "SELECT app.bucket_take($1, 'link_confirm')"],
+    ["bucket_take_scoped", "worker", ledger, "SELECT app.bucket_take_scoped($1, 'account', 10, 60)"],
+  ] as const)("every update %s makes is heap-only", async (_name, pool, ctx, sql) => {
+    const key = fresh();
+    const client = await openTx(db.pool(pool), ctx);
+    try {
+      for (let take = 0; take < TAKES; take++) await client.query(sql, [key]);
+      const counted = await client.query(
+        `SELECT n_tup_upd::int AS updated, n_tup_hot_upd::int AS heap_only FROM pg_stat_xact_user_tables
+         WHERE schemaname = 'app' AND relname = 'rate_buckets'`,
+      );
+      expect(counted.rows).toEqual([{ updated: TAKES, heap_only: TAKES }]);
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
     }
   });
 });

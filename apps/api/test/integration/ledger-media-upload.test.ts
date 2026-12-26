@@ -14,6 +14,7 @@ import { ledgerCredentials } from "../support/ledger-credentials.js";
 import {
   opOf,
   plant,
+  queueOf,
   rows,
   sleep,
   takeBack,
@@ -72,7 +73,7 @@ const fetchFor = (): typeof fetch => async (input, init) => {
 };
 const registry = createRegistry([manifest]);
 const adapters = { [manifest.id]: createMastodonAdapter() };
-const turn = () => {
+const turn = (closing = new AbortController().signal) => {
   const options = {
     pool: workerPool(),
     logger,
@@ -82,7 +83,8 @@ const turn = () => {
     credentials: ledgerCredentials(workerPool(), { registry, adapters, fetchFor }),
     queue: provider.queueName,
     owner: "owner-media",
-    closing: new AbortController().signal,
+    closing,
+    boss: queueOf(),
     now: () => performance.now() + skew,
     storage,
   };
@@ -99,6 +101,7 @@ beforeAll(async () => {
   sim = await startMastodonSimulator({ now: () => new Date() });
   dir = await mkdtemp(join(tmpdir(), "shoutory-media-upload-"));
   storage = createFsDriver(dir);
+  await queueOf().createQueue(provider.queueName, { policy: "short", retryLimit: 0 });
 });
 afterAll(async () => {
   await sim.close();
@@ -184,6 +187,112 @@ describe("a post's media is uploaded before it is published", () => {
   });
 });
 
+describe("an upload the instance refuses for its rate", () => {
+  it("waits in its place with the files already sent, and sends none of them twice", async () => {
+    reset();
+    const id = await planted([PNG, { ...PNG, stored: "png-bytes-2", alt: "second" }]);
+    afterUpload = () => {
+      afterUpload = () => undefined;
+      sim.faults.failNext("POST /api/v2/media", {
+        kind: "respond",
+        status: 429,
+        body: { error: "x" },
+        headers: { "retry-after": "7" },
+      });
+    };
+    await turn();
+    expect(await opOf(id)).toMatchObject({ state: "pending", effect: "none", reason_code: null });
+    expect((await progressOf(id)).step_cursor).toBe("prepare:1");
+    await rows("UPDATE app.operations SET next_attempt_at = now() WHERE id = $1", [id]);
+    await rows("UPDATE app.rate_buckets SET paused_until = NULL");
+    await turn();
+    expect(await opOf(id)).toMatchObject({ state: "published" });
+    expect(sim.media().map((medium) => medium.description)).toEqual([PNG.alt, "second"]);
+  });
+
+  it("waits longer after each turn the network refused it, though nothing was ever sent", async () => {
+    reset();
+    const id = await planted([PNG, { ...PNG, stored: "png-bytes-2", alt: "second" }]);
+    const refuse = () =>
+      sim.faults.failNext("POST /api/v2/media", {
+        kind: "respond",
+        status: 429,
+        body: { error: "x" },
+        headers: { "retry-after": "1" },
+      });
+    const waits: number[] = [];
+    for (let turns = 0; turns < 2; turns += 1) {
+      refuse();
+      await rows("UPDATE app.operations SET next_attempt_at = now() WHERE id = $1", [id]);
+      await rows("UPDATE app.rate_buckets SET paused_until = NULL");
+      await turn();
+      const [op] = await rows(
+        "SELECT extract(epoch FROM next_attempt_at - clock_timestamp())::float8 AS wait FROM app.operations WHERE id = $1",
+        [id],
+      );
+      waits.push(Number(op?.wait));
+    }
+    expect(waits[0]).toBeLessThan(5);
+    expect(waits[1]).toBeGreaterThan(55);
+  });
+});
+
+describe("an upload our own stop cuts", () => {
+  it("is written as stopped and hands the row back with no wait", async () => {
+    reset();
+    uploadDelayMs = 30_000;
+    const id = await planted([PNG]);
+    const closing = new AbortController();
+    const running = turn(closing.signal);
+    await sleep(1_000);
+    closing.abort();
+    const result = await running;
+    const after = await opOf(id);
+    // The next test's turn must not take it.
+    await rows("UPDATE app.operations SET next_attempt_at = now() + interval '1 day' WHERE id = $1", [id]);
+    expect([result.kind, after.state, after.effect]).toEqual(["handed_back", "pending", "none"]);
+    const attempts = await rows(
+      "SELECT step, effect, error_class, finished_at IS NOT NULL AS done FROM app.operation_attempts WHERE operation_id = $1",
+      [id],
+    );
+    expect(attempts).toEqual([{ step: "prepare", effect: "none", error_class: "stopped", done: true }]);
+  });
+
+  it("leaves the wait after the next refusal what it would have been without the cut one", async () => {
+    reset();
+    uploadDelayMs = 30_000;
+    const id = await planted([PNG]);
+    const closing = new AbortController();
+    const running = turn(closing.signal);
+    await sleep(1_000);
+    closing.abort();
+    await running;
+    uploadDelayMs = 0;
+    sim.faults.failNext("POST /api/v2/media", {
+      kind: "respond",
+      status: 429,
+      body: { error: "x" },
+      headers: { "retry-after": "1" },
+    });
+    await rows("UPDATE app.operations SET next_attempt_at = now() WHERE id = $1", [id]);
+    await rows("UPDATE app.rate_buckets SET paused_until = NULL");
+    await turn();
+    const [op] = await rows(
+      "SELECT state, extract(epoch FROM next_attempt_at - clock_timestamp())::float8 AS wait FROM app.operations WHERE id = $1",
+      [id],
+    );
+    expect(op?.state).toBe("pending");
+    // The first refusal waits what the network named; a second one would wait a minute.
+    expect(Number(op?.wait)).toBeLessThan(5);
+    // Both the cut upload and the refused one took place.
+    const attempts = await rows(
+      "SELECT error_class FROM app.operation_attempts WHERE operation_id = $1 ORDER BY attempt_no, started_at",
+      [id],
+    );
+    expect(attempts.map((one) => one.error_class)).toEqual(["stopped", "rate_limited"]);
+  });
+});
+
 describe("the deadline of an upload call", () => {
   it("lets an upload that takes longer than the lease finish while the heartbeats renew it", async () => {
     reset();
@@ -213,7 +322,7 @@ describe("the deadline of an upload call", () => {
 
 // [the instance's answer to the upload, the state the row waits in, the reason it names]; no status is ever sent
 const FAILED: [string, number, Record<string, string>, string, string | null][] = [
-  ["a 429 with Retry-After", 429, { "retry-after": "7" }, "retry_wait", null],
+  ["a 429 with Retry-After", 429, { "retry-after": "7" }, "pending", null],
   ["a 503", 503, {}, "retry_wait", null],
   ["a 422", 422, {}, "failed", "media_rejected"],
 ];

@@ -37,6 +37,42 @@ export const SUITE_MINUTES = {
     full: { setup: 25, calibrate: CALIBRATION_WORST_MINUTES, webLarge: 30, streams: 30, neighbour: 20 },
     smoke: { setup: 15, calibrate: CALIBRATION_WORST_MINUTES, webLarge: 10, streams: 10, neighbour: 8 },
   },
+  // The stress cases on two copies of the API and two workers. A case takes the same time at both scales; only the
+  // undisturbed pass is shorter in a smoke run. A case's limit is its load at its longest, then the queue's drain
+  // (5 minutes), k6's start and end (1) and the wind-down it is told to stop for (2). Each load after another case's also
+  // waits up to 10 minutes for that case's queue.
+  "stress-a": {
+    full: { setup: 25, two: 18, case1: 22, case2: 48, case18: 4, case10: 19 },
+    smoke: { setup: 15, two: 9, case1: 22, case2: 48, case18: 4, case10: 19 },
+  },
+  // The stress cases with a fault proxy in the way. Case 4 runs twice, with one copy of each and with two.
+  "stress-b": {
+    full: { setup: 25, case3: 39, case4: 48, case13: 24, case5: 32 },
+    smoke: { setup: 15, case3: 39, case4: 48, case13: 24, case5: 32 },
+  },
+  // The stress cases on the base stack: floods, a spike, slow connections, calls past a limit and many users.
+  "stress-c": {
+    full: { setup: 25, case6: 10, case7: 17, case18: 6, case8: 23, case14: 18, case15: 16 },
+    smoke: { setup: 15, case6: 10, case7: 17, case18: 6, case8: 23, case14: 18, case15: 16 },
+  },
+  // The stress cases on a large database. Case 17's full run plants 1.1 million posts (40 minutes) and the expired rows
+  // of five tables, and gives each of its three purges 40.
+  "stress-d": {
+    full: { setup: 25, case11: 27, case16: 15, case17: 180 },
+    smoke: { setup: 15, case11: 27, case16: 13, case17: 38 },
+  },
+  // The stress cases with limited disks, memory and processor. Case 9 is its load, the queue's drain and the wind-down;
+  // case 12 waits for the queue, for its video and for two passes of at most 10 minutes each.
+  "stress-e": {
+    full: { setup: 25, case9: 18, case12: 38 },
+    smoke: { setup: 15, case9: 18, case12: 38 },
+  },
+  // The cases that each prove one fault, on one worker: each is its load at its longest, then the queue's drain and the
+  // wind-down.
+  "stress-f": {
+    full: { setup: 25, caseF1: 16, caseF2: 40, caseF3: 36, caseF4: 28, caseF5: 31, caseF6: 26, caseF7: 25 },
+    smoke: { setup: 15, caseF1: 16, caseF2: 40, caseF3: 36, caseF4: 28, caseF5: 31, caseF6: 26, caseF7: 25 },
+  },
 };
 
 /** The guarantees suite with every phase at its limit and the teardown. */
@@ -85,11 +121,11 @@ export function createRun({ scale, out, disk, freeGiB, build, minutes = GLOBAL_M
   return run;
 }
 
-const LATE = Symbol("late");
+export const LATE = Symbol("late");
 
-// The work may ignore its deadline, so the phase stops waiting for it. Work that ends later is not waited for, and an
-// error it raises after that is the work's own and is dropped: the phase is already recorded.
-async function withinDeadline(working, deadline) {
+// The work may ignore its deadline, so its caller stops waiting for it. Work that ends later is not waited for, and an
+// error it raises after that is the work's own and is dropped: the lateness is what gets recorded.
+export async function withinDeadline(working, deadline) {
   let timer;
   const late = new Promise((done) => {
     timer = setTimeout(() => done(LATE), Math.max(0, deadline - Date.now()));
@@ -102,12 +138,23 @@ async function withinDeadline(working, deadline) {
   }
 }
 
+const NOTE_CHARS = 300;
+const NOTE_HEAD_CHARS = 100;
+const CUT = " … ";
+
+// A command's error names the command first and its cause last, so a long text loses its middle.
+const bounded = (value) => {
+  const text = String(value);
+  if (text.length <= NOTE_CHARS) return text;
+  return `${text.slice(0, NOTE_HEAD_CHARS)}${CUT}${text.slice(NOTE_HEAD_CHARS + CUT.length - NOTE_CHARS)}`;
+};
+
 /** The row of a phase that failed, tagged with the phase so one that already left its own is not given a second. */
 export const failedRow = (phaseName, note) => ({
   name: `${phaseName} failed`,
   value: null,
   pass: false,
-  note: String(note).slice(0, 300),
+  note: bounded(note),
   phase: phaseName,
 });
 
@@ -134,6 +181,7 @@ export async function phase(run, name, minutes, work) {
     return null;
   }
   try {
+    run.phaseDeadline = deadline;
     // An async wrapper, so work that is not async still gives a promise and a throw in it is a failed phase.
     const result = await withinDeadline((async () => work({ deadline }))(), deadline);
     if (result === LATE) {
@@ -144,7 +192,7 @@ export async function phase(run, name, minutes, work) {
     return result;
   } catch (error) {
     process.stderr.write(`${name} failed: ${error.message}\n`);
-    record("failed", String(error.message).slice(0, 300));
+    record("failed", bounded(error.message));
     if (!run.rows.some((one) => one.phase === name)) run.rows.push(failedRow(name, error.message));
     return null;
   } finally {
@@ -174,7 +222,7 @@ export async function guarded(run, body) {
   try {
     await body();
   } catch (error) {
-    run.failed = String(error.message).slice(0, 300);
+    run.failed = bounded(error.message);
     throw error;
   } finally {
     run.flush();

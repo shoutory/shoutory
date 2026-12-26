@@ -4,7 +4,7 @@ import type { AppPool } from "@shoutory/db/pool";
 import { ipSubject } from "../../auth/throttle.js";
 import { Refusal } from "../../errors/refusal.js";
 
-type LimiterScope = "ip" | "api_key" | "api_user" | "api_validate";
+type LimiterScope = "ip" | "session_user" | "api_key" | "api_user" | "api_validate";
 
 /** One bucket as the response headers state it. */
 export interface Reading {
@@ -42,13 +42,15 @@ export class LimitRefusal extends Refusal {
 
 /** A database that cannot answer refuses too: the limiter never lets a call pass unmeasured. */
 export interface RateLimiter {
-  /** One token from the address bucket, for the step before a request is authenticated. */
+  /** One token from the address bucket, for a call that no identity pays for. */
   spendAddress(address: string): Promise<readonly Reading[]>;
-  /** One token from the signed-in user's bucket, after the address one: `prior` is what that step read. */
+  /** One token from the bucket of a person's own signed-in calls. */
+  spendSession(userId: string): Promise<readonly Reading[]>;
+  /** One token from a person's automation bucket, for a connected app that reaches no workspace. */
   spendUser(userId: string, prior: readonly Reading[]): Promise<readonly Reading[]>;
   /**
-   * One token from the key's bucket, then one from its creator's, which the creator's own calls share. When the second
-   * refuses, the key's token is given back: the call did no work.
+   * One token from the key's bucket, then one from its creator's, which all of the creator's keys and connected apps
+   * share. When the second refuses, the key's token is given back: the call did no work.
    */
   /** A null creator spends the key's bucket alone, for a call that already took the creator's. */
   spendKey(keyId: string, creatorId: string | null, prior: readonly Reading[]): Promise<readonly Reading[]>;
@@ -126,25 +128,21 @@ export function createRateLimiter(deps: { pool: AppPool; pepper: SealedSecret })
     }
   }
 
+  // One token of one bucket, added to what the steps before read.
+  async function one(scope: LimiterScope, subject: string, prior: readonly Reading[] = []) {
+    const readings = [...prior];
+    await guarded([scope], () => spendOne(scope, subject, readings));
+    return readings;
+  }
+
   return {
-    async spendAddress(address) {
-      const readings: Reading[] = [];
-      await guarded(["ip"], () => spendOne("ip", ipSubject(address), readings));
-      return readings;
-    },
-    async spendUser(userId, prior) {
-      const readings = [...prior];
-      await guarded(["ip", "api_user"], () => spendOne("api_user", userId, readings));
-      return readings;
-    },
-    async spendValidate(subject, prior) {
-      const readings = [...prior];
-      await guarded(["ip", "api_validate"], () => spendOne("api_validate", subject, readings));
-      return readings;
-    },
+    spendAddress: (address) => one("ip", ipSubject(address)),
+    spendSession: (userId) => one("session_user", userId),
+    spendUser: (userId, prior) => one("api_user", userId, prior),
+    spendValidate: (subject, prior) => one("api_validate", subject, prior),
     async spendKey(keyId, creatorId, prior) {
       const readings = [...prior];
-      await guarded(["ip", "api_key", "api_user"], async () => {
+      await guarded(["api_key", "api_user"], async () => {
         await spendOne("api_key", keyId, readings);
         if (creatorId === null) return;
         try {

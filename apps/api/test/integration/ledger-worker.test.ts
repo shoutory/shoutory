@@ -24,7 +24,7 @@ const rows = (sql: string, params: unknown[] = []) =>
   admin(async (a) => (await a.query(sql, params)).rows as Record<string, unknown>[]);
 
 let ws: string;
-let wiring: Pick<Parameters<typeof runTurn>[0], "adapters" | "fetchFor" | "credentials">;
+let wiring: Pick<Parameters<typeof runTurn>[0], "adapters" | "fetchFor" | "credentials" | "boss">;
 let simulator: Awaited<ReturnType<typeof startFixtureSimulator>>;
 beforeAll(async () => {
   simulator = await startFixtureSimulator();
@@ -32,6 +32,8 @@ beforeAll(async () => {
   const adapters = { fixture: createFixtureAdapter({ baseUrl: simulator.url }) };
   const fetchFor = () => fetch;
   wiring = {
+    // The clone holds no queue: a wake-up is accepted and dropped.
+    boss: { send: async () => "job" },
     adapters,
     fetchFor,
     credentials: ledgerCredentials(db.pool("worker"), { registry, adapters, fetchFor }),
@@ -502,7 +504,7 @@ describe("a claimed row whose provider is not registered", () => {
 describe("the bucket gate", () => {
   // [case, the lateness window left in seconds, the state and the reason after the denial]
   const DENIALS: [string, number, string, string | null][] = [
-    ["a denial inside the window waits for the retry", 7_200, "retry_wait", null],
+    ["a denial inside the window waits as pending", 7_200, "pending", null],
     [
       "a denial beyond what is left of the window pauses with a provider cooldown",
       10,
@@ -526,7 +528,7 @@ describe("the bucket gate", () => {
     const [apart] = [await plant()];
     await setTokens(account, "posts", 1);
     expect(await gate(first)).toMatchObject({ kind: "dispatched" });
-    expect(await gate(second)).toMatchObject({ kind: "moved", to: "retry_wait" });
+    expect(await gate(second)).toMatchObject({ kind: "moved", to: "pending" });
     expect(await gate(apart)).toMatchObject({ kind: "dispatched" });
   });
 
@@ -575,7 +577,7 @@ describe("bucket keys by scope", () => {
       );
       const using = scoped(scope, key);
       expect(await gate(first, using)).toMatchObject({ kind: "dispatched" });
-      expect(await gate(second, using)).toMatchObject({ kind: "moved", to: "retry_wait" });
+      expect(await gate(second, using)).toMatchObject({ kind: "moved", to: "pending" });
       expect(await gate(apart, using)).toMatchObject({ kind: "dispatched" });
       expect(await gate(third, scoped(scope === "chat" ? "webhook" : "chat", key))).toMatchObject({
         kind: "dispatched",

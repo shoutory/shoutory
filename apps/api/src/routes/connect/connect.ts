@@ -4,6 +4,7 @@ import type { AuthService } from "../../auth/auth.js";
 import type { ConnectOutcome, ConnectService, FinishInput } from "../../channels/connect.js";
 import type { SecretConnect } from "../../channels/secret-connect.js";
 import { toRefusal } from "../../errors/refusal.js";
+import type { PortalSession } from "../../portal/session.js";
 import type { ChannelCheck } from "../channels/channels.js";
 import { registerConfirmLinked } from "../channels/confirm-linked.js";
 import { type App, type AppEnv, defineRoute } from "../define-route.js";
@@ -118,11 +119,14 @@ async function linkCallback(
   c: Context<AppEnv>,
   deps: { auth: AuthService; connect: ConnectService },
   request: CallbackRequest,
-  caller: { signedIn: boolean; clientAddress: string },
+  caller: { signedIn: boolean; clientAddress: string; portal: () => Promise<PortalSession | undefined> },
 ): Promise<Response> {
-  const link = await deps.connect.linkSessionOf(c.req.raw.headers);
-  if (link === undefined) return redirectTo(c, { reason: caller.signedIn ? "refused" : "sign_in" });
   try {
+    // A cookie that opens nothing costs its address a portal read, as on every portal route.
+    const link = await caller.portal();
+    if (link?.linkKind !== "connect") {
+      return redirectTo(c, { reason: caller.signedIn ? "refused" : "sign_in" });
+    }
     await deps.auth.throttle.spendIp("connect_link_ip", caller.clientAddress);
     await deps.auth.throttle.spend("connect_link_callback", link.grantId);
     const outcome = await deps.connect.finishLink({ ...request, link });
@@ -144,7 +148,7 @@ function registerCallback(app: App, auth: AuthService, connect: ConnectService):
     params: z.strictObject({ provider_id: providerId }),
     query: callbackQuery,
     looseQuery: true,
-    handler: async ({ c, params, query, clientAddress }) => {
+    handler: async ({ c, params, query, clientAddress, portal }) => {
       const found = await auth.resolveSession(c.req.raw.headers);
       const request = {
         providerId: params.provider_id,
@@ -161,7 +165,8 @@ function registerCallback(app: App, auth: AuthService, connect: ConnectService):
           return failedRedirect(c, error, RESULT_PATH);
         }
       }
-      return linkCallback(c, { auth, connect }, request, { signedIn: Boolean(found), clientAddress });
+      const caller = { signedIn: Boolean(found), clientAddress, portal };
+      return linkCallback(c, { auth, connect }, request, caller);
     },
   });
 }

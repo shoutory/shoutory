@@ -161,13 +161,15 @@ CREATE INDEX operations_channel_idx ON app.operations USING btree (workspace_id,
 
 CREATE INDEX operations_check_idx ON app.operations USING btree (queue, next_check_at) WHERE (state = ANY (ARRAY['processing'::text, 'provider_accepted'::text, 'unknown_external_state'::text]));
 
-CREATE INDEX operations_claim_order_idx ON app.operations USING btree (queue, priority DESC, next_attempt_at, id) WHERE (state = 'pending'::text);
+CREATE INDEX operations_claim_order_idx ON app.operations USING btree (queue, priority DESC, next_attempt_at, due_at, id) WHERE (state = 'pending'::text);
 
 CREATE INDEX operations_depends_on_idx ON app.operations USING btree (workspace_id, depends_on_operation_id) WHERE (depends_on_operation_id IS NOT NULL);
 
 CREATE INDEX operations_escalation_idx ON app.operations USING btree (next_escalation_at) WHERE (state = ANY (ARRAY['needs_human'::text, 'unverified'::text]));
 
 CREATE INDEX operations_frozen_version_idx ON app.operations USING btree (workspace_id, frozen_version_id) WHERE (frozen_version_id IS NOT NULL);
+
+CREATE INDEX operations_line_idx ON app.operations USING btree (workspace_id, channel_id, due_at, id) WHERE ((state = 'pending'::text) AND (kind = 'publish'::text));
 
 CREATE INDEX operations_lease_idx ON app.operations USING btree (lease_expires_at) WHERE (lease_owner IS NOT NULL);
 
@@ -321,7 +323,6 @@ CREATE INDEX post_versions_autosave_created_idx ON app.post_versions USING btree
 CREATE INDEX posts_discarded_idx ON app.posts USING btree (deleted_at) WHERE (deleted_at IS NOT NULL);
 CREATE INDEX provider_instance_apps_created_idx ON app.provider_instance_apps USING btree (created_at);
 CREATE INDEX provider_quota_ledger_at_idx ON app.provider_quota_ledger USING btree (at);
-CREATE INDEX rate_buckets_refilled_idx ON app.rate_buckets USING btree (refilled_at);
 CREATE INDEX session_step_ups_at_idx ON app.session_step_ups USING btree (at);
 CREATE INDEX share_links_expires_idx ON app.share_links USING btree (expires_at);
 CREATE INDEX usage_reservations_created_idx ON app.usage_reservations USING btree (created_at);

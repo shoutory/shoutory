@@ -120,7 +120,7 @@ describe("the indexes behind the claim order and the post list", () => {
   it("the claim reads its candidates in order from an index", async () => {
     const plan = await planOf(
       `SELECT id FROM app.operations WHERE state = 'pending' AND queue = 'publish.x' AND next_attempt_at <= clock_timestamp()
-       ORDER BY priority DESC, next_attempt_at, id LIMIT 5`,
+       ORDER BY priority DESC, next_attempt_at, due_at, id LIMIT 5`,
     );
     expect(plan).toContain("operations_claim_order_idx");
   });

@@ -8,6 +8,8 @@ export interface CallResult {
   readonly permalink?: string | undefined;
   readonly errorClass?: string | undefined;
   readonly retryAfterMs?: number | undefined;
+  /** The wait is this post's own, not the account's. */
+  readonly postOnlyWait?: boolean | undefined;
   readonly httpStatus?: number | undefined;
   readonly absent?: boolean | undefined;
   readonly content?:
@@ -31,6 +33,12 @@ export interface DispatchFacts {
   readonly readBackMode: string;
   readonly attemptCount: number;
   readonly latenessLeftSeconds: number;
+  /** The earlier sends the network did not take, for its limit or because the call never left. */
+  readonly refusals: number;
+  /** The earlier uploads it did not take: they lengthen the wait, and use up no try. */
+  readonly uploadRefusals?: number | undefined;
+  /** A number in [0, 1) that spreads the wait after such a send. */
+  readonly jitter: number;
   /** The operation's kind; a publish when absent. */
   readonly kind?: string | undefined;
   /** The remote id an edit or delete acts on. */
@@ -64,7 +72,7 @@ export type ResultMove =
       };
     }
   | { row: 22; to: "unknown_external_state"; checkInSeconds: number; horizonDays: number }
-  | { row: 19; to: "retry_wait"; waitSeconds: number }
+  | { row: 19; to: "retry_wait" | "pending"; waitSeconds: number }
   | { row: 20; to: "failed" }
   | { row: 21; to: "paused"; reasonCode: "provider_cooldown"; waitSeconds: number };
 
@@ -85,18 +93,32 @@ function receipt(result: CallResult & { externalId: string }): ResultMove {
   };
 }
 
+// The time the network named, a minute if it named none, but at least a minute after one earlier refusal and five
+// minutes after more, plus up to a fifth.
+function refusedWait(result: CallResult, facts: DispatchFacts): number {
+  const named = result.retryAfterMs === undefined ? 60 : Math.ceil(result.retryAfterMs / 1000);
+  const least = [0, 60][facts.refusals + (facts.uploadRefusals ?? 0)] ?? 300;
+  return Math.round(Math.max(named, least) * (1 + facts.jitter / 5));
+}
+
+const isPublish = (facts: DispatchFacts): boolean => facts.kind === undefined || facts.kind === "publish";
+
+// A publish's refusals do not move its other failures along the back-off.
+function failedWait(facts: DispatchFacts): number {
+  return backoffSeconds(facts.attemptCount - (isPublish(facts) ? facts.refusals : 0));
+}
+
 function rateLimited(result: CallResult, facts: DispatchFacts): ResultMove {
   const move = denialMove({
-    retryAfterSeconds:
-      result.retryAfterMs === undefined
-        ? backoffSeconds(facts.attemptCount)
-        : Math.ceil(result.retryAfterMs / 1000),
+    retryAfterSeconds: refusedWait(result, facts),
     retryAfterMaxSeconds: facts.retryAfterMaxSeconds,
     latenessLeftSeconds: facts.latenessLeftSeconds,
   });
-  return move.to === "paused"
-    ? { row: 21, to: "paused", reasonCode: "provider_cooldown", waitSeconds: move.waitSeconds ?? 1 }
-    : { row: 19, to: "retry_wait", waitSeconds: move.to === "retry_wait" ? move.waitSeconds : 1 };
+  if (move.to === "paused")
+    return { row: 21, to: "paused", reasonCode: "provider_cooldown", waitSeconds: move.waitSeconds ?? 1 };
+  // A publish the account's limit refused keeps its place in the channel's line, which only `pending` posts are in.
+  const to = isPublish(facts) && !result.postOnlyWait ? "pending" : "retry_wait";
+  return { row: 19, to, waitSeconds: move.to === "retry_wait" ? move.waitSeconds : 1 };
 }
 
 // A success with no id, or any failure that may have sent the call, is an unknown outcome: success is never simulated
@@ -126,7 +148,8 @@ export function resultMove(result: CallResult, facts: DispatchFacts): ResultMove
     };
   if (result.errorClass === "permanent") return { row: 20, to: "failed" };
   if (result.errorClass === "rate_limited") return rateLimited(result, facts);
-  return { row: 19, to: "retry_wait", waitSeconds: backoffSeconds(facts.attemptCount) };
+  const unsent = result.errorClass === "retryable_before_send";
+  return { row: 19, to: "retry_wait", waitSeconds: unsent ? refusedWait(result, facts) : failedWait(facts) };
 }
 
 export interface PollFacts {

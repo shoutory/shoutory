@@ -15,6 +15,7 @@ import {
   newWorkspace,
   opOf,
   plant,
+  queueOf,
   recover,
   rows,
   sleep,
@@ -468,6 +469,7 @@ describe("no token reaches a log or a stored row on an edit or a delete (floor)"
           queue: e.queueName,
           owner: "owner-w",
           closing: new AbortController().signal,
+          boss: queueOf(),
         });
         const stored = await rows(
           `SELECT row_to_json(a)::text AS t FROM app.operation_attempts a WHERE operation_id = $1

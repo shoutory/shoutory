@@ -1,4 +1,5 @@
 import { Refusal } from "../../errors/refusal.js";
+import { requestLocale } from "../../mail/templates.js";
 import { callDefiner, holdSession } from "../../routes/definer-refusal.js";
 import { type AuthService, CLIENT_IP_HEADER } from "../auth.js";
 import { authCookies } from "../cookie.js";
@@ -9,6 +10,7 @@ import { register } from "./dcr.js";
 import { deleteStepUp } from "./delete-step-up.js";
 import { audiencesOf } from "./provider.js";
 import { withCaller } from "./registration-audit.js";
+import { waitPage } from "./wait-page.js";
 
 const AUTHORIZE = `GET ${AUTH_BASE}/oauth2/authorize`;
 const CONSENT = `POST ${AUTH_BASE}/oauth2/consent`;
@@ -48,6 +50,19 @@ function ourPage(ctx: Ctx, location: string): string {
 const toErrorPage = () =>
   new Response(null, { status: 302, headers: { "cache-control": "no-store", location: ERROR_PAGE } });
 
+// A person has an allowance of their own, so a flood from their address never refuses them; a call with no session is
+// the address's. Answers the seconds to wait once it is spent; any other failure of the limiter is thrown on.
+async function secondsToWait(ctx: Ctx, userId: string | undefined): Promise<number | null> {
+  try {
+    if (userId === undefined) await ctx.auth.throttle.spendIp("oauth_authorize_ip", ctx.ip);
+    else await ctx.auth.throttle.spend("oauth_authorize_user", userId);
+    return null;
+  } catch (error) {
+    if (!(error instanceof Refusal) || error.code !== "too_many_requests") throw error;
+    return Math.max(1, error.retryAfterSeconds ?? 1);
+  }
+}
+
 // The library's redirect, with its own cookies, is the answer: it goes to sign-in, the consent page, the app, or a
 // page of ours. A person is never shown a refusal as data.
 const authorize: Handler = async (ctx) => {
@@ -55,6 +70,8 @@ const authorize: Handler = async (ctx) => {
   if (query === null) return toErrorPage();
   // The library reads the cookie by itself, so a session that must end is ended here first.
   const session = await ctx.auth.resolveSession(ctx.c.req.raw.headers);
+  const wait = await secondsToWait(ctx, session?.session.userId);
+  if (wait !== null) return waitPage(requestLocale(ctx.c.req.raw.headers), wait, session?.cookies ?? []);
   const answer = await asLibrary(
     ctx,
     new Request(`${ctx.auth.publicOrigin}${AUTH_BASE}/oauth2/authorize?${query}`, {

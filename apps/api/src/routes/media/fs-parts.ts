@@ -193,7 +193,8 @@ async function removeParts(
       await storage.delete(key);
     } catch (error) {
       const storageError = error instanceof StorageError ? error.kind : "unexpected";
-      logger.warn({ mediaId, storageError }, "a part file could not be removed");
+      const storageCode = error instanceof StorageError ? error.cause : undefined;
+      logger.warn({ mediaId, storageError, storageCode }, "a part file could not be removed");
     }
   }
 }

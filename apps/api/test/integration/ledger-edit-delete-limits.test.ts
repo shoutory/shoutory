@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import { fixtureManifest } from "@shoutory/testkit/fixture-provider/manifest";
 import { describe, expect, it } from "vitest";
+import { PROVIDER_QUEUE_OPTIONS } from "../../src/jobs/registry.js";
 import {
   type Env,
   ledger,
   makeEnv,
   opOf,
   plant,
+  queueOf,
   rows,
   useDispatchEnv,
 } from "../support/ledger-dispatch-env.js";
@@ -78,8 +80,8 @@ const bucketOf = async (id: string, providerId: string, limit: string) => {
 // [kind, the bucket the provider has paused, the state the turn ends in, calls of the action route]
 const PAUSED: [Kind, string, string, number][] = [
   ["delete", "delete", "retry_wait", 0],
-  ["delete", "api", "retry_wait", 0],
-  ["edit", "api", "retry_wait", 0],
+  ["delete", "api", "pending", 0],
+  ["edit", "api", "pending", 0],
   ["edit", "delete", "published", 1],
 ];
 describe("the buckets an edit and a delete spend", () => {
@@ -89,6 +91,8 @@ describe("the buckets an edit and a delete spend", () => {
       const calls = counter();
       const e = await makeEnv({ before: calls.before, manifest: { rateLimits: LIMITS } });
       try {
+        // As the installed product does: a held-back operation is woken on its provider's queue.
+        await queueOf().createQueue(e.queueName, PROVIDER_QUEUE_OPTIONS);
         const externalId = await remote(e);
         const id = await plant(e, { action: { kind, externalId } });
         await ledger(

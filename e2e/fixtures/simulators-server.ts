@@ -96,7 +96,9 @@ async function main(): Promise<void> {
   const telegram = await startTelegramSimulator();
   const discord = await startDiscordSimulator();
   const mastodon = await startMastodonSimulator({ now });
-  const bluesky = await startBlueskySimulator({ now });
+  // Set only by a run that uploads large videos; unset, the simulator takes its default of 1 MiB.
+  const maxBodyBytes = Number(process.env.SHOUTORY_E2E_MAX_BODY_BYTES) || undefined;
+  const bluesky = await startBlueskySimulator({ now, maxBodyBytes });
   const targets = new Map<string, URL>([[APP_HOST, new URL(APP_TARGET)]]);
   const behind = { telegram, discord, mastodon, bluesky };
   const upstreams = { ...behind, feeds: await startFeedServer(), oidc: await startOidcSimulator() };
@@ -115,6 +117,7 @@ async function main(): Promise<void> {
       skewMs += ms;
     },
     gate,
+    hosts: SIMULATOR_HOSTS,
   });
   const control = createPlain((request, response) => {
     handler(request, response).catch(() => {

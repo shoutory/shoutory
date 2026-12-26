@@ -189,6 +189,13 @@ function Intro({ flavour, operation, named }: IntroProps) {
       </Trans>
     );
   }
+  if (flavour === "past_due" && operation?.reason_code === "provider_not_accepting") {
+    return (
+      <Trans id="posts.resolve.intro.not_accepted">
+        {platform} did not accept it before its time passed, so nothing was posted to {place}.
+      </Trans>
+    );
+  }
   if (flavour === "past_due" && operation?.state === "missed") {
     return <Trans id="posts.resolve.intro.missed">Its time passed and we never send late.</Trans>;
   }

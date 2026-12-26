@@ -742,7 +742,8 @@ GRANT ALL ON FUNCTION app.webhook_fanout(p_ws uuid, p_event uuid, p_type text, p
 
 -- Gives the caller the attempts it must now send, and those whose sender's lease lapsed, which it only records. Each
 -- gets a new claim, so a sender that comes back late can write nothing. At most four of an endpoint's attempts are
--- leased at once.
+-- leased at once, and eight of a workspace's, the workspace with the fewest served first. The eight are counted from
+-- committed leases without a lock across callers, so two claims in one moment may each give a workspace up to eight.
 CREATE FUNCTION app.webhook_delivery_claim(p_now timestamp with time zone, p_limit integer)
     RETURNS TABLE(id uuid, workspace_id uuid, endpoint_id uuid, event_id uuid, event_type text, version integer, sequence bigint, data jsonb, claim uuid, event_created_at timestamp with time zone, lapsed boolean)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -760,7 +761,8 @@ BEGIN
   END IF;
   PERFORM set_config('app.job_purpose', 'webhook_delivery_claim', true);
   -- A backlog is never read through: the endpoints that have waiting rows are found by stepping from one to the next
-  -- in the index, and each is then asked for its oldest row and its oldest due one.
+  -- in the index, and each is then asked for its oldest row and its oldest due one. A workspace's leases are counted
+  -- in the index of the leased rows. A workspace at its eight is left out here, so it cannot fill the list.
   SELECT coalesce(array_agg(x.id), ARRAY[]::uuid[]) INTO locked FROM (
     WITH RECURSIVE waiting (endpoint_id) AS (
       (SELECT d.endpoint_id FROM app.webhook_deliveries AS d WHERE d.status = 'pending'
@@ -769,18 +771,29 @@ BEGIN
       SELECT (SELECT d.endpoint_id FROM app.webhook_deliveries AS d
           WHERE d.status = 'pending' AND d.endpoint_id > w.endpoint_id ORDER BY d.endpoint_id LIMIT 1)
         FROM waiting AS w WHERE w.endpoint_id IS NOT NULL
+    ), busy AS (
+      SELECT l.workspace_id, count(*) AS live FROM app.webhook_deliveries AS l
+        WHERE l.status = 'pending' AND l.claim IS NOT NULL AND l.claim_expires_at > p_now
+        GROUP BY l.workspace_id
+    ), ready AS (
+      SELECT e.id, oldest.next_attempt_at AS since, coalesce(b.live, 0)
+          + row_number() OVER (PARTITION BY e.workspace_id ORDER BY oldest.next_attempt_at, e.id) AS turn
+        FROM waiting AS w
+        JOIN app.webhook_endpoints AS e ON e.id = w.endpoint_id
+        LEFT JOIN busy AS b ON b.workspace_id = e.workspace_id
+        CROSS JOIN LATERAL (SELECT d.next_attempt_at FROM app.webhook_deliveries AS d
+          WHERE d.endpoint_id = e.id AND d.status = 'pending' ORDER BY d.next_attempt_at LIMIT 1) AS oldest
+        WHERE coalesce(b.live, 0) < 8
+          AND (SELECT d.id FROM app.webhook_deliveries AS d
+            WHERE d.endpoint_id = e.id AND d.status = 'pending' AND d.next_attempt_at <= p_now
+              AND (d.claim IS NULL OR d.claim_expires_at <= p_now)
+            ORDER BY d.next_attempt_at LIMIT 1) IS NOT NULL
+          AND (SELECT count(*) FROM app.webhook_deliveries AS l WHERE l.endpoint_id = e.id AND l.status = 'pending'
+            AND l.claim IS NOT NULL AND l.claim_expires_at > p_now) < 4
     )
-    SELECT e.id FROM waiting AS w
-      JOIN app.webhook_endpoints AS e ON e.id = w.endpoint_id
-      CROSS JOIN LATERAL (SELECT d.next_attempt_at FROM app.webhook_deliveries AS d
-        WHERE d.endpoint_id = e.id AND d.status = 'pending' ORDER BY d.next_attempt_at LIMIT 1) AS oldest
-      WHERE (SELECT d.id FROM app.webhook_deliveries AS d
-          WHERE d.endpoint_id = e.id AND d.status = 'pending' AND d.next_attempt_at <= p_now
-            AND (d.claim IS NULL OR d.claim_expires_at <= p_now)
-          ORDER BY d.next_attempt_at LIMIT 1) IS NOT NULL
-        AND (SELECT count(*) FROM app.webhook_deliveries AS l WHERE l.endpoint_id = e.id AND l.status = 'pending'
-          AND l.claim IS NOT NULL AND l.claim_expires_at > p_now) < 4
-      ORDER BY oldest.next_attempt_at
+    SELECT e.id FROM ready AS r
+      JOIN app.webhook_endpoints AS e ON e.id = r.id
+      ORDER BY r.turn, r.since
       LIMIT p_limit FOR NO KEY UPDATE OF e SKIP LOCKED) AS x;
   -- Nothing is sent for a workspace that is being deleted: a row that comes due meanwhile is cancelled, and one that
   -- is not yet due waits for a restore.
@@ -792,12 +805,16 @@ BEGIN
   UPDATE app.webhook_deliveries AS d SET status = 'cancelled', next_attempt_at = NULL
     WHERE d.endpoint_id = ANY (closing) AND d.status = 'pending' AND d.next_attempt_at <= p_now AND d.claim IS NULL;
   RETURN QUERY
-    WITH picked AS (
+    WITH busy AS (
+      SELECT l.workspace_id, count(*) AS live FROM app.webhook_deliveries AS l
+        WHERE l.status = 'pending' AND l.claim IS NOT NULL AND l.claim_expires_at > p_now
+        GROUP BY l.workspace_id
+    ), eligible AS (
       SELECT due.* FROM app.webhook_endpoints AS e
         CROSS JOIN LATERAL (SELECT count(*)::integer AS live FROM app.webhook_deliveries AS l
           WHERE l.endpoint_id = e.id AND l.status = 'pending' AND l.claim IS NOT NULL
             AND l.claim_expires_at > p_now) AS leases
-        CROSS JOIN LATERAL (SELECT d.id, d.workspace_id, d.event_created_at, d.next_attempt_at,
+        CROSS JOIN LATERAL (SELECT d.id, d.workspace_id, d.event_created_at, d.next_attempt_at, d.sequence,
             d.claim IS NOT NULL AS lapsed
           FROM app.webhook_deliveries AS d
           WHERE d.workspace_id = e.workspace_id AND d.endpoint_id = e.id AND d.status = 'pending'
@@ -806,7 +823,13 @@ BEGIN
           ORDER BY d.next_attempt_at, d.sequence, d.id
           LIMIT greatest(4 - leases.live, 0)) AS due
         WHERE e.id = ANY (locked)
-        ORDER BY due.next_attempt_at LIMIT p_limit
+    ), placed AS (
+      -- Each row's place among its workspace's: what is leased already, then what this claim gives before it.
+      SELECT q.*, coalesce(b.live, 0)
+          + row_number() OVER (PARTITION BY q.workspace_id ORDER BY q.next_attempt_at, q.sequence, q.id) AS place
+        FROM eligible AS q LEFT JOIN busy AS b ON b.workspace_id = q.workspace_id
+    ), picked AS (
+      SELECT * FROM placed WHERE place <= 8 ORDER BY place, next_attempt_at, sequence LIMIT p_limit
     )
     UPDATE app.webhook_deliveries AS d SET claim = gen_random_uuid(), claim_expires_at = p_now + interval '1 minute',
         attempted_at = CASE WHEN picked.lapsed THEN d.attempted_at ELSE p_now END

@@ -114,6 +114,38 @@ describe("a person who leaves and whose saved text is still being copied", () =>
   });
 });
 
+// How often one of the two asked who stands behind a saved text, with the planner kept from reading by id.
+async function askedWho(name: string, ws: string): Promise<number> {
+  return t.admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL track_functions = 'all'");
+    await client.query("SET LOCAL enable_nestloop = off");
+    await client.query(`SELECT app.${name}($1::uuid[], $2)`, [[ws], U.editor]);
+    const [seen] = (
+      await client.query("SELECT calls::int FROM pg_stat_xact_user_functions WHERE funcname = 'acting_user'")
+    ).rows;
+    await client.query("ROLLBACK");
+    return (seen?.calls as number | undefined) ?? 0;
+  });
+}
+
+describe("who saved a text", () => {
+  it.each(["marked_stop_sources", "marked_close_open_requests"])(
+    "%s asks it only of the texts it acts on, whatever plan is chosen",
+    async (name) => {
+      const s = await home();
+      await t.admin(async (client) => {
+        const elsewhere = await freshWorkspace(client);
+        for (let n = 0; n < 100; n += 1) await plantPost(client, elsewhere, { state: "draft", channels: [] });
+        await client.query("ANALYZE app.posts, app.post_versions");
+      });
+      const calls = await askedWho(name, s.ws);
+      expect(calls).toBeGreaterThan(0);
+      expect(calls).toBeLessThanOrEqual(8);
+    },
+  );
+});
+
 // The request of an Admin's post that waits for approval.
 async function plantWaiting(client: Client, ws: string, post: Awaited<ReturnType<typeof plantPost>>) {
   const [made] = (

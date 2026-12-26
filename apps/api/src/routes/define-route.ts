@@ -46,7 +46,15 @@ import {
 } from "../public/v1/envelope.js";
 import { type Enter, type Mode, runIdempotent } from "../public/v1/idempotency.js";
 import type { CursorCodec } from "../public/v1/pagination.js";
-import { publicEdge, spendKey, spendUser, spendValidate } from "../public/v1/pipeline.js";
+import {
+  publicEdge,
+  refuseUrlCredential,
+  spendKey,
+  spendSession,
+  spendUser,
+  spendValidate,
+  unprovenEdge,
+} from "../public/v1/pipeline.js";
 import type { RateLimiter, Reading } from "../public/v1/rate-limit.js";
 import { createRequestLog, logRequests, type RequestLog } from "../public/v1/request-log.js";
 import { assertPublicApi } from "../public/v1/route-rules.js";
@@ -61,6 +69,8 @@ export interface AppEnv {
     session: AuthSession;
     /** Set on a `bearer` route once its key is known to be live; the request log files the call under it. */
     apiKey: ResolvedKey | undefined;
+    /** Set as soon as a session, a key or a grant is found to be live: the address does not pay for the call. */
+    identified: boolean | undefined;
     limits: readonly Reading[];
     /** Set when the address bucket refused the request: a flood from one address is kept out of the request log. */
     addressRefused: boolean | undefined;
@@ -88,7 +98,7 @@ export interface RouteAuth {
   readonly requireStepUp: (session: AuthSession) => Promise<void>;
   /** Takes one token of the address's portal read allowance, and refuses with 429 when it is spent. */
   readonly spendPortalRead: (address: string) => Promise<void>;
-  /** The address and principal buckets of the public API; only a publicApi route spends from it. */
+  /** The address, session, key and person buckets. */
   readonly limiter: RateLimiter;
   /** Whether this server sends mail: only then is a key or token of an unconfirmed person refused. */
   readonly mailConfigured: boolean;
@@ -367,6 +377,8 @@ async function authenticate(auth: RouteAuth, c: Context<AppEnv>, policy: Policy)
   const found = await auth.resolveSession(c.req.raw.headers);
   if (!found) throw new Refusal("unauthenticated", "no valid session");
   c.set("session", found.session);
+  c.set("identified", true);
+  await spendSession(c, auth.limiter, found.session.userId);
   if (policy === "step_up") await auth.requireStepUp(found.session);
   return found.cookies;
 }
@@ -386,15 +398,25 @@ async function keyOf(state: RouteState, c: Context<AppEnv>, spec: AnySpec): Prom
   });
 }
 
-// A route that names no workspace takes the buckets of the first key the credential acts with; a grant that reaches no
+// A call that names no workspace takes the buckets of the first key the credential acts with; a grant that reaches no
 // workspace has none, so its person's bucket is taken.
+async function spendReach(
+  c: Context<AppEnv>,
+  limiter: RateLimiter,
+  door: Door,
+  key: ResolvedKey | undefined,
+): Promise<void> {
+  if (key !== undefined) await spendKey(c, limiter, key);
+  else if (door.kind === "oauth_client") await spendUser(c, limiter, door.userId);
+}
+
 async function reachOf(state: RouteState, c: Context<AppEnv>): Promise<Reached> {
   const door = await state.door(c.req.raw.headers);
+  c.set("identified", true);
   const workspaces = await state.door.workspacesOf(door);
   const key = door.kind === "api_key" ? door.key : workspaces[0]?.key;
   c.set("apiKey", key);
-  if (key !== undefined) await spendKey(c, state.auth.limiter, key);
-  else if (door.kind === "oauth_client") await spendUser(c, state.auth.limiter, door.userId);
+  await spendReach(c, state.auth.limiter, door, key);
   return { door, workspaces };
 }
 
@@ -405,19 +427,18 @@ async function principalOf(
   spec: AnySpec,
 ): Promise<{ readonly who: Who; readonly cookies: readonly string[] }> {
   const { policy } = spec;
-  const publicApi = spec.publicApi === true;
   const bucket = spec.bucket !== undefined;
   if (spec.access === "credential") return { who: { reached: await reachOf(state, c) }, cookies: [] };
   const key = await keyOf(state, c, spec);
   if (key !== undefined) {
     c.set("apiKey", key);
+    c.set("identified", true);
     // The MCP call took the key's bucket once for the tool call, so the routes it runs do not take it again.
     if (internalOf() === undefined) await spendKey(c, state.auth.limiter, key);
     if (bucket) await spendValidate(c, state.auth.limiter, key.keyId);
     return { who: { key }, cookies: [] };
   }
   const cookies = isMemberless(policy) ? [] : await authenticate(state.auth, c, policy);
-  if (publicApi && !isMemberless(policy)) await spendUser(c, state.auth.limiter, c.get("session").userId);
   if (bucket && !isMemberless(policy)) await spendValidate(c, state.auth.limiter, c.get("session").userId);
   return { who: { session: c.get("session") }, cookies };
 }
@@ -981,7 +1002,18 @@ function csrfOf(state: RouteState, spec: AnySpec): MiddlewareHandler {
 const workspaceParamOf = (spec: AnySpec): string | undefined =>
   typeof spec.access === "object" && "workspace" in spec.access ? spec.access.workspace : undefined;
 
-// The address bucket comes first on a publicApi route, so it is spent whatever else refuses the request.
+// A route with no member takes the address's token before anything, on the public API. Every other route takes it only
+// for a call that proved nobody, whatever refused it, so it wraps everything that can refuse.
+function edgeOf(state: RouteState, spec: AnySpec): MiddlewareHandler[] {
+  if (isMemberless(spec.policy)) {
+    return spec.publicApi ? [unlessInternal(publicEdge(state.auth.limiter) as MiddlewareHandler)] : [];
+  }
+  return [
+    unlessInternal(unprovenEdge(state.auth.limiter) as MiddlewareHandler),
+    ...(spec.publicApi ? [unlessInternal(refuseUrlCredential as MiddlewareHandler)] : []),
+  ];
+}
+
 function middlewareOf(state: RouteState, spec: AnySpec): MiddlewareHandler[] {
   const middleware: MiddlewareHandler[] = [
     ...(spec.policy === "bearer" || spec.policy === "either"
@@ -992,9 +1024,9 @@ function middlewareOf(state: RouteState, spec: AnySpec): MiddlewareHandler[] {
           unlessInternal(
             logRequests(state.requestLog, spec.path, workspaceParamOf(spec)) as MiddlewareHandler,
           ),
-          unlessInternal(publicEdge(state.auth.limiter) as MiddlewareHandler),
         ]
       : []),
+    ...edgeOf(state, spec),
     // After the log, so a call refused as gone is recorded, in the instance log: no key has been read yet.
     ...(spec.deprecation ? [markDeprecated(spec.deprecation, state.now)] : []),
     ...(spec.cookieOnly || COOKIE_POLICIES.has(spec.policy) ? [refuseAuthorization] : []),
@@ -1119,19 +1151,22 @@ export interface Endpoint {
   readonly door: DoorResolver;
   /** Takes the key's buckets, as a route that serves the key would; without `creator` the creator's is left alone. */
   spend(c: Context<AppEnv>, key: ResolvedKey, creator: boolean): Promise<void>;
+  /** Takes what a route that names no workspace takes: the key's buckets, or the person's for a grant with none. */
+  spendReach(c: Context<AppEnv>, door: Door, key: ResolvedKey | undefined): Promise<void>;
   /** Runs a route of this server as the key, through all of its checks; the answer is the route's own. */
   call(c: Context<AppEnv>, key: ResolvedKey, request: RouteCall): Promise<RouteAnswer>;
 }
 
 /**
  * Mounts one bearer endpoint at `path` behind the guards of a public route: no credential in the address, the address
- * bucket, and one request-log row. The handler decides the rest from the endpoint it is given.
+ * bucket, and one request-log row. The handler decides the rest from the endpoint it is given. With `edge` the address
+ * pays before the handler; without it, only for a call in which the handler found nobody.
  */
 export function defineEndpoint(
   app: App,
   path: string,
   serve: (endpoint: Endpoint) => MiddlewareHandler<AppEnv>,
-  template: string = path,
+  { template = path, edge = false }: { readonly template?: string; readonly edge?: boolean } = {},
 ): void {
   const state = states.get(app);
   if (!state) throw new Error("createApp must run before defineEndpoint");
@@ -1150,6 +1185,7 @@ export function defineEndpoint(
     ),
     spend: (c, key, creator) =>
       spendKey(c, state.auth.limiter, { keyId: key.keyId, creatorId: creator ? key.creatorId : null }),
+    spendReach: (c, door, key) => spendReach(c, state.auth.limiter, door, key),
     call: async (c, key, request) => {
       const query = new URLSearchParams(request.query).toString();
       const headers = new Headers({ accept: "application/json" });
@@ -1170,12 +1206,15 @@ export function defineEndpoint(
       };
     },
   };
+  const guards = edge
+    ? [publicEdge(state.auth.limiter)]
+    : [unprovenEdge(state.auth.limiter), refuseUrlCredential];
   app.all(
     path,
     bearerHeaders,
     refuseQueryCredential(state.publicOrigin),
     logRequests(state.requestLog, template),
-    publicEdge(state.auth.limiter),
+    ...(guards as MiddlewareHandler[]),
     serve(endpoint),
   );
 }

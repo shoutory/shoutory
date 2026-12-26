@@ -18,10 +18,11 @@ const ROLES = ["owner", "app", "worker", "auth", "readonly"] as const;
 const FILES = ["-f", "docker/compose.yml", "-f", "e2e/support/compose.e2e.yml"];
 export const COMPOSE_EXTRA_VARIABLE = "SHOUTORY_E2E_COMPOSE_EXTRA";
 
-// A run may name one more compose file, relative to the repository root: the measurement uses it to run the worker as
-// its own service. Every compose call of the run, down included, reads the same list.
+// A run may name more compose files, relative to the repository root and separated by commas: the measurement uses them
+// to run the worker as its own service and to run copies. Every compose call of the run, down included, reads the same
+// list.
 export const composeFiles = (extra = process.env[COMPOSE_EXTRA_VARIABLE]): string[] =>
-  extra ? [...FILES, "-f", extra] : FILES;
+  extra ? [...FILES, ...extra.split(",").flatMap((file) => ["-f", file])] : FILES;
 const STACK_TIMEOUT_MS = 600_000;
 
 export interface Stack {

@@ -220,6 +220,20 @@ describe("the publishing figures", () => {
     expect(figures.reasons).toEqual([{ provider_id: network, reason: "content_rejected", total: 1 }]);
     expect(figures.paused).toEqual([{ provider_id: network, reason: "quota", total: 1 }]);
   });
+
+  it("never names our own stop as a network's reason", async () => {
+    const network = await onItsOwnNetwork({
+      operations: [
+        {
+          state: "failed",
+          attempts: [tried(ago(2 * HOUR), "content_rejected"), tried(ago(HOUR), "stopped")],
+        },
+      ],
+    });
+    expect((await published(network)).reasons).toEqual([
+      { provider_id: network, reason: "content_rejected", total: 1 },
+    ]);
+  });
 });
 
 describe("the figures of work that does not move", () => {

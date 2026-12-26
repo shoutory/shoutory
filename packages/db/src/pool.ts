@@ -20,7 +20,9 @@ const IDLE_IN_TRANSACTION_TIMEOUT_MS = 60_000;
 
 // Sent in the startup packet, so it works against any PostgreSQL with no superuser. The idle bound ends a session that
 // leaked an open transaction, which would otherwise hold its locks and the vacuum horizon for good.
-export const SESSION_OPTIONS = `-c statement_timeout=${STATEMENT_TIMEOUT_MS} -c idle_in_transaction_session_timeout=${IDLE_IN_TRANSACTION_TIMEOUT_MS}`;
+// JIT is off because PostgreSQL's cost estimate misjudges when it pays: a claim of a few ms spent over 500 ms compiling.
+// https://www.postgresql.org/docs/19/release-19.html
+export const SESSION_OPTIONS = `-c statement_timeout=${STATEMENT_TIMEOUT_MS} -c idle_in_transaction_session_timeout=${IDLE_IN_TRANSACTION_TIMEOUT_MS} -c jit=off`;
 
 // Every wait is bounded: without a connect timeout node-postgres waits forever, and an idle client that fails with
 // no `error` listener crashes the process.

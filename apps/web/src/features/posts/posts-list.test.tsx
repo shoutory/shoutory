@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   click,
   closeApp,
@@ -28,7 +28,10 @@ const PATH = `/w/${POST_WS}/posts`;
 const page = (rows: unknown[], next: string | null = null) =>
   json({ data: rows, meta: { next_cursor: next } });
 
+// The list is read a day before the due times below, save where a row says its time has passed.
 async function visit(api: PostApi = {}, locale: "en" | "ar" = "en", path = PATH) {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime("2026-11-30T07:00:00.000Z");
   const stub = stubPostApi({ workspaces: uuidWorkspaces(), ...api });
   const opened = await openApp(path, locale);
   await settle();
@@ -242,7 +245,26 @@ describe("the time and the attention badge of a row", () => {
     expect(first?.textContent).toMatch(/Goes out .*2026.*GMT\+2/);
     expect(second?.textContent).toMatch(/Published .*2026/);
   });
+});
 
+describe("a row whose time had passed when the list was read", () => {
+  it("says a time that had passed when the list was read was due, and the target waits its turn", async () => {
+    const late = target(1, {
+      operation_state: "pending",
+      published_at: null,
+      schedule_state: "scheduled",
+      due_at: "2026-11-30T06:00:00.000Z",
+      due_tz: "Africa/Cairo",
+    });
+    const { host } = await visit({ postList: () => page([listRow(1, { targets: [late] })]) });
+    const row = byId(host, "post-row")?.textContent;
+    expect(row).toMatch(/Was due .*2026.*GMT\+2/);
+    expect(row).toContain("Waiting its turn");
+    expect(row).not.toContain("Goes out");
+  });
+});
+
+describe("which rows name a time to come, and which need the person", () => {
   // [the target, whether the row says "Goes out"]: only a target that waits for its time goes out by itself.
   it.each<[string, Record<string, unknown>, boolean]>([
     ["waiting to be sent", { operation_state: "pending", schedule_state: "scheduled" }, true],

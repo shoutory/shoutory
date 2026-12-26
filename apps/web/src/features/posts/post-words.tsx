@@ -70,6 +70,8 @@ function waitingLabel({ word, provider, pauseReason }: LabelProps): ReactNode {
       return <Trans id="posts.target.draft">Draft</Trans>;
     case "pending":
       return <Trans id="posts.target.pending">Waiting for its time</Trans>;
+    case "waiting_turn":
+      return <Trans id="posts.target.waiting_turn">Waiting its turn</Trans>;
     case "on_hold":
       return <Trans id="posts.target.on_hold">On hold by the client</Trans>;
     case "held_restore":
@@ -273,6 +275,10 @@ interface MeaningContext extends WordContext {
   readonly partIndex: number;
   readonly effect: string | null;
   readonly reason: string | null;
+  /** The operation's kind. */
+  readonly kind: string | null;
+  /** When the answer was read; a due time before it is no longer a time to come. */
+  readonly readAt?: Date;
   /** The target waits for an approval that nobody can give. */
   readonly unapprovable?: boolean;
 }
@@ -283,15 +289,32 @@ export function TargetMeaning(props: MeaningProps) {
   return progressMeaning(props) ?? attentionMeaning(props) ?? endMeaning(props);
 }
 
-function progressMeaning({ word, provider, dueAt, zone, unapprovable }: MeaningProps): ReactNode {
+// A post that is held can stay `pending` past its time.
+function PendingMeaning({ dueAt, zone, readAt }: MeaningProps) {
+  if (dueAt === null) return null;
+  return readAt !== undefined && dueAt < readAt ? (
+    <Trans id="posts.row.was_due">
+      Was due <LocalizedDateTime value={dueAt} timeZone={zone} />
+    </Trans>
+  ) : (
+    <Trans id="posts.meaning.pending">
+      Goes out <LocalizedDateTime value={dueAt} timeZone={zone} />
+    </Trans>
+  );
+}
+
+function progressMeaning(props: MeaningProps): ReactNode {
+  const { word, provider, dueAt, zone, unapprovable } = props;
   const platform = <DirText>{provider}</DirText>;
   switch (word) {
     case "draft":
       return <Trans id="posts.meaning.draft">Not scheduled yet</Trans>;
     case "pending":
+      return <PendingMeaning {...props} />;
+    case "waiting_turn":
       return dueAt === null ? null : (
-        <Trans id="posts.meaning.pending">
-          Goes out <LocalizedDateTime value={dueAt} timeZone={zone} />
+        <Trans id="posts.meaning.waiting_turn">
+          It was due <LocalizedDateTime value={dueAt} timeZone={zone} /> and is waiting its turn.
         </Trans>
       );
     case "awaiting_approval":
@@ -379,7 +402,7 @@ function attentionMeaning({ word, provider, channel, deadline, zone, reason }: M
   }
 }
 
-function endMeaning({ word, provider, channel, partIndex, effect, reason }: MeaningProps): ReactNode {
+function endMeaning({ word, provider, channel, partIndex, effect, reason, kind }: MeaningProps): ReactNode {
   const platform = <DirText>{provider}</DirText>;
   const place = <DirText>{channel}</DirText>;
   switch (word) {
@@ -399,6 +422,15 @@ function endMeaning({ word, provider, channel, partIndex, effect, reason }: Mean
           </Trans>
         );
       }
+      // A duplicate posts the whole post again, so it is never advised once a part is out, nor for a removal.
+      if (reason === "worker_stopped" && kind === "publish" && partIndex === 0) {
+        return (
+          <Trans id="posts.meaning.failed_stopped">
+            Nothing was posted. Publishing stopped three times while this post was being prepared. Duplicate
+            it, and change its files if it has any.
+          </Trans>
+        );
+      }
       return <FailedMeaning place={place} partIndex={partIndex} effect={effect} />;
     case "cancelled":
       return <Trans id="posts.meaning.cancelled">It was cancelled before anything was sent</Trans>;
@@ -407,6 +439,13 @@ function endMeaning({ word, provider, channel, partIndex, effect, reason }: Mean
         return (
           <Trans id="posts.meaning.missed_copy">
             A picture could not be made small enough for {place}, so nothing was posted
+          </Trans>
+        );
+      }
+      if (reason === "provider_not_accepting") {
+        return (
+          <Trans id="posts.meaning.not_accepted">
+            {platform} did not accept it before its time passed, so nothing was posted to {place}
           </Trans>
         );
       }

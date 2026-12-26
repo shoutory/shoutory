@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
-import { ALL_HOSTS, APP_HOST } from "./simulators-plan";
+import { ALL_HOSTS, APP_HOST, RECEIVER_HOSTS } from "./simulators-plan";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const FOLDER_PREFIX = "shoutory-e2e-sim-";
@@ -46,7 +46,7 @@ function makeCertificates(root: string, caDir: string, simDir: string): void {
   const work = join(root, "work");
   mkdirSync(work);
   const ca = join(caDir, "ca.pem");
-  const names = [...ALL_HOSTS, APP_HOST].map((host) => `DNS:${host}`).join(",");
+  const names = [...ALL_HOSTS, APP_HOST, ...RECEIVER_HOSTS].map((host) => `DNS:${host}`).join(",");
   openssl(
     ["req", "-x509", ...CURVE, "-keyout", join(work, "ca.key"), "-out", ca, "-days", VALID_DAYS]
       .concat(["-subj", "/CN=shoutory e2e test CA", "-addext", "basicConstraints=critical,CA:TRUE"])

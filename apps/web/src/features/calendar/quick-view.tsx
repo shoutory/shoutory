@@ -90,6 +90,7 @@ export function QuickView({
   provider,
   reconnect,
   zone,
+  at,
   onClose,
   onMoved,
 }: {
@@ -99,6 +100,7 @@ export function QuickView({
   provider: string;
   reconnect: boolean;
   zone: string;
+  at: Date | undefined;
   onClose: () => void;
   onMoved: () => void;
 }) {
@@ -133,7 +135,14 @@ export function QuickView({
         />
       ) : (
         <div className="flex flex-col gap-4" data-testid="quick-view">
-          <CalendarCard item={item} channel={channel} provider={provider} reconnect={reconnect} zone={zone} />
+          <CalendarCard
+            item={item}
+            channel={channel}
+            provider={provider}
+            reconnect={reconnect}
+            zone={zone}
+            at={at}
+          />
           {reason === null ? null : (
             <p data-testid="quick-move-reason" className="text-sm">
               {reason}

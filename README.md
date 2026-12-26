@@ -178,18 +178,20 @@ time for `audit verify` and `secrets check` (their pool holds at most 10), and y
 sets 200: [growing](docs/self-host/scaling.md#growing)). There is no pool-size variable; the sizes follow the providers'
 declared concurrency.
 
-A connection is held only while a transaction runs, and every session starts with a statement timeout of 30 seconds and an
-idle-in-transaction timeout of 60 seconds. A session the server ends for the second reason leaves
+A connection is held only while a transaction runs, and every session starts with a statement timeout of 30 seconds, an
+idle-in-transaction timeout of 60 seconds and JIT off (a short query can spend far longer compiling than running). A session
+the server ends for the second reason leaves
 `terminating connection due to idle-in-transaction timeout` in the PostgreSQL log, and its request fails after the
 transaction rolls back. A caller that waits more than 5 seconds for a free pool connection, or finds the server at
 `max_connections` (SQLSTATE `53300`), gets 503.
 
-Behind PgBouncer in transaction mode, set `ignore_startup_parameters = options`: the sessions send their timeouts as a
-startup option, which PgBouncer otherwise refuses. PgBouncer then ignores that option (its documentation says unknown
-parameters inside `options` are "ignored"), so the two timeouts do not apply. Set them on the roles instead, with
-`ALTER ROLE shoutory_app SET idle_in_transaction_session_timeout = '60s'` and `ALTER ROLE shoutory_app SET statement_timeout = '30s'`,
-and the same two for `shoutory_worker` and `shoutory_auth`. The live-updates listener and `shoutory migrate` hold a session across
-transactions (`LISTEN`, an advisory lock), so point them at PostgreSQL directly.
+Behind PgBouncer in transaction mode, set `ignore_startup_parameters = options`: the sessions send their timeouts and the
+JIT setting as a startup option, which PgBouncer otherwise refuses. PgBouncer then ignores that option (its documentation says
+unknown parameters inside `options` are "ignored"), so the two timeouts do not apply and JIT stays at the server's setting.
+Set all three on the roles instead, with `ALTER ROLE shoutory_app SET idle_in_transaction_session_timeout = '60s'`,
+`ALTER ROLE shoutory_app SET statement_timeout = '30s'` and `ALTER ROLE shoutory_app SET jit = off`, and the same three for
+`shoutory_worker` and `shoutory_auth`. The live-updates listener and `shoutory migrate` hold a session across transactions
+(`LISTEN`, an advisory lock), so point them at PostgreSQL directly.
 
 ### Suspending an account
 
@@ -242,7 +244,7 @@ requires `TZ=UTC`.
 | `SHOUTORY_WEB_ROOT`                                                         | The absolute folder of the built web app; unset serves no web. Its `index.html` must hold exactly one inline script                                                                                                                                    |
 | `SHOUTORY_PORT`                                                             | The port the API listens on, 1-65535; default 3000                                                                                                                                                                                                     |
 | `SHOUTORY_TRUSTED_PROXIES`                                                  | Comma-separated CIDR ranges of the reverse proxies whose `X-Forwarded-For` is believed; empty (the default) trusts none                                                                                                                                |
-| `SHOUTORY_EGRESS_ALLOW_CIDRS` | Comma-separated CIDR ranges of private addresses that user-supplied URLs may reach (self-host only); metadata and link-local ranges are always refused and a listed one stops the start; empty (the default) allows none |
+| `SHOUTORY_EGRESS_ALLOW_CIDRS` | Comma-separated CIDR ranges of private addresses that user-supplied URLs may reach (self-host only); metadata and link-local ranges are always refused and a listed one stops the start; empty (the default) allows none. A name is asked of the name server, so a line in `/etc/hosts` no longer overrides a name DNS knows; with a range listed, a name DNS does not know is still looked up by the system, `/etc/hosts` included |
 | `SHOUTORY_HOST`                                                             | The IPv4 or IPv6 address to listen on; unset (the default) listens on all interfaces                                                                                                                                                                   |
 | `SHOUTORY_ROLE`                                                             | `api` (HTTP only), `worker` (background jobs, no API) or `all` (both, default)                                                                                                                                                                         |
 | `SHOUTORY_WORKER_HEALTH_PORT`                                               | The port a process with the role `worker` answers `/healthz` and `/readyz` on, 1-65535; default 3001. Compose publishes it nowhere                                                                                                                     |
@@ -375,6 +377,14 @@ recorded as `missed` with `media_copy_failed` at its due time. A scheduled post 
 falls due stays scheduled and is taken once they are; if they are still not ready when the workspace's late window ends,
 the target is recorded as missed. A HEIC photo is refused when it is uploaded or imported (`heic_unsupported`).
 
+A network that refuses a post for its rate limit, or cannot be reached to take it, does not use up the post's attempts:
+the worker waits and sends again until the late window ends, and the target is then recorded as `missed` with
+`provider_not_accepting`. Every other failure counts as before.
+
+A worker that stops while it prepares a post has sent nothing: the post is due again within a minute. The third time this
+happens to one post, it is recorded as `failed` with `worker_stopped`, so that a post that ends its worker cannot end it
+without end. A worker that is stopped cleanly counts nothing.
+
 A link card is read by `POST …/link-card` with `{ "url": … }` (the `posts.edit` permission, or the `drafts:create` scope
 for a key). The server fetches that page and its picture, an outbound request under the same network policy as a media
 import, and answers the card or `null`. A workspace may read one card at a time and 30 in ten minutes; over either, the
@@ -429,7 +439,8 @@ Three addresses say how an installation is, each for its own reader:
 - `/healthz`: the process runs. It asks nothing else.
 - `/readyz`: this process can do its own work, so a load balancer may send it requests. It is not ready while a migration
   is missing, the database cannot be reached or is older than the storage, a key is not loaded or, for a process that
-  runs the worker, the job queue is not installed. What another process leaves undone does not change it.
+  runs the worker, the job queue is not installed. What another process leaves undone does not change it, and a storage
+  that stops answering does not either, [while the database stays the same](docs/self-host/scaling.md#causes-what-needs-you).
 - `/statusz`: for your monitoring, with `SHOUTORY_STATUS_TOKEN`. It lists every cause there is now, such as
   `no_worker` or `storage_low`, and names no workspace or person. It answers 503 when there is a cause, or when one could
   not be checked and is listed under `unavailable`, and 200 otherwise, with the same body, so a monitor may read the
@@ -454,9 +465,10 @@ and the browser connects again on its own.
 
 The limits are per instance, not per cluster: 5 open streams for each person in each workspace, 10 for each person across
 all workspaces, and 1000 in the process. A stream beyond them is answered 429 with `Retry-After`, so with several
-instances the per-person limits are multiplied by the number of instances. A stream that stops reading is closed once 256 events wait for it; its client reconnects and receives what it
-missed. Once a minute the log carries one `event_stream_lag` line with the longest delay between a change and its delivery,
-the events delivered and the open streams. On shutdown the process ends every stream first, then stops accepting requests.
+instances the per-person limits are multiplied by the number of instances. A stream that stops reading is closed once 512
+events wait for it; its client reconnects and receives what it missed. Once a minute the log carries one `event_stream_lag`
+line with the longest delay between a change and its delivery, the events delivered and the open streams. On shutdown the
+process ends every stream first, then stops accepting requests.
 
 ### RSS feeds
 
@@ -592,6 +604,28 @@ that were never published, takes no budget, and answers 202 with each variant an
 `operation_in_flight`, `channel_not_connected` or `resume_cap_reached` (five resumes for a variant). When the approval a
 variant was published under no longer matches it, the answer is 200 with the state `in_review` and the reason
 `needs_approval`, and nothing is sent.
+
+### Rate limits
+
+Who is calling decides what a call is counted against. Each count refills steadily over its minute.
+
+| Counted for | Which calls | Per minute |
+|---|---|---|
+| a signed-in person | their own calls from the app | 1200 |
+| a key or a connected app | each of its calls | 600 |
+| a key or app's person | the calls of all their keys and apps together | 1200 |
+| a key or app, or a signed-in person | post validation, on top of the above | 60 |
+| a network address | calls that prove nobody: no credential or a dead one, a request refused before its sender was checked, and open API routes | 300 |
+
+A person's automation never uses up their own allowance in the app, and people behind one address do not share one. Sign-in,
+sign-up, mail links, review links and share links have their own smaller limits.
+
+- The address an app sends a person to for authorization takes 60 requests a minute for a signed-in person, and 300 for a
+  network address without a session.
+- At most 8 webhook sends of one workspace are under way at once; the rest wait their turn.
+
+A refused call answers 429 with the code `too_many_requests` and a `Retry-After` in seconds. API calls also state the limits in
+`RateLimit-Policy`, `RateLimit` and the `X-RateLimit-*` headers.
 
 ### Command line login
 

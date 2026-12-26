@@ -7,7 +7,7 @@
 // when its heading is on screen.
 import dns from "node:dns";
 // The latency script also registers the loader hook that finds the e2e support files by their extensionless imports.
-import { assertAlone, machine, summary, wholeArgument } from "./api-latency.mjs";
+import { assertAlone, containerOf, machine, summary, wholeArgument } from "./api-latency.mjs";
 
 // Requests made from Node (`page.request`) resolve the app's `.test` name with `dns.promises.lookup`, which finds no such
 // name; the e2e config sends it to the loopback address, where the stack's https port is published, and so does this.

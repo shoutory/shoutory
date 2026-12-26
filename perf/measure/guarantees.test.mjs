@@ -170,21 +170,41 @@ const window = (start, p95, errorRate) => ({ start, p95, errorRate });
 const RECOVERY = [
   {
     why: "the first good window after the bad ones is when it is back",
-    windows: [window(0, 40, 0), window(10, 40, 0), window(20, 900, 0), window(30, 800, 0), window(40, 50, 0)],
+    windows: [
+      window(0, 40, 0),
+      window(10, 40, 0),
+      window(20, 900, 0),
+      window(30, 800, 0),
+      window(40, 50, 0),
+      window(50, 50, 0),
+      window(60, 50, 0),
+    ],
     since: 15,
     want: { seconds: 25, impact: true },
   },
   {
     why: "errors above the limit are a bad window too",
-    windows: [window(0, 40, 0), window(10, 40, 0.2), window(20, 40, 0)],
+    windows: [window(0, 40, 0), window(10, 40, 0.2), window(20, 40, 0), window(30, 40, 0), window(40, 40, 0)],
     since: 10,
     want: { seconds: 10, impact: true },
   },
   {
     why: "a window with no answers at all is a bad window",
-    windows: [window(0, 40, 0), window(10, null, null), window(20, 40, 0)],
+    windows: [
+      window(0, 40, 0),
+      window(10, null, null),
+      window(20, 40, 0),
+      window(30, 40, 0),
+      window(40, 40, 0),
+    ],
     since: 5,
     want: { seconds: 15, impact: true },
+  },
+  {
+    why: "one good window between bad ones is not back",
+    windows: [window(0, 900, 0), window(10, 40, 0), window(20, 900, 0), window(30, 900, 0)],
+    since: 0,
+    want: null,
   },
   {
     why: "no bad window after the disturbance means no visible impact",
@@ -217,7 +237,16 @@ const WORKER_BACK = [
   },
   {
     why: "a bad window the worker's kill caused, then back before the restart: the seconds it took",
-    windows: [window(0, 40, 0), window(10, 900, 0), window(20, 40, 0), ...RESTART],
+    windows: [
+      window(0, 40, 0),
+      window(10, 900, 0),
+      window(20, 40, 0),
+      window(30, 40, 0),
+      window(40, 40, 0),
+      window(50, 900, 0.03),
+      window(60, 900, 0.03),
+    ],
+    restarted: 60.04,
     want: { seconds: 15, impact: true },
   },
   {
@@ -229,7 +258,7 @@ const WORKER_BACK = [
 
 for (const row of WORKER_BACK) {
   test(`worker back: ${row.why}`, () => {
-    assert.deepEqual(workerBackAfter(row.windows, 5, 40.04), row.want);
+    assert.deepEqual(workerBackAfter(row.windows, 5, row.restarted ?? 40.04), row.want);
   });
 }
 
@@ -260,6 +289,29 @@ test("windows take the worst p95 and error rate over the scenarios that answered
     { start: 20, p95: null, errorRate: null },
   ]);
 });
+
+const WINDOW_STAGES = [
+  {
+    why: "a scenario that planned sessions and answered none leaves the window unobserved",
+    publishing: { target: 5, requests: 0, p95: null, failureRate: null },
+    want: { start: 0, p95: null, errorRate: null },
+  },
+  {
+    why: "a scenario that planned none in the window is left out of it",
+    publishing: { target: 0, requests: 0, p95: null, failureRate: null },
+    want: { start: 0, p95: 40, errorRate: 0 },
+  },
+];
+
+for (const row of WINDOW_STAGES) {
+  test(`windows: ${row.why}`, () => {
+    const browsing = { target: 5, requests: 50, p95: 40, failureRate: 0 };
+    const result = {
+      scenarios: { browsing: { stages: [browsing] }, publishing: { stages: [row.publishing] } },
+    };
+    assert.deepEqual(windowsOf(result), [row.want]);
+  });
+}
 
 // The 18 windows before the kill of the failed full run 48306432008, as the p95 of its worst scenario: one window at 309 ms.
 const FAILED_RUN_BEFORE_KILL = [

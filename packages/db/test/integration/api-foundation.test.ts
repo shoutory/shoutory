@@ -222,6 +222,7 @@ describe("api_log_write: rows with no workspace", () => {
 const NEW_LIMITS: [string, number, number][] = [
   ["api_key", 600, 60],
   ["api_user", 1200, 60],
+  ["session_user", 1200, 60],
   ["ip", 300, 60],
   ["api_validate", 60, 60],
   ["cimd_fetch_ip", 5, 60],

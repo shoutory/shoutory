@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import {
   type AttemptResult,
   bucketKey,
@@ -27,6 +28,7 @@ import type {
   ProviderAdapter,
 } from "@shoutory/provider-sdk/adapter";
 import type { ProviderResult } from "@shoutory/provider-sdk/result";
+import type { PgBoss } from "pg-boss";
 import { z } from "zod";
 import type { CredentialService } from "../../channels/credentials.js";
 import { untilReached } from "../../errors/until-reached.js";
@@ -45,6 +47,7 @@ import {
   type TurnResult,
   takeLimits,
 } from "./held.js";
+import { putBack } from "./line.js";
 import { mediaReader } from "./media.js";
 import { takeVideoSlot } from "./video-slot.js";
 
@@ -61,6 +64,9 @@ export interface Caller {
   readonly clock: () => Date;
 }
 export interface Dispatcher extends Caller {
+  /** The queue the operation was claimed from, and the sender of its wake-up when it is put back. */
+  readonly queue: string;
+  readonly boss: Pick<PgBoss, "send">;
   readonly reconcileQueue: string;
   readonly closing: AbortSignal;
   readonly storage?: StorageDriver;
@@ -188,6 +194,9 @@ const factsOf = (held: Held): DispatchFacts => ({
   readBackMode: held.manifest.readBackMode,
   attemptCount: held.operation.attempt_count + 1,
   latenessLeftSeconds: held.operation.lateness_left_seconds,
+  refusals: held.operation.refusals,
+  uploadRefusals: held.operation.refused_uploads,
+  jitter: randomInt(1_000) / 1_000,
   kind: held.claim.kind,
   targetExternalId: held.operation.target_external_id ?? undefined,
 });
@@ -219,8 +228,13 @@ async function applyMove(
         queue: deps.reconcileQueue,
         horizonDays: outcome.horizonDays,
       });
-    case 19:
-      return fencedMove(tx, held, from, "retry_wait", { waitSeconds: outcome.waitSeconds });
+    case 19: {
+      const place = { waitSeconds: outcome.waitSeconds };
+      if (outcome.to === "retry_wait") return fencedMove(tx, held, from, "retry_wait", place);
+      return (await putBack(tx, deps.boss, held, deps.queue, from, place))
+        ? { outcome: "moved" as const }
+        : { outcome: "lost_lease" as const };
+    }
     case 20:
       return fencedMove(tx, held, from, "failed", takesFile ? FILE_REFUSED : {});
     case 21:
@@ -278,7 +292,7 @@ async function settle(
   held: Held,
   channel: ChannelFacts,
   attempt: Attempt,
-  result: CallResult & Pick<ProviderResult, "postOnlyWait" | "fileRefused">,
+  result: CallResult & Pick<ProviderResult, "fileRefused">,
 ): Promise<TurnResult> {
   // A final answer that names a file is recorded as one, whichever call gave it.
   const judged = result.fileRefused ? { ...attempt, takesFile: true } : attempt;
@@ -458,7 +472,8 @@ async function handBackUnsent(deps: Dispatcher, held: Held, attemptId: string): 
       workspaceId: held.claim.workspaceId,
       attemptId,
       token: held.claim.fencingToken,
-      result: { effect: "none", error_class: "retryable_before_send" },
+      // A class of our own: the network refused nothing, and an empty class would read as a file that was sent.
+      result: { effect: "none", error_class: "stopped" },
     }),
   );
   return finished === "finished" ? handBack(deps.pool, held, "handed_back") : lostTurn(held);

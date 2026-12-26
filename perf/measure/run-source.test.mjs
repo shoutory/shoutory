@@ -19,6 +19,18 @@ for (const name of ["setup", "setupSoak", "setupScale"]) {
   });
 }
 
+// The stack's file is imported inside the functions that need it, so the name exists nowhere else.
+test("every top-level declaration that names APP_ORIGIN imports it", () => {
+  const declared = source.split(/^(?=(?:export )?(?:async )?(?:function|const) )/m);
+  const lacking = declared.filter(
+    (one) => /\bAPP_ORIGIN\b/.test(one) && !/\bAPP_ORIGIN\b[^}]*\} = await import\(/.test(one),
+  );
+  assert.deepEqual(
+    lacking.map((one) => one.split("(")[0]),
+    [],
+  );
+});
+
 test("the volume sources belong to a third person, never to the helper who owns the load targets", () => {
   const body = bodyOf("slimSources");
   assert.doesNotMatch(body, /world\.helper/);

@@ -29,6 +29,7 @@ INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, 
 INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (9, 'claimed', 'dispatching', 'W', 'prepare_done', false);
 INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (10, 'claimed', 'pending', 'X', 'lease_expired_or_drain', true);
 INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (10, 'claimed', 'pending', 'W', 'lease_expired_or_drain', false);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (10, 'claimed', 'failed', 'X', 'lease_expired_or_drain', true);
 INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (11, 'claimed', 'processing', 'W', 'provider_preparing', false);
 INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (12, 'claimed', 'retry_wait', 'W', 'prepare_failure', false);
 INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (12, 'claimed', 'paused', 'W', 'prepare_failure', false);
@@ -56,6 +57,7 @@ INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, 
 INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (17, 'dispatching', 'published', 'W', 'receipt', false);
 INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (18, 'dispatching', 'provider_accepted', 'W', 'async_accept', false);
 INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (19, 'dispatching', 'retry_wait', 'W', 'no_effect_retry', false);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (19, 'dispatching', 'pending', 'W', 'no_effect_retry', false);
 INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (20, 'dispatching', 'failed', 'W', 'no_effect_permanent', false);
 INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (21, 'dispatching', 'paused', 'W', 'no_effect_cooldown', false);
 INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (22, 'dispatching', 'unknown_external_state', 'W', 'outcome_unknown', false);
@@ -1340,6 +1342,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('operations', 'select', 'share_session', false),
   ('operations', 'select', 'sweep_blocked_moves', false),
   ('operations', 'select', 'sweep_due_moves', false),
+  ('operation_attempts', 'select', 'sweep_due_moves', false),
   ('operations', 'select', 'sweep_expired_leases', false),
   ('operations', 'select', 'zone_recompute_apply', false),
   ('operations', 'insert', 'admit_due_targets', false),
@@ -1731,6 +1734,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('outbox', 'select', 'outbox_heartbeat', false),
   ('outbox', 'select', 'outbox_lag', false),
   ('outbox', 'select', 'outbox_mark', false),
+  ('outbox', 'select', 'outbox_release', false),
   ('outbox', 'select', 'post_events', false),
   ('outbox', 'select', 'purge_expired', false),
   ('outbox', 'select', 'purge_rows', false),
@@ -1778,6 +1782,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('outbox', 'update', 'outbox_fail', true),
   ('outbox', 'update', 'outbox_heartbeat', true),
   ('outbox', 'update', 'outbox_mark', true),
+  ('outbox', 'update', 'outbox_release', true),
   ('outbox', 'delete', 'purge_rows', false),
   ('permission_codes', 'select', 'admin_codes', false),
   ('permission_codes', 'select', 'permission_tier', false),
@@ -3576,6 +3581,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('status_causes', 'update', 'causes_store', true),
   ('post_variants', 'select', 'failing_networks', false),
   ('channels', 'select', 'failing_networks', false),
+  ('operations', 'select', 'failing_networks', false),
   ('channels', 'select', 'platform_figures', false),
   ('media_assets', 'select', 'platform_figures', false),
   ('operations', 'select', 'platform_figures', false),

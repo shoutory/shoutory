@@ -1891,6 +1891,8 @@ const listPost = (n: number, status: string, excerpt: string, targets: object[])
 });
 
 async function fulfilPosts(page: Page, workspace: string): Promise<void> {
+  // Not FIXED_NOW, which is past the scheduled post's time: that post must still be ahead.
+  await page.clock.setFixedTime(new Date("2026-11-28T08:00:00Z"));
   await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
   await page.route(
     (url) => url.pathname.endsWith(`/workspaces/${workspace}/posts`),

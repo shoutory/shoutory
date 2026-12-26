@@ -121,6 +121,24 @@ const variantOf = async (variant: string) =>
     )
   )[0] as { schedule_state: string; publish_now: boolean; skipped: boolean | null };
 
+describe("providers with different margins", () => {
+  it("takes a target inside its own provider's margin and leaves one outside it, inside another's", async () => {
+    const [near, far] = [await newProvider(), await newProvider()];
+    const map = JSON.stringify({
+      [near.provider]: { margin_seconds: 60, lease_seconds: { publish: 60 } },
+      [far.provider]: { margin_seconds: 600, lease_seconds: { publish: 60 } },
+    });
+    // Due in 30 s is inside both margins; due in 300 s is inside the far provider's only.
+    const [soon] = await plantDue(near, { dueAgo: -30 });
+    await plantDue(near, { dueAgo: -300 });
+    const [ahead] = await plantDue(far, { dueAgo: -300 });
+    const answer = await admit({ map });
+    expect(answer.error).toBeUndefined();
+    expect(answer.rows.map((row) => row.variant_id).sort()).toEqual([soon, ahead].sort());
+    expect((await admit({ map: "{}" })).rows).toEqual([]);
+  });
+});
+
 describe("two workers on one due set", () => {
   it("take disjoint targets: one operation per target, the second returns none of the first's rows and nothing escapes", async () => {
     const p = await newProvider();
@@ -395,7 +413,83 @@ describe("a covered target that is also in flight", () => {
   });
 });
 
+// Refuses the insert of one channel's operation, which undoes the set path's work: every target is then taken alone.
+async function refusingInsertsOf<T>(channel: string, run: () => Promise<T>): Promise<T> {
+  await rows(`CREATE FUNCTION public.insert_probe() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'insert_probe' USING ERRCODE = 'SH409'; END $$`);
+  await rows(
+    `CREATE TRIGGER operations_0_insert_probe BEFORE INSERT ON app.operations FOR EACH ROW
+       WHEN (NEW.channel_id = '${channel}') EXECUTE FUNCTION public.insert_probe()`,
+  );
+  try {
+    return await run();
+  } finally {
+    await rows("DROP TRIGGER operations_0_insert_probe ON app.operations");
+    await rows("DROP FUNCTION public.insert_probe()");
+  }
+}
+
+describe("a target sent back for approval", () => {
+  it.each([
+    { path: "with the set", alone: false, beside: { state: "pending", reason: null } },
+    { path: "one target at a time", alone: true, beside: { state: "refused", reason: "guard_refused" } },
+  ])("is named in the answer $path, with no operation, queue or wake time", async ({ alone, beside }) => {
+    const w = await covered({ active: true, origins: null });
+    const provider = Object.keys(JSON.parse(w.map))[0] as string;
+    const channel = await addChannel(provider, "connected");
+    const [plain] = await plantDue({ provider, channel, map: w.map });
+    const answer = alone ? await refusingInsertsOf(channel, () => admit(w)) : await admit(w);
+    expect(answer.error).toBeUndefined();
+    expect(answer.rows.find((row) => row.variant_id === w.variant)).toEqual({
+      operation_id: null,
+      workspace_id: w.ws,
+      queue: null,
+      state: "needs_approval",
+      variant_id: w.variant,
+      reason: null,
+      wake_at: null,
+    });
+    // The other target's answer tells which of the two paths ran.
+    expect(answer.rows.find((row) => row.variant_id === plain)).toMatchObject(beside);
+    expect((await variantOf(w.variant)).schedule_state).toBe("needs_approval");
+    expect(await operationsOf(w.variant)).toEqual([]);
+  });
+});
+
+// How often one admission asked a function, with the planner kept from the plan that reads by the batch's ids.
+async function askedBy(p: Prov, name: string): Promise<{ admitted: number; calls: number }> {
+  return admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL track_functions = 'all'");
+    await client.query("SET LOCAL enable_nestloop = off");
+    await client.query(
+      `SELECT set_config('app.principal_kind', 'job', true), set_config('app.principal_id', $1, true),
+         set_config('app.job_purpose', 'ledger', true)`,
+      [LEDGER.principalId],
+    );
+    await client.query("SET LOCAL ROLE shoutory_worker");
+    const admitted = (await client.query(ADMIT, [500, p.map])).rows.length;
+    await client.query("RESET ROLE");
+    const [seen] = (
+      await client.query("SELECT calls::int FROM pg_stat_xact_user_functions WHERE funcname = $1", [name])
+    ).rows;
+    await client.query("ROLLBACK");
+    return { admitted, calls: (seen?.calls as number | undefined) ?? 0 };
+  });
+}
+
 describe("the cost of one call", () => {
+  it("asks whether a grant is needed of the due targets only, whatever plan is chosen", async () => {
+    const p = await newProvider();
+    await plantDue(p, { count: 2_000, dueAgo: -86_400 });
+    await plantDue(p, { count: 3 });
+    await rows("ANALYZE app.post_variants, app.posts, app.operations");
+    const { admitted, calls } = await askedBy(p, "approval_needs_grant");
+    expect(admitted).toBe(3);
+    expect(calls).toBeGreaterThanOrEqual(3);
+    expect(calls).toBeLessThanOrEqual(3 * 4);
+  }, 60_000);
+
   it("admits 100 targets with at most one subtransaction id cached and no overflow", async () => {
     const p = await newProvider();
     await plantDue(p, { count: 100 });

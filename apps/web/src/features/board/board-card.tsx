@@ -32,7 +32,7 @@ function Approval({ card }: { card: Card }) {
   );
 }
 
-function When({ card }: { card: Card }) {
+function When({ card, readAt }: { card: Card; readAt: Date }) {
   const next = card.targets
     .filter((one) => one.due_at !== null && one.schedule_state !== "settled")
     .flatMap((one) => {
@@ -43,9 +43,15 @@ function When({ card }: { card: Card }) {
   if (!next) return null;
   return (
     <span className="text-sm text-text-muted">
-      <Trans id="posts.row.goes_out">
-        Goes out <LocalizedDateTime value={next.at} timeZone={next.zone} />
-      </Trans>
+      {next.at < readAt ? (
+        <Trans id="posts.row.was_due">
+          Was due <LocalizedDateTime value={next.at} timeZone={next.zone} />
+        </Trans>
+      ) : (
+        <Trans id="posts.row.goes_out">
+          Goes out <LocalizedDateTime value={next.at} timeZone={next.zone} />
+        </Trans>
+      )}
     </span>
   );
 }
@@ -72,11 +78,12 @@ function ComposerLinks({ ws, card, name }: { ws: string; card: Card; name: strin
 interface Props {
   readonly ws: string;
   readonly card: Card;
+  readonly readAt: Date;
   readonly canEdit: boolean;
   readonly place: Place;
 }
 
-export function BoardCard({ ws, card, canEdit, place }: Props) {
+export function BoardCard({ ws, card, readAt, canEdit, place }: Props) {
   const { t } = useLingui();
   const statusWord = useStatusWord()(card.status);
   const refused = reasonWords(card.move_reason, t);
@@ -95,7 +102,7 @@ export function BoardCard({ ws, card, canEdit, place }: Props) {
       </Link>
       {statusWord ? <span className="text-sm font-medium">{statusWord}</span> : null}
       <Approval card={card} />
-      <When card={card} />
+      <When card={card} readAt={readAt} />
       {card.labels.length > 0 ? (
         <ul className="flex flex-wrap gap-2">
           {card.labels.map((label) => (

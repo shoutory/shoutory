@@ -406,6 +406,12 @@ const publishedAt = async (variant: string) =>
 type End = (w: World, id: string) => Promise<{ error?: { message?: string } | undefined }>;
 const ENDS: [string, Op, End, string][] = [
   [
+    "a rate limit puts it back in its place",
+    { state: "dispatching", effect: "possible", refused: true },
+    (w, id) => move(w.ws, id, "dispatching", "pending"),
+    "cancelled",
+  ],
+  [
     "a rate limit refuses it",
     { state: "dispatching", effect: "possible", refused: true },
     (w, id) => move(w.ws, id, "dispatching", "retry_wait"),

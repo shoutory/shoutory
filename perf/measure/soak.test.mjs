@@ -1,7 +1,16 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { windowsOf } from "./guarantees.mjs";
-import { chooseSoakRate, largestMemory, parseMemoryBytes, soakPhase, soakRateOf, soakRows } from "./soak.mjs";
+import {
+  chooseSoakRate,
+  growthRows,
+  largestMemory,
+  memorySlope,
+  parseMemoryBytes,
+  soakPhase,
+  soakRateOf,
+  soakRows,
+} from "./soak.mjs";
 
 const NOTE = "no calibration rate held the limits down to 1 a second";
 
@@ -213,4 +222,81 @@ for (const [text, bytes] of MEMORY) {
 
 test("memory parse: a text that is not a docker stats MemUsage is refused, not read as zero", () => {
   assert.throws(() => parseMemoryBytes("--"), /MemUsage/);
+});
+
+// Twenty minutes of soak: two samples in its first ten minutes, two in its last ten.
+const grown = (dead, claims) =>
+  [0, 570, 630, 1200].map((second, at) => ({ second, deadTuples: dead[at], claims: claims[at] }));
+const claimed = (calls, totalMs) => ({ calls, totalMs });
+const STEADY_CLAIMS = [claimed(0, 0), claimed(100, 200), claimed(200, 400), claimed(300, 600)];
+
+const GROWTH = [
+  { why: "a steady soak passes", dead: [100, 100, 120, 120], claims: STEADY_CLAIMS, pass: [true, true] },
+  {
+    why: "exactly twice the first is allowed",
+    dead: [100, 100, 200, 200],
+    claims: STEADY_CLAIMS,
+    pass: [true, true],
+  },
+  {
+    why: "dead rows that pile up are a miss",
+    dead: [100, 100, 300, 300],
+    claims: STEADY_CLAIMS,
+    pass: [false, true],
+  },
+  {
+    why: "claims three times as slow are a miss",
+    dead: [100, 100, 100, 100],
+    claims: [claimed(0, 0), claimed(100, 200), claimed(200, 400), claimed(300, 1000)],
+    pass: [true, false],
+  },
+  {
+    why: "statistics reset in the last ten minutes give no claim time",
+    dead: [100, 100, 100, 100],
+    claims: [claimed(0, 0), claimed(100, 200), claimed(200, 400), claimed(10, 20)],
+    pass: [true, false],
+  },
+];
+
+for (const one of GROWTH) {
+  test(`soak growth: ${one.why}`, () => {
+    const rows = growthRows({ samples: grown(one.dead, one.claims), seconds: 1200 });
+    assert.deepEqual(
+      rows.map((row) => row.pass),
+      one.pass,
+    );
+    // Neither breaks a guarantee: the first span starts from empty statistics, and autovacuum works in growing steps.
+    assert.deepEqual(
+      rows.map((row) => row.finding === true),
+      [true, true],
+    );
+  });
+}
+
+test("soak growth: a long soak with no sample in its last ten minutes is a miss", () => {
+  const rows = growthRows({ samples: grown([1, 1, 1, 1], STEADY_CLAIMS).slice(0, 2), seconds: 1200 });
+  assert.deepEqual(
+    rows.map((row) => [row.value, row.pass]),
+    [
+      [null, false],
+      [null, false],
+    ],
+  );
+});
+
+test("soak growth: a soak too short for two spans of ten minutes is not run", () => {
+  const rows = growthRows({ samples: grown([1, 1, 9, 9], STEADY_CLAIMS), seconds: 180 });
+  assert.deepEqual(
+    rows.map((row) => [Boolean(row.notRun), row.value]),
+    [
+      [true, null],
+      [true, null],
+    ],
+  );
+});
+
+test("soak memory slope is the fitted growth of app and worker in MiB an hour, and null for one reading", () => {
+  const rising = [0, 60, 120].map((second, at) => ({ second, ...sample((100 + at) * MIB, 50 * MIB) }));
+  assert.equal(memorySlope(rising), 60);
+  assert.equal(memorySlope(rising.slice(0, 1)), null);
 });

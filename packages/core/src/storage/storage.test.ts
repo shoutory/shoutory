@@ -1,5 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { isStorageKey, MAX_KEY_BYTES, MAX_KEY_SEGMENTS } from "./storage.js";
+import { isStorageKey, MAX_KEY_BYTES, MAX_KEY_SEGMENTS, StorageError } from "./storage.js";
+
+describe("the code a storage failure may carry", () => {
+  it.each(["ENOSPC", "NoSuchBucket"])("keeps %s, one word that names the failure", (code) => {
+    expect(new StorageError("failed", code).cause).toBe(code);
+  });
+
+  it.each([
+    ["a text", "no space left on device"],
+    ["a path", "/srv/media/one"],
+    ["a host", "s3.example.test"],
+    ["a class name that says nothing", "Error"],
+    ["the SDK's name for an answer with no body", "Unknown"],
+    ["nothing", undefined],
+  ])("drops %s", (_what, code) => {
+    expect(new StorageError("failed", code).cause).toBeUndefined();
+  });
+});
 
 const VALID = [
   "a",

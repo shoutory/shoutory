@@ -122,6 +122,26 @@ export function rereadOutcome(input: { channelState: string; targetLive: boolean
   return null;
 }
 
+/** Seconds between two posts a channel can keep up: the slowest of the limits a publish turn spends. */
+export const lineInterval = (
+  limits: readonly { max: number; windowSeconds: number; spentBy: string }[],
+): number =>
+  Math.max(
+    0,
+    ...limits.filter((limit) => limit.spentBy === "turn").map((limit) => limit.windowSeconds / limit.max),
+  );
+
+/** How long a held-back post waits: one interval behind the last of the line, and never less than its bucket asks. */
+export function lineWait(input: {
+  bucketWaitSeconds: number;
+  lastPlaceInSeconds: number | null;
+  intervalSeconds: number;
+}): number {
+  const { bucketWaitSeconds, lastPlaceInSeconds, intervalSeconds } = input;
+  if (lastPlaceInSeconds === null) return bucketWaitSeconds;
+  return Math.max(bucketWaitSeconds, lastPlaceInSeconds + intervalSeconds);
+}
+
 // The wait is at least a second so a bucket that answers zero never makes the row due at once.
 export function denialMove(input: {
   retryAfterSeconds: number;

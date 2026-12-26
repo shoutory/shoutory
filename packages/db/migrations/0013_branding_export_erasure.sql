@@ -509,24 +509,41 @@ DECLARE
   t text;
   few constant integer := greatest(p_limit / 10, 1);
   gone integer;
+  variants uuid[];
+  counted jsonb;
 BEGIN
   FOR t IN SELECT c.table_name FROM app.tenant_data_catalog AS c
       WHERE c.scope = 'workspace' AND c.purged
         -- Members and their roles go with the workspace itself: while it stands, it keeps exactly one owner.
         AND c.table_name NOT IN ('workspace_key_salts', 'workspace_members', 'roles')
+        -- What says how an operation went goes with it, so that a post's outcome stays the same until it is counted.
+        AND c.table_name NOT IN ('operation_attempts', 'operation_evidence', 'operation_resolutions')
       ORDER BY c.purge_rank, c.table_name LOOP
     IF t = 'operations' THEN
       -- Operations name one another with no cascade, so all of a variant's go in one statement.
-      DELETE FROM app.operations AS o WHERE o.workspace_id = p_workspace AND o.variant_id = ANY (ARRAY(
-        SELECT x.variant_id FROM app.operations AS x WHERE x.workspace_id = p_workspace LIMIT few));
+      variants := ARRAY(SELECT x.variant_id FROM app.operations AS x WHERE x.workspace_id = p_workspace LIMIT few);
+      -- The totals since the start keep what these variants add, in the transaction that removes them: counted while
+      -- the rows are here, and written after them, as the totals are locked later than operations.
+      counted := (SELECT coalesce(jsonb_agg(to_jsonb(n)), '[]') FROM (
+        SELECT c.provider_id, c.origin, c.outcome, count(*) AS total
+          FROM app.target_outcomes('-infinity', 'infinity', p_workspace, NULL, variants) AS c
+          GROUP BY c.provider_id, c.origin, c.outcome) AS n);
+      DELETE FROM app.operations AS o WHERE o.workspace_id = p_workspace AND o.variant_id = ANY (variants);
+      GET DIAGNOSTICS gone = ROW_COUNT;
+      INSERT INTO app.removed_totals AS r (provider_id, origin, outcome, total)
+        SELECT n.provider_id, n.origin, n.outcome, n.total
+          FROM jsonb_to_recordset(counted) AS n(provider_id text, origin text, outcome text, total bigint)
+          -- One order for every purge, so that two of them cannot wait on each other's rows.
+          ORDER BY n.provider_id, n.origin, n.outcome
+        ON CONFLICT ON CONSTRAINT removed_totals_pkey DO UPDATE SET total = r.total + EXCLUDED.total;
     ELSE
       -- A row that cascades takes its children with it, so such a table goes in the small batch.
       EXECUTE format('DELETE FROM app.%1$I WHERE workspace_id = $1 AND ctid = ANY (ARRAY(SELECT ctid FROM app.%1$I '
           'WHERE workspace_id = $1 LIMIT $2))', t)
         USING p_workspace, CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_constraint AS f
           WHERE f.confrelid = format('app.%I', t)::regclass AND f.confdeltype = 'c') THEN few ELSE p_limit END;
+      GET DIAGNOSTICS gone = ROW_COUNT;
     END IF;
-    GET DIAGNOSTICS gone = ROW_COUNT;
     IF gone > 0 THEN
       RETURN true;
     END IF;
@@ -599,19 +616,9 @@ BEGIN
   SELECT e.subject_hmac, e.pepper_version INTO subject, pepper FROM app.erasure_requests AS e
     WHERE e.subject_kind = 'workspace' AND e.subject_id = p_workspace AND e.state = 'grace'
     ORDER BY e.id DESC LIMIT 1;
-  -- The totals since the start keep what this purge removes. They are added in the transaction of its first delete,
-  -- under the lock on the workspace and before any row goes, and the mark keeps a later call from adding them again.
-  IF w.outcomes_counted_at IS NULL THEN
-    INSERT INTO app.removed_totals AS r (provider_id, origin, outcome, total)
-      SELECT t.provider_id, t.origin, t.outcome, count(*)
-        FROM app.target_outcomes('-infinity', 'infinity', p_workspace) AS t
-        GROUP BY t.provider_id, t.origin, t.outcome
-        -- One order for every purge, so that two of them cannot wait on each other's rows.
-        ORDER BY t.provider_id, t.origin, t.outcome
-      ON CONFLICT ON CONSTRAINT removed_totals_pkey DO UPDATE SET total = r.total + EXCLUDED.total;
-  END IF;
-  -- The mark, and the avatar, which points at a media row that a batch below removes. One UPDATE for both: at a second
-  -- one of the same row PostgreSQL locks the organization to check its key, which a restore of it waits against.
+  -- The mark says rows are going, so no restore brings the workspace back. With it goes the avatar, which points at a
+  -- media row that a batch below removes. One UPDATE for both: at a second one of the same row PostgreSQL locks the
+  -- organization to check its key, which a restore of it waits against.
   UPDATE app.workspaces AS x SET outcomes_counted_at = coalesce(x.outcomes_counted_at, p_now), avatar = NULL
     WHERE x.id = p_workspace AND (x.outcomes_counted_at IS NULL OR x.avatar IS NOT NULL);
   IF app.purge_delete_batch(p_workspace, batch) THEN

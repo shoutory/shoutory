@@ -21,6 +21,7 @@ const noticeSchema = z.object({
       published: z.number().optional(),
       channels: z.number().optional(),
       replacement_stopped: z.boolean().optional(),
+      reason: z.string().optional(),
     })
     .catch({}),
   created_at: z.string(),
@@ -255,6 +256,12 @@ function usePostSentence() {
           message: `New evidence shows a post to ${who} may be live. Check the post.`,
         });
       case "operation_missed":
+        if (notice.vars.reason === "provider_not_accepting") {
+          return t({
+            id: "notices.operation_not_accepted",
+            message: `A post to ${who} was not accepted before its time passed, so it was not published.`,
+          });
+        }
         return t({ id: "notices.operation_missed", message: `A post to ${who} was not published in time.` });
       case "webhook_disabled":
         return t({

@@ -165,6 +165,21 @@ jobs:
           -e SHOUTORY_DATABASE_PASSWORD_WORKER -e SHOUTORY_DATABASE_PASSWORD_AUTH
           -e SHOUTORY_DATABASE_PASSWORD_READONLY
           "$PG_ID" psql -U postgres -d shoutory -v ON_ERROR_STOP=1 < docker/postgres/init.sql
+      # This database is thrown away with its machine, so its commits and template copies need not wait for a slow disk:
+      # https://www.postgresql.org/docs/18/non-durability.html
+      - name: let the test database skip waiting for the disk
+        env:
+          PG_ID: ${{ job.services.postgres.id }}
+        run: |
+          ask() { docker exec "$PG_ID" psql -U postgres -d shoutory -v ON_ERROR_STOP=1 -tA "$@"; }
+          ask -c 'ALTER SYSTEM SET fsync = off' -c 'ALTER SYSTEM SET full_page_writes = off' -c 'SELECT pg_reload_conf()'
+          for _ in $(seq 1 10); do
+            now=$(ask -c 'SHOW fsync' -c 'SHOW full_page_writes' | tr '\n' ' ')
+            if [ "$now" = "off off " ]; then exit 0; fi
+            sleep 1
+          done
+          echo "fsync and full_page_writes still answer: $now" >&2
+          exit 1
       # A service container cannot pass the command arguments the S3 gateway needs, so a step starts it. The image is the
       # one the tests were built against; its keys are throwaway test values that the tests carry too.
       - name: start the S3 simulator

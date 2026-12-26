@@ -200,14 +200,38 @@ BEGIN
   -- One notice for the variants of a post that share a time: once none but a held one is still to settle, or an hour
   -- after the last of them went out. Only what the ledger settled counts as published, and a thread whose later part
   -- never went out does not. A post whose author cannot be told is not taken, so it never holds back a newer one.
-  -- The people are asked about only after the rest has been decided, so never for a post that was told.
+  -- The cheap questions come first: a told post leaves before anything else is read of it. Then who can be told is
+  -- asked once for each writer, not once for each post: for this kind notice_people reads of a post only its workspace
+  -- and its writer (the author, or the agent and so its person), so one post of a writer answers for all of them.
   RETURN QUERY
-    WITH untold AS MATERIALIZED (
-    SELECT r.workspace_id AS ws, r.post_id AS post, r.due_at AS due, g.name, g.published, g.channels, g.last
-      FROM (SELECT DISTINCT x.workspace_id, x.post_id, x.due_at FROM app.post_variants AS x
-        -- A stable clock, so that the bound is read from the index and not checked on every variant.
-        WHERE x.schedule_state = 'settled' AND x.published_at > statement_timestamp() - interval '24 hours'
-          AND x.due_at IS NOT NULL) AS r
+    WITH recent AS MATERIALIZED (
+    SELECT DISTINCT x.workspace_id AS ws, x.post_id AS post, x.due_at AS due FROM app.post_variants AS x
+      -- A stable clock, so that the bound is read from the index and not checked on every variant.
+      WHERE x.schedule_state = 'settled' AND x.published_at > statement_timestamp() - interval '24 hours'
+        AND x.due_at IS NOT NULL),
+    untold AS MATERIALIZED (
+    SELECT r.ws, r.post, r.due FROM recent AS r
+      WHERE NOT EXISTS (SELECT 1 FROM app.notifications AS n WHERE n.workspace_id = r.ws
+        AND n.kind = 'post_published' AND n.subject_id = r.post
+        AND n.level = 'd' || extract(epoch FROM r.due)::bigint)),
+    written AS MATERIALIZED (
+    SELECT u.ws, u.post, u.due, p.author_kind, p.author_id, p.origin_principal,
+        row_number() OVER (PARTITION BY u.ws, p.author_kind, p.author_id, p.origin_principal) AS nth
+      FROM untold AS u
+      JOIN app.posts AS p ON p.workspace_id = u.ws AND p.id = u.post
+      JOIN app.workspaces AS w ON w.id = u.ws
+      WHERE w.archived_at IS NULL AND p.deleted_at IS NULL),
+    asked AS MATERIALIZED (
+    SELECT a.*, CASE WHEN a.nth = 1
+        THEN EXISTS (SELECT 1 FROM app.notice_people(a.ws, 'post_published', a.post)) END AS answer
+      FROM written AS a),
+    reachable AS MATERIALIZED (
+    SELECT a.ws, a.post, a.due,
+        bool_or(a.answer) OVER (PARTITION BY a.ws, a.author_kind, a.author_id, a.origin_principal) AS told
+      FROM asked AS a)
+    SELECT 'post_published'::text, r.ws, r.post, 'd' || extract(epoch FROM r.due)::bigint, 0,
+        jsonb_build_object('name', g.name, 'published', g.published, 'channels', g.channels, 'post_id', r.post)
+      FROM reachable AS r
       CROSS JOIN LATERAL (SELECT count(*) AS channels,
           count(*) FILTER (WHERE v.schedule_state = 'settled' AND v.published_at IS NOT NULL AND NOT EXISTS (
             SELECT 1 FROM app.operations AS o WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id
@@ -220,19 +244,9 @@ BEGIN
           max(v.published_at) AS last,
           nullif(left(btrim(regexp_replace((array_agg(v.text ORDER BY v.id))[1], '\s+', ' ', 'g')), 128), '') AS name
         FROM app.post_variants AS v
-        WHERE v.workspace_id = r.workspace_id AND v.post_id = r.post_id AND v.due_at = r.due_at) AS g
-      JOIN app.posts AS p ON p.workspace_id = r.workspace_id AND p.id = r.post_id
-      JOIN app.workspaces AS w ON w.id = r.workspace_id
-      WHERE w.archived_at IS NULL AND p.deleted_at IS NULL AND g.published > 0
-        AND (g.done OR g.last <= clock_timestamp() - interval '1 hour')
-        AND NOT EXISTS (SELECT 1 FROM app.notifications AS n WHERE n.workspace_id = r.workspace_id
-          AND n.kind = 'post_published' AND n.subject_id = r.post_id
-          AND n.level = 'd' || extract(epoch FROM r.due_at)::bigint))
-    SELECT 'post_published'::text, u.ws, u.post, 'd' || extract(epoch FROM u.due)::bigint, 0,
-        jsonb_build_object('name', u.name, 'published', u.published, 'channels', u.channels, 'post_id', u.post)
-      FROM untold AS u
-      WHERE EXISTS (SELECT 1 FROM app.notice_people(u.ws, 'post_published', u.post))
-      ORDER BY u.last, u.post LIMIT p_limit;
+        WHERE v.workspace_id = r.ws AND v.post_id = r.post AND v.due_at = r.due) AS g
+      WHERE r.told AND g.published > 0 AND (g.done OR g.last <= clock_timestamp() - interval '1 hour')
+      ORDER BY g.last, r.post LIMIT p_limit;
 
   -- A request that still waits is told once more, a day before the first of its targets is due, or at half the time
   -- it had where that is under a day. Whoever decides a later step is told when that step opens.
@@ -266,24 +280,32 @@ BEGIN
       WHERE o.state IN ('needs_human', 'unverified') AND o.next_escalation_at <= clock_timestamp()
       ORDER BY o.next_escalation_at, o.id LIMIT p_limit;
 
+  -- The due variants are read first and on their own, and the two questions about each are asked last: left to
+  -- order the joins itself, the planner starts from every post and asks them again for every row beside it.
   RETURN QUERY
-    SELECT 'held_media'::text, v.workspace_id, v.id, 'held'::text, 0,
-        jsonb_build_object('name', coalesce(c.nickname, c.display_name))
-      FROM app.post_variants AS v
-      JOIN app.workspaces AS w ON w.id = v.workspace_id
-      JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
-      JOIN app.channels AS c ON c.workspace_id = v.workspace_id AND c.id = v.channel_id
-      WHERE w.archived_at IS NULL AND v.schedule_state = 'scheduled' AND v.due_at IS NOT NULL
-        AND v.held_at IS NULL AND v.restore_held_at IS NULL AND v.due_at <= clock_timestamp()
-        AND clock_timestamp() <= app.ledger_window_start(v.workspace_id, v.id, v.due_at, v.publish_now) + w.lateness_tolerance
-        AND p.deleted_at IS NULL AND p.status <> 'archived' AND v.frozen_version_id IS NOT NULL
-        AND p.author_kind = 'user'
-        AND EXISTS (SELECT 1 FROM app.workspace_members AS m WHERE m.workspace_id = p.workspace_id
-          AND m.user_id = p.author_id AND m.status = 'active')
-        AND app.variant_held(v.workspace_id, v.id, v.frozen_version_id)
-        AND NOT EXISTS (SELECT 1 FROM app.notifications AS n WHERE n.workspace_id = v.workspace_id
-          AND n.kind = 'held_media' AND n.subject_id = v.id AND n.level = 'held')
-      ORDER BY v.due_at, v.id LIMIT p_limit;
+    WITH due AS MATERIALIZED (
+      -- A stable clock, so that the bound is read from the index and not checked on every variant.
+      SELECT v.workspace_id, v.id, v.post_id, v.channel_id, v.frozen_version_id, v.due_at, v.publish_now
+        FROM app.post_variants AS v
+        WHERE v.schedule_state = 'scheduled' AND v.due_at <= statement_timestamp() AND v.held_at IS NULL
+          AND v.restore_held_at IS NULL AND v.frozen_version_id IS NOT NULL),
+    untold AS MATERIALIZED (
+      SELECT v.*, w.lateness_tolerance, coalesce(c.nickname, c.display_name) AS name
+        FROM due AS v
+        JOIN app.workspaces AS w ON w.id = v.workspace_id
+        JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
+        JOIN app.channels AS c ON c.workspace_id = v.workspace_id AND c.id = v.channel_id
+        WHERE w.archived_at IS NULL AND p.deleted_at IS NULL AND p.status <> 'archived' AND p.author_kind = 'user'
+          AND EXISTS (SELECT 1 FROM app.workspace_members AS m WHERE m.workspace_id = p.workspace_id
+            AND m.user_id = p.author_id AND m.status = 'active')
+          AND NOT EXISTS (SELECT 1 FROM app.notifications AS n WHERE n.workspace_id = v.workspace_id
+            AND n.kind = 'held_media' AND n.subject_id = v.id AND n.level = 'held'))
+    SELECT 'held_media'::text, u.workspace_id, u.id, 'held'::text, 0, jsonb_build_object('name', u.name)
+      FROM untold AS u
+      WHERE clock_timestamp() <= app.ledger_window_start(u.workspace_id, u.id, u.due_at, u.publish_now)
+          + u.lateness_tolerance
+        AND app.variant_held(u.workspace_id, u.id, u.frozen_version_id)
+      ORDER BY u.due_at, u.id LIMIT p_limit;
 
   RETURN QUERY
     SELECT 'drafts_day_30'::text, d.workspace_id, d.post_id, '30d'::text, 0,

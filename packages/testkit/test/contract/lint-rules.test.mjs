@@ -122,7 +122,11 @@ const ALLOWED = [
   ["the free calendar views of @fullcalendar/react", web, imp("@fullcalendar/react/daygrid")],
   ["the allowed better-auth magic-link plugin", src, imp("better-auth/plugins/magic-link")],
   ["a text write in the web app", web, "export const f = (el, x) => { el.textContent = x; };\n"],
-  ["a catch that handles the error", src, "try { f(); } catch (e) { handle(e); }\n"],
+  [
+    "a catch that handles the error",
+    src,
+    'import { f, handle } from "./m.js";\ntry { f(); } catch (e) { handle(e); }\n',
+  ],
 ];
 
 for (const [label, path, code] of ALLOWED) {

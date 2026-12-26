@@ -128,6 +128,7 @@ export interface RpcOptions {
   url?: string;
   raw?: string;
   method?: string;
+  peer?: string;
 }
 export const rpc = (
   w: McpWorld,
@@ -154,7 +155,7 @@ export const rpc = (
         },
         ...(o.method === "GET" || o.method === "DELETE" ? {} : { body }),
       },
-      { incoming: { socket: { remoteAddress: `198.51.100.${(++peerNo % 250) + 1}` } } },
+      { incoming: { socket: { remoteAddress: o.peer ?? `198.51.100.${(++peerNo % 250) + 1}` } } },
     ),
   );
 };

@@ -39,6 +39,8 @@ interface CardProps {
   zone?: string;
   /** The post is being moved with the keyboard. */
   moving?: boolean;
+  /** When the item was read: a time that had passed by then is not said to be still to come. */
+  at?: Date | undefined;
 }
 
 function Times({ item, zone }: { item: CalendarItem; zone: string }) {
@@ -67,6 +69,7 @@ export function CalendarCard({
   reconnect = false,
   zone = readZone(),
   moving = false,
+  at,
 }: CardProps) {
   const missed = item.state === "missed";
   const attention = needsAttention(item);
@@ -101,7 +104,7 @@ export function CalendarCard({
       <UnscheduledMark shown={item.unscheduled_change} />
       <p className="text-xs text-text-muted wrap-anywhere">
         <span aria-hidden="true">{attention ? "! " : ""}</span>
-        <TargetLabel word={wordOf(factsOfItem(item))} provider={provider ?? ""} channel={channel ?? ""} />
+        <TargetLabel word={wordOf(factsOfItem(item), at)} provider={provider ?? ""} channel={channel ?? ""} />
         {reconnect ? (
           <>
             {" "}

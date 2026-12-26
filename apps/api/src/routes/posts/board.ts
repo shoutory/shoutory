@@ -47,7 +47,7 @@ interface DetailRow {
 }
 
 // The targets of the page with the live request that holds each post (open or waiting for changes), and coverage asked
-// once for each post.
+// once for the whole page.
 const DETAILS = `
   WITH page AS MATERIALIZED (
     SELECT p.id, p.author_id, ${TARGETS_COLUMN}, ${REQUESTERS_COLUMN},
@@ -56,11 +56,10 @@ const DETAILS = `
         ORDER BY x.created_at DESC, x.id DESC LIMIT 1) AS request_id
     FROM app.posts AS p WHERE p.workspace_id = $1 AND p.id = ANY ($2::uuid[]) AND p.deleted_at IS NULL),
   covers AS MATERIALIZED (
-    SELECT d.id, app.approval_covers($1, d.id) AS covered
-    FROM (SELECT DISTINCT page.id FROM page) AS d)
-  SELECT page.id, page.author_id, page.targets, page.requesters, page.request_id, covers.covered AS approval_covers,
-    held.view AS request_view
-  FROM page JOIN covers ON covers.id = page.id
+    SELECT c.id FROM app.approval_covered_posts($1, ARRAY(SELECT page.id FROM page)) AS c (id))
+  SELECT page.id, page.author_id, page.targets, page.requesters, page.request_id,
+    covers.id IS NOT NULL AS approval_covers, held.view AS request_view
+  FROM page LEFT JOIN covers ON covers.id = page.id
   LEFT JOIN LATERAL (SELECT app.approval_request_view($1, page.request_id) AS view
     WHERE page.request_id IS NOT NULL) AS held ON true`;
 

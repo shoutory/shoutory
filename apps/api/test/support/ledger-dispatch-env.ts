@@ -130,6 +130,7 @@ export async function makeEnv(o: Options = {}) {
   const queueName = `publish.${providerId}`;
   const common = {
     pool: workerPool(),
+    boss: state.queue,
     logger,
     registry,
     adapters,
@@ -137,8 +138,7 @@ export async function makeEnv(o: Options = {}) {
     credentials: ledgerCredentials(workerPool(), { registry, adapters, fetchFor }),
     ...(o.clock === undefined ? {} : { clock: o.clock }),
   };
-  const tickOf = (over: object = {}) =>
-    bothPasses(createLedgerTick({ ...common, boss: state.queue, ...over }));
+  const tickOf = (over: object = {}) => bothPasses(createLedgerTick({ ...common, ...over }));
   return {
     tickWith: (extra: Record<string, unknown>, at?: Date) =>
       tickOf({
@@ -432,6 +432,25 @@ export async function takeBack(id: string, providers: object = {}): Promise<void
     [id],
   );
   await ledger("SELECT app.sweep_expired_leases($1::jsonb)", [JSON.stringify(providers)]);
+  // A claim taken back is due again within a minute; the test does not wait for it.
+  await rows(
+    "UPDATE app.operations SET next_attempt_at = clock_timestamp() WHERE id = $1 AND state = 'pending'",
+    [id],
+  );
+}
+
+// Commit attempts that ended before this turn: each with the class of its error and no effect.
+export async function attemptedBefore(id: string, errors: readonly string[]): Promise<void> {
+  for (const error of errors)
+    await rows(
+      `INSERT INTO app.operation_attempts (workspace_id, operation_id, attempt_no, step, fencing_token, finished_at,
+         error_class, effect)
+       SELECT o.workspace_id, o.id,
+           (SELECT coalesce(max(a.attempt_no), 0) + 1 FROM app.operation_attempts a WHERE a.operation_id = o.id),
+           'commit', 1, clock_timestamp(), $2, 'none' FROM app.operations o WHERE o.id = $1`,
+      [id, error],
+    );
+  await rows("UPDATE app.operations SET attempt_count = $2 WHERE id = $1", [id, errors.length]);
 }
 
 export async function recover(e: Env, id: string): Promise<void> {

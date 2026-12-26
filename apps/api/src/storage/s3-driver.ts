@@ -144,16 +144,25 @@ async function uploadParts(
 
 const DENIED_NAMES = new Set(["AccessDenied", "InvalidAccessKeyId", "SignatureDoesNotMatch"]);
 
-// The result carries no SDK text, key, host or credential. 501 is a server without the conditional header, which cannot
-// hold immutable originals.
+interface SdkFailure {
+  name?: string;
+  code?: string;
+  $metadata?: { httpStatusCode?: number };
+}
+
+// The result carries no SDK text, key, host or credential, only the failure's one-word name. 501 is a server without
+// the conditional header, which cannot hold immutable originals.
 function mapped(error: unknown): StorageError {
   if (error instanceof StorageError) return error;
-  const { name, $metadata } = (error ?? {}) as { name?: string; $metadata?: { httpStatusCode?: number } };
+  const { name, code, $metadata } = (error ?? {}) as SdkFailure;
   const status = $metadata?.httpStatusCode;
-  if (status === 412 || name === "PreconditionFailed") return new StorageError("exists");
-  if (status === 501 || name === "NotImplemented") return new StorageError("unsupported");
-  if (status === 401 || status === 403 || DENIED_NAMES.has(name ?? "")) return new StorageError("denied");
-  return new StorageError("failed");
+  const named = code ?? name;
+  if (status === 412 || name === "PreconditionFailed") return new StorageError("exists", named);
+  if (status === 501 || name === "NotImplemented") return new StorageError("unsupported", named);
+  if (status === 401 || status === 403 || DENIED_NAMES.has(name ?? "")) {
+    return new StorageError("denied", named);
+  }
+  return new StorageError("failed", named);
 }
 
 async function guarded<T>(run: () => Promise<T>): Promise<T> {

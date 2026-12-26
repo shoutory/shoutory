@@ -5,43 +5,17 @@ services:
   shoutory:
     environment:
       SHOUTORY_ROLE: api
+    # A stress run counts the answered requests in this log, so it is rotated only at a size no run reaches, whatever the
+    # daemon's defaults say (https://docs.docker.com/engine/logging/drivers/json-file/).
+    logging:
+      driver: json-file
+      options:
+        max-size: "1g"
 
-  # The app's own service with the worker role. It inherits the self-host settings and then repeats what the e2e file adds
-  # to the app, because the worker makes the outbound provider calls: the test CA, the operator allowlist for the
-  # simulators' network, the sidecar resolver and the run's keys. It publishes no port and has no health check, and it
-  # never restarts by itself, so a stopped worker stays stopped until the run starts it.
+  # The two files before this one give the worker all it needs to run. A measurement starts one, with no health check,
+  # and it never restarts by itself, so a stopped worker stays stopped until the run starts it.
   worker:
-    extends:
-      # Paths are read from the project folder, the folder of the first `-f` file.
-      file: compose.yml
-      service: shoutory
-    # The self-host file starts no worker unless asked.
     deploy:
       replicas: 1
-    build: !reset null
-    ports: !reset []
-    env_file: !reset []
     healthcheck: !reset null
     restart: "no"
-    environment:
-      SHOUTORY_ROLE: worker
-      SHOUTORY_ACTIVE_KEY_ID: ${SHOUTORY_ACTIVE_KEY_ID:?set SHOUTORY_ACTIVE_KEY_ID}
-      SHOUTORY_KEK_K1: ${SHOUTORY_KEK_K1:?set SHOUTORY_KEK_K1}
-      SHOUTORY_AUDIT_SIGNING_KEY_ID: ${SHOUTORY_AUDIT_SIGNING_KEY_ID:?set SHOUTORY_AUDIT_SIGNING_KEY_ID}
-      SHOUTORY_AUDIT_SIGNING_KEY: ${SHOUTORY_AUDIT_SIGNING_KEY:?set SHOUTORY_AUDIT_SIGNING_KEY}
-      SHOUTORY_EGRESS_ALLOW_CIDRS: 172.30.77.0/24
-      NODE_EXTRA_CA_CERTS: /e2e-ca/ca.pem
-    volumes:
-      - type: bind
-        source: ${SHOUTORY_E2E_CA_DIR:-/nonexistent}
-        target: /e2e-ca
-        read_only: true
-    dns:
-      - ${SHOUTORY_E2E_DNS_IP:-127.0.0.1}
-    depends_on: !override
-      migrate:
-        condition: service_completed_successfully
-      mail:
-        condition: service_healthy
-      dns:
-        condition: service_started

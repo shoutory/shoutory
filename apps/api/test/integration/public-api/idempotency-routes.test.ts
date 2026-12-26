@@ -223,7 +223,7 @@ describe("a route in several calls", () => {
 
   it.each([
     ["its first call refuses", "first", 409],
-    ["its marked call fails with nothing committed before it", "deadlock", 500],
+    ["its marked call fails with nothing committed before it", "deadlock", 503],
   ] as const)("frees the key when %s, and a retry runs fresh", async (_name, mode, status) => {
     const key = `idem-split-${mode}`;
     const title = `split-${mode}`;

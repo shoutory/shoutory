@@ -113,6 +113,9 @@ const outboxTypes = async (id: string) =>
       id,
     ])
   ).map((row) => row.type as string);
+// What the losses wrote: admission and the claims themselves aside.
+const lossEvents = async (id: string) =>
+  (await outboxTypes(id)).filter((type) => type !== "operation.admitted" && type !== "operation.claimed");
 
 interface Plant {
   state: string;
@@ -640,7 +643,12 @@ describe("a stale poller and the reconcile claim", () => {
       await plant(p, { ...base, state: "unknown_external_state", extra: { kind: "edit" } }),
     ];
     const notDue = await plant(p, { ...base, state: "unknown_external_state", at: { next_check_at: 3600 } });
-    const reconciling = await plant(p, { ...base, state: "reconciling", extra: LEASED });
+    const reconciling = await plant(p, {
+      ...base,
+      state: "reconciling",
+      at: { ...base.at, lease_expires_at: 60 },
+      extra: LEASED,
+    });
     const answer = await ledger("SELECT * FROM app.claim_reconciles($1, 10, 'r1', 45, ARRAY['edit'])", [
       queue,
     ]);
@@ -766,6 +774,314 @@ describe("a swept dispatching row", () => {
     ]);
     expect(taken.rows?.map((row) => [row.id, row.state])).toEqual([[id, "reconciling"]]);
     expect((await opOf(id)).effect).toBe("possible");
+  });
+});
+
+interface Sent {
+  /** The class of a finished attempt's error; absent for an attempt that never got an answer. */
+  error?: string;
+  /** Ended with no error. */
+  clean?: true;
+  step?: "prepare" | "commit";
+  effect?: "none" | "possible";
+}
+const attempted = async (id: string, list: readonly Sent[]) => {
+  for (const [index, sent] of list.entries())
+    await rows(
+      `INSERT INTO app.operation_attempts (workspace_id, operation_id, attempt_no, step, fencing_token, finished_at,
+         error_class, effect)
+       VALUES ($1, $2, $3, $4, 1, CASE WHEN $5::text IS NOT NULL OR $7 THEN clock_timestamp() END, $5, $6)`,
+      [
+        WA,
+        id,
+        index + 1,
+        sent.step ?? "commit",
+        sent.error ?? null,
+        sent.effect ?? "none",
+        sent.clean ?? false,
+      ],
+    );
+};
+const times = (count: number, sent: Sent): Sent[] => Array.from({ length: count }, () => sent);
+const LIMITED: Sent = { error: "rate_limited" };
+const UNSENT: Sent = { error: "retryable_before_send" };
+const REFUSED_GRANT: Sent = { error: "auth_revoked" };
+const sweepFive = (p: Prov) =>
+  ledger("SELECT app.sweep_due_moves($1::jsonb)", [JSON.stringify({ [p.provider]: { max_attempts: 5 } })]);
+
+// [case, the kind, the attempts, the state the sweep leaves a row of five allowed attempts in]
+const SPENT: [string, "publish" | "edit" | "delete", Sent[], string][] = [
+  ["five refused for the limit", "publish", times(5, LIMITED), "retry_wait"],
+  ["five that never left", "publish", times(5, UNSENT), "retry_wait"],
+  ["a fifth refused delete", "delete", times(5, LIMITED), "failed"],
+  ["a fifth refused edit", "edit", times(5, UNSENT), "failed"],
+  [
+    "five refused and four counted",
+    "publish",
+    [...times(5, LIMITED), ...times(4, REFUSED_GRANT)],
+    "retry_wait",
+  ],
+  [
+    "five refused and a fifth counted",
+    "publish",
+    [...times(5, LIMITED), ...times(5, REFUSED_GRANT)],
+    "failed",
+  ],
+  ["an attempt with no answer counts", "publish", [LIMITED, ...times(4, REFUSED_GRANT), {}], "failed"],
+  [
+    "a refusal that may have sent counts",
+    "publish",
+    [LIMITED, ...times(4, REFUSED_GRANT), { error: "rate_limited", effect: "possible" }],
+    "failed",
+  ],
+  [
+    "a refused preparation takes no counted attempt away",
+    "publish",
+    [...times(5, REFUSED_GRANT), { error: "retryable_before_send", step: "prepare" }],
+    "failed",
+  ],
+];
+
+describe("the attempts a send the network did not accept spends", () => {
+  it.each(SPENT)("%s", async (_name, kind, attempts, after) => {
+    const p = await newProvider();
+    const commits = attempts.filter((sent) => sent.step !== "prepare").length;
+    const id = await plant(p, {
+      state: "retry_wait",
+      at: { next_attempt_at: 600 },
+      extra: { kind, attempt_count: commits },
+    });
+    await attempted(id, attempts);
+    await sweepFive(p);
+    expect((await opOf(id)).state).toBe(after);
+  });
+
+  it("refused sends do not spend the last attempt of a passed processing deadline", async () => {
+    const p = await newProvider();
+    const id = await plant(p, {
+      state: "processing",
+      at: { processing_deadline: -10 },
+      extra: { attempt_count: 4 },
+    });
+    await attempted(id, times(4, LIMITED));
+    await sweepFive(p);
+    expect((await opOf(id)).state).toBe("retry_wait");
+  });
+});
+
+// [case, the row past its window, its attempts, the reason the missed row carries]
+const ENDED: [string, Plant, Sent[], string | null][] = [
+  ["waiting after a limit", { state: "retry_wait" }, [LIMITED], "provider_not_accepting"],
+  [
+    "paused in a cooldown",
+    { state: "paused", extra: { reason_code: "provider_cooldown" } },
+    [REFUSED_GRANT, LIMITED],
+    "provider_not_accepting",
+  ],
+  ["pending after a send that never left", { state: "pending" }, [UNSENT], "provider_not_accepting"],
+  [
+    "a preparation after the refused send",
+    { state: "pending" },
+    [LIMITED, { error: "retryable_before_send", step: "prepare" }],
+    "provider_not_accepting",
+  ],
+  [
+    "pending after a refused upload",
+    { state: "pending" },
+    [{ error: "retryable_before_send", step: "prepare" }],
+    "provider_not_accepting",
+  ],
+  [
+    "cut by our own stop after a refused upload",
+    { state: "pending" },
+    [
+      { error: "rate_limited", step: "prepare" },
+      { error: "stopped", step: "prepare" },
+    ],
+    "provider_not_accepting",
+  ],
+  ["whose only upload our own stop cut", { state: "pending" }, [{ error: "stopped", step: "prepare" }], null],
+  [
+    "prepared with no file after the refused send",
+    { state: "pending" },
+    [LIMITED, { clean: true, step: "prepare" }],
+    "provider_not_accepting",
+  ],
+  [
+    "whose preparation with no file never ended after the refused send",
+    { state: "pending" },
+    [LIMITED, { step: "prepare" }],
+    "provider_not_accepting",
+  ],
+  [
+    "that uploaded its file after the refused send",
+    { state: "pending", extra: { provider_refs: { media: [{ id: "uploaded-1" }] } } },
+    [LIMITED, { clean: true, step: "prepare" }],
+    null,
+  ],
+  ["whose last send was refused a grant", { state: "retry_wait" }, [LIMITED, REFUSED_GRANT], null],
+  ["never sent at all", { state: "pending" }, [], null],
+  ["of a refused delete", { state: "retry_wait", extra: { kind: "delete" } }, [LIMITED], null],
+];
+
+describe("how a post the network did not accept ends", () => {
+  it.each(ENDED)("a row %s ends missed past its window", async (_name, planted, attempts, reason) => {
+    const p = await newProvider();
+    const id = await plant(p, {
+      ...planted,
+      at: { lateness_deadline: -10 },
+      extra: { ...planted.extra, attempt_count: attempts.length },
+    });
+    await attempted(id, attempts);
+    await ledger("SELECT app.sweep_due_moves()");
+    expect(await opOf(id)).toMatchObject({ state: "missed", effect: "none", reason_code: reason });
+  });
+});
+
+const queueOfClaims = (p: Prov) => `publish.${p.provider}`;
+async function claimed(p: Prov): Promise<string> {
+  await rows("UPDATE app.operations SET next_attempt_at = clock_timestamp() WHERE provider_id = $1", [
+    p.provider,
+  ]);
+  const taken = await ledger("SELECT * FROM app.claim_operations($1, 10, 'w1')", [queueOfClaims(p)]);
+  return taken.rows?.[0]?.id as string;
+}
+async function lose(id: string): Promise<void> {
+  await rows(
+    "UPDATE app.operations SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE id = $1",
+    [id],
+  );
+  await ledger("SELECT app.sweep_expired_leases()");
+}
+const lostOf = async (id: string) =>
+  (
+    await rows(
+      `SELECT lost_claims, extract(epoch FROM next_attempt_at - clock_timestamp())::float8 AS due_in
+         FROM app.operations WHERE id = $1`,
+      [id],
+    )
+  )[0] as { lost_claims: number; due_in: number };
+async function admitted(p: Prov): Promise<string> {
+  const variant = await newTarget(p, { dueIn: -30 });
+  await admit(p);
+  return (await opsOf(variant))[0]?.id as string;
+}
+
+describe("a claim whose worker is gone", () => {
+  it("leaves the post pending and due within a minute, the first time and the second", async () => {
+    const p = await newProvider();
+    const id = await admitted(p);
+    for (const loss of [1, 2]) {
+      expect(await claimed(p)).toBe(id);
+      await lose(id);
+      expect((await opOf(id)).state).toBe("pending");
+      const after = await lostOf(id);
+      expect(after.lost_claims).toBe(loss);
+      expect(after.due_in).toBeGreaterThan(-1);
+      expect(after.due_in).toBeLessThan(61);
+    }
+  });
+
+  it("ends the post failed the third time, with nothing sent and its usage released", async () => {
+    const p = await newProvider();
+    const id = await admitted(p);
+    for (let loss = 0; loss < 3; loss += 1) {
+      await claimed(p);
+      await lose(id);
+    }
+    const [row] = await rows(
+      "SELECT state, effect, reason_code, lease_owner, attempt_count FROM app.operations WHERE id = $1",
+      [id],
+    );
+    expect(row).toEqual({
+      state: "failed",
+      effect: "none",
+      reason_code: "worker_stopped",
+      lease_owner: null,
+      attempt_count: 0,
+    });
+    expect(await lossEvents(id)).toEqual(["operation.pending", "operation.pending", "operation.failed"]);
+    expect(await rows("SELECT state FROM app.usage_reservations WHERE operation_id = $1", [id])).toEqual([
+      { state: "released" },
+    ]);
+  });
+
+  it.each([
+    ["delete", "post.delete_failed"],
+    ["edit", "post.edit_failed"],
+  ])("ends a %s failed the third time too, and says which request failed", async (kind, event) => {
+    const p = await newProvider();
+    const id = await plant(p, { state: "pending", extra: { kind } });
+    for (let loss = 0; loss < 3; loss += 1) {
+      expect(await claimed(p)).toBe(id);
+      await lose(id);
+    }
+    expect(await opOf(id)).toMatchObject({ state: "failed", effect: "none", reason_code: "worker_stopped" });
+    expect(await lossEvents(id)).toEqual(["operation.pending", "operation.pending", event]);
+  });
+});
+
+describe("what does not count against a claim", () => {
+  it("counts nothing for a claim a stopping worker hands back", async () => {
+    const p = await newProvider();
+    const id = await admitted(p);
+    for (let round = 0; round < 3; round += 1) {
+      await claimed(p);
+      const [held] = await rows("SELECT fencing_token::int AS token FROM app.operations WHERE id = $1", [id]);
+      await exec(
+        WORKSPACE_JOB,
+        "SELECT * FROM app.operation_transition($1, $2, $3, 'claimed', 'pending', 'W', '{}')",
+        [WA, id, held?.token],
+      );
+    }
+    await claimed(p);
+    await lose(id);
+    expect((await opOf(id)).state).toBe("pending");
+    expect((await lostOf(id)).lost_claims).toBe(1);
+  });
+
+  it("keeps a claim whose heartbeat arrives between the read and the lock", async () => {
+    const p = await newProvider();
+    const planted = (ended: number) =>
+      plant(p, { state: "claimed", at: { lease_expires_at: ended }, extra: LEASED });
+    const [first, beating] = [await planted(-60), await planted(-30)];
+    await admin(async (client) => {
+      await client.query(
+        `CREATE FUNCTION app.probe_heartbeat() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+         BEGIN
+           UPDATE app.operations SET lease_expires_at = clock_timestamp() + interval '60 seconds'
+             WHERE id = '${beating}';
+           RETURN NULL;
+         END $$`,
+      );
+      await client.query(
+        `CREATE TRIGGER probe_heartbeat AFTER UPDATE ON app.operations FOR EACH ROW
+         WHEN (OLD.id = '${first}') EXECUTE FUNCTION app.probe_heartbeat()`,
+      );
+    });
+    try {
+      await ledger("SELECT app.sweep_expired_leases()");
+    } finally {
+      await admin(async (client) => {
+        await client.query("DROP TRIGGER probe_heartbeat ON app.operations");
+        await client.query("DROP FUNCTION app.probe_heartbeat()");
+      });
+    }
+    expect((await opOf(first)).state).toBe("pending");
+    expect(await opOf(beating)).toMatchObject({ state: "claimed", token: 1, leased: true });
+  });
+
+  it("raises nothing for a send that was on the wire", async () => {
+    const p = await newProvider();
+    const id = await plant(p, {
+      state: "dispatching",
+      effect: "possible",
+      at: { lease_expires_at: -60 },
+      extra: LEASED,
+    });
+    await ledger("SELECT app.sweep_expired_leases()");
+    expect((await opOf(id)).state).toBe("unknown_external_state");
+    expect((await lostOf(id)).lost_claims).toBe(0);
   });
 });
 

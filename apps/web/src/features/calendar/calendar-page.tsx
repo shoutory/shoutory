@@ -273,6 +273,7 @@ function Grid({
             provider={named.provider}
             reconnect={named.row?.actions.includes("reconnect") ?? false}
             zone={c.zone}
+            at={c.at}
             moving={found.variant_id === movingId}
           />
         );
@@ -402,6 +403,7 @@ function Overlays(props: {
           provider={names(opened.channel_id).provider}
           reconnect={names(opened.channel_id).row?.actions.includes("reconnect") ?? false}
           zone={c.zone}
+          at={c.at}
           onClose={props.onOpenClose}
           onMoved={c.refetch}
         />

@@ -1,0 +1,14 @@
+# Measurement only: the balancer in front of the two copies of the API (compose.stress.yml). It retries no request, so
+# that one a copy lost is seen as lost.
+{
+	auto_https off
+}
+
+:3000 {
+	reverse_proxy shoutory:3000 shoutory2:3000 {
+		health_uri /readyz
+		health_interval 2s
+		# The stack's own network: a forwarded address from there is kept, so each person keeps their own.
+		trusted_proxies 172.30.77.0/24
+	}
+}

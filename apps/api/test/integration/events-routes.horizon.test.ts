@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { SealedSecret } from "@shoutory/core/crypto";
+import { pepperDigest } from "@shoutory/core/crypto/digest";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { emitEvent, emitEvents, plantTarget } from "../support/calendar-plant.js";
 import { openStream, type Stream } from "../support/sse.js";
@@ -9,7 +11,7 @@ import {
   seedWorkspace,
   signedUser,
 } from "../support/tenancy.js";
-import { type Fixture, startFixture } from "./auth/harness.js";
+import { type Fixture, PEPPER, startFixture } from "./auth/harness.js";
 
 // The live-update stream of a workspace: only that workspace's events, only for a member, closed within a tick when the
 // member or the session goes, a cursor that cannot be trusted answered with a reset and never a replay from zero, and a
@@ -99,6 +101,21 @@ describe("a stream that is no longer allowed", () => {
     );
     expect(await stream.ended(3_000)).toBe(true);
     expect((await connect(user("leaver"))).status).toBe(404);
+  });
+
+  it("takes one token of the person's signed-in bucket when it opens, and none when it looks again", async () => {
+    const reader = await signedUser(fx, "events-reader");
+    await addWorkspaceMember(fx, ws, reader.id, "viewer");
+    const stream = await connect(reader);
+    expect(stream.status).toBe(200);
+    const looks = () => stream.text().split(": heartbeat").length - 1;
+    await expect.poll(looks, { timeout: 5_000 }).toBeGreaterThanOrEqual(3);
+    const spent = await fx.admin((client) =>
+      client.query("SELECT tokens FROM app.rate_buckets WHERE scope = 'session_user' AND key = $1", [
+        pepperDigest(new SealedSecret(PEPPER), "session_user", reader.id),
+      ]),
+    );
+    expect(spent.rows.map((row) => row.tokens)).toEqual([1199]);
   });
 
   it("closes within a tick when the session is revoked", async () => {

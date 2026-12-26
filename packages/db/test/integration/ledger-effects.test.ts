@@ -319,6 +319,37 @@ describe("the quota of an attempt that sent nothing", () => {
   });
 });
 
+// [case, the kind, the effect of its attempt, the attempt is finished, the token, the actor, what the call answers]
+const BACK_IN_LINE: [string, string, string, boolean, number, string, string][] = [
+  ["a finished attempt that sent nothing", "publish", "none", true, 1, "W", "moved"],
+  ["an attempt not finished", "publish", "none", false, 1, "W", "SH409"],
+  ["an attempt that may have sent", "publish", "possible", true, 1, "W", "SH409"],
+  ["an attempt that did send", "publish", "confirmed", true, 1, "W", "SH409"],
+  ["an old token", "publish", "none", true, 0, "W", "lost_lease"],
+  ["an edit", "edit", "none", true, 1, "W", "SH409"],
+  ["a delete", "delete", "none", true, 1, "W", "SH409"],
+  ["the poller", "publish", "none", true, 1, "P", "SH409"],
+  ["the reconciler", "publish", "none", true, 1, "R", "SH409"],
+];
+
+describe("a refused send that goes back to its place in the line", () => {
+  it.each(BACK_IN_LINE)("%s", async (_name, kind, effect, finished, token, actor, answer) => {
+    const op = (await plant({ state: "dispatching", effect: "possible", kind })).id;
+    await attempt(op, effect, finished);
+    const moved = await exec(
+      WORKER,
+      "SELECT * FROM app.operation_transition($1::uuid, $2::uuid, $3::bigint, 'dispatching', 'pending', $4, '{}')",
+      [WA, op, token, actor],
+    );
+    expect(moved.error?.code ?? moved.rows?.[0]?.outcome).toBe(answer);
+    expect(await opOf(op)).toMatchObject(
+      answer === "moved"
+        ? { state: "pending", effect: "none" }
+        : { state: "dispatching", effect: "possible" },
+    );
+  });
+});
+
 const UNIT_DAY = "2099-08-30";
 // Gives the planted post to an agent that holds one unit of its daily cap for UNIT_DAY.
 async function holdUnit(p: Planted): Promise<string> {

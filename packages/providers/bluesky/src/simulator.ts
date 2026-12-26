@@ -20,7 +20,9 @@ import { videoRoutes } from "./simulator-video.js";
 // lexicons com.atproto.repo.createRecord, getRecord, deleteRecord and uploadBlob, and app.bsky.feed.post (3000 bytes, 300
 // graphemes). What the pages leave open is marked VERIFY and played both ways: a createRecord on a key that already holds
 // a record (`duplicateRkey`), and a deleteRecord of a key that holds none (answered 200). A real getRecord of a missing
-// record answers 400 `RecordNotFound`.
+// record answers 400 `RecordNotFound`. Requests may share one nonce, and a server should take a recently stale one
+// (atproto.com/specs/oauth, and rfc-editor.org/rfc/rfc9449.html section 8 on when a server gives a new one, both read
+// 2026-12-25): the nonce here holds until a test arms a challenge.
 
 export const WORLD = {
   did: "did:plc:alicealicealicealicealic",
@@ -68,6 +70,8 @@ export interface SimulatorSettings {
 
 export interface BlueskySimulatorOptions extends SimulatorSettings {
   readonly now: () => Date;
+  /** The largest body taken, for a run that uploads large videos. */
+  readonly maxBodyBytes?: number | undefined;
 }
 
 export interface BlueskySimulator extends Simulator {
@@ -158,8 +162,8 @@ const failing = (state: State, request: Request, status: number, error: string):
       }
     : fail(status, error);
 
+// Hands out the nonce in force and leaves it in force, so the retry of one request cannot spoil another's.
 function challenge(role: "auth" | "pds", nonce: Nonce): SimReply {
-  nonce.value = `${role}-nonce-${++nonce.counter}`;
   const headers = { "dpop-nonce": nonce.value };
   return role === "pds"
     ? fail(401, "use_dpop_nonce", { ...headers, "www-authenticate": 'DPoP error="use_dpop_nonce"' })
@@ -173,7 +177,9 @@ function guard(state: State, role: "auth" | "pds", request: Request): SimReply |
   const proof = request.headers.dpop;
   if (proof === undefined) return fail(role === "pds" ? 401 : 400, "invalid_dpop_proof");
   if (nonce.challenges > 0) {
+    // An armed challenge is the one thing that changes the nonce.
     nonce.challenges -= 1;
+    nonce.value = `${role}-nonce-${++nonce.counter}`;
     return challenge(role, nonce);
   }
   const base = role === "auth" ? WORLD.issuer : `https://${WORLD.pdsHost}`;
@@ -487,7 +493,7 @@ const storedPost = ({ uri, value }: StoredRecord): StoredPost & { embed?: string
 };
 
 export async function startBlueskySimulator(options: BlueskySimulatorOptions): Promise<BlueskySimulator> {
-  const { now, ...settings } = options;
+  const { now, maxBodyBytes, ...settings } = options;
   const state: State = {
     now,
     settings,
@@ -499,7 +505,7 @@ export async function startBlueskySimulator(options: BlueskySimulatorOptions): P
     created: 0,
     counter: 0,
   };
-  const simulator = await startSimulator({
+  const routes = {
     ...document(state),
     ...authorizationServer(state),
     [ROUTES.commit]: (request, context) => createRecord(state, request, context),
@@ -509,7 +515,8 @@ export async function startBlueskySimulator(options: BlueskySimulatorOptions): P
     ...videoRoutes(state.blobs, (request) => guard(state, "pds", request)),
     "GET /xrpc/com.atproto.server.getSession": (request) =>
       guard(state, "pds", request) ?? { status: 200, body: { did: WORLD.did, handle: WORLD.handle } },
-  });
+  } satisfies Record<string, Handler>;
+  const simulator = await startSimulator(routes, { maxBodyBytes });
   return {
     ...simulator,
     issuedTokens: () => ({ accessToken: ACCESS_TOKEN, refreshToken: REFRESH_TOKEN }),

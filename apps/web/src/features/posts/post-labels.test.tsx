@@ -103,12 +103,15 @@ describe("the last attempt of a publish that has ended", () => {
     ["failed", "ar", "retryable_before_send", "ولن تُعاد المحاولة", "وستُعاد المحاولة"],
     ["missed", "en", "retryable_before_send", "will not retry", "will retry"],
     ["cancelled", "en", "retryable_before_send", "will not retry", "will retry"],
+    ["failed", "en", "stopped", "interrupted on our side", "will be sent again"],
+    ["failed", "ar", "stopped", "انقطعت من جهتنا", "وستُعاد المحاولة"],
   ])("%s (%s, %s): nothing retries it, and the earlier attempt still says it was retried", async (...row) => {
     const [state, locale, error_class, closing, earlier] = row;
     const attempts = [2, 1].map((attempt_no) => attempt({ attempt_no, error_class }));
     const host = await show({ evidence: [], attempts, operation: operation(state) }, locale);
     const [last, first] = host.querySelectorAll('[data-testid="attempt"]');
     expect(last?.textContent).toContain(closing);
+    expect(last?.textContent).not.toContain(earlier);
     expect(first?.textContent).toContain(earlier);
   });
 

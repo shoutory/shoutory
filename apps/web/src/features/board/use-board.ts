@@ -10,6 +10,8 @@ export type ColumnState =
   | {
       status: "ready";
       cards: Card[];
+      /** When the cards were last read. */
+      readAt: Date;
       next: string | null;
       more: "idle" | "busy" | "failed";
       /** `failed` when the last read after a move or a refusal did not answer: the cards shown may be out of date. */
@@ -26,7 +28,13 @@ const appended = (latest: ColumnState, page: ColumnPage): ColumnState => {
   if (latest.status !== "ready") return latest;
   const known = new Set(latest.cards.map((card) => card.id));
   const fresh = page.data.filter((card) => !known.has(card.id));
-  return { ...latest, cards: [...latest.cards, ...fresh], next: page.meta.next_cursor, more: "idle" };
+  return {
+    ...latest,
+    cards: [...latest.cards, ...fresh],
+    readAt: new Date(),
+    next: page.meta.next_cursor,
+    more: "idle",
+  };
 };
 
 // Show more: the next page of one column, dropped when the column was read again meanwhile.
@@ -81,6 +89,7 @@ export function useBoard(ws: string) {
         change(name, () => ({
           status: "ready",
           cards: page.data,
+          readAt: new Date(),
           next: page.meta.next_cursor,
           more: "idle",
           refresh: "ok",

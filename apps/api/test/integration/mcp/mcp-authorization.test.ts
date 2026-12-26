@@ -2,12 +2,15 @@ import type { Scope } from "@shoutory/core/authz/scopes";
 import { SealedSecret } from "@shoutory/core/crypto";
 import { pepperDigest } from "@shoutory/core/crypto/digest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ipSubject } from "../../../src/auth/throttle.js";
 import {
   argsFor,
   type Called,
   call,
   keyFor,
   type McpWorld,
+  type RpcOptions,
+  rpc,
   SCOPE_OF,
   startMcpWorld,
   TOOLS,
@@ -269,6 +272,118 @@ describe("the key's bucket spends once for each call", () => {
       expect([answer.isError, 50 - (await tokens())]).toEqual([false, 1]);
     },
   );
+});
+
+describe("who pays for an MCP request", () => {
+  // An organisation holds at most 50 active keys and the other tests come close: these keys are revoked afterwards.
+  const made: string[] = [];
+  const ownKey = async () => {
+    const key = await keyFor(w, ["channels:read"]);
+    made.push(key.id);
+    return key;
+  };
+  afterAll(() =>
+    w.fx.admin((client) =>
+      client.query("UPDATE app.api_keys SET revoked_at = now() WHERE id = ANY($1)", [made]),
+    ),
+  );
+  // The buckets an answer states it took from, and the tokens the key's bucket lost.
+  const named = (answer: Response) =>
+    [...(answer.headers.get("ratelimit-policy") ?? "").matchAll(/"([a-z_]+)"/g)].map((match) => match[1]);
+  const spent = async (id: string) => {
+    const found = await w.fx.admin((client) =>
+      client.query("SELECT tokens FROM app.rate_buckets WHERE scope = 'api_key' AND key = $1", [
+        pepperDigest(new SealedSecret(PEPPER), "api_key", id),
+      ]),
+    );
+    return 600 - ((found.rows[0]?.tokens as number | undefined) ?? 600);
+  };
+  const legacy = (method: string, params: Record<string, unknown>, auth: string) =>
+    rpc(
+      w,
+      method,
+      {},
+      {
+        auth,
+        headers: { "mcp-protocol-version": "2025-11-25" },
+        raw: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      },
+    );
+
+  it("takes one token of the key's bucket for initialize, and none of the address's", async () => {
+    const key = await ownKey();
+    const answer = await legacy(
+      "initialize",
+      { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "mcp-test", version: "1.0.0" } },
+      key.key,
+    );
+    expect(answer.status).toBe(200);
+    expect(await spent(key.id)).toBe(1);
+    expect(named(answer)).toEqual(["api_key", "api_user"]);
+  });
+
+  it("takes still exactly one token of the key's bucket for a tool call, and none of the address's", async () => {
+    const key = await ownKey();
+    const answer = await legacy(
+      "tools/call",
+      { name: "list_channels", arguments: { workspace_id: w.ws } },
+      key.key,
+    );
+    expect(answer.status).toBe(200);
+    expect(await spent(key.id)).toBe(1);
+    expect(named(answer)).toEqual(["api_key", "api_user"]);
+  });
+});
+
+describe("who pays for an MCP request that proves nobody", () => {
+  const address = (peer: string) => pepperDigest(new SealedSecret(PEPPER), "ip", ipSubject(peer));
+  const ipSpent = async (peer: string) => {
+    const found = await w.fx.admin((client) =>
+      client.query("SELECT tokens FROM app.rate_buckets WHERE scope = 'ip' AND key = $1", [address(peer)]),
+    );
+    return 300 - ((found.rows[0]?.tokens as number | undefined) ?? 300);
+  };
+  const empty = (peer: string) =>
+    w.fx.admin((client) =>
+      client.query(
+        `INSERT INTO app.rate_buckets (scope, key, tokens, refilled_at)
+           VALUES ('ip', $1, 0, clock_timestamp() + interval '1 hour')`,
+        [address(peer)],
+      ),
+    );
+  const CALLERS: [string, number, RpcOptions][] = [
+    ["no credential", 401, {}],
+    ["a key nobody holds", 401, { auth: "not-a-key-1" }],
+    ["a refused Origin", 403, { headers: { origin: "https://evil.example.test" } }],
+  ];
+
+  it.each(CALLERS)("takes one token of the address's bucket for %s", async (name, status, o) => {
+    const peer = `192.0.2.${CALLERS.findIndex(([other]) => other === name) + 1}`;
+    expect((await rpc(w, "tools/list", {}, { ...o, peer })).status).toBe(status);
+    expect(await ipSpent(peer)).toBe(1);
+  });
+
+  it.each(CALLERS)("refuses %s with 429 once that bucket is empty", async (name, _status, o) => {
+    const peer = `192.0.2.${CALLERS.findIndex(([other]) => other === name) + 11}`;
+    await empty(peer);
+    expect((await rpc(w, "tools/list", {}, { ...o, peer })).status).toBe(429);
+  });
+
+  it("answers a tool call with a key from an address whose bucket is empty", async () => {
+    const key = await keyFor(w, ["channels:read"]);
+    const peer = "192.0.2.21";
+    await empty(peer);
+    const answer = await rpc(
+      w,
+      "tools/call",
+      { name: "list_channels", arguments: { workspace_id: w.ws } },
+      { auth: key.key, peer },
+    );
+    await w.fx.admin((client) =>
+      client.query("UPDATE app.api_keys SET revoked_at = now() WHERE id = $1", [key.id]),
+    );
+    expect(answer.status).toBe(200);
+  });
 });
 
 describe("the shared limiter across REST and MCP", () => {

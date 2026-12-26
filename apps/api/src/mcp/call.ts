@@ -91,6 +91,8 @@ export class Call {
   ) {}
 
   #granted: Promise<GrantedWorkspace[]> | undefined;
+  /** A tool asked for a bucket, taken or refused. */
+  #asked = false;
   readonly #spent = new Set<string>();
   readonly #creators = new Set<string>();
 
@@ -136,8 +138,16 @@ export class Call {
     return held;
   }
 
+  /** A request whose call took no bucket takes what a route that names no workspace takes. */
+  async spendIfNothingSpent(): Promise<void> {
+    if (this.#asked) return;
+    const key = this.door.kind === "api_key" ? this.door.key : (await this.granted())[0]?.key;
+    await this.endpoint.spendReach(this.c, this.door, key);
+  }
+
   /** Takes the key's bucket once for the whole call; the routes the call runs do not take it again. */
   async spend(key: ResolvedKey): Promise<void> {
+    this.#asked = true;
     if (this.#spent.has(key.keyId)) return;
     try {
       await this.endpoint.spend(this.c, key, !this.#creators.has(key.creatorId));

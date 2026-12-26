@@ -58,7 +58,9 @@ type Scope =
   | "device_guess_ip"
   | "oauth_revoke_ip"
   | "oauth_refused_ip"
-  | "oauth_refused_global";
+  | "oauth_refused_global"
+  | "oauth_authorize_user"
+  | "oauth_authorize_ip";
 
 // A successful sign-in refunds the whole account bucket: `bucket_take` accepts a cost down to minus the capacity.
 const LOGIN_ACCOUNT_CAPACITY = 100;

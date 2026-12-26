@@ -1,6 +1,6 @@
 // The measurement run, started by `.github/workflows/measure.yml` and never by the check command:
 //
-//   SUITE=<capacity|guarantees|soak|scale> node perf/measure/run.mjs <smoke|full> <output folder>
+//   SUITE=<capacity|guarantees|soak|scale|stress-a|stress-b|stress-c|stress-d|stress-e|stress-f> node perf/measure/run.mjs <smoke|full> <output folder>
 //
 // SUITE picks the phases (capacity by default); the guarantees suite runs the API and the worker as two services and reads
 // RECOVERY_RATE, the whole number of sessions a second the recovery phase starts from: it halves that until a 30 s hold stays
@@ -22,12 +22,13 @@ import {
   createWorkspaces,
   docker,
   machine,
+  memoryMiB,
   refillBuckets,
   registerFounder,
   registerPerson,
   session,
 } from "../baseline/api-latency.mjs";
-import { DAY_MS, plantSql } from "../calendar-kit.mjs";
+import { DAY_MS, plantStatements } from "../calendar-kit.mjs";
 import { burstWork, prepareBurst, startStackFor } from "../queue-load.mjs";
 import { measureRoutes, openPortal, ROUTES } from "./api.mjs";
 import {
@@ -46,15 +47,11 @@ import {
 import { neighbourPhase } from "./neighbour.mjs";
 import {
   boundedServiceLog,
-  diff,
   logOrRefusal,
+  observed,
   overlaySql,
   recordLoss,
-  resetStatements,
-  snapshot,
   stackSecrets,
-  startSampler,
-  topStatements,
 } from "./observe.mjs";
 import {
   createRun,
@@ -70,6 +67,7 @@ import {
 import {
   checkSignIn,
   growTo,
+  loadPeople,
   MEDIA_PER_WORKSPACE,
   POSTS_PER_WORKSPACE,
   passwordHash,
@@ -81,10 +79,39 @@ import {
 } from "./seed.mjs";
 import { chooseSoakRate, soakPhase } from "./soak.mjs";
 import { ALL_STEPS, seedStreamWorld, streamsPhase } from "./streams.mjs";
+import {
+  contentionPhase,
+  figuresPhase,
+  lostProcessPhase,
+  streamRestartPhase,
+  twoCopiesPhase,
+} from "./stress-cases.mjs";
+import { heldPoolsPhase, mailDownPhase, networkFaultPhase, storageLostPhase } from "./stress-cases-b.mjs";
+import {
+  floodPhase,
+  killedApiPhase,
+  limitsPhase,
+  manyUsersPhase,
+  slowClientsPhase,
+  spikePhase,
+} from "./stress-cases-c.mjs";
+import { backlogPhase, longReadsPhase, purgePhase } from "./stress-cases-d.mjs";
+import { disksFullPhase, largeUploadsPhase } from "./stress-cases-e.mjs";
+import {
+  endsWorkerPhase,
+  hangingReceiverPhase,
+  heldCommitPhase,
+  lineOrderPhase,
+  longRefusalPhase,
+  lostNamePhase,
+  openTransactionPhase,
+} from "./stress-cases-f.mjs";
+import { logOf, publishEveryMs, untilDeadline } from "./stress-world.mjs";
 import { buildSummary, firstSaturated, readPrevious } from "./summary.mjs";
 import { burstPhase, control, faultPhase, recoveryPhase, secondNetwork } from "./trouble.mjs";
 import { measureScreens, webRows } from "./web.mjs";
 import { LARGE_POSTS, largeRows, measureLarge, plantTarget, topUpCount } from "./web-large.mjs";
+import { WRITES_SQL } from "./write-notes.mjs";
 
 // The capacity suite's sizes: `ramp` is the stage length and the first and last rate of each scenario alone and of the total
 // of the mix. The guarantees suite's `guarantees` is the size of the burst and the times of the disturbances, in the
@@ -108,7 +135,22 @@ const SCALES = {
       restartAtMinute: 1.5,
       leadSeconds: 10,
       faultSeconds: 40,
-      tailSeconds: 20,
+      tailSeconds: 40,
+    },
+    stress: { twoSeconds: 60 },
+    // A tenth or less of the full run's rows: enough for a burst, a slow page and a purge of more than one batch.
+    stressD: {
+      future: 10_000,
+      burst: 300,
+      inOne: 270,
+      channels: 5,
+      others: 5,
+      log: 100_000,
+      purge: [5_000, 20_000],
+      purgeSeconds: 600,
+      // Four purge calls of each table.
+      expired: 20_000,
+      expiredSeconds: 300,
     },
   },
   full: {
@@ -131,6 +173,19 @@ const SCALES = {
       faultSeconds: 360,
       tailSeconds: 60,
     },
+    stress: { twoSeconds: 600 },
+    stressD: {
+      future: 100_000,
+      burst: 3000,
+      inOne: 2700,
+      channels: 20,
+      others: 30,
+      log: 1_000_000,
+      purge: [100_000, 1_000_000],
+      purgeSeconds: 2400,
+      expired: 1_000_000,
+      expiredSeconds: 2400,
+    },
   },
 };
 const DEFAULT_RECOVERY_RATE = 30;
@@ -144,6 +199,18 @@ const NOT_RUN = [
   ["k6 publishing, two instances", "deferred: the stack runs one app instance"],
 ];
 const COMPOSE_SPLIT = "perf/measure/compose.measure.yml";
+const COMPOSE_PAIRS = `${COMPOSE_SPLIT},perf/measure/compose.stress.yml`;
+const COMPOSE_OF = {
+  "stress-a": COMPOSE_PAIRS,
+  "stress-b": `${COMPOSE_PAIRS},perf/measure/compose.faults.yml`,
+  // Two workers, since eight uploads at once take Bluesky's concurrency of four on each.
+  "stress-e": `${COMPOSE_PAIRS},perf/measure/compose.limits.yml`,
+  // One worker: the fault cases count its senders.
+  "stress-f": `${COMPOSE_SPLIT},perf/measure/compose.receivers.yml`,
+};
+const composeOf = (suite) => COMPOSE_OF[suite] ?? COMPOSE_SPLIT;
+// The services that run the app, each with one or more containers.
+const APP_SERVICES = ["shoutory", "shoutory2", "worker"];
 const SIGN_IN_PASSWORD = "load-signin-password-1";
 const CLAIM_LAG_STOP_S = 60;
 const SLIM_SOURCES = 20;
@@ -160,27 +227,6 @@ const freeGiB = (path) => {
   const stat = statfsSync(path);
   return Math.round((stat.bavail * stat.bsize) / 2 ** 30);
 };
-
-// Snapshots, a per-second sampler and a statement reset around one piece of work; the diff and the sample go to a file.
-async function observed(run, world, name, work) {
-  await resetStatements(world.watch);
-  const before = await snapshot(world.watch);
-  const sampler = startSampler(world.watch);
-  try {
-    return await work();
-  } finally {
-    const sampled = await sampler.stop();
-    const after = await snapshot(world.watch);
-    const statements = await topStatements(world.watch);
-    run.statements.push(...statements.map((one) => ({ ...one, phase: name })));
-    run.write(`db-${name}.json`, {
-      changes: diff(before, after),
-      sampled,
-      statements,
-      disk: `${run.freeGiB(run.disk)} GiB free`,
-    });
-  }
-}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Setup: the stack, the database overlay, the pinned cores, the accounts and the 500 seeded workspaces.
@@ -212,16 +258,16 @@ async function applyOverlay(world, password) {
   const again = await connect(world, password);
   await again.query("CREATE EXTENSION IF NOT EXISTS pg_stat_statements");
   await again.end();
-  docker("restart", world.app);
-  if (world.worker) docker("restart", world.worker);
-  await waitFor(async () => (await fetch(`${APP_URL}/api/v1/workspaces`)).status > 0, "the app");
+  docker("restart", ...world.processes);
+  // A balancer answers 503 itself while no copy is ready.
+  await waitFor(async () => (await fetch(`${APP_URL}/api/v1/workspaces`)).status < 500, "the app");
 }
 
 function pinCores(world) {
   const cores = Number(docker("info", "--format", "{{.NCPU}}"));
   if (cores < 4) return `only ${cores} cores: no pinning`;
   docker("update", "--cpuset-cpus", "0-1", world.database);
-  for (const app of [world.app, world.worker]) if (app) docker("update", "--cpuset-cpus", "2-3", app);
+  for (const app of world.processes) docker("update", "--cpuset-cpus", "2-3", app);
   return "database on cores 0-1, app on cores 2-3";
 }
 
@@ -269,11 +315,14 @@ async function setup(run, world, suite) {
   assertAlone();
   // The guarantees suite runs the API and the worker as two services; the capacity suite keeps the one `all` service.
   const split = suite !== "capacity";
-  if (split) process.env[world.stackModule.COMPOSE_EXTRA_VARIABLE] = COMPOSE_SPLIT;
+  if (split) process.env[world.stackModule.COMPOSE_EXTRA_VARIABLE] = composeOf(suite);
   const { files, stack } = await startStackFor(world.stackModule, world.simulatorModule);
   Object.assign(world, { files, stack });
   world.app = containerOf(stack.project, "shoutory");
   if (split) world.worker = containerOf(stack.project, "worker");
+  world.processes = APP_SERVICES.flatMap((service) =>
+    containerOf(stack.project, service).split("\n").filter(Boolean),
+  );
   world.database = containerOf(stack.project, "postgres");
   world.databaseHost = docker(
     "inspect",
@@ -295,9 +344,7 @@ async function setup(run, world, suite) {
     "INSERT INTO app.instance_settings (key, value) VALUES ('signup_enabled', 'true'::jsonb) ON CONFLICT DO NOTHING",
   );
   world.refill = refillBuckets(world.database);
-  if (suite === "guarantees") return setupGuarantees(run, world);
-  if (suite === "soak") return setupSoak(run, world);
-  if (suite === "scale") return setupScale(run, world);
+  if (SUITE_SETUPS[suite]) return SUITE_SETUPS[suite](run, world);
   const org = (await call("POST", "/api/v1/organizations", { name: "perf org 1", type: "agency" })).json.data;
   const first = (
     await call("POST", "/api/v1/workspaces", {
@@ -326,6 +373,91 @@ async function setupScale(run, world) {
     `setup done: ${world.streamWorld.workspaces.length} workspaces for the streams, ${world.neighbourTargets.length} small ones and a large one; ${run.pinning}`,
   );
 }
+
+// An organization of the leak check: its own person, its own workspace and its own network, so that whatever of it
+// shows up elsewhere has leaked.
+async function leakOrganizations(world) {
+  const [first, second] = [await helperPerson("measure leak x"), await helperPerson("measure leak y")];
+  const org = await helperOrganization(world, "leak x", first);
+  const number = SLIM_SOURCES + 2;
+  const discord = await connectedWorkspace(world, org, "leak x", number, first);
+  const [telegram] = await secondNetwork(world, 1, second);
+  const commits = { host: "discord.com", method: "POST", path: `/api/webhooks/${webhookId(number)}/` };
+  const leak = [
+    { name: "x", network: "discord", address: webhookId(number), cookie: first, target: discord, commits },
+    { name: "y", network: "telegram", address: telegram.chat, cookie: second, target: telegram },
+  ];
+  for (const one of leak) one.everyMs = publishEveryMs(one.network);
+  return leak;
+}
+
+// The stress cases need the load's channels and the two organizations of the leak check, and note every ledger write.
+async function setupStress(run, world) {
+  const { APP_ORIGIN } = await import("../../e2e/support/stack.ts");
+  world.helper = await helperPerson();
+  world.targets = await connectedTargets(world);
+  world.leak = await leakOrganizations(world);
+  world.origin = APP_ORIGIN;
+  world.publicHost = new URL(APP_ORIGIN).host;
+  // The link of a mail to an address; the memory a container holds, in MiB.
+  world.mail = (await import("../../e2e/support/mail.ts")).waitForLink;
+  world.memory = memoryMiB;
+  const logsRun = (id) =>
+    spawnSync("docker", ["logs", "--timestamps", id], { encoding: "utf8", maxBuffer: 256 << 20 });
+  world.logsOf = (id) => logOf(logsRun(id));
+  // Both streams of a container's log.
+  world.logsOfBoth = (id) => {
+    const ran = logsRun(id);
+    return `${logOf(ran)}${ran.stderr}`;
+  };
+  // The app's containers made anew with the stack's own settings and what `env` changes of them.
+  world.recreate = (env) => {
+    const files = world.stackModule.composeFiles();
+    const up = ["up", "-d", "--no-deps", "--wait", "--force-recreate", ...APP_SERVICES];
+    const ran = spawnSync("docker", ["compose", "-p", world.stack.project, ...files, ...up], {
+      env: { ...world.stack.env, ...env },
+      encoding: "utf8",
+      timeout: 5 * 60_000,
+    });
+    if (ran.status !== 0) throw new Error(`recreating the app failed: ${ran.stderr.trim().slice(-400)}`);
+  };
+  // A further session of the database, by the superuser or by one of the stack's roles.
+  world.connect = async (role = "postgres") => {
+    const name = role === "postgres" ? "SHOUTORY_POSTGRES_PASSWORD" : "SHOUTORY_DATABASE_PASSWORD_OWNER";
+    const client = new Client({
+      host: world.databaseHost,
+      user: role,
+      password: world.stack.env[name],
+      database: "shoutory",
+    });
+    recordLoss(client, world.lost);
+    await client.connect();
+    return client;
+  };
+  for (const sql of WRITES_SQL) await world.client.query(sql);
+  log(`setup done: ${world.targets.length} connected channels and two more organizations; ${run.pinning}`);
+}
+
+// The cases on a large database make workspaces and channels of their own as they go.
+async function setupStressD(run, world) {
+  await setupStress(run, world);
+  const org = await helperOrganization(world, "stress large database");
+  world.newWorkspace = (name, number) => connectedWorkspace(world, org, name, number);
+  world.newChannel = (workspace, number) => connectedChannel(world, workspace, number);
+}
+
+// What each suite but capacity, which seeds its volume, does once the accounts are made.
+const SUITE_SETUPS = {
+  guarantees: (run, world) => setupGuarantees(run, world),
+  soak: (run, world) => setupSoak(run, world),
+  scale: (run, world) => setupScale(run, world),
+  "stress-a": (run, world) => setupStress(run, world),
+  "stress-b": (run, world) => setupStress(run, world),
+  "stress-c": (run, world) => setupStress(run, world),
+  "stress-d": (run, world) => setupStressD(run, world),
+  "stress-e": (run, world) => setupStressD(run, world),
+  "stress-f": (run, world) => setupStressD(run, world),
+};
 
 // The soak needs the helper person and the first network's channels, and no second network.
 async function setupSoak(run, world) {
@@ -530,8 +662,8 @@ async function seedLarge(world, workspace, cookie) {
     )
   ).rows[0].count;
   const count = topUpCount(inRange);
-  if (count > 0)
-    await world.client.query(plantSql({ workspace, ...planter, count, from: 1, to: 60, labels: 2 }));
+  const plant = { workspace, ...planter, count, from: 1, to: 60, labels: 2 };
+  if (count > 0) for (const statement of plantStatements(plant)) await world.client.query(statement);
   await world.client.query("ANALYZE");
   const from = new Date().toISOString();
   const to = new Date(Date.now() + 62 * DAY_MS).toISOString();
@@ -633,28 +765,34 @@ function sampleContainers(world, samples, began) {
 }
 
 // A workspace of the helper person's with one connected simulator channel; `number` makes the channel's webhook id.
-async function connectedWorkspace(world, org, name, number) {
-  const { simulators } = await import("../../e2e/fixtures/simulators.ts");
-  const token = simulators().discordWebhook.split("/").at(-1);
-  const as = world.helper;
+const webhookId = (number) => `9${String(number).padStart(17, "0")}`;
+
+// The limits on making workspaces and connecting channels are lifted, so that setup is not paced by them.
+async function liftSetupLimits(world) {
   world.refill();
   await world.client.query(
     "DELETE FROM app.rate_buckets WHERE scope IN ('tenant_create', 'connect_start', 'connect_callback')",
   );
-  const made = { organization_id: org.id, name, default_tz: "UTC" };
-  const workspace = (await call("POST", "/api/v1/workspaces", made, as)).json.data.id;
-  const secret = `https://discord.com/api/webhooks/9${String(number).padStart(17, "0")}/${token}`;
-  const connected = await call(
-    "POST",
-    `/api/v1/workspaces/${workspace}/connect/discord/secret`,
-    { secret },
-    as,
-  );
-  return { workspace, channel: connected.json.data.channel_id };
 }
 
-const helperOrganization = async (world, name) =>
-  (await call("POST", "/api/v1/organizations", { name, type: "agency" }, world.helper)).json.data;
+async function connectedChannel(world, workspace, number, as = world.helper) {
+  const { simulators } = await import("../../e2e/fixtures/simulators.ts");
+  const token = simulators().discordWebhook.split("/").at(-1);
+  await liftSetupLimits(world);
+  const secret = `https://discord.com/api/webhooks/${webhookId(number)}/${token}`;
+  const path = `/api/v1/workspaces/${workspace}/connect/discord/secret`;
+  return (await call("POST", path, { secret }, as)).json.data.channel_id;
+}
+
+async function connectedWorkspace(world, org, name, number, as = world.helper) {
+  await liftSetupLimits(world);
+  const made = { organization_id: org.id, name, default_tz: "UTC" };
+  const workspace = (await call("POST", "/api/v1/workspaces", made, as)).json.data.id;
+  return { workspace, channel: await connectedChannel(world, workspace, number, as) };
+}
+
+const helperOrganization = async (world, name, as = world.helper) =>
+  (await call("POST", "/api/v1/organizations", { name, type: "agency" }, as)).json.data;
 
 async function connectedTargets(world) {
   const org = await helperOrganization(world, "perf load");
@@ -697,9 +835,9 @@ const signInStatus = (origin) => async (one) =>
     })
   ).status;
 
-// A work folder for k6 with the sessions' cookie, the workspaces the load spreads over and the sign-in users, and the folder
-// the results go to. The targets file holds the session cookie and the sign-in password, so it never reaches the uploaded
-// files: it is removed when `body` ends.
+// A work folder for k6 with the people's sessions, the workspaces the load spreads over and the sign-in users, and the
+// folder the results go to. The targets file holds session cookies and the sign-in password, so it never reaches the
+// uploaded files: it is removed when `body` ends.
 async function withK6Work(run, world, body) {
   const { APP_ORIGIN } = await import("../../e2e/support/stack.ts");
   const work = join(run.out, "k6-work");
@@ -713,7 +851,10 @@ async function withK6Work(run, world, body) {
   writeFileSync(
     join(work, "targets.json"),
     JSON.stringify({
-      cookies: [world.helper],
+      people: (await loadPeople(world, { url: APP_URL, origin: APP_ORIGIN })).map(({ cookie, address }) => ({
+        cookie,
+        address,
+      })),
       targets: world.targets,
       neighbourTargets: world.neighbourTargets ?? [],
       signIn: world.loginUsers,
@@ -732,7 +873,8 @@ const k6Phase = (run, world, { deadline }) =>
 // One k6 run to its end, to its own abort or until `shouldStop` says stop. The judge reads the result file.
 const k6Name = (scenario) => `measure-k6-${scenario}`;
 
-function k6Invoke(run, { origin, work, results, scenario, plan, abort, limitedBy, judge, shouldStop }) {
+function k6Invoke(run, options) {
+  const { origin, work, results, scenario, plan, abort, logFailed, limitedBy, judge, shouldStop } = options;
   const name = k6Name(scenario);
   return runScenario({
     name,
@@ -742,6 +884,7 @@ function k6Invoke(run, { origin, work, results, scenario, plan, abort, limitedBy
       scenario,
       plan,
       abort,
+      logFailed,
       baseUrl: APP_URL.replace("localhost", "127.0.0.1"),
       origin,
       workDir: resolve(work),
@@ -864,15 +1007,18 @@ function saveStackLogs(run, world) {
   // The artifact is public: a text that holds one of the stack's secrets is replaced by a refusal naming it.
   const secrets = stackSecrets(world.stack.env);
   writeFileSync(join(run.out, "logs", "stack.log"), logOrRefusal(text, secrets));
-  for (const service of ["shoutory", "worker"]) {
-    const id = inStack(["ps", "--all", "-q", service]).stdout.trim().split("\n")[0];
-    if (!id) continue;
-    const whole = spawnSync("docker", ["logs", "--timestamps", id], {
-      encoding: "utf8",
-      maxBuffer: 256 << 20,
-    });
-    const kept = boundedServiceLog(`${whole.stdout}${whole.stderr}`, SERVICE_LOG_BOUND);
-    writeFileSync(join(run.out, "logs", `${service}.log`), logOrRefusal(kept, secrets));
+  for (const service of APP_SERVICES) {
+    // A service the suite does not run is unknown to compose, which answers no ids.
+    const ids = inStack(["ps", "--all", "-q", service]).stdout.trim().split("\n").filter(Boolean);
+    for (const [at, id] of ids.entries()) {
+      const whole = spawnSync("docker", ["logs", "--timestamps", id], {
+        encoding: "utf8",
+        maxBuffer: 256 << 20,
+      });
+      const kept = boundedServiceLog(`${whole.stdout}${whole.stderr}`, SERVICE_LOG_BOUND);
+      const file = at === 0 ? `${service}.log` : `${service}-${at + 1}.log`;
+      writeFileSync(join(run.out, "logs", file), logOrRefusal(kept, secrets));
+    }
   }
 }
 
@@ -889,6 +1035,10 @@ function troubleWorld(run, world, recoveryRate) {
   world.call = call;
   world.docker = docker;
   world.burst = { prepare: prepareBurst, work: burstWork };
+  world.people = async () => {
+    const { APP_ORIGIN } = await import("../../e2e/support/stack.ts");
+    return loadPeople(world, { url: APP_URL, origin: APP_ORIGIN });
+  };
   world.control = (body) => control(world.simulatorModule.simulators(), body);
   world.stopK6 = (scenario) => spawnSync("docker", ["stop", "--time", "5", k6Name(scenario)]);
   world.observed = (name, work) => observed(run, world, name, work);
@@ -946,6 +1096,85 @@ const soakPhases = (run, world, minutes) => [
   ["soak", minutes.soak, withK6(run, world, soakPhase)],
 ];
 
+// A stress case ends itself before its phase's deadline, so it is never left running beside the next one.
+const inTime = (world, phases) =>
+  phases.map(([name, minutes, work]) => [
+    name,
+    minutes,
+    (limits) => untilDeadline(world, limits.deadline, () => work(limits)),
+  ]);
+
+// The administrator's figures are read after the cases that make them, and before the streams restart the copies again.
+const stressPhases = (run, world, minutes) =>
+  inTime(world, [
+    ["two-copies", minutes.two, withK6(run, world, twoCopiesPhase)],
+    ["case-1", minutes.case1, withK6(run, world, contentionPhase)],
+    ["case-2", minutes.case2, withK6(run, world, lostProcessPhase)],
+    ["case-18", minutes.case18, () => figuresPhase(run, world)],
+    ["case-10", minutes.case10, withK6(run, world, streamRestartPhase)],
+  ]);
+
+const faultPhases = (run, world, minutes) =>
+  inTime(world, [
+    ["case-3", minutes.case3, withK6(run, world, networkFaultPhase)],
+    ["case-4", minutes.case4, withK6(run, world, heldPoolsPhase)],
+    ["case-13", minutes.case13, withK6(run, world, mailDownPhase)],
+    // Last: it moves the app to another storage.
+    ["case-5", minutes.case5, withK6(run, world, storageLostPhase)],
+  ]);
+
+// The figures of the killed copy are read right after the spike, while its requests are recent.
+const basePhases = (run, world, minutes) =>
+  inTime(world, [
+    ["case-6", minutes.case6, withK6(run, world, floodPhase)],
+    ["case-7", minutes.case7, withK6(run, world, spikePhase)],
+    ["case-18", minutes.case18, () => killedApiPhase(run, world)],
+    ["case-8", minutes.case8, withK6(run, world, slowClientsPhase)],
+    ["case-14", minutes.case14, withK6(run, world, limitsPhase)],
+    ["case-15", minutes.case15, withK6(run, world, manyUsersPhase)],
+  ]);
+
+// Case 16 reads in the workspace case 11 planted its backlog in. Each case's checkpoints and oldest open transaction go to
+// a file of its own.
+const largePhases = (run, world, minutes) =>
+  inTime(world, [
+    [
+      "case-11",
+      minutes.case11,
+      (limits) => world.observed("case-11", () => withK6(run, world, backlogPhase)(limits)),
+    ],
+    ["case-16", minutes.case16, () => world.observed("case-16", () => longReadsPhase(run, world))],
+    ["case-17", minutes.case17, () => world.observed("case-17", () => purgePhase(run, world))],
+  ]);
+
+const limitedPhases = (run, world, minutes) =>
+  inTime(world, [
+    ["case-9", minutes.case9, withK6(run, world, disksFullPhase)],
+    ["case-12", minutes.case12, () => largeUploadsPhase(run, world)],
+  ]);
+
+const FAULT_PHASES = [
+  lostNamePhase,
+  longRefusalPhase,
+  endsWorkerPhase,
+  openTransactionPhase,
+  hangingReceiverPhase,
+  lineOrderPhase,
+  heldCommitPhase,
+];
+
+// F4 also writes the database's checkpoints and oldest open transaction.
+const provingPhases = (run, world, minutes) =>
+  inTime(
+    world,
+    FAULT_PHASES.map((faultPhaseOf, at) => {
+      const name = `case-f${at + 1}`;
+      const work = withK6(run, world, faultPhaseOf);
+      const read = name === "case-f4" ? (limits) => world.observed(name, () => work(limits)) : work;
+      return [name, minutes[`caseF${at + 1}`], read];
+    }),
+  );
+
 // The phases that need the stack, in order; the stack and its connections are closed whatever happens.
 async function withStack(run, suite) {
   const world = {};
@@ -964,6 +1193,12 @@ async function withStack(run, suite) {
       guarantees: guaranteesPhases,
       soak: soakPhases,
       scale: scalePhases,
+      "stress-a": stressPhases,
+      "stress-b": faultPhases,
+      "stress-c": basePhases,
+      "stress-d": largePhases,
+      "stress-e": limitedPhases,
+      "stress-f": provingPhases,
     };
     const measuring = phasesOf[suite](run, world, minutes);
     for (const [name, minutes, work] of measuring) {

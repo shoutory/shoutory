@@ -12,6 +12,7 @@ const SAMPLE_MS = 30_000;
 const STATEMENT_TIMEOUT_MS = 5_000;
 const STATS_TIMEOUT_MS = 15_000;
 const MEMORY_LIMIT_MIB = 1024;
+const GROWTH_SPAN_SECONDS = 600;
 const OPEN_STATES = "('pending', 'claimed', 'processing', 'dispatching', 'retry_wait')";
 const UNITS = { B: 1, KiB: 1024, MiB: 2 ** 20, GiB: 2 ** 30, TiB: 2 ** 40 };
 
@@ -72,6 +73,61 @@ export function soakRows({ windows, samples, windowSeconds, note }) {
   return note ? rows.map((one) => ({ ...one, note })) : rows;
 }
 
+const meanOf = (values) =>
+  values.length === 0 ? null : values.reduce((sum, value) => sum + value, 0) / values.length;
+
+// The mean time of the claims run between the first and the last of these samples; null when none ran, or when the
+// statistics were reset between them.
+function claimTime(samples) {
+  const [first, last] = [samples.at(0)?.claims, samples.at(-1)?.claims];
+  const calls = (last?.calls ?? 0) - (first?.calls ?? 0);
+  return calls > 0 ? (last.totalMs - first.totalMs) / calls : null;
+}
+
+const GROWTH = [
+  {
+    name: "soak dead rows, last 10 min against twice the first",
+    unit: "rows",
+    of: (samples) => meanOf(samples.map((one) => one.deadTuples)),
+  },
+  {
+    name: "soak claim statement mean time, last 10 min against twice the first",
+    unit: "ms",
+    of: claimTime,
+  },
+];
+
+const rounded = (value) => (value === null ? null : Math.round(value * 1000) / 1000);
+
+/**
+ * The dead rows of the tables and the mean time of the claim statements over the last ten minutes, each at most twice what
+ * it was over the first ten. Both are findings: the first span starts from empty statistics, and autovacuum works in growing
+ * steps. A soak of `seconds` too short to hold both spans is not run.
+ */
+export function growthRows({ samples, seconds }) {
+  return GROWTH.map(({ name, unit, of }) => {
+    const kind = { finding: true };
+    if (seconds < 2 * GROWTH_SPAN_SECONDS)
+      return { name, value: null, unit, ...kind, notRun: "the soak is shorter than two spans of 10 minutes" };
+    const first = of(samples.filter((one) => one.second <= GROWTH_SPAN_SECONDS));
+    const last = of(samples.filter((one) => one.second >= seconds - GROWTH_SPAN_SECONDS));
+    const limit = first === null ? null : rounded(2 * first);
+    const value = rounded(last);
+    return { name, value, limit, unit, pass: value !== null && limit !== null && value <= limit, ...kind };
+  });
+}
+
+/** The growth of app + worker memory in MiB an hour, fitted over the samples that read both; null under two of them. */
+export function memorySlope(samples) {
+  const points = samples
+    .filter((one) => typeof one.memory?.app === "number" && typeof one.memory?.worker === "number")
+    .map((one) => [one.second / 3600, (one.memory.app + one.memory.worker) / 2 ** 20]);
+  const [x, y] = [meanOf(points.map(([at]) => at)), meanOf(points.map(([, size]) => size))];
+  const spread = points.reduce((sum, [at]) => sum + (at - x) ** 2, 0);
+  if (spread === 0) return null;
+  return rounded(points.reduce((sum, [at, size]) => sum + (at - x) * (size - y), 0) / spread);
+}
+
 /** The bytes a container uses now, or null when `docker stats` fails or takes over 15 s. */
 export const memoryOf = (id) => {
   const ran = spawnSync("docker", ["stats", "--no-stream", "--format", "{{.MemUsage}}", id], {
@@ -80,6 +136,16 @@ export const memoryOf = (id) => {
   });
   return ran.status === 0 ? parseMemoryBytes(ran.stdout) : null;
 };
+
+export const DEAD_TUPLES_SQL = "SELECT coalesce(sum(n_dead_tup), 0) AS n FROM pg_stat_user_tables";
+
+// Every claim is a definer of its own; only the callers' statements are counted, not what runs inside them.
+export const CLAIMS_SQL = String.raw`SELECT coalesce(sum(calls), 0) AS calls, coalesce(sum(total_exec_time), 0) AS total
+  FROM pg_stat_statements
+  WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) AND toplevel
+    AND query ~* 'app\.[a-z_]*claim[a-z_]*\('`;
+
+const claimsOf = ({ calls, total }) => ({ calls: Number(calls), totalMs: Number(total) });
 
 // The database side of one sample, in one transaction whose statements are cut off after a few seconds.
 async function sampleDatabase(client) {
@@ -98,6 +164,8 @@ async function sampleDatabase(client) {
       tables: await count(
         "SELECT relid::regclass::text AS name, pg_total_relation_size(relid) AS n FROM pg_stat_user_tables ORDER BY 2 DESC LIMIT 10",
       ),
+      deadTuples: Number((await client.query(DEAD_TUPLES_SQL)).rows[0].n),
+      claims: claimsOf((await client.query(CLAIMS_SQL)).rows[0]),
     };
     await client.query("COMMIT");
     return found;
@@ -204,6 +272,7 @@ export async function soakPhase(run, world) {
       stageSeconds: soak.stageSeconds,
       windows,
       databaseMemoryLargest: databaseMemory.length === 0 ? null : Math.max(...databaseMemory),
+      memorySlopeMiBPerHour: memorySlope(samples),
       series,
       ...(failure ? { failed: failure.message } : {}),
     });
@@ -211,6 +280,7 @@ export async function soakPhase(run, world) {
     else
       run.rows.push(
         ...soakRows({ windows, samples, windowSeconds: soak.stageSeconds, note: heldNote(world) }),
+        ...growthRows({ samples, seconds: soak.stageSeconds * soak.stages }),
       );
   }
 }

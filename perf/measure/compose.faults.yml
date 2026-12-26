@@ -1,0 +1,83 @@
+# Measurement only: a fault proxy between the app and what it depends on, and an S3 gateway behind it. Used as one more
+# `-f` file after `perf/measure/compose.stress.yml`.
+x-through-proxy: &through-proxy
+  SHOUTORY_DATABASE_URL_APP: postgres://shoutory_app:${SHOUTORY_DATABASE_PASSWORD_APP:?set SHOUTORY_DATABASE_PASSWORD_APP}@toxiproxy:5432/shoutory
+  SHOUTORY_DATABASE_URL_WORKER: postgres://shoutory_worker:${SHOUTORY_DATABASE_PASSWORD_WORKER:?set SHOUTORY_DATABASE_PASSWORD_WORKER}@toxiproxy:5432/shoutory
+  SHOUTORY_DATABASE_URL_AUTH: postgres://shoutory_auth:${SHOUTORY_DATABASE_PASSWORD_AUTH:?set SHOUTORY_DATABASE_PASSWORD_AUTH}@toxiproxy:5432/shoutory
+  SHOUTORY_SMTP_URL: smtp://toxiproxy:1025?requireTLS=false
+  # The run starts on the data folder and turns to S3 for the storage case. The keys are throwaway test values.
+  SHOUTORY_STORAGE_DRIVER: ${PERF_STORAGE_DRIVER:-fs}
+  SHOUTORY_S3_ENDPOINT: http://toxiproxy:7070
+  SHOUTORY_S3_REGION: us-east-1
+  SHOUTORY_S3_BUCKET: shoutory
+  SHOUTORY_S3_FORCE_PATH_STYLE: "true"
+  SHOUTORY_S3_ACCESS_KEY_ID: shoutory-s3-access-1
+  SHOUTORY_S3_SECRET_ACCESS_KEY: shoutory-s3-secret-1
+
+services:
+  shoutory:
+    environment: *through-proxy
+    depends_on:
+      toxiproxy:
+        condition: service_started
+
+  shoutory2:
+    environment: *through-proxy
+    depends_on:
+      toxiproxy:
+        condition: service_started
+
+  worker:
+    environment: *through-proxy
+    depends_on:
+      toxiproxy:
+        condition: service_started
+
+  # The provider the cases disturb is reached through the proxy, which takes over its name; TLS still ends at the
+  # simulators, whose certificate carries that name.
+  simulators:
+    networks:
+      default:
+        aliases: !override
+          - feeds.test
+          - idp.test
+          - api.telegram.org
+          - social.test
+          - alice.example
+          - bob.example
+          - pds.example
+          - auth.example
+          - plc.directory
+          - video.bsky.app
+          - app.shoutory.test
+
+  toxiproxy:
+    # Toxiproxy 2.13.0 (MIT), index digest read 2026-12-25, built 2026-10-14.
+    image: ghcr.io/shopify/toxiproxy:2.13.0@sha256:5d3dae09bc185dcc5ff6cf43abf6062a4a720aff0c4306a471e773acdcd107aa
+    command: ["-host=0.0.0.0", "-config=/config/proxies.json"]
+    configs:
+      - source: proxies
+        target: /config/proxies.json
+    networks:
+      default:
+        aliases:
+          - discord.com
+    ports:
+      - "127.0.0.1::8474"
+
+  s3:
+    # The gateway and release the CI run tests against (Apache-2.0).
+    image: versity/versitygw:v1.10.0@sha256:89cad13cc981986ee284cbafea4613f9533ce6fd5f37a2c96c4c4fb8adb3a316
+    command: ["--access", "shoutory-s3-access-1", "--secret", "shoutory-s3-secret-1", "posix", "/data"]
+    tmpfs:
+      - /data
+
+configs:
+  proxies:
+    content: |
+      [
+        { "name": "app-database", "listen": "0.0.0.0:5432", "upstream": "postgres:5432" },
+        { "name": "app-provider", "listen": "0.0.0.0:443", "upstream": "simulators:443" },
+        { "name": "app-mail", "listen": "0.0.0.0:1025", "upstream": "mail:1025" },
+        { "name": "app-storage", "listen": "0.0.0.0:7070", "upstream": "s3:7070" }
+      ]

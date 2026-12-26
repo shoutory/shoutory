@@ -453,6 +453,7 @@ async function drain(e: Env, pool = workerPool()): Promise<void> {
       queue: e.queueName,
       owner: "loops-test",
       closing: new AbortController().signal,
+      boss: queueOf(),
       storage,
     });
     if (result.kind === "idle") return;

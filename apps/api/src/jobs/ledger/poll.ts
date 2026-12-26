@@ -18,6 +18,7 @@ import {
 import { hold } from "./heartbeat.js";
 import {
   type ChannelFacts,
+  countedAttempts,
   type Held,
   inJob,
   limitScopeOf,
@@ -117,7 +118,7 @@ async function deadlineLeft(options: PollOptions, held: Held): Promise<number | 
 // left fails. A passed deadline ends it without asking the provider. Given `refs`, the provider gave the file up: they
 // replace the stored ones in the same move, and the last attempt ends as a refused file.
 async function endWait(pool: AppPool, held: Held, manifest: Manifest, refs?: { media: [] }): Promise<void> {
-  const spent = held.operation.attempt_count + 1 >= manifest.maxAttempts;
+  const spent = countedAttempts(held) + 1 >= manifest.maxAttempts;
   await inJob(pool, held.claim.workspaceId, (tx) =>
     transition(sqlOf(tx), {
       workspaceId: held.claim.workspaceId,
@@ -180,6 +181,8 @@ async function pollHeld(
     credentials: options.credentials,
     now,
     clock: options.clock ?? (() => new Date()),
+    queue: options.registry.queueNames(manifest.id).publish,
+    boss: options.boss,
     reconcileQueue: options.registry.queueNames(manifest.id).reconcile,
     closing,
     ...(options.storage === undefined ? {} : { storage: options.storage }),

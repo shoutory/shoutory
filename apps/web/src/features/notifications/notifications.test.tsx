@@ -170,6 +170,20 @@ const SENTENCES: [string, string, Record<string, unknown>, RegExp, string][] = [
     /The team chat .*Team room.* keeps failing/,
     `${home}/settings/notifications`,
   ],
+  [
+    "operation_missed",
+    "missed",
+    { name: "Acme Page", post_id: "p9" },
+    /^A post to .*Acme Page.* was not published in time\.$/,
+    `${home}/posts/p9`,
+  ],
+  [
+    "operation_missed",
+    "missed",
+    { name: "Acme Page", post_id: "p9", reason: "provider_not_accepting" },
+    /^A post to .*Acme Page.* was not accepted before its time passed, so it was not published\.$/,
+    `${home}/posts/p9`,
+  ],
   ["webhook_disabled", "v5", {}, /webhook endpoint was turned off/, `${home}/settings/webhooks`],
   [
     "client_hold",
@@ -247,6 +261,17 @@ describe("reminders and links", () => {
       "ar",
     );
     expect(rows(host)[0]?.querySelector("p")?.textContent).toContain(words);
+  });
+
+  it("says in Arabic that the network did not accept a missed post", async () => {
+    const vars = { name: "Acme Page", reason: "provider_not_accepting" };
+    const { host } = await visit(
+      { notices: () => page([notice(1, { kind: "operation_missed", level: "missed", vars })]) },
+      "ar",
+    );
+    expect(rows(host)[0]?.querySelector("p")?.textContent).toContain(
+      "لم تستقبل المنصة المنشور الموجّه إلى ⁨Acme Page⁩ قبل انتهاء مهلته، فلم يُنشر.",
+    );
   });
 });
 

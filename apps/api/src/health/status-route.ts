@@ -5,12 +5,14 @@ import type { AppPool } from "@shoutory/db/pool";
 import type { AuthService } from "../auth/auth.js";
 import { Refusal } from "../errors/refusal.js";
 import type { Logger } from "../logging/logger.js";
+import type { RestoreCheck } from "../restore/guard.js";
 import { type App, defineRoute } from "../routes/define-route.js";
 import { statusReport } from "./status.js";
 
 export interface StatusRouteDeps {
   readonly pool: AppPool;
   readonly ledger?: StorageDriver | undefined;
+  readonly restore?: RestoreCheck | undefined;
   readonly auth: AuthService;
   readonly logger: Logger;
   /** Unset: the instance has no such address. */
@@ -38,9 +40,9 @@ export function registerStatus(app: App, deps: StatusRouteDeps): void {
       if (deps.token === undefined) throw new Refusal("not_found", "no status token is set");
       await deps.auth.throttle.spendIp("ip", clientAddress);
       assertToken(c.req.header("authorization"), deps.token);
-      const { pool, ledger, logger } = deps;
+      const { pool, ledger, restore, logger } = deps;
       const now = deps.now && new Date(deps.now());
-      const { causes, unavailable } = await statusReport({ pool, ledger, logger, now });
+      const { causes, unavailable } = await statusReport({ pool, ledger, restore, logger, now });
       // One body either way: a monitor that reads the status code alone still rings, and a cause that could not be
       // read is never reported as all being well.
       const unread = unavailable.length === 0 ? {} : { unavailable };

@@ -201,6 +201,13 @@ itself. `restored_copy` and `ledger_unreadable` are checked on every read and lo
 checked is listed as unavailable and is never read as absent. So are `storage_low` and `memory_high` where a running
 copy asked for its disk or memory figure and the read failed. `/statusz` lists the same causes.
 
+While the storage that holds the restore records cannot be read, or stops answering, the app goes on serving as long as
+its database is the one it last checked against that storage, and `/readyz` stays ready; `/statusz` names
+`ledger_unreadable`. It refuses with 503 when it has not yet had a clear answer from the storage since it started, when
+the last answer was a restored copy or a replay still due, and when the database became another one: the server started
+again, a dump was put back in place or a restore runs. A running worker goes on too; one that is starting waits for
+the storage.
+
 A late, missed or waiting post, a post a person has to look at and a post waiting for approval are figures, not causes.
 
 | Cause | Named when | First step |
@@ -215,13 +222,13 @@ A late, missed or waiting post, a post a person has to look at and a post waitin
 | `outbox_lag` | Events have waited over 60 seconds. | See that a worker runs, and read its log. |
 | `jobs_not_installed` | The job queue's tables are missing. | Run `shoutory migrate`. |
 | `job_lag` | A job, other than daily upkeep or a purge, has been due for 120 seconds. | See that a worker runs, and read its log. |
-| `partitions_short` | A table split by time has too few parts for the time ahead. A daily job makes them. | Read the worker's log for `ensure_partitions`. |
+| `partitions_short` | A table split by time has too few parts for the time ahead. An hourly job makes them. | Read the worker's log for `ensure_partitions`. |
 | `purge_overdue` | A deletion is more than a day past its date. | Read the worker's log for the purge. A post that may have gone out holds its purge until a person settles it. |
 | `post_overdue` | A due post has waited over 5 minutes with nothing taking it. | See that a worker runs, and read its log. |
 | `stuck_operation` | A publish's claim ran out 2 minutes ago and nothing took it over. | Read the worker's log. |
 | `reconcile_overdue` | The check of an unknown outcome is 10 minutes past its time. | Read the worker's log, and see whether the network answers. |
 | `connections_high` | 80 % of the usable connections are in use. | [Allow more connections](#more-database-connections), or see [what holds them](../../README.md#database-connections). |
-| `network_failing` | Over half of a network's last 10 endings of the past week failed, of at least 5, on two channels where it has two. | Read the reasons under Publishing and the network's status page. |
+| `network_failing` | Over half of a network's last 10 endings of the past week failed, of at least 5, on two channels where it has two. A post missed because the network did not accept it in time counts as failed here. | Read the reasons under Publishing and the network's status page. |
 
 ## Growing
 

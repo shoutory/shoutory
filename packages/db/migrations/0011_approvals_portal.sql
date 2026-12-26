@@ -255,33 +255,57 @@ $$;
 
 ALTER FUNCTION app.approval_consume_grant(p_ws uuid, p_grant uuid, p_operation uuid) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.approval_covers(p_ws uuid, p_post uuid, p_kind text DEFAULT 'publish') RETURNS boolean
+-- The posts of the list that need approval to publish. The bound is one page of the calendar.
+CREATE FUNCTION app.approval_covered_posts(p_ws uuid, p_posts uuid[]) RETURNS SETOF uuid
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
 DECLARE
   prior text := current_setting('app.job_purpose', true);
-  found boolean;
 BEGIN
   IF app.principal_kind() IN ('user', 'service') AND NOT (p_ws = ANY (app.ws_ids())) THEN
     RAISE EXCEPTION 'approval: refused' USING ERRCODE = '42501';
   END IF;
+  IF cardinality(p_posts) > 1001 THEN
+    RAISE EXCEPTION 'approval: at most 1001 posts' USING ERRCODE = '22023';
+  END IF;
   PERFORM set_config('app.job_purpose', 'approval_core', true);
-  -- Any version that could still go out: each target not yet published, and the current one.
-  SELECT EXISTS (SELECT 1 FROM (
-      SELECT coalesce(v.frozen_version_id, p.current_version_id) AS version_id
-        FROM app.post_variants AS v JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
-        WHERE v.workspace_id = p_ws AND v.post_id = p_post AND v.published_at IS NULL
-      UNION
-      SELECT p.current_version_id FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = p_post) AS s
-    WHERE app.approval_coverage(p_ws, p_post, p_kind, (SELECT f.created_by FROM app.post_versions AS f
-      WHERE f.workspace_id = p_ws AND f.id = s.version_id)) <> 'none') INTO found;
+  -- With no active policy and no supervised agent the rule answers 'none' for every post.
+  IF EXISTS (SELECT 1 FROM app.approval_policies AS x WHERE x.workspace_id = p_ws AND x.active)
+      OR EXISTS (SELECT 1 FROM app.agent_policies AS a WHERE a.workspace_id = p_ws AND a.mode = 'supervised') THEN
+    -- Any version that could still go out: each target not yet published, and the current one. Posts that agree in
+    -- all the rule reads get one answer, so it is asked once for each such group.
+    RETURN QUERY
+      SELECT DISTINCT unnest(g.posts) FROM (
+          SELECT array_agg(p.id) AS posts, f.created_by AS second
+          FROM (SELECT v.post_id, coalesce(v.frozen_version_id, x.current_version_id) AS version_id
+              FROM app.post_variants AS v JOIN app.posts AS x ON x.workspace_id = v.workspace_id AND x.id = v.post_id
+              WHERE v.workspace_id = p_ws AND v.post_id = ANY (p_posts) AND v.published_at IS NULL
+            UNION
+            SELECT x.id, x.current_version_id FROM app.posts AS x
+              WHERE x.workspace_id = p_ws AND x.id = ANY (p_posts)) AS s
+          JOIN app.posts AS p ON p.workspace_id = p_ws AND p.id = s.post_id
+          LEFT JOIN app.post_versions AS f ON f.workspace_id = p_ws AND f.id = s.version_id
+          GROUP BY p.origin, CASE WHEN p.author_kind = 'service' THEN p.origin_principal ELSE p.author_id END,
+            f.created_by, p.approval_asked_by) AS g
+        WHERE app.approval_coverage(p_ws, g.posts[1], 'publish', g.second) <> 'none';
+  END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
-  RETURN found;
 END
 $$;
 
-ALTER FUNCTION app.approval_covers(p_ws uuid, p_post uuid, p_kind text) OWNER TO shoutory_definer;
+ALTER FUNCTION app.approval_covered_posts(p_ws uuid, p_posts uuid[]) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.approval_covers(p_ws uuid, p_post uuid) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+BEGIN
+  RETURN EXISTS (SELECT 1 FROM app.approval_covered_posts(p_ws, ARRAY[p_post]));
+END
+$$;
+
+ALTER FUNCTION app.approval_covers(p_ws uuid, p_post uuid) OWNER TO shoutory_definer;
 
 -- A person marked as needing approval. A stored mark on someone who holds the admin codes is ignored.
 CREATE FUNCTION app.approval_marked(p_ws uuid, p_user uuid) RETURNS boolean
@@ -4795,9 +4819,12 @@ GRANT ALL ON FUNCTION app.approval_bulk_decide(p_ws uuid, p_requests uuid[], p_r
 
 REVOKE ALL ON FUNCTION app.approval_consume_grant(p_ws uuid, p_grant uuid, p_operation uuid) FROM PUBLIC;
 
-REVOKE ALL ON FUNCTION app.approval_covers(p_ws uuid, p_post uuid, p_kind text) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.approval_covers(p_ws uuid, p_post uuid, p_kind text) TO shoutory_app;
-GRANT ALL ON FUNCTION app.approval_covers(p_ws uuid, p_post uuid, p_kind text) TO shoutory_worker;
+REVOKE ALL ON FUNCTION app.approval_covered_posts(p_ws uuid, p_posts uuid[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.approval_covered_posts(p_ws uuid, p_posts uuid[]) TO shoutory_app;
+GRANT ALL ON FUNCTION app.approval_covered_posts(p_ws uuid, p_posts uuid[]) TO shoutory_worker;
+REVOKE ALL ON FUNCTION app.approval_covers(p_ws uuid, p_post uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.approval_covers(p_ws uuid, p_post uuid) TO shoutory_app;
+GRANT ALL ON FUNCTION app.approval_covers(p_ws uuid, p_post uuid) TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.approval_off_plan(p_ws uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.approval_deactivate_apply(p_ws uuid) FROM PUBLIC;

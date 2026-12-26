@@ -356,8 +356,9 @@ describe("what a purge removes stays in the totals since the start", () => {
   it("is added once by a purge replayed on a copy taken after its first batch", async () => {
     const gone = await plantDue(db, "replayed", EVERY_OUTCOME);
     const already = (await removed(db)) ?? 0;
+    const before = await sinceTotals(db);
     expect(await db.purge("workspace", gone.workspace)).toBe("more");
-    expect(await removed(db)).toBe(already + EVERY_OUTCOME.length);
+    expect(await sinceTotals(db)).toEqual(before);
     // The restore replays the deletion and the purge runs at once; the copy holds the mark beside the totals.
     await withSystem(db.pool("worker"), "erasure", (tx) =>
       tx.query("SELECT app.replay_mark_deletion('workspace', $1, $2, now())", [
@@ -385,6 +386,7 @@ describe("a purge beside another, of an organization, or still waiting", () => {
       client.query("SELECT app.purge_workspace($1, now(), 2)", [gone.workspace]),
     );
     expect(secondError).toBeUndefined();
+    expect((await purgedInBatches(db, "workspace", gone.workspace)).at(-1)).toBe("purged");
     expect(await removed(db)).toBe(already + EVERY_OUTCOME.length);
   });
 

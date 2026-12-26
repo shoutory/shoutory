@@ -7,6 +7,7 @@ import type { AdapterContext, AdapterMap } from "@shoutory/provider-sdk/adapter"
 import type { Manifest } from "@shoutory/provider-sdk/manifest";
 import type { Registry } from "@shoutory/provider-sdk/registry";
 import { pastSunset } from "@shoutory/provider-sdk/snapshot";
+import type { PgBoss } from "pg-boss";
 import type { CredentialService } from "../../channels/credentials.js";
 import type { Logger } from "../../logging/logger.js";
 import { accessOf, factsOf } from "./account.js";
@@ -14,6 +15,7 @@ import { dispatch } from "./dispatch.js";
 import { hold } from "./heartbeat.js";
 import {
   type ChannelFacts,
+  countedAttempts,
   type Held,
   handBack,
   inJob,
@@ -25,6 +27,7 @@ import {
   type TurnResult,
   takeLimits,
 } from "./held.js";
+import { holdBack } from "./line.js";
 
 export type { TurnResult } from "./held.js";
 
@@ -39,6 +42,8 @@ export interface TurnOptions {
   readonly queue: string;
   readonly owner: string;
   readonly closing: AbortSignal;
+  /** Sends the wake-up of an operation the turn puts off. */
+  readonly boss: Pick<PgBoss, "send">;
   readonly storage?: StorageDriver;
   readonly now?: () => number;
   readonly clock?: () => Date;
@@ -136,7 +141,7 @@ async function afterRevocation(options: TurnOptions, held: Held): Promise<TurnRe
   const { channel, targetLive } = await readTarget(options.pool, held.operation, held.claim.kind);
   if (channel === undefined) return preflightMove(options.pool, held, { to: "failed" });
   const outcome = rereadOutcome({ channelState: channel.connection_state, targetLive });
-  const waitSeconds = backoffSeconds(held.operation.attempt_count);
+  const waitSeconds = backoffSeconds(countedAttempts(held));
   return preflightMove(options.pool, held, outcome ?? { to: "retry_wait", waitSeconds });
 }
 
@@ -146,13 +151,31 @@ function withoutAccess(
   kind: "retry" | "revoked" | "unavailable",
 ): Promise<TurnResult> {
   if (kind === "revoked") return afterRevocation(options, held);
-  const { claim, operation } = held;
+  const { claim } = held;
   options.logger.error(
     { event: "credential_unusable", operation: claim.id, workspace: claim.workspaceId, kind },
     "claimed operation has no usable credential",
   );
-  const waitSeconds = backoffSeconds(operation.attempt_count);
+  const waitSeconds = backoffSeconds(countedAttempts(held));
   return preflightMove(options.pool, held, { to: "retry_wait", waitSeconds });
+}
+
+// What our own limits say before anything is asked of the network; null when the turn may go on.
+async function limitTurn(
+  options: TurnOptions,
+  held: Held,
+  channel: ChannelFacts,
+): Promise<TurnResult | null> {
+  const { pool, boss, queue, closing } = options;
+  const { claim, signal } = held;
+  // A post behind one that already waits joins the line and spends no token.
+  if (held.operation.behind) return holdBack(pool, boss, held, queue, 0);
+  const stopped = () => signal.aborted || closing.aborted;
+  const denied = await takeLimits(pool, limitScopeOf(held), channel, "turn", stopped);
+  if (signal.aborted) return { kind: "lost", id: claim.id };
+  if (closing.aborted) return handBack(pool, held, "closed");
+  if (denied?.to === "retry_wait") return holdBack(pool, boss, held, queue, denied.waitSeconds);
+  return denied === null ? null : preflightMove(pool, held, denied);
 }
 
 // Every write is fenced by the turn's token, so a turn whose lease moved writes nothing more and ends `lost`.
@@ -173,16 +196,8 @@ async function preflight(options: TurnOptions, held: Held): Promise<TurnResult> 
   if (pastSunset(manifest, clock()))
     return preflightMove(pool, held, { to: "paused", reasonCode: "api_sunset" });
   if (closing.aborted) return handBack(pool, held, "closed");
-  const denied = await takeLimits(
-    pool,
-    limitScopeOf(held),
-    channel,
-    "turn",
-    () => signal.aborted || closing.aborted,
-  );
-  if (signal.aborted) return lost;
-  if (closing.aborted) return handBack(pool, held, "closed");
-  if (denied !== null) return preflightMove(pool, held, denied);
+  const limited = await limitTurn(options, held, channel);
+  if (limited !== null) return limited;
   const adapter = options.adapters[manifest.id];
   if (adapter === undefined) {
     options.logger.error({ provider: manifest.id }, "claimed operation has no adapter");
@@ -202,6 +217,8 @@ async function preflight(options: TurnOptions, held: Held): Promise<TurnResult> 
     resolveTxt: options.resolveTxt,
     now,
     clock,
+    queue: options.queue,
+    boss: options.boss,
     reconcileQueue: options.registry.queueNames(manifest.id).reconcile,
     closing,
     ...(options.storage === undefined ? {} : { storage: options.storage }),

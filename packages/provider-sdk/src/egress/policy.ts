@@ -1,4 +1,4 @@
-import { lookup as dnsLookup, Resolver } from "node:dns/promises";
+import { Resolver } from "node:dns/promises";
 import { isIP } from "node:net";
 import {
   type Cidr,
@@ -8,17 +8,12 @@ import {
   parseCidr,
 } from "@shoutory/core/net";
 import { EgressError } from "./errors.js";
+import { type Lookup, type NameSources, nameLookup, systemNames } from "./names.js";
 
 export type RequestPolicy =
   | { readonly kind: "provider"; readonly egressHosts: readonly string[] }
   | { readonly kind: "instance"; readonly host: string }
   | { readonly kind: "user_url" };
-
-interface ResolvedAddress {
-  readonly address: string;
-  readonly family: 4 | 6;
-}
-type Lookup = (hostname: string) => Promise<readonly ResolvedAddress[]>;
 
 // Built once at start-up from instance configuration and never from a workspace row or a request, so no workspace can
 // widen it. Metadata and link-local addresses are always refused.
@@ -35,6 +30,7 @@ export interface OperatorPolicyOptions {
   readonly ports?: readonly number[];
   readonly schemes?: readonly string[];
   readonly lookup?: Lookup;
+  readonly names?: NameSources;
   readonly resolveTxt?: ResolveTxt;
 }
 
@@ -45,11 +41,6 @@ const TXT_TRIES = 2;
 const systemResolveTxt: ResolveTxt = (name) =>
   new Resolver({ timeout: TXT_TIMEOUT_MS, tries: TXT_TRIES }).resolveTxt(name);
 
-const systemLookup: Lookup = async (hostname) => {
-  const answers = await dnsLookup(hostname, { all: true, verbatim: true });
-  return answers.map(({ address, family }) => ({ address, family: family === 6 ? 6 : 4 }));
-};
-
 export function createOperatorPolicy(options: OperatorPolicyOptions): OperatorPolicy {
   const allowed: Cidr[] = options.allowCidrs.map(parseCidr);
   for (const entry of options.allowCidrs) {
@@ -59,7 +50,7 @@ export function createOperatorPolicy(options: OperatorPolicyOptions): OperatorPo
   return {
     ports: options.ports ?? [443],
     schemes: options.schemes ?? ["https:"],
-    lookup: options.lookup ?? systemLookup,
+    lookup: options.lookup ?? nameLookup(options.names ?? systemNames, allowed.length > 0),
     resolveTxt: options.resolveTxt ?? systemResolveTxt,
     allows: (address) =>
       !isMetadataOrLinkLocal(address) &&

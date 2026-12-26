@@ -4,8 +4,10 @@
 // breakpoint is the last stage that held. One scenario runs alone; several in one run are a mix.
 //
 // Inputs (environment): SCENARIO (a scenario name, or `mixed`), BASE_URL, ORIGIN, PLAN (a JSON object: for each scenario
-// its `stages` of {duration, target}, its `maxVus` and, in a mix, the `totals` of each stage), P95_MS, ERROR_RATE, and the
-// file /work/targets.json with the sessions' cookies and the workspaces and channels the load spreads over.
+// its `stages` of {duration, target}, its `maxVus` and, in a mix, the `totals` of each stage), P95_MS, ERROR_RATE,
+// PATIENCE (how long a client of the spike waits), and the file /work/targets.json with the people's sessions and
+// addresses and the workspaces and channels the load spreads over. A scenario whose plan says `users` takes its stage
+// targets as a number of users, each waiting for one round before the next, not as arrivals a second.
 
 import { sleep } from "k6";
 import { sha256 } from "k6/crypto";
@@ -13,9 +15,9 @@ import { SharedArray } from "k6/data";
 import exec from "k6/execution";
 import http from "k6/http";
 import { Counter, Rate, Trend } from "k6/metrics";
-import { dataFrom } from "./answer.js";
-import { signInRequest } from "./sign-in.js";
-import { endsOf, stageAt, withDrops } from "./stages.js";
+import { ANSWER_LIMIT_MS, dataFrom, FAILED_LINES, failedLine, gaveUp, latencyOf, routeOf } from "./answer.js";
+import { personOf, signInRequest } from "./sign-in.js";
+import { endsOf, stageAt, stageFigures, withDrops } from "./stages.js";
 
 const NAME = __ENV.SCENARIO;
 const BASE = __ENV.BASE_URL;
@@ -37,24 +39,32 @@ const METRICS = Object.fromEntries(
       failure: ENDS.map((_, at) => new Rate(`${name}_failure_stage_${at}`)),
       // The answers that were the limiter's 429, so a stage they broke is not taken for the app's.
       limited: ENDS.map((_, at) => new Counter(`${name}_limited_stage_${at}`)),
+      // A connection that gave no answer, and an answer that came too late: neither is ever an ordinary failure.
+      unanswered: ENDS.map((_, at) => new Counter(`${name}_unanswered_stage_${at}`)),
+      late: ENDS.map((_, at) => new Counter(`${name}_late_stage_${at}`)),
+      // A client that waited its patience out and left, and the tries it made after the first.
+      gaveUp: ENDS.map((_, at) => new Counter(`${name}_gave_up_stage_${at}`)),
+      retries: ENDS.map((_, at) => new Counter(`${name}_retries_stage_${at}`)),
+      // k6 cannot join the percentiles of stages, so the answers at or over the p95 limit are counted beside them.
+      slow: ENDS.map((_, at) => new Counter(`${name}_slow_stage_${at}`)),
     },
   ]),
 );
 
-export const options = {
-  scenarios: Object.fromEntries(
-    NAMES.map((name) => [
-      name,
-      {
+const executorOf = (name) =>
+  PLAN[name].users
+    ? { executor: "ramping-vus", startVUs: PLAN[name].stages[0].target, gracefulRampDown: "5s" }
+    : {
         executor: "ramping-arrival-rate",
         startRate: 1,
         timeUnit: "1s",
-        preAllocatedVUs: Math.min(50, PLAN[name].maxVus),
+        preAllocatedVUs: Math.min(PLAN[name].readyVus ?? 50, PLAN[name].maxVus),
         maxVUs: PLAN[name].maxVus,
-        stages: PLAN[name].stages,
-        exec: name,
-      },
-    ]),
+      };
+
+export const options = {
+  scenarios: Object.fromEntries(
+    NAMES.map((name) => [name, { ...executorOf(name), stages: PLAN[name].stages, exec: name }]),
   ),
   // A run at a fixed rate (the recovery and the fault) has no abort rules: it measures what happens, not where it breaks.
   thresholds: Object.fromEntries(
@@ -79,31 +89,58 @@ const stageNow = () => {
 };
 const pick = (list) => list[exec.scenario.iterationInTest % list.length];
 
-// `signedIn` false sends no cookie: the request is a person's first, before any session.
-function send(method, path, body, extra = {}, signedIn = true) {
+// Each virtual user is one seeded person, with that person's session and address, so no one person's limit is the load's.
+function asPerson() {
+  const { cookie, address } = personOf(WORLD.people, exec.vu.idInTest);
+  return { cookie, "x-forwarded-for": address };
+}
+
+// Each virtual user counts its own lines; the runner keeps the first of them all.
+let noted = 0;
+const routes = new WeakMap();
+function note(answer) {
+  if (__ENV.LOG_FAILED !== "true" || noted >= FAILED_LINES) return;
+  noted += 1;
+  const { status, error, body } = answer;
+  console.warn(
+    failedLine({ time: new Date().toISOString(), route: routes.get(answer), status, error, body }),
+  );
+}
+
+// `signedIn` false sends no cookie: the request is a person's first, before any session. With a `timeout` the caller is
+// a client that leaves after it, and its leaving is counted apart from a connection that gave no answer.
+function send(method, path, body, extra = {}, { signedIn = true, timeout } = {}) {
   const payload = body === undefined || typeof body === "string" ? body : JSON.stringify(body);
   const answer = http.request(method, `${BASE}${path}`, payload, {
     headers: {
       "content-type": "application/json",
       origin: __ENV.ORIGIN,
       "x-shoutory-client": "web",
-      ...(signedIn ? { cookie: pick(WORLD.cookies) } : {}),
+      ...(signedIn ? asPerson() : {}),
       ...extra,
     },
-    tags: { name: `${method} ${path.replace(/[0-9a-f-]{36}/g, "{id}").split("?")[0]}` },
+    tags: { name: routeOf(method, path) },
+    ...(timeout ? { timeout } : {}),
   });
+  // Kept beside the answer: k6's answer is its own object, which takes no new field.
+  routes.set(answer, routeOf(method, path));
+  if (answer.status === 0 || answer.status >= 400) note(answer);
   const at = stageNow();
   const mine = METRICS[exec.scenario.name];
-  mine.latency[at].add(answer.timings.duration);
+  mine.latency[at].add(latencyOf(answer.timings));
   mine.failure[at].add(answer.status === 0 || answer.status >= 400);
   if (answer.status === 429) mine.limited[at].add(1);
+  if (timeout && gaveUp(answer)) mine.gaveUp[at].add(1);
+  else if (answer.status === 0) mine.unanswered[at].add(1);
+  if (latencyOf(answer.timings) > ANSWER_LIMIT_MS) mine.late[at].add(1);
+  if (latencyOf(answer.timings) >= P95_MS) mine.slow[at].add(1);
   return answer;
 }
 
 // A person signing in: one password check, the costliest request a user makes, with no session and no pause.
 export function signingIn() {
   const { body, forwardedFor } = signInRequest(exec.scenario.iterationInTest, WORLD.signIn);
-  send("POST", "/api/auth/sign-in/email", body, { "x-forwarded-for": forwardedFor }, false);
+  send("POST", "/api/auth/sign-in/email", body, { "x-forwarded-for": forwardedFor }, { signedIn: false });
 }
 
 const key = () => ({ "idempotency-key": crypto.randomUUID() });
@@ -126,13 +163,15 @@ const draftOf = (channel, text, media) => ({
 // counted here, so an iteration that cannot go on ends as one failed request and never reads a field of nothing.
 function dataOf(answer) {
   const data = dataFrom(answer.status, answer.body);
-  if (data === null && answer.status > 0 && answer.status < 400)
+  if (data === null && answer.status > 0 && answer.status < 400) {
     METRICS[exec.scenario.name].failure[stageNow()].add(true);
+    note(answer);
+  }
   return data;
 }
 
 const created = (target, text) =>
-  dataOf(send("POST", `/api/v1/workspaces/${target.workspace}/posts`, draftOf(target.channel, text)));
+  dataOf(send("POST", `/api/v1/workspaces/${target.workspace}/posts`, draftOf(target.channel, text), key()));
 
 // A session: a client opens the lists and the calendar, with the pauses of a person between them.
 export function browsing() {
@@ -148,6 +187,30 @@ function browse(target) {
   send("GET", `${base}/posts?limit=50`);
   sleep(1 + Math.random() * 2);
   send("GET", `${base}/calendar?from=${from.toISOString()}&to=${to.toISOString()}`);
+}
+
+// A user who is there all the time: a browsing round, then a pause to read it.
+export function users() {
+  browse(pick(WORLD.targets));
+  sleep(1 + Math.random() * 2);
+}
+
+const PATIENCE = __ENV.PATIENCE ?? "10s";
+const SECOND_TRIES = 3;
+
+// One read of a client that will not wait: it leaves after its patience and asks again, three times at most. The person
+// is picked by the arrival, since a fast stack needs few virtual users and each person has a limit of their own.
+export function spike() {
+  const { workspace } = pick(WORLD.targets);
+  const { cookie, address } = personOf(WORLD.people, exec.scenario.iterationInTest + 1);
+  const who = { cookie, "x-forwarded-for": address };
+  for (let attempt = 0; attempt <= SECOND_TRIES; attempt += 1) {
+    if (attempt > 0) METRICS[exec.scenario.name].retries[stageNow()].add(1);
+    const answer = send("GET", `/api/v1/workspaces/${workspace}/posts?limit=50`, undefined, who, {
+      timeout: PATIENCE,
+    });
+    if (!gaveUp(answer)) return;
+  }
 }
 
 // The same session as a browsing one, in a small workspace that shares the instance with the one under load.
@@ -247,30 +310,16 @@ export function uploads() {
     byte_size: bytes.byteLength,
     sha256: sha256(bytes, "hex"),
   };
-  const made = dataOf(send("POST", base, registered));
+  const made = dataOf(send("POST", base, registered, key()));
   if (made === null) return;
   send("PUT", made.url, bytes, { "content-type": "application/octet-stream" });
-  send("POST", `${base}/${made.id}/complete`);
+  send("POST", `${base}/${made.id}/complete`, undefined, key());
 }
 
 // A stage's p95, failure rate and request count, in stage order. The test aborts on the first dropped iteration, so the
 // drops are those of the stage the run had reached when it ended.
 function stagesOf(data, name) {
-  const plan = PLAN[name];
-  const stages = plan.stages.map((stage, at) => {
-    const failures = data.metrics[`${name}_failure_stage_${at}`].values;
-    const requests = failures.passes + failures.fails;
-    return {
-      target: stage.target,
-      total: plan.totals ? plan.totals[at] : stage.target,
-      duration: stage.duration,
-      requests,
-      p95: requests === 0 ? null : data.metrics[`${name}_latency_stage_${at}`].values["p(95)"],
-      failureRate: requests === 0 ? null : failures.rate,
-      limited: data.metrics[`${name}_limited_stage_${at}`]?.values.count ?? 0,
-      dropped: 0,
-    };
-  });
+  const stages = stageFigures(data.metrics, name, PLAN[name]);
   const dropped = data.metrics[`dropped_iterations{scenario:${name}}`]?.values.count ?? 0;
   return { stages: withDrops(stages, ENDS, dropped, data.state.testRunDurationMs / 1000), dropped };
 }
@@ -286,6 +335,8 @@ export function handleSummary(data) {
     dropped: data.metrics.dropped_iterations?.values.count ?? 0,
     vusMax: data.metrics.vus_max?.values.max ?? 0,
     vusCap: NAMES.reduce((sum, name) => sum + PLAN[name].maxVus, 0),
+    // The most users at work at once, which `vusMax`, the number set aside, does not say.
+    vusReached: data.metrics.vus?.values.max ?? 0,
     raw: data,
   };
   return { [`/out/${NAME}.json`]: JSON.stringify(result) };

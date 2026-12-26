@@ -6,7 +6,7 @@
 // one every 15 s, so there are 5 organizations and each size waits for the bucket before its 50 sign-ins.
 // The helpers are exported for `perf/queue-load.mjs`; the measurement runs only when this file is the one started.
 import { spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUIDv7 } from "node:crypto";
 import { register } from "node:module";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
@@ -101,6 +101,8 @@ export const call = async (method, path, body, cookie = session.cookies, headers
       origin: APP_ORIGIN,
       "X-Shoutory-Client": "web",
       cookie,
+      // Many writes answer 400 without a key, and a create that may take one refuses all but a UUIDv7.
+      ...(method === "GET" ? {} : { "idempotency-key": randomUUIDv7() }),
       ...headers,
     },
     ...(body === undefined

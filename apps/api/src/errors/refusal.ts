@@ -94,16 +94,34 @@ const UNAVAILABLE_CODES: ReadonlySet<string> = new Set([
   "57P03",
   "57014",
   "53300",
+  // The server's disk and memory. 53400 is left out: our own functions raise it for the limits a client reaches.
+  "53000",
+  "53100",
+  "53200",
+  "58030",
+  // Rolled back whole or never run, so a retry is safe: a deadlock, a lock wait, a stalled session the server closed.
+  "40P01",
+  "55P03",
+  "25P03",
 ]);
-const UNAVAILABLE_MESSAGES = [/timeout exceeded when trying to connect/i, /connection terminated/i];
+// The database host's name does not resolve; from any other call these two mean something else.
+const UNRESOLVED_CODES: ReadonlySet<unknown> = new Set(["EAI_AGAIN", "ENOTFOUND"]);
+// The driver gives these no code. It raises the last two before it sends the query.
+const UNAVAILABLE_MESSAGES = [
+  /timeout exceeded when trying to connect/i,
+  /connection terminated/i,
+  /client has encountered a connection error and is not queryable/i,
+  /client was closed and is not queryable/i,
+];
 
 // A query builder wraps the driver error (Drizzle keeps it in `cause`), so the chain is read, to a bound.
 const MAX_CAUSE_DEPTH = 5;
 
 export function isUnavailable(error: unknown, depth = 0): boolean {
   if (!(error instanceof Error)) return false;
-  const code = (error as { code?: unknown }).code;
+  const { code, syscall } = error as { code?: unknown; syscall?: unknown };
   if (typeof code === "string" && (UNAVAILABLE_CODES.has(code) || code.startsWith("08"))) return true;
+  if (syscall === "getaddrinfo" && UNRESOLVED_CODES.has(code)) return true;
   if (UNAVAILABLE_MESSAGES.some((pattern) => pattern.test(error.message))) return true;
   if (depth >= MAX_CAUSE_DEPTH) return false;
   if (error instanceof AggregateError && error.errors.some((inner) => isUnavailable(inner, depth + 1))) {

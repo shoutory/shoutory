@@ -1,7 +1,15 @@
 import { strict as assert } from "node:assert";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
-import { boundedServiceLog, logOrRefusal, overlaySql, recordLoss, stackSecrets } from "./observe.mjs";
+import {
+  boundedServiceLog,
+  logOrRefusal,
+  observed,
+  overlaySql,
+  recordLoss,
+  stackSecrets,
+  startSampler,
+} from "./observe.mjs";
 
 const PLANTED = "planted-session-secret-for-test-1";
 
@@ -49,6 +57,50 @@ test("a connection the server ends is recorded with its message and the process 
   );
   assert.deepEqual(lost, [{ at: 1234, message: "terminating connection due to administrator command" }]);
 });
+
+const CLOSED = "Client was closed and is not queryable";
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+// A client that answers until it is closed, as the run's teardown closes it under a case still at work.
+function closable() {
+  const state = { closed: false };
+  const query = async () => {
+    if (state.closed) throw new Error(CLOSED);
+    return { rows: [{}] };
+  };
+  return { state, query };
+}
+
+test("a sampler whose client closes says it stopped early and why, and the process goes on", async () => {
+  const client = closable();
+  client.state.closed = true;
+  const sampler = startSampler(client, 1);
+  await pause(30);
+  const sampled = await sampler.stop();
+  assert.deepEqual([sampled.stoppedEarly, sampled.samples], [CLOSED, 0]);
+});
+
+for (const row of [
+  { why: "open to the end passes its row", closes: false, pass: true },
+  { why: "closed under it keeps its file and misses its row", closes: true, pass: false },
+]) {
+  test(`a watched piece of work whose client is ${row.why}`, async () => {
+    const client = closable();
+    const written = {};
+    const run = { statements: [], rows: [], freeGiB: () => 1 };
+    run.write = (name, value) => Object.assign(written, { [name]: value });
+    const done = await observed(run, { watch: client }, "case-17", async () => {
+      client.state.closed = row.closes;
+      await pause(1100);
+      return "done";
+    });
+    assert.equal(done, "done");
+    const [judged] = run.rows;
+    assert.deepEqual([judged.name, judged.pass], ["case-17: the database was watched to the end", row.pass]);
+    const file = written["db-case-17.json"];
+    assert.equal(file.sampled.stoppedEarly, row.closes ? CLOSED : undefined);
+    assert.equal(file.unread, row.closes ? CLOSED : undefined);
+  });
+}
 
 test("the preloaded libraries are given to ALTER SYSTEM as two separate names", () => {
   const statement = overlaySql().find((sql) => sql.includes("shared_preload_libraries"));

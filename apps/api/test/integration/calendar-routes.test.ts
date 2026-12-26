@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { HOLD_REASON } from "../../src/routes/posts/post-detail.js";
 import { ahead } from "../support/ahead.js";
 import { plantMany, plantTarget } from "../support/calendar-plant.js";
 import {
@@ -241,6 +242,146 @@ describe("what the calendar screens read", () => {
       wanted.split(" ").filter((key) => !Object.hasOwn(item ?? {}, key)),
       typeof answer.data.truncated,
     ]).toEqual([[], "boolean"]);
+  });
+});
+
+// A workspace of its own with one channel, so a count or a list holds only what the test planted.
+async function ownWorkspace(name: string) {
+  const founder = await signedUser(fx, name);
+  const home = await seedWorkspace(fx, await seedOrganization(fx, founder.id));
+  await addWorkspaceMember(fx, home, founder.id, "owner");
+  const line = await seedChannel(fx, home, "connected", `${name}-c`, "fixture_oauth");
+  return { founder, ws: home, channel: line };
+}
+type Home = Awaited<ReturnType<typeof ownWorkspace>>;
+
+// One scheduled target whose frozen version resolved to `resolved`, sent as this channel's own.
+async function plantFrozen(home: Home, resolved: { fit?: object; media?: object }): Promise<string> {
+  const variant = { channel_id: home.channel, locale: null, settings: {} };
+  const snapshot = {
+    version: 1,
+    draft: {
+      variants: [
+        {
+          ...variant,
+          post_type: "text",
+          text: "frozen",
+          parts: [],
+          media: Object.keys(resolved.media ?? {}).map((id) => ({
+            media_id: id,
+            alt_text: null,
+            crop: null,
+          })),
+        },
+      ],
+    },
+    resolved: {
+      variants: [{ ...variant, ...(resolved.fit ? { fit: resolved.fit } : {}) }],
+      ...(resolved.media ? { media: resolved.media } : {}),
+      manifestDigest: {},
+    },
+  };
+  return fx.admin(async (client) => {
+    const post = (
+      await client.query(
+        `INSERT INTO app.posts (workspace_id, author_kind, author_id, status)
+         VALUES ($1, 'user', $2, 'scheduled') RETURNING id`,
+        [home.ws, home.founder.id],
+      )
+    ).rows[0].id as string;
+    const version = (
+      await client.query(
+        `INSERT INTO app.post_versions (workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by)
+         VALUES ($1, $2, 1, 'scheduled', $3::jsonb, decode(repeat('ab', 32), 'hex'), $4) RETURNING id`,
+        [home.ws, post, JSON.stringify(snapshot), home.founder.id],
+      )
+    ).rows[0].id as string;
+    await client.query("UPDATE app.posts SET current_version_id = $2 WHERE id = $1", [post, version]);
+    await client.query(
+      `INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state, due_at, local_due, due_tz,
+         frozen_version_id)
+       VALUES ($1, $2, $3, 'scheduled', now() + interval '1 day', now(), 'UTC', $4)`,
+      [home.ws, post, home.channel, version],
+    );
+    return post;
+  });
+}
+
+// A stored file in `state`, with the smaller copy `fit-100-100` still being made when `copy` is asked for.
+async function plantFile(home: Home, state: "pending_upload" | "ready", copy = false): Promise<string> {
+  const id = randomUUID();
+  await fx.admin(async (client) => {
+    await client.query(
+      `INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, mime, byte_size, state, sha256,
+         source, created_by)
+       VALUES ($1::uuid, $2::uuid, 'ws/' || $2::text || '/' || $1::text || '/1/original', 'held.png', 'image/png', 4,
+         $3::text, CASE WHEN $3::text = 'ready' THEN sha256($1::text::bytea) END, 'upload', $4)`,
+      [id, home.ws, state, home.founder.id],
+    );
+    if (copy)
+      await client.query(
+        `INSERT INTO app.media_derivatives (workspace_id, media_id, profile, object_key, state)
+         VALUES ($1::uuid, $2::uuid, 'fit-100-100', 'ws/' || $1::text || '/' || $2::text || '/1/fit', 'pending')`,
+        [home.ws, id],
+      );
+  });
+  return id;
+}
+
+describe("a target held by its media", () => {
+  it.each([
+    ["a file that is not ready", "pending_upload", false, true],
+    ["a smaller copy that is not ready", "ready", true, true],
+    // No writer makes this; the reading must not rest on that.
+    ["a fit that names a file while media is empty", "ready", true, false],
+  ] as const)("shows held_media in the calendar and the post: %s", async (_what, state, copy, inMedia) => {
+    const home = await ownWorkspace("cal-held");
+    const file = await plantFile(home, state, copy);
+    const post = await plantFrozen(home, {
+      media: inMedia ? { [file]: "ab".repeat(32) } : {},
+      ...(copy ? { fit: { [file]: "fit-100-100" } } : {}),
+    });
+    const listed = (await (await read(home.founder, "", home.ws)).json()) as {
+      data: { items: { post_id: string; hold_reason: string | null }[] };
+    };
+    const detail = (await (
+      await fx.request(`/api/v1/workspaces/${home.ws}/posts/${post}`, {
+        headers: { cookie: home.founder.cookie },
+      })
+    ).json()) as { data: { targets: { hold_reason: string | null }[] } };
+    expect([
+      listed.data.items.map((item) => item.hold_reason),
+      detail.data.targets.map((target) => target.hold_reason),
+    ]).toEqual([["held_media"], ["held_media"]]);
+  });
+
+  // The counters also hold what the connection ran before, so two looks; the routes' own connections cannot be read.
+  const HELD_READS: [string, string][] = [
+    ["the calendar view", "SELECT hold_reason FROM app.calendar_items_v WHERE workspace_id = $1"],
+    ["the posts reading", `SELECT ${HOLD_REASON} FROM app.post_variants AS s WHERE s.workspace_id = $1`],
+  ];
+  it.each(HELD_READS)("is not asked about for 20 text posts, by %s", async (_what, sql) => {
+    const home = await ownWorkspace("cal-text");
+    for (let at = 0; at < 20; at++) await plantFrozen(home, at % 2 ? { media: {} } : {});
+    const seen = await fx.admin(async (client) => {
+      const look = async () =>
+        Number(
+          (
+            await client.query(
+              `SELECT coalesce(sum(calls), 0) AS calls FROM pg_stat_xact_user_functions
+               WHERE schemaname = 'app' AND funcname = 'variant_held'`,
+            )
+          ).rows[0].calls,
+        );
+      await client.query("BEGIN");
+      await client.query("SET LOCAL track_functions = 'all'");
+      const before = await look();
+      const listed = (await client.query(sql, [home.ws])).rowCount;
+      const calls = (await look()) - before;
+      await client.query("ROLLBACK");
+      return { listed, calls };
+    });
+    expect(seen).toEqual({ listed: 20, calls: 0 });
   });
 });
 

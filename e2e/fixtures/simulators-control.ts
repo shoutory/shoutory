@@ -11,6 +11,7 @@ interface Provider {
   arm(operation: never, fault: never): void;
   effects(): number;
   stored(): readonly unknown[];
+  channels?(): Readonly<Record<string, string>>;
   readonly requests: readonly unknown[];
   requestsSeen(): number;
   readonly issued?: readonly string[];
@@ -26,13 +27,18 @@ export interface Gate {
   /** Holds every request that matches the rule until `hold(null)`; one rule at a time. */
   hold(rule: Rule | null): void;
   pass(host: string, method: string, path: string): Promise<void>;
+  /** How many requests to these hosts are held now. A held request has not reached its simulator, which counts none. */
+  held(hosts: readonly string[]): number;
 }
 
 export function createGate(): Gate {
   let rule: Rule | null = null;
   let waiting: Promise<void> = Promise.resolve();
   let release: () => void = () => undefined;
+  const count = new Map<string, number>();
+  const add = (host: string, by: number) => count.set(host, (count.get(host) ?? 0) + by);
   return {
+    held: (hosts) => hosts.reduce((sum, host) => sum + (count.get(host) ?? 0), 0),
     hold(next) {
       release();
       rule = next;
@@ -44,7 +50,11 @@ export function createGate(): Gate {
     },
     pass(host, method, path) {
       const held = rule && host === rule.host && method === rule.method && path.startsWith(rule.path);
-      return held ? waiting : Promise.resolve();
+      if (!held) return Promise.resolve();
+      add(host, 1);
+      return waiting.then(() => {
+        add(host, -1);
+      });
     },
   };
 }
@@ -54,6 +64,8 @@ export interface World {
   say(chat: unknown, text: string): void;
   advance(ms: number): void;
   readonly gate: Gate;
+  /** The host names each provider answers for. */
+  readonly hosts?: Readonly<Record<string, readonly string[]>>;
 }
 
 type Body = Record<string, unknown>;
@@ -95,8 +107,10 @@ function stateOf(world: World): Record<string, unknown> {
       {
         effects: one.effects(),
         stored: one.stored(),
+        channels: one.channels?.(),
         requests: one.requests.length,
         requestsSeen: one.requestsSeen(),
+        held: world.gate.held(world.hosts?.[name] ?? []),
         issued: one.issued ?? [],
       },
     ]),

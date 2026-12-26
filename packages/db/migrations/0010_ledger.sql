@@ -55,6 +55,8 @@ DECLARE
   gate record;
   fallback boolean := false;
   now_ts timestamp with time zone;
+  -- No target is due later than this whatever its provider: a constant the index of due times can be bounded by.
+  latest_due timestamp with time zone;
   vset uuid[];
   done_ids uuid[];
   late_ids uuid[];
@@ -65,6 +67,7 @@ DECLARE
   bad_ids uuid[];
   new_ops uuid[];
   refused_ids uuid[];
+  back_ids uuid[] := '{}';
   grant_vars uuid[] := '{}';
   grant_ids uuid[] := '{}';
   mitems jsonb;
@@ -87,6 +90,8 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
   now_ts := clock_timestamp();
+  SELECT now_ts + make_interval(secs => max((e.facts ->> 'margin_seconds')::float8)) INTO latest_due
+    FROM jsonb_each(p_providers) AS e (provider, facts);
   -- One block for the whole set: the refusals the per-target path answers (a refused move, a taken marker, media that
   -- cannot be pinned) undo the block and the per-target path below answers them one target at a time.
   BEGIN
@@ -103,6 +108,7 @@ BEGIN
           AND v.held_at IS NULL AND v.restore_held_at IS NULL AND w.restore_hold_at IS NULL
           AND (v.admit_skip_until IS NULL OR v.admit_skip_until <= now_ts)
           AND jsonb_exists(p_providers, c.provider_id)
+          AND v.due_at <= latest_due
           AND v.due_at <= now_ts + make_interval(secs => (p_providers -> c.provider_id ->> 'margin_seconds')::float8)
           AND (now_ts > app.ledger_window_start(v.workspace_id, v.id, v.due_at, v.publish_now) + w.lateness_tolerance
             OR NOT app.variant_held(v.workspace_id, v.id, v.frozen_version_id))
@@ -139,16 +145,20 @@ BEGIN
               AND o.target_kind = 'variant' AND coalesce(o.variant_id, o.reply_target_id, o.moderation_target_id) = v.id
               AND o.state <> ALL (ARRAY['published', 'failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome'])) AS busy
           FROM unnest(work) WITH ORDINALITY AS u (id, ord) JOIN app.post_variants AS v ON v.id = u.id) AS t;
-      SELECT coalesce(array_agg(u.id ORDER BY u.ord), '{}') INTO need_ids
-        FROM unnest(work) WITH ORDINALITY AS u (id, ord)
-          JOIN app.post_variants AS v ON v.id = u.id
-        WHERE app.approval_needs_grant(v.workspace_id, v.id, 'publish');
+      -- Materialized, so that no plan asks the question of a variant outside the batch.
+      WITH batch AS MATERIALIZED (
+        SELECT u.id, u.ord, v.workspace_id AS ws FROM unnest(work) WITH ORDINALITY AS u (id, ord)
+          JOIN app.post_variants AS v ON v.id = u.id)
+      SELECT coalesce(array_agg(b.id ORDER BY b.ord), '{}') INTO need_ids FROM batch AS b
+        WHERE app.approval_needs_grant(b.ws, b.id, 'publish');
       FOR r IN
         SELECT v.id AS vid, v.workspace_id AS ws, v.frozen_version_id FROM unnest(need_ids) WITH ORDINALITY AS u (id, ord)
           JOIN app.post_variants AS v ON v.id = u.id ORDER BY u.ord
       LOOP
         SELECT c.blocked, c.grant_id INTO gate FROM app.approval_admission_check(r.ws, r.vid, 'publish') AS c;
         IF gate.blocked THEN
+          -- Named in the answer: a call that only sends posts back has still taken them off the line.
+          back_ids := back_ids || r.vid;
           SELECT coalesce(array_agg(t.id ORDER BY t.ord), '{}') INTO work FROM unnest(work) WITH ORDINALITY AS t (id, ord)
             WHERE t.id <> r.vid;
         ELSE
@@ -212,10 +222,10 @@ BEGIN
             DO NOTHING
           RETURNING id)
       SELECT coalesce(array_agg(i.id), '{}') INTO new_ops FROM ins AS i;
-      IF EXISTS (SELECT 1 FROM app.operations AS o
-          JOIN app.post_variants AS v ON v.workspace_id = o.workspace_id AND v.id = o.variant_id
-          WHERE o.id = ANY (new_ops) AND o.approval_grant_id IS NULL
-            AND app.approval_needs_grant(v.workspace_id, v.id, 'publish')) THEN
+      IF EXISTS (WITH made AS MATERIALIZED (
+            SELECT o.workspace_id AS ws, o.variant_id AS vid FROM app.operations AS o
+              WHERE o.id = ANY (new_ops) AND o.approval_grant_id IS NULL)
+          SELECT 1 FROM made AS m WHERE app.approval_needs_grant(m.ws, m.vid, 'publish')) THEN
         RAISE EXCEPTION 'approval: grant_required' USING ERRCODE = 'SH409';
       END IF;
       FOR r IN
@@ -263,7 +273,11 @@ BEGIN
         UNION ALL
         SELECT NULL::uuid, v.workspace_id, NULL::text, 'refused', v.id, 'target_in_flight', NULL::timestamp with time zone,
             array_position(vset, v.id)
-          FROM app.post_variants AS v WHERE v.id = ANY (refused_ids)) AS q;
+          FROM app.post_variants AS v WHERE v.id = ANY (refused_ids)
+        UNION ALL
+        SELECT NULL::uuid, v.workspace_id, NULL::text, 'needs_approval', v.id, NULL::text, NULL::timestamp with time zone,
+            array_position(vset, v.id)
+          FROM app.post_variants AS v WHERE v.id = ANY (back_ids)) AS q;
     END IF;
   EXCEPTION
     WHEN unique_violation OR SQLSTATE 'SH409' OR SQLSTATE 'SH422' THEN
@@ -289,6 +303,7 @@ BEGIN
         AND v.held_at IS NULL AND v.restore_held_at IS NULL AND w.restore_hold_at IS NULL
         AND (v.admit_skip_until IS NULL OR v.admit_skip_until <= clock_timestamp())
         AND jsonb_exists(p_providers, c.provider_id)
+        AND v.due_at <= latest_due
         AND v.due_at <= clock_timestamp() + make_interval(secs => (p_providers -> c.provider_id ->> 'margin_seconds')::float8)
         AND (clock_timestamp() > app.ledger_window_start(v.workspace_id, v.id, v.due_at, v.publish_now) + w.lateness_tolerance
           OR NOT app.variant_held(v.workspace_id, v.id, v.frozen_version_id))
@@ -318,6 +333,9 @@ BEGIN
         OR (r.due_at <= clock_timestamp() AND app.copy_failed(r.ws, r.vid, r.frozen_version_id));
       SELECT c.blocked, c.grant_id INTO gate FROM app.approval_admission_check(r.ws, r.vid, 'publish') AS c;
       IF gate.blocked THEN
+        operation_id := NULL; workspace_id := r.ws; queue := NULL; state := 'needs_approval'; variant_id := r.vid;
+        reason := NULL; wake_at := NULL;
+        RETURN NEXT;
         CONTINUE;
       END IF;
       secs := (p_providers -> r.provider_id -> 'lease_seconds' ->> 'publish')::integer;
@@ -508,7 +526,7 @@ BEGIN
         AND clock_timestamp() <= o.lateness_deadline + o.blocked_total AND c.connection_state = 'connected'
         -- An archived workspace, one marked for deletion included, sends nothing it has not started.
         AND w.archived_at IS NULL
-      ORDER BY o.priority DESC, o.next_attempt_at, o.id LIMIT p_limit FOR UPDATE OF o SKIP LOCKED
+      ORDER BY o.priority DESC, o.next_attempt_at, o.due_at, o.id LIMIT p_limit FOR UPDATE OF o SKIP LOCKED
   LOOP
     UPDATE app.operations AS o SET state = 'claimed', last_actor = 'W', lease_owner = p_owner,
         lease_expires_at = clock_timestamp() + make_interval(secs => coalesce(r.secs, 60)), heartbeat_at = clock_timestamp()
@@ -804,14 +822,15 @@ DECLARE
   entered text;
 BEGIN
   PERFORM app.ledger_prelock(p_ws, p_id);
-  SELECT o.state INTO was FROM app.operations AS o WHERE o.workspace_id = p_ws AND o.id = p_id;
+  SELECT o.state, CASE WHEN o.effect = 'none' AND clock_timestamp() > o.lateness_deadline + o.blocked_total
+      THEN 'missed' ELSE 'pending' END INTO was, entered
+    FROM app.operations AS o WHERE o.workspace_id = p_ws AND o.id = p_id;
   UPDATE app.operations AS o SET
-      state = CASE WHEN o.effect = 'none' AND clock_timestamp() > o.lateness_deadline + o.blocked_total
-        THEN 'missed' ELSE 'pending' END,
-      last_actor = 'S', reason_code = NULL,
+      state = entered, last_actor = 'S',
+      reason_code = CASE WHEN entered = 'missed' AND o.kind = 'publish'
+          AND (SELECT r.last_refused FROM app.ledger_refusals(p_ws, p_id) AS r) THEN 'provider_not_accepting' END,
       queue = CASE WHEN o.state = 'retry_wait' THEN 'publish.' || o.provider_id ELSE o.queue END
-    WHERE o.workspace_id = p_ws AND o.id = p_id
-    RETURNING o.state INTO entered;
+    WHERE o.workspace_id = p_ws AND o.id = p_id;
   INSERT INTO app.outbox (workspace_id, type, payload)
     VALUES (p_ws, 'operation.' || entered, jsonb_build_object('operation_id', p_id, 'from', was, 'to', entered));
 END
@@ -918,6 +937,8 @@ DECLARE
   ch text;
   st text;
   op_reason text;
+  -- One value for the due time and the first attempt: a later attempt time marks a row that was held back.
+  due timestamptz;
 BEGIN
   PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.id = p_variant FOR NO KEY UPDATE;
   SELECT w.lateness_tolerance INTO tolerance FROM app.workspaces AS w WHERE w.id = p_ws;
@@ -931,10 +952,11 @@ BEGIN
   ELSE
     st := 'blocked_reconnect'; op_reason := 'pending';
   END IF;
+  due := clock_timestamp();
   new_operation := app.operation_insert(p_ws, jsonb_strip_nulls(jsonb_build_object(
     'variant_id', p_variant, 'channel_id', p_channel, 'provider_id', p_provider, 'queue', p_queue, 'kind', p_kind,
     'part_index', p_part, 'depends_on_operation_id', p_parent, 'state', st, 'reason_code', op_reason,
-    'due_at', clock_timestamp(), 'lateness_deadline', clock_timestamp() + tolerance, 'next_attempt_at', clock_timestamp(),
+    'due_at', due, 'lateness_deadline', due + tolerance, 'next_attempt_at', due,
     'blocked_since', CASE WHEN st = 'blocked_reconnect' THEN clock_timestamp() END,
     'idempotency_marker', p_marker, 'requested_by', p_requested_by, 'lease_seconds', p_lease,
     'frozen_version_id', p_version, 'frozen_snapshot_hash', encode(p_hash, 'hex'))), 'S');
@@ -972,6 +994,31 @@ END
 $$;
 
 ALTER FUNCTION app.ledger_lock_target(p_ws uuid, p_op uuid, p_state text, p_token bigint) OWNER TO shoutory_definer;
+
+-- The sends and uploads of an operation that the network did not take, for its limit or because the call never left:
+-- how many sends, how many uploads, and whether the latest of either was one. A call our own stop cut says nothing of
+-- the network, and neither does a preparation with no file uploaded that named no error, whether it ended or its
+-- worker died first. Only a send uses up a try, so only the sends are taken from the tries.
+CREATE FUNCTION app.ledger_refusals(p_ws uuid, p_op uuid, OUT refused integer, OUT refused_uploads integer,
+    OUT last_refused boolean)
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT (count(*) FILTER (WHERE s.refused AND s.step = 'commit'))::integer,
+      (count(*) FILTER (WHERE s.refused AND s.step = 'prepare'))::integer,
+      coalesce((array_agg(s.refused ORDER BY s.attempt_no DESC) FILTER (WHERE NOT s.silent))[1], false)
+    FROM (SELECT a.attempt_no, a.step,
+          coalesce(a.error_class = 'stopped', false)
+          OR (a.step = 'prepare' AND a.error_class IS NULL
+            AND NOT EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = p_ws AND o.id = p_op
+              AND jsonb_array_length(coalesce(o.provider_refs -> 'media', '[]'::jsonb)) > 0)) AS silent,
+          a.finished_at IS NOT NULL AND a.effect = 'none'
+          AND coalesce(a.error_class IN ('rate_limited', 'retryable_before_send'), false) AS refused
+        FROM app.operation_attempts AS a
+        WHERE a.workspace_id = p_ws AND a.operation_id = p_op AND a.step IN ('prepare', 'commit')) AS s
+$$;
+
+ALTER FUNCTION app.ledger_refusals(p_ws uuid, p_op uuid) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.ledger_prelock(p_ws uuid, p_op uuid) RETURNS void
     LANGUAGE plpgsql
@@ -1375,7 +1422,7 @@ ALTER FUNCTION app.ledger_state_counts() OWNER TO shoutory_definer;
 -- The targets are read and joined as one set: a lookup for each of them passed the statement timeout at a million.
 -- Each call is planned for its own arguments, as one asks for a single workspace and another for all of them.
 CREATE FUNCTION app.target_outcomes(p_from timestamptz, p_to timestamptz, p_workspace uuid DEFAULT NULL,
-      p_provider text DEFAULT NULL)
+      p_provider text DEFAULT NULL, p_variants uuid[] DEFAULT NULL)
     RETURNS TABLE(workspace_id uuid, provider_id text, origin text, outcome text, ended_at timestamptz,
       commit_started_at timestamptz, variant_id uuid, operation_id uuid)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1391,17 +1438,22 @@ BEGIN
   -- A target's time is never later than the latest end of its operations, so this leaves none out.
   -- Two branches, so that one workspace and all of them each read their own index.
   -- A third branch: one network's newest endings, for the check of failing networks, which needs only a few.
+  -- A fourth: the named variants of one workspace, for a purge that counts them before it removes them.
   WITH recent AS (
     SELECT DISTINCT found.workspace_id, found.variant_id FROM (
       SELECT o.workspace_id, o.variant_id FROM app.operations AS o
         WHERE p_workspace IS NULL AND p_provider IS NULL AND o.kind = 'publish' AND o.settled_at > p_from
       UNION ALL
       SELECT o.workspace_id, o.variant_id FROM app.operations AS o
-        WHERE o.workspace_id = p_workspace AND o.kind = 'publish' AND o.settled_at > p_from
+        WHERE o.workspace_id = p_workspace AND p_variants IS NULL AND o.kind = 'publish' AND o.settled_at > p_from
+      UNION ALL
+      SELECT o.workspace_id, o.variant_id FROM app.operations AS o
+        WHERE o.workspace_id = p_workspace AND o.variant_id = ANY (p_variants) AND o.kind = 'publish'
+          AND o.settled_at > p_from
       UNION ALL
       (SELECT o.workspace_id, o.variant_id FROM app.operations AS o
         WHERE o.provider_id = p_provider AND o.kind = 'publish' AND o.settled_at > p_from
-          AND o.state IN ('published', 'failed')
+          AND (o.state IN ('published', 'failed') OR o.reason_code = 'provider_not_accepting')
         ORDER BY o.settled_at DESC LIMIT 500)) AS found
   ), tries AS (
     -- Every publish operation of those targets: when it asked the network, and whether a person vouched for it.
@@ -1450,7 +1502,8 @@ BEGIN
 END
 $$;
 
-ALTER FUNCTION app.target_outcomes(p_from timestamptz, p_to timestamptz, p_workspace uuid, p_provider text)
+ALTER FUNCTION app.target_outcomes(p_from timestamptz, p_to timestamptz, p_workspace uuid, p_provider text,
+    p_variants uuid[])
   OWNER TO shoutory_definer;
 
 -- How publishing went over the last day and week, in totals for each network. Sent late means more than five minutes
@@ -1498,6 +1551,8 @@ BEGIN
       CROSS JOIN LATERAL (
         SELECT a.error_class FROM app.operation_attempts AS a
           WHERE a.workspace_id = e.workspace_id AND a.operation_id = e.operation_id
+            -- A call our own stop cut is no reason of the network's.
+            AND a.error_class IS DISTINCT FROM 'stopped'
           ORDER BY a.attempt_no DESC LIMIT 1
       ) AS last
       WHERE e.outcome IN ('failed', 'partly_published') AND last.error_class IS NOT NULL
@@ -1555,10 +1610,9 @@ BEGIN
     SELECT t.workspace_id, t.provider_id, t.origin, t.outcome, t.ended_at
       FROM app.target_outcomes(since, p_now) AS t
   ), counted AS (
+    -- Since the start, a purge counts what it removes in the same transaction, so what is left and what was kept
+    -- never hold one post twice.
     SELECT e.provider_id, e.origin, e.outcome, count(*) AS total FROM ended AS e
-      JOIN app.workspaces AS w ON w.id = e.workspace_id
-      -- Since the start, a workspace being purged is counted by what its purge kept, never by the rows left of it.
-      WHERE p_days IS NOT NULL OR w.outcomes_counted_at IS NULL
       GROUP BY e.provider_id, e.origin, e.outcome
     UNION ALL
     SELECT r.provider_id, r.origin, r.outcome, r.total FROM app.removed_totals AS r WHERE p_days IS NULL
@@ -1702,6 +1756,7 @@ ALTER FUNCTION app.overdue_oldest(p_now timestamptz) OWNER TO shoutory_definer;
 
 -- The networks whose publishing is failing: more than half of the last ten endings of the past week failed, of at
 -- least five, and on two channels or more where the network has two, so that one broken account is not the network.
+-- A post missed because the network did not accept it counts as failed.
 CREATE FUNCTION app.failing_networks(p_now timestamptz) RETURNS TABLE(provider_id text, failed bigint, total bigint)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -1719,11 +1774,12 @@ BEGIN
       FROM (SELECT DISTINCT h.provider_id FROM app.channels AS h) AS network
       CROSS JOIN LATERAL app.target_outcomes(p_now - interval '7 days', p_now, NULL, network.provider_id) AS t
       JOIN app.post_variants AS v ON v.workspace_id = t.workspace_id AND v.id = t.variant_id
-      -- A missed post is no refusal of the network's.
-      WHERE t.outcome <> 'missed'
+      -- A post missed for any other reason says nothing about the network.
+      WHERE t.outcome <> 'missed' OR EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = t.workspace_id
+        AND o.id = t.operation_id AND o.reason_code = 'provider_not_accepting')
   ), counted AS (
-    SELECT n.provider_id, count(*) AS total, count(*) FILTER (WHERE n.outcome = 'failed') AS failed,
-        count(DISTINCT n.channel_id) FILTER (WHERE n.outcome = 'failed') AS channels
+    SELECT n.provider_id, count(*) AS total, count(*) FILTER (WHERE n.outcome IN ('failed', 'missed')) AS failed,
+        count(DISTINCT n.channel_id) FILTER (WHERE n.outcome IN ('failed', 'missed')) AS channels
       FROM newest AS n WHERE n.place <= 10 GROUP BY n.provider_id
   )
   SELECT c.provider_id, c.failed, c.total FROM counted AS c
@@ -2135,8 +2191,8 @@ DECLARE
   landed boolean;
   part_held boolean;
   resets constant boolean := (operation_transition.from_state, operation_transition.to_state, operation_transition.actor)
-    IN (('dispatching', 'retry_wait', 'W'), ('dispatching', 'failed', 'W'), ('dispatching', 'paused', 'W'),
-      ('provider_accepted', 'failed', 'P'), ('reconciling', 'retry_wait', 'R'));
+    IN (('dispatching', 'retry_wait', 'W'), ('dispatching', 'pending', 'W'), ('dispatching', 'failed', 'W'),
+      ('dispatching', 'paused', 'W'), ('provider_accepted', 'failed', 'P'), ('reconciling', 'retry_wait', 'R'));
   resend constant boolean := (operation_transition.from_state, operation_transition.to_state, operation_transition.actor)
     = ('reconciling', 'retry_wait', 'R');
 BEGIN
@@ -2246,6 +2302,10 @@ BEGIN
   END;
   IF operation_transition.to_state = 'published' AND want IS NOT NULL AND NOT coalesce(fits, false) THEN
     RAISE EXCEPTION 'operation_transition: this evidence does not move an operation of kind %', opkind USING ERRCODE = '22023';
+  END IF;
+  -- Only a publish goes from a send back to its place in the line: an edit and a delete are never in one.
+  IF (operation_transition.from_state, operation_transition.to_state) = ('dispatching', 'pending') AND opkind <> 'publish' THEN
+    RAISE EXCEPTION 'operation_transition: an operation of kind % does not go back to pending', opkind USING ERRCODE = 'SH409';
   END IF;
   IF ev IS NOT NULL THEN
     PERFORM app.ledger_add_evidence(operation_transition.workspace_id, operation_transition.operation_id, part,
@@ -2567,6 +2627,7 @@ DECLARE
   tol interval;
   org uuid;
   made uuid;
+  due timestamptz;
   absent_ok boolean;
   ack text := nullif(btrim(p_args ->> 'ack_text'), '');
   stepped constant boolean := p_kind IN ('attest_published', 'attest_not_executed', 'supersede', 'confirm_removed');
@@ -2715,10 +2776,11 @@ BEGIN
       INSERT INTO app.outbox (workspace_id, type, payload)
         VALUES (p_ws, 'post.rescheduled', jsonb_build_object('variant_id', seen.variant_id));
     ELSIF (p_kind = 'supersede' AND NOT only_given_up) OR (p_kind = 'publish_late' AND st = 'missed') THEN
+      due := clock_timestamp();
       made := app.operation_insert(p_ws, jsonb_strip_nulls(jsonb_build_object(
         'variant_id', seen.variant_id, 'channel_id', seen.channel_id, 'provider_id', seen.provider_id,
         'queue', 'publish.' || seen.provider_id, 'kind', seen.kind, 'part_index', seen.part_index, 'state', 'pending',
-        'due_at', clock_timestamp(), 'lateness_deadline', clock_timestamp() + tol, 'next_attempt_at', clock_timestamp(),
+        'due_at', due, 'lateness_deadline', due + tol, 'next_attempt_at', due,
         'idempotency_marker', 'resolve-' || uuidv7()::text, 'requested_by', who, 'lease_seconds', seen.lease_seconds,
         'supersedes_operation_id', p_op, 'frozen_version_id', seen.frozen_version_id,
         'frozen_snapshot_hash', encode(seen.frozen_snapshot_hash, 'hex'))), 'U');
@@ -3568,6 +3630,7 @@ DECLARE
   stale jsonb := '[]'::jsonb;
   item jsonb;
   new_op uuid;
+  due timestamptz;
   left_held boolean := false;
 BEGIN
   PERFORM set_config('app.job_purpose', 'resume_target_parts', true);
@@ -3653,11 +3716,12 @@ BEGIN
   SELECT w.lateness_tolerance INTO tolerance FROM app.workspaces AS w WHERE w.id = p_ws;
   actor := app.acting_user(app.principal_id());
   FOR item IN SELECT s.item FROM jsonb_array_elements(plan) AS s (item) LOOP
+    due := clock_timestamp();
     new_op := app.operation_insert(p_ws, jsonb_strip_nulls(jsonb_build_object(
       'variant_id', item ->> 'variant', 'channel_id', p_channel, 'provider_id', item ->> 'provider',
       'queue', item ->> 'queue', 'kind', 'publish', 'part_index', (item ->> 'part')::integer,
-      'depends_on_operation_id', item ->> 'parent', 'state', 'pending', 'due_at', clock_timestamp(),
-      'lateness_deadline', clock_timestamp() + tolerance, 'next_attempt_at', clock_timestamp(),
+      'depends_on_operation_id', item ->> 'parent', 'state', 'pending', 'due_at', due,
+      'lateness_deadline', due + tolerance, 'next_attempt_at', due,
       'idempotency_marker', 'resume-' || gen_random_uuid(), 'requested_by', actor,
       'lease_seconds', (item ->> 'lease')::integer, 'frozen_version_id', item ->> 'version',
       'frozen_snapshot_hash', item ->> 'hash')), 'U');
@@ -3776,6 +3840,10 @@ BEGIN
     SELECT o.id AS oid, o.workspace_id AS ows, o.state AS was, o.fencing_token AS tok FROM app.operations AS o
       WHERE o.state = 'retry_wait' AND o.effect = 'none' AND jsonb_exists(p_live_providers, o.provider_id)
         AND o.attempt_count >= (p_live_providers -> o.provider_id ->> 'max_attempts')::integer
+        -- A publish the network did not accept waits for it until its window ends.
+        AND (o.kind <> 'publish'
+          OR o.attempt_count - (SELECT f.refused FROM app.ledger_refusals(o.workspace_id, o.id) AS f)
+            >= (p_live_providers -> o.provider_id ->> 'max_attempts')::integer)
         AND (o.sweep_skip_until IS NULL OR o.sweep_skip_until <= clock_timestamp())
       ORDER BY o.id LIMIT 500
   LOOP
@@ -3855,7 +3923,9 @@ BEGIN
   END LOOP;
   FOR r IN
     SELECT o.id AS oid, o.workspace_id AS ows, o.state AS was, o.fencing_token AS tok,
-        o.attempt_count + 1 >= (p_live_providers -> o.provider_id ->> 'max_attempts')::integer AS spent
+        o.attempt_count + 1 - CASE WHEN o.kind = 'publish'
+            THEN (SELECT f.refused FROM app.ledger_refusals(o.workspace_id, o.id) AS f) ELSE 0 END
+          >= (p_live_providers -> o.provider_id ->> 'max_attempts')::integer AS spent
       FROM app.operations AS o
       WHERE o.state = 'processing' AND o.effect = 'none' AND o.processing_deadline <= clock_timestamp()
         AND jsonb_exists(p_live_providers, o.provider_id)
@@ -3901,11 +3971,40 @@ BEGIN
   IF jsonb_typeof(p_providers) IS DISTINCT FROM 'object' THEN
     RAISE EXCEPTION 'sweep_expired_leases: the providers are an object' USING ERRCODE = '22023';
   END IF;
+  -- A claim whose worker is gone sent nothing. Its post is sent again within a minute, so that one that ends its worker
+  -- does not end the next at once, and the third such claim ends it.
+  FOR r IN
+    SELECT o.id AS oid, o.workspace_id AS ows, o.fencing_token AS tok FROM app.operations AS o
+      -- A lease has an owner and an end together; naming the owner lets the index of the held rows serve this.
+      WHERE o.lease_owner IS NOT NULL AND o.lease_expires_at < clock_timestamp() AND o.state = 'claimed'
+      ORDER BY o.lease_expires_at, o.id LIMIT 500
+  LOOP
+    BEGIN
+      IF app.ledger_lock_target(r.ows, r.oid, 'claimed', r.tok) THEN
+        -- A heartbeat since the read moved the lease and not the token.
+        UPDATE app.operations AS o SET state = CASE WHEN o.lost_claims >= 2 THEN 'failed' ELSE 'pending' END,
+            lost_claims = o.lost_claims + 1, reason_code = CASE WHEN o.lost_claims >= 2 THEN 'worker_stopped' END,
+            next_attempt_at = CASE WHEN o.lost_claims >= 2 THEN o.next_attempt_at
+              ELSE clock_timestamp() + make_interval(secs => random() * 60) END,
+            last_actor = 'X', lease_owner = NULL, lease_expires_at = NULL, heartbeat_at = NULL
+          WHERE o.workspace_id = r.ows AND o.id = r.oid AND o.lease_expires_at < clock_timestamp()
+          RETURNING o.state INTO entered;
+        IF FOUND THEN
+          INSERT INTO app.outbox (workspace_id, type, payload)
+            VALUES (r.ows, 'operation.' || entered,
+              jsonb_build_object('operation_id', r.oid, 'from', 'claimed', 'to', entered));
+          moved := moved + 1;
+        END IF;
+      END IF;
+    EXCEPTION WHEN SQLSTATE 'SH409' THEN
+      NULL;
+    END;
+  END LOOP;
   FOR r IN
     SELECT o.id AS oid, o.workspace_id AS ows, o.state AS was, p_providers -> o.provider_id AS facts
       FROM app.operations AS o
-      WHERE o.lease_expires_at IS NOT NULL AND o.lease_expires_at < clock_timestamp()
-        AND o.state IN ('claimed', 'dispatching', 'reconciling', 'processing', 'provider_accepted')
+      WHERE o.lease_owner IS NOT NULL AND o.lease_expires_at < clock_timestamp()
+        AND o.state IN ('dispatching', 'reconciling', 'processing', 'provider_accepted')
       ORDER BY o.lease_expires_at, o.id LIMIT 500 FOR UPDATE SKIP LOCKED
   LOOP
     BEGIN
@@ -3914,17 +4013,16 @@ BEGIN
             lease_expires_at = NULL, heartbeat_at = NULL
           WHERE o.workspace_id = r.ows AND o.id = r.oid;
       ELSE
-        entered := CASE WHEN r.was = 'claimed' THEN 'pending' ELSE 'unknown_external_state' END;
-        UPDATE app.operations AS o SET state = CASE WHEN r.was = 'claimed' THEN 'pending' ELSE 'unknown_external_state' END,
-            last_actor = 'X', lease_owner = NULL, lease_expires_at = NULL, heartbeat_at = NULL,
-            queue = CASE WHEN r.was = 'claimed' THEN o.queue ELSE 'reconcile.' || o.provider_id END,
-            next_check_at = CASE WHEN r.was = 'claimed' THEN o.next_check_at ELSE clock_timestamp()
-              + make_interval(secs => coalesce((r.facts ->> 'first_backoff_seconds')::float8, 60)) END,
-            unverified_until = CASE WHEN r.was = 'claimed' THEN o.unverified_until ELSE coalesce(o.unverified_until,
-              clock_timestamp() + make_interval(days => (r.facts ->> 'unverified_horizon_days')::integer)) END
+        UPDATE app.operations AS o SET state = 'unknown_external_state', last_actor = 'X', lease_owner = NULL,
+            lease_expires_at = NULL, heartbeat_at = NULL, queue = 'reconcile.' || o.provider_id,
+            next_check_at = clock_timestamp()
+              + make_interval(secs => coalesce((r.facts ->> 'first_backoff_seconds')::float8, 60)),
+            unverified_until = coalesce(o.unverified_until,
+              clock_timestamp() + make_interval(days => (r.facts ->> 'unverified_horizon_days')::integer))
           WHERE o.workspace_id = r.ows AND o.id = r.oid;
         INSERT INTO app.outbox (workspace_id, type, payload)
-          VALUES (r.ows, 'operation.' || entered, jsonb_build_object('operation_id', r.oid, 'from', r.was, 'to', entered));
+          VALUES (r.ows, 'operation.unknown_external_state',
+            jsonb_build_object('operation_id', r.oid, 'from', r.was, 'to', 'unknown_external_state'));
       END IF;
       moved := moved + 1;
     EXCEPTION WHEN SQLSTATE 'SH409' THEN
@@ -3977,6 +4075,8 @@ CREATE TABLE app.operations (
     unverified_until timestamp with time zone,
     next_escalation_at timestamp with time zone,
     attempt_count integer DEFAULT 0 NOT NULL,
+    -- The claims a worker took and never gave back: a sweep found their lease ended.
+    lost_claims integer DEFAULT 0 NOT NULL,
     external_id text,
     supersedes_operation_id uuid,
     superseded_by_operation_id uuid,
@@ -3988,6 +4088,7 @@ CREATE TABLE app.operations (
     sweep_skip_until timestamp with time zone,
     priority boolean DEFAULT false NOT NULL,
     CONSTRAINT operations_attempt_count_check CHECK ((attempt_count >= 0)),
+    CONSTRAINT operations_lost_claims_check CHECK ((lost_claims >= 0)),
     CONSTRAINT operations_blocked_check CHECK (((blocked_since IS NOT NULL) = (state = 'blocked_reconnect'::text))),
     CONSTRAINT operations_effect_check CHECK ((effect = ANY (ARRAY['none'::text, 'possible'::text, 'confirmed'::text]))),
     CONSTRAINT operations_external_id_check CHECK ((char_length(external_id) <= 512)),
@@ -3997,7 +4098,7 @@ CREATE TABLE app.operations (
     CONSTRAINT operations_idempotency_marker_check CHECK (((char_length(idempotency_marker) >= 1) AND (char_length(idempotency_marker) <= 255))),
     CONSTRAINT operations_kind_check CHECK ((kind = ANY (ARRAY['publish'::text, 'edit'::text, 'delete'::text, 'reply'::text]))),
     CONSTRAINT operations_last_actor_check CHECK ((last_actor = ANY (ARRAY['S'::text, 'W'::text, 'P'::text, 'R'::text, 'E'::text, 'U'::text, 'X'::text]))),
-    CONSTRAINT operations_lease_check CHECK ((((lease_owner IS NULL) AND (lease_expires_at IS NULL)) OR (state = ANY (ARRAY['claimed'::text, 'dispatching'::text, 'reconciling'::text, 'processing'::text, 'provider_accepted'::text])))),
+    CONSTRAINT operations_lease_check CHECK (((((lease_owner IS NULL) AND (lease_expires_at IS NULL)) OR (state = ANY (ARRAY['claimed'::text, 'dispatching'::text, 'reconciling'::text, 'processing'::text, 'provider_accepted'::text]))) AND ((lease_owner IS NULL) = (lease_expires_at IS NULL)))),
     CONSTRAINT operations_lease_owner_check CHECK (((char_length(lease_owner) >= 1) AND (char_length(lease_owner) <= 128))),
     CONSTRAINT operations_lease_seconds_check CHECK ((lease_seconds > 0)),
     CONSTRAINT operations_part_index_check CHECK ((part_index >= 0)),
@@ -4013,8 +4114,8 @@ CASE state
     WHEN 'provider_accepted'::text THEN ((reason_code IS NULL) OR (reason_code = 'awaiting_user_action'::text))
     WHEN 'needs_human'::text THEN ((reason_code IS NULL) OR (reason_code = ANY (ARRAY['past_due_after_reconnect'::text, 'awaiting_user_timeout'::text, 'media_unreachable'::text, 'no_remote_id'::text, 'credential_unavailable'::text, 'restored'::text])))
     WHEN 'cancelled'::text THEN ((reason_code IS NULL) OR (reason_code = ANY (ARRAY['policy'::text, 'workspace_deleted'::text, 'already_published'::text])))
-    WHEN 'failed'::text THEN ((reason_code IS NULL) OR (reason_code = 'media_rejected'::text))
-    WHEN 'missed'::text THEN ((reason_code IS NULL) OR (reason_code = 'media_copy_failed'::text))
+    WHEN 'failed'::text THEN ((reason_code IS NULL) OR (reason_code = ANY (ARRAY['media_rejected'::text, 'worker_stopped'::text])))
+    WHEN 'missed'::text THEN ((reason_code IS NULL) OR (reason_code = ANY (ARRAY['media_copy_failed'::text, 'provider_not_accepting'::text])))
     ELSE (reason_code IS NULL)
 END),
     CONSTRAINT operations_state_check CHECK ((state = ANY (ARRAY['pending'::text, 'claimed'::text, 'processing'::text, 'dispatching'::text, 'provider_accepted'::text, 'retry_wait'::text, 'paused'::text, 'blocked_reconnect'::text, 'unknown_external_state'::text, 'reconciling'::text, 'needs_human'::text, 'unverified'::text, 'published'::text, 'failed'::text, 'cancelled'::text, 'missed'::text, 'superseded_after_unknown_outcome'::text]))),
@@ -4080,7 +4181,13 @@ CREATE VIEW app.calendar_items_v WITH (security_invoker='true') AS
         CASE
             WHEN (s.restore_held_at IS NOT NULL) THEN 'held_restore'::text
             WHEN (s.held_at IS NOT NULL) THEN 'held_client'::text
-            WHEN ((s.schedule_state = 'scheduled'::text) AND app.variant_held(s.workspace_id, s.id, s.frozen_version_id)) THEN 'held_media'::text
+            -- Asked only of a version that names a file, which spares the call for a post of text. media_held looks at
+            -- resolved.media and variant_held also at each fit, so a version naming neither can be held by neither.
+            WHEN ((s.schedule_state = 'scheduled'::text) AND ( SELECT jsonb_path_exists(n.snapshot,
+                    '$."resolved"?(exists (@."media".keyvalue()) || exists (@."variants"[*]."fit".keyvalue()))'::jsonpath)
+                   FROM app.post_versions n
+                  WHERE ((n.workspace_id = s.workspace_id) AND (n.id = s.frozen_version_id)))
+                AND app.variant_held(s.workspace_id, s.id, s.frozen_version_id)) THEN 'held_media'::text
             WHEN ((s.schedule_state = 'scheduled'::text) AND (EXISTS ( SELECT 1
                FROM app.queues q
               WHERE ((q.workspace_id = p.workspace_id) AND (q.id = p.queue_id) AND (q.paused_at IS NOT NULL))))) THEN 'held_queue_paused'::text
@@ -4504,6 +4611,9 @@ REVOKE ALL ON FUNCTION app.ledger_insert_follow_up(p_ws uuid, p_variant uuid, p_
 
 REVOKE ALL ON FUNCTION app.ledger_lock_target(p_ws uuid, p_op uuid, p_state text, p_token bigint) FROM PUBLIC;
 
+REVOKE ALL ON FUNCTION app.ledger_refusals(p_ws uuid, p_op uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.ledger_refusals(p_ws uuid, p_op uuid) TO shoutory_worker;
+
 REVOKE ALL ON FUNCTION app.ledger_prelock(p_ws uuid, p_op uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.ledger_part_proven(p_ws uuid, p_op uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.ledger_lock_part(p_ws uuid, p_op uuid) FROM PUBLIC;
@@ -4531,7 +4641,8 @@ GRANT ALL ON FUNCTION app.variant_held(p_ws uuid, p_variant uuid, p_version uuid
 REVOKE ALL ON FUNCTION app.ledger_state_counts() FROM PUBLIC;
 GRANT ALL ON FUNCTION app.ledger_state_counts() TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.target_outcomes(p_from timestamptz, p_to timestamptz, p_workspace uuid, p_provider text)
+REVOKE ALL ON FUNCTION app.target_outcomes(p_from timestamptz, p_to timestamptz, p_workspace uuid, p_provider text,
+  p_variants uuid[])
   FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.publish_figures(p_now timestamptz) FROM PUBLIC;
@@ -4697,6 +4808,7 @@ GRANT UPDATE(unverified_until) ON TABLE app.operations TO shoutory_definer;
 GRANT UPDATE(next_escalation_at) ON TABLE app.operations TO shoutory_definer;
 
 GRANT UPDATE(attempt_count) ON TABLE app.operations TO shoutory_definer;
+GRANT UPDATE(lost_claims) ON TABLE app.operations TO shoutory_definer;
 
 GRANT UPDATE(external_id) ON TABLE app.operations TO shoutory_definer;
 

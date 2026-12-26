@@ -6,14 +6,15 @@ import { SealedSecret } from "@shoutory/core/crypto";
 import { EnvKeyProvider } from "@shoutory/core/keys";
 import { type StorageDriver, StorageError } from "@shoutory/core/storage";
 import { createAppPool } from "@shoutory/db/pool";
+import { cloneTemplate, readTestEnv, type TestDatabase, withAdminClient } from "@shoutory/db/testing";
 import { Hono } from "hono";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { createApp } from "../../src/app.js";
 import { Refusal } from "../../src/errors/refusal.js";
 import { pendingEntries, replayLedger } from "../../src/jobs/restore-replay.js";
 import { createLogger } from "../../src/logging/logger.js";
 import { accessEntry, accessKey } from "../../src/restore/access-entry.js";
-import { restoreGuard } from "../../src/restore/guard.js";
+import { RestoreCheck, restoreGuard } from "../../src/restore/guard.js";
 import { replayAccess } from "../../src/restore/replay-access.js";
 import { bodyOf, type HeadStore, headStore } from "../support/audit-seed.js";
 import { testAuth } from "../support/auth.js";
@@ -409,6 +410,363 @@ describe("the restore guard reads only what is new and one check at a time", () 
       503,
       { code: "service_unavailable", details: { reason: "restore" } },
     ]);
+  });
+});
+
+// A guard found clear once, over an empty ledger, and a probe every second from then on, as an orchestrator sends.
+async function probedGuard() {
+  await emptyLedgerFolder();
+  const double = storageDouble(store.storage);
+  let listed = 0;
+  const ledger: StorageDriver = {
+    ...double.storage,
+    list: (prefix, options) => {
+      if (prefix === "erasure-ledger/") listed += 1;
+      return double.storage.list(prefix, options);
+    },
+  };
+  const said: string[] = [];
+  const logger = createLogger({ secrets: [], stream: { write: (line) => void said.push(line) } });
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  const check = new RestoreCheck({ pool: fx.db.pool("app"), ledger, logger, now: () => Date.now() });
+  expect(await check.current({ probe: true })).toBe("clear");
+  const probed = async (seconds: number) => {
+    for (let second = 0; second < seconds; second += 1) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      await check.current({ probe: true });
+    }
+  };
+  return { double, check, probed, said, listed: () => listed };
+}
+
+describe("a guard that is probed more often than it looks at the record storage", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("says within 10 s that the storage cannot be read, and goes on serving", async () => {
+    const { double, check, probed, said } = await probedGuard();
+    double.mode = "fail";
+    await probed(10);
+    expect(said.filter((line) => line.includes("the ledger storage could not be read"))).not.toEqual([]);
+    expect(await check.current()).toBe("clear");
+  });
+
+  it("refuses the traffic within 10 s of an erasure record the database lacks", async () => {
+    const { check, probed } = await probedGuard();
+    const key = keyOf(await ledgerObject("person", (await signedUser(fx, "guard-probed")).id));
+    try {
+      await probed(10);
+      expect(await check.current()).toBe("replaying");
+    } finally {
+      await store.storage.delete(key);
+    }
+  });
+
+  it("looks once in 10 s, and no probe in between starts a look", async () => {
+    const { probed, listed } = await probedGuard();
+    await probed(9);
+    expect(listed()).toBe(1);
+    await probed(1);
+    expect(listed()).toBe(2);
+  });
+});
+
+type Mode = "ok" | "fail" | "hang";
+
+// A record storage whose listing answers, fails, or never ends until released.
+function storageDouble(real: StorageDriver) {
+  const held: (() => void)[] = [];
+  let called: () => void = () => undefined;
+  const double = {
+    mode: "ok" as Mode,
+    // Listings under this prefix answer whatever the mode.
+    spared: undefined as string | undefined,
+    lists: 0,
+    nextList: () =>
+      new Promise<void>((resolve) => {
+        called = resolve;
+      }),
+    release: () => {
+      for (const go of held.splice(0)) go();
+    },
+    storage: {
+      ...real,
+      list: (prefix: string, options?: Parameters<StorageDriver["list"]>[1]) => {
+        double.lists += 1;
+        if (double.spared !== undefined && prefix.startsWith(double.spared))
+          return real.list(prefix, options);
+        called();
+        if (double.mode === "fail") return Promise.reject(new StorageError("failed"));
+        if (double.mode === "ok") return real.list(prefix, options);
+        return new Promise<Awaited<ReturnType<StorageDriver["list"]>>>((resolve) =>
+          held.push(() => resolve(real.list(prefix, options))),
+        );
+      },
+    } as StorageDriver,
+  };
+  return double;
+}
+
+// The app's pool, which a test can point at another database, or have report another server start.
+function movingPool(first: ReturnType<typeof createAppPool>) {
+  const moving = { to: first, started: undefined as string | undefined };
+  const seen = (answer: { rows: Record<string, unknown>[] }) => {
+    for (const row of answer.rows ?? []) if (moving.started && "started" in row) row.started = moving.started;
+    return answer;
+  };
+  const pool = new Proxy(first, {
+    get: (_target, key) => {
+      if (key === "query")
+        return async (sql: string, values?: unknown[]) => seen(await moving.to.query(sql, values));
+      const value = Reflect.get(moving.to, key) as unknown;
+      return typeof value === "function" ? value.bind(moving.to) : value;
+    },
+  });
+  return { moving, pool };
+}
+
+const STATUS_TOKEN = "status-token-for-verdicts";
+const env = readTestEnv();
+
+async function verdictWorld() {
+  const clones = [await cloneTemplate(env, inject("shoutoryTemplate"))];
+  const [first] = clones as [TestDatabase];
+  const sql = (text: string, db = first) =>
+    withAdminClient(env, db.name, async (c) => (await c.query(text)).rows);
+  const records = await headStore();
+  const double = storageDouble(records.storage);
+  const { moving, pool } = movingPool(first.pool("app"));
+  const keys = new EnvKeyProvider({
+    SHOUTORY_ACTIVE_KEY_ID: "k1",
+    SHOUTORY_KEK_K1: Buffer.alloc(32, 1).toString("base64"),
+  });
+  const logger = createLogger({ secrets: [], stream: { write: () => undefined } });
+  const publicOrigin = "https://app.example.test";
+  const app = createApp({
+    publicOrigin,
+    trustedProxies: [],
+    pool,
+    keys,
+    logger,
+    auth: testAuth(pool, keys, logger, publicOrigin),
+    ledger: double.storage,
+    statusToken: new SealedSecret(STATUS_TOKEN),
+  });
+  const socket = { incoming: { socket: { remoteAddress: "192.0.2.7" } } };
+  const get = async (path: string) =>
+    app.request(path, { headers: { authorization: `Bearer ${STATUS_TOKEN}` } }, socket);
+  const served = async () => (await get("/api/v1/instance/signup")).status !== 503;
+  // A current database that has a number of its own, as a running install does.
+  const marked = async (mark: number, db = first) => {
+    await sql(`UPDATE app.restore_state SET mark = ${mark}, stored = true`, db);
+    const body = new Blob([String(mark)]).stream() as ReadableStream<Uint8Array>;
+    await records.storage.put(`marks/${String(mark).padStart(20, "0")}`, body, 32, { ifAbsent: true });
+  };
+  const anotherDatabase = async (mark: number) => {
+    const other = await cloneTemplate(env, inject("shoutoryTemplate"));
+    clones.push(other);
+    await sql(`UPDATE app.restore_state SET mark = ${mark}, stored = true`, other);
+    moving.to = other.pool("app");
+  };
+  const erasure = (n: number) => records.storage.put(keyOf(orderedId(n)), bodyOf(entryBody), 4096);
+  const drop = async () => {
+    vi.useRealTimers();
+    double.release();
+    for (const clone of clones) await clone.drop();
+    await records.drop();
+  };
+  const restarted = (at: string) => {
+    moving.started = at;
+  };
+  return { sql, double, restarted, get, served, marked, anotherDatabase, erasure, drop };
+}
+type World = Awaited<ReturnType<typeof verdictWorld>>;
+const entryBody = JSON.stringify({
+  kind: "person",
+  subject_key_hmac: createHash("sha256").update("verdict").digest("hex"),
+  at: "2026-01-01T00:00:00.000Z",
+});
+
+// The identity of the database is read again after this long.
+const DUE_MS = 10_000;
+const clocked = () => vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+
+// A current database, found so once, with the clock then past the next look.
+async function warmed(): Promise<World> {
+  const world = await verdictWorld();
+  await world.marked(5);
+  clocked();
+  expect(await world.served()).toBe(true);
+  await vi.advanceTimersByTimeAsync(DUE_MS);
+  return world;
+}
+
+const PUT_BACK = `ALTER TABLE app.restore_state RENAME TO restore_state_was;
+  CREATE TABLE app.restore_state (LIKE app.restore_state_was INCLUDING ALL);
+  INSERT INTO app.restore_state SELECT * FROM app.restore_state_was;
+  DROP TABLE app.restore_state_was;
+  ALTER TABLE app.restore_state OWNER TO shoutory_owner;
+  ALTER TABLE app.restore_state ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE app.restore_state FORCE ROW LEVEL SECURITY;
+  GRANT SELECT, UPDATE ON app.restore_state TO shoutory_definer;
+  CALL app.rebuild_definer_policies('restore_state')`;
+
+// [what happens to the database while the storage cannot be read, whether it is still served]
+const WHILE_UNREADABLE: [string, (world: World) => Promise<unknown>, boolean][] = [
+  ["it stays the same database", async () => undefined, true],
+  ["it holds a lower number", (w) => w.sql("UPDATE app.restore_state SET mark = 4"), false],
+  ["a restore is running", (w) => w.sql("UPDATE app.restore_state SET holding = true"), false],
+  ["it has another oid", (w) => w.anotherDatabase(5), false],
+  ["it has another oid and a higher number", (w) => w.anotherDatabase(9), false],
+  ["the server started at another time", async (w) => w.restarted("2030-01-01 00:00:00+00"), false],
+  ["the table of the numbers was put back in place", (w) => w.sql(PUT_BACK), false],
+];
+
+// What the probe and the status address say for a verdict: they follow the same one.
+async function agreed(world: World, served: boolean) {
+  const ready = await world.get("/readyz");
+  expect(ready.status === 200).toBe(served);
+  const status = await world.get("/statusz");
+  const { data } = (await status.json()) as { data: { causes: { cause: string }[] } };
+  expect(data.causes.map((one) => one.cause)).toContain("ledger_unreadable");
+}
+
+describe("the app while the record storage fails after a clear verdict", () => {
+  it.each(WHILE_UNREADABLE)("the database: %s", async (_when, change, served) => {
+    const world = await warmed();
+    try {
+      world.double.mode = "fail";
+      await change(world);
+      expect(await world.served()).toBe(served);
+      await agreed(world, served);
+    } finally {
+      await world.drop();
+    }
+  });
+
+  it.each<[string, (world: World) => Promise<unknown>]>([
+    ["replaying", (w) => w.erasure(2)],
+    ["restored", (w) => w.marked(9).then(() => w.sql("UPDATE app.restore_state SET mark = 5"))],
+  ])("stays refused when the last verdict was %s", async (verdict, arrange) => {
+    const world = await warmed();
+    try {
+      await arrange(world);
+      expect(await world.served()).toBe(false);
+      world.double.mode = "fail";
+      await vi.advanceTimersByTimeAsync(DUE_MS);
+      expect(await world.served()).toBe(false);
+      // An entry still to replay is no reason to take a copy out of the balancer while the storage answers.
+      world.double.mode = "ok";
+      if (verdict === "replaying") expect((await world.get("/readyz")).status).toBe(200);
+    } finally {
+      await world.drop();
+    }
+  });
+
+  it("finds a copy, and entries older than the last it knew, once the storage is back", async () => {
+    const world = await verdictWorld();
+    try {
+      await world.marked(5);
+      await world.erasure(5);
+      await world.sql(`INSERT INTO app.erasure_ledger (id, kind, subject_hmac, written_at)
+        VALUES ('${orderedId(5)}', 'person', sha256('known'), now())`);
+      clocked();
+      expect(await world.served()).toBe(true);
+      await vi.advanceTimersByTimeAsync(DUE_MS);
+      await world.anotherDatabase(5);
+      await world.erasure(1);
+      expect(await world.served()).toBe(false);
+    } finally {
+      await world.drop();
+    }
+  });
+});
+
+describe("the app while the record storage never answers", () => {
+  it("waits for it 1 s at most, and only until a look ends in time again", async () => {
+    const world = await warmed();
+    try {
+      world.double.mode = "hang";
+      const listed = world.double.nextList();
+      const waiting = world.served();
+      await listed;
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await waiting).toBe(true);
+      await vi.advanceTimersByTimeAsync(DUE_MS);
+      const lists = world.double.lists;
+      expect(await world.served()).toBe(true);
+      expect(world.double.lists).toBe(lists);
+      // The held look ends long after it began. The next one does not hold a request, and ends in time; the status
+      // address waits for each, so the clock stands still meanwhile.
+      world.double.mode = "ok";
+      world.double.release();
+      await world.get("/statusz");
+      await vi.advanceTimersByTimeAsync(DUE_MS);
+      expect(await world.served()).toBe(true);
+      await world.get("/statusz");
+      await vi.advanceTimersByTimeAsync(DUE_MS);
+      await world.marked(9);
+      await world.sql("UPDATE app.restore_state SET mark = 5");
+      expect(await world.served()).toBe(false);
+    } finally {
+      await world.drop();
+    }
+  });
+});
+
+describe("an answer of the record storage that comes late", () => {
+  it("never clears a database other than the one it was asked about", async () => {
+    const world = await warmed();
+    try {
+      world.double.mode = "hang";
+      world.double.spared = "marks/";
+      const listed = world.double.nextList();
+      const waiting = world.served();
+      await listed;
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await waiting).toBe(true);
+      await world.anotherDatabase(5);
+      await vi.advanceTimersByTimeAsync(DUE_MS);
+      expect(await world.served()).toBe(false);
+      world.double.mode = "fail";
+      world.double.release();
+      await world.get("/statusz");
+      expect(await world.served()).toBe(false);
+    } finally {
+      await world.drop();
+    }
+  });
+
+  it("with no verdict yet refuses after 5 s, then at once, and never looks twice at a time", async () => {
+    const world = await verdictWorld();
+    try {
+      clocked();
+      world.double.mode = "hang";
+      const listed = world.double.nextList();
+      const waiting = world.served();
+      await listed;
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await waiting).toBe(false);
+      await vi.advanceTimersByTimeAsync(DUE_MS);
+      expect(await world.served()).toBe(false);
+      expect(world.double.lists).toBe(1);
+    } finally {
+      await world.drop();
+    }
+  });
+
+  it("names it in the status address within 5 s", async () => {
+    const world = await warmed();
+    try {
+      world.double.mode = "hang";
+      const listed = world.double.nextList();
+      const waiting = world.get("/statusz");
+      await listed;
+      await vi.advanceTimersByTimeAsync(5_000);
+      const { data } = (await (await waiting).json()) as { data: { causes: { cause: string }[] } };
+      expect(data.causes.map((one) => one.cause)).toContain("ledger_unreadable");
+    } finally {
+      await world.drop();
+    }
   });
 });
 

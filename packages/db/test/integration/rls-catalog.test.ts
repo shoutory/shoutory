@@ -673,7 +673,7 @@ const DEFINERS: Definer[] = [
   { name: "causes_read", args: "", callers: APP_WORKER },
   {
     name: "target_outcomes",
-    args: "p_from timestamp with time zone, p_to timestamp with time zone, p_workspace uuid, p_provider text",
+    args: "p_from timestamp with time zone, p_to timestamp with time zone, p_workspace uuid, p_provider text, p_variants uuid[]",
     callers: [],
     planCacheMode: "force_custom_plan",
   },
@@ -967,7 +967,8 @@ const DEFINERS: Definer[] = [
     args: "workspace_id uuid, expected_version integer, confirm boolean",
     callers: ["shoutory_app"],
   },
-  { name: "approval_covers", args: "p_ws uuid, p_post uuid, p_kind text", callers: APP_WORKER },
+  { name: "approval_covers", args: "p_ws uuid, p_post uuid", callers: APP_WORKER },
+  { name: "approval_covered_posts", args: "p_ws uuid, p_posts uuid[]", callers: APP_WORKER },
   {
     name: "approval_fingerprint_for",
     args: "p_ws uuid, p_variant uuid, p_kind text, p_version uuid",
@@ -1355,6 +1356,11 @@ const DEFINERS: Definer[] = [
   },
   {
     name: "outbox_mark",
+    args: "id uuid, created_at text, attempt integer",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "outbox_release",
     args: "id uuid, created_at text, attempt integer",
     callers: ["shoutory_worker"],
   },
@@ -2043,6 +2049,12 @@ const DEFINERS: Definer[] = [
     name: "ledger_lock_target",
     args: "p_ws uuid, p_op uuid, p_state text, p_token bigint",
     callers: [],
+    helper: true,
+  },
+  {
+    name: "ledger_refusals",
+    args: "p_ws uuid, p_op uuid, OUT refused integer, OUT refused_uploads integer, OUT last_refused boolean",
+    callers: ["shoutory_worker"],
     helper: true,
   },
   { name: "ledger_rollup", args: "p_ws uuid, p_variant uuid, p_fired text", callers: [], helper: true },

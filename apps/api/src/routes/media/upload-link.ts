@@ -158,7 +158,7 @@ type Offered = {
 
 /**
  * What the upload page shows, for the signed-in person behind the link's key or app. It is a POST so the token is not
- * in an address a log keeps, and it spends nothing.
+ * in an address a log keeps.
  */
 export function registerUploadLinkRead(app: App, digest: Endpoint["digest"]): void {
   defineRoute(app, {
@@ -204,6 +204,6 @@ export function registerUploadLink(app: App, storage: StorageDriver): void {
       const done = await receive(endpoint, storage, c, token);
       return c.json({ data: { id: done.id } }, 200);
     },
-    `${UPLOAD_PATH}/{token}`,
+    { template: `${UPLOAD_PATH}/{token}`, edge: true },
   );
 }

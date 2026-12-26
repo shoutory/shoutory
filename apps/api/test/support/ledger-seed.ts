@@ -35,34 +35,38 @@ export async function seedWorkspace(admin: Client): Promise<string> {
   return workspace;
 }
 
+type Parts = readonly { kind: "thread_reply" | "first_comment"; text: string }[];
+
+const snapshotOf = (channel: string, parts: Parts) => ({
+  version: 1,
+  draft: {
+    variants: [
+      {
+        channel_id: channel,
+        locale: null,
+        post_type: "text",
+        text: "hello dispatch",
+        parts,
+        settings: {},
+        media: [],
+      },
+    ],
+  },
+  resolved: {
+    variants: [{ channel_id: channel, locale: null, settings: {} }],
+    media: {},
+    manifestDigest: {},
+  },
+});
+
 export async function seedFrozenVersion(
   admin: Client,
   workspace: string,
   post: string,
   channel: string,
-  parts: readonly { kind: "thread_reply" | "first_comment"; text: string }[] = [],
+  parts: Parts = [],
 ): Promise<string> {
-  const snapshot = {
-    version: 1,
-    draft: {
-      variants: [
-        {
-          channel_id: channel,
-          locale: null,
-          post_type: "text",
-          text: "hello dispatch",
-          parts,
-          settings: {},
-          media: [],
-        },
-      ],
-    },
-    resolved: {
-      variants: [{ channel_id: channel, locale: null, settings: {} }],
-      media: {},
-      manifestDigest: {},
-    },
-  };
+  const snapshot = snapshotOf(channel, parts);
   const made = await admin.query(
     `INSERT INTO app.post_versions (workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by)
      VALUES ($1, $2, 1, 'scheduled', $3::jsonb, decode(repeat('ab', 32), 'hex'), $4) RETURNING id`,
@@ -75,6 +79,29 @@ export async function seedFrozenVersion(
 let credentialPool: AppPool | undefined;
 export function connectThrough(pool: AppPool): void {
   credentialPool = pool;
+}
+
+/** `count` posts due half a minute ago on one new channel, in one statement: a backlog without a row at a time. */
+export async function seedBacklog(
+  admin: Client,
+  pool: AppPool,
+  workspace: string,
+  count: number,
+): Promise<void> {
+  const account = `ls-${randomUUID().slice(0, 8)}`;
+  const channel = await connectChannel(pool, { workspace, provider: "fixture", account });
+  await admin.query(
+    `WITH made AS (
+       INSERT INTO app.posts (workspace_id, author_kind, author_id, status)
+       SELECT $1, 'user', $2::uuid, 'scheduled' FROM generate_series(1, $3::int) RETURNING id),
+     frozen AS (
+       INSERT INTO app.post_versions (workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by)
+       SELECT $1, id, 1, 'scheduled', $4::jsonb, decode(repeat('ab', 32), 'hex'), $2::uuid FROM made
+       RETURNING id, post_id)
+     INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state, due_at, frozen_version_id)
+     SELECT $1, post_id, $5, 'scheduled', now() - interval '30 seconds', id FROM frozen`,
+    [workspace, randomUUID(), count, JSON.stringify(snapshotOf(channel, [])), channel],
+  );
 }
 
 export async function seedDueTarget(

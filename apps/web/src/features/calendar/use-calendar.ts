@@ -110,5 +110,6 @@ function useShownItems(state: ItemsState, zone: string) {
   // FullCalendar gets the id, the instant and the excerpt as plain text: never markup, a colour or a class. The card is
   // drawn from the item the id names.
   const events = useMemo(() => items.map((item) => eventOf(item, zone)), [items, zone]);
-  return { items, byId, events };
+  const at = state.status === "done" ? state.at : undefined;
+  return { items, byId, events, at };
 }

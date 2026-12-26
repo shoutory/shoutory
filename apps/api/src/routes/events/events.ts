@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { type SSEStreamingApi, streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { SessionResolver } from "../../auth/session-check.js";
@@ -229,7 +230,8 @@ async function stillAllowed(context: Context): Promise<boolean> {
 async function live(sink: Sink, context: Context, subscription: Subscription, from: Cursors): Promise<void> {
   const at = { ...from };
   const deadline = context.now() + LIFETIME_MS;
-  let nextTick = Date.now() + context.hub.tickMs;
+  // Streams opened together, as after a restart, must not all ask the database for their caller at the same moment.
+  let nextTick = Date.now() + randomInt(context.hub.tickMs);
   while (!sink.aborted) {
     const { events, dropped } = await subscription.next(Math.max(0, nextTick - Date.now()));
     if (dropped) {

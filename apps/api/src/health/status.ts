@@ -2,6 +2,7 @@ import { type StorageDriver, StorageError } from "@shoutory/core/storage";
 import type { AppPool } from "@shoutory/db/pool";
 import { HOUSEKEEPING_QUEUES } from "../jobs/registry.js";
 import type { Logger } from "../logging/logger.js";
+import type { RestoreCheck } from "../restore/guard.js";
 import { isRestoredCopy } from "../restore/mark.js";
 
 // What is wrong with the installation as a whole, as data. No entry names a workspace, a person, a copy or any other
@@ -44,6 +45,8 @@ export interface StatusDeps {
   readonly pool: AppPool;
   /** Where the restore records are kept; absent, only a running restore is seen. */
   readonly ledger?: StorageDriver | undefined;
+  /** The app's own look at them, shared with its requests, so the status address never waits long for the storage. */
+  readonly restore?: RestoreCheck | undefined;
   readonly logger?: Logger | undefined;
   /** Only a test sets it. Otherwise the time is the database's, which every copy shares whatever its own clock says. */
   readonly now?: Date | undefined;
@@ -109,7 +112,12 @@ const timed = async (deps: StatusDeps): Promise<Timed> => ({
 });
 
 // Read live every time, never from the stored answer: a restore changes it at once.
-async function restoreCauses({ pool, ledger }: StatusDeps): Promise<Cause[]> {
+async function restoreCauses({ pool, ledger, restore }: StatusDeps): Promise<Cause[]> {
+  if (restore) {
+    const state = await restore.live();
+    if (state === "unreadable") return [{ cause: "ledger_unreadable" }];
+    return state === "restored" ? [{ cause: "restored_copy" }] : [];
+  }
   try {
     return (await isRestoredCopy(pool, ledger)) ? [{ cause: "restored_copy" }] : [];
   } catch (error) {

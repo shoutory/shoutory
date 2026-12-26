@@ -11,6 +11,7 @@ import {
   endpointRow,
   type fakeReceiver,
   makeEndpoint,
+  makeWorkspace,
   post,
   publicLookup,
   SCHEDULE,
@@ -356,8 +357,18 @@ describe("the count of failed events", () => {
 
 describe("the sends a process holds", () => {
   it("returns from a turn while they hang, holds thirty-two at most and starts the next when one ends", async () => {
-    for (let n = 0; n < 9; n += 1) await makeEndpoint(w);
-    for (let n = 0; n < 4; n += 1) await worker.emit(w.ws, "post.created", post());
+    // Nine endpoints over five workspaces, two in each but the last: a workspace's own eight is not met first.
+    const workspaces = [
+      w.ws,
+      w.other,
+      await makeWorkspace(w),
+      await makeWorkspace(w),
+      await makeWorkspace(w),
+    ];
+    for (const workspace of workspaces.flatMap((one) => [one, one]).slice(0, 9))
+      await makeEndpoint(w, { workspace });
+    for (const workspace of workspaces)
+      for (let n = 0; n < 4; n += 1) await worker.emit(workspace, "post.created", post());
     const release = receiver.hold();
     const delivery = createWebhookDelivery({
       pool: w.fx.db.pool("worker"),

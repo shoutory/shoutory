@@ -73,6 +73,7 @@ const turn = () =>
     queue: provider.queueName,
     owner: "owner-instance",
     closing: new AbortController().signal,
+    boss: queueOf(),
   });
 const tick = async () => {
   const loop = createLedgerTick({
@@ -95,6 +96,7 @@ const reset = () => {
 };
 beforeAll(async () => {
   sim = await startMastodonSimulator({ now: () => new Date() });
+  await queueOf().createQueue(provider.queueName, { policy: "short", retryLimit: 0 });
 });
 afterAll(() => sim.close());
 
@@ -234,12 +236,11 @@ describe("a refused send waits and is sent again with the same key", () => {
     const id = await plant(provider, { host: HOST_A, token: sim.issueToken() });
     sim.arm("commit", { kind: "respond", status: 429 });
     await turn();
-    expect(await opOf(id)).toMatchObject({ state: "retry_wait", effect: "none" });
+    expect(await opOf(id)).toMatchObject({ state: "pending", effect: "none" });
     await rows("UPDATE app.operations SET next_attempt_at = now() WHERE id = $1", [id]);
-    // The 429 also paused the account's bucket; its cooldown is over. The tick's sweep puts the waiting row back on the
-    // queue and the next turn claims and sends it.
+    // The 429 also paused the account's bucket; its cooldown is over. The next turn claims and sends the row, with no
+    // tick between.
     await rows("UPDATE app.rate_buckets SET paused_until = now() WHERE scope = 'account'");
-    await tick();
     expect(await turn()).toMatchObject({ kind: "dispatched" });
     const [operation] = await rows("SELECT idempotency_marker AS marker FROM app.operations WHERE id = $1", [
       id,

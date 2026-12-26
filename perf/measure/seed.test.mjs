@@ -2,7 +2,25 @@ import { strict as assert } from "node:assert";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import { seedOne } from "../all-clients-seed.mjs";
-import { checkSignIn, passwordHash, seedMedia, signInBucketSize, signInSeed } from "./seed.mjs";
+import { checkSignIn, loadPeople, passwordHash, seedMedia, signInBucketSize, signInSeed } from "./seed.mjs";
+
+// The phases read the people through `world.people()`, so the cache behind it must not sit under the same name.
+test("the people of the load are seeded once, as members of the load's workspaces", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => new Response("", { headers: { "set-cookie": "s=1" } }));
+  const asked = [];
+  const world = {
+    targets: [{ workspace: "w" }],
+    neighbourTargets: [{ workspace: "w" }, { workspace: "n" }],
+    client: { query: async (query) => asked.push(query) },
+  };
+  world.people = () => loadPeople(world, { url: "http://app.test", origin: "http://app.test" });
+  const people = await world.people();
+  assert.equal(people.length, 200);
+  assert.equal(people[0].cookie, "s=1");
+  assert.equal(await world.people(), people);
+  assert.equal(asked.length, 2);
+  assert.deepEqual(asked[1].values[1], ["w", "n"]);
+});
 
 // The library that checks the password at sign-in, found the way the app finds it.
 const { verifyPassword } = createRequire(
@@ -86,6 +104,15 @@ test("a post seed plants an approval policy unless it is asked for none, which a
   assert.doesNotMatch(channelsOnly, /approval_policies/);
   assert.match(channelsOnly, /INSERT INTO app\.channels/);
   assert.ok(channelsOnly.trimEnd().endsWith(";"));
+});
+
+// A list reads a post's present version, so a post planted without one makes it answer 500.
+test("a post seed gives each post the version it plants for it", () => {
+  const [, columns, values] = seedOne("ws-1", 3).match(
+    /INSERT INTO app\.posts \(([^)]*)\)\s+SELECT ([\s\S]*?) FROM made/,
+  );
+  const at = columns.split(",").findIndex((column) => column.trim() === "current_version_id");
+  assert.equal(values.split(",")[at]?.trim(), "version_id", columns);
 });
 
 // The seeds of several workspaces are joined by newlines and sent as one query, so each must end its own statement.

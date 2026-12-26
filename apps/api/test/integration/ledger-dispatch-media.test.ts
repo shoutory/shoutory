@@ -17,6 +17,7 @@ import {
   makeEnv,
   opOf,
   plant,
+  queueOf,
   rows,
   sleep,
   useDispatchEnv,
@@ -110,6 +111,7 @@ const turnWith = (e: Env, closing = new AbortController().signal) => {
     queue: e.queueName,
     owner: "owner-w",
     closing,
+    boss: queueOf(),
     storage,
   };
   return runTurn(options);
@@ -247,6 +249,25 @@ describe("a wait that is the post's own (floor)", () => {
       await e.turn();
       expect(await opOf(text)).toMatchObject({ state: "published" });
       expect((await opOf(waiting)).state).not.toBe("published");
+    } finally {
+      await e.close();
+    }
+  }, 30_000);
+  // A wait this short would put any other refused post back in its place in the line.
+  it("a short wait that is the post's own leaves it out of the line", async () => {
+    const e = await makeEnv({
+      adapter: (base) => ({
+        ...base,
+        prepare: async () => {
+          const wait = errorResult({ effect: "none", errorClass: "rate_limited", retryAfterMs: 30_000 });
+          return { ...wait, postOnlyWait: true };
+        },
+      }),
+    });
+    try {
+      const waiting = await plant(e);
+      await e.turn();
+      expect(await opOf(waiting)).toMatchObject({ state: "retry_wait" });
     } finally {
       await e.close();
     }

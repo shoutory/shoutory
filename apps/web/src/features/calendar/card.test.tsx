@@ -52,6 +52,16 @@ describe("the language of a target on the card", () => {
   });
 });
 
+describe("the word of a waiting target on the card", () => {
+  it.each([
+    ["before its time", "2026-12-01T08:00:00.000Z", "Waiting for its time"],
+    ["after its time passed", "2026-12-01T10:00:00.000Z", "Waiting its turn"],
+  ])("read %s says %s", (_when, at, word) => {
+    const host = render(<CalendarCard item={item({})} at={new Date(at)} />);
+    expect(host.textContent).toContain(word);
+  });
+});
+
 describe("a card whose channel has a newer change not sent yet", () => {
   it("says so", () => {
     const host = render(<CalendarCard item={item({ unscheduled_change: true })} channel="Acme Page" />);

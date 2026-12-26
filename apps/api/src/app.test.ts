@@ -45,6 +45,7 @@ function addThrowers(app: ReturnType<typeof createApp>): void {
     ["crash-shutdown", "57P02"],
     ["cannot-connect-now", "57P03"],
     ["connection-exception", "08006"],
+    ["disk-full", "53100"],
     ["unique-violation", "23505"],
   ] as const) {
     thrower(`/test/pg/${name}`, Object.assign(new Error(`pg ${pgCode}`), { code: pgCode }));
@@ -155,6 +156,7 @@ describe("the error envelope", () => {
     ["crash shutdown", "crash-shutdown", 503],
     ["cannot connect now", "cannot-connect-now", 503],
     ["a connection exception class", "connection-exception", 503],
+    ["a full disk", "disk-full", 503],
     ["a pool connect timeout", "connect-timeout", 503],
     ["an unrelated database error stays a 500", "unique-violation", 500],
   ])("%s answers %i", async (_name, route, status) => {

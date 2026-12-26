@@ -102,6 +102,7 @@ test("an armed fault, a chat word, the clock and a state read each reach the sim
     stored: [{ externalId: "one" }],
     requests: 3,
     requestsSeen: 7,
+    held: 0,
     issued: ["token-one"],
   });
 });
@@ -137,6 +138,24 @@ test("a held read waits until released, and a read nobody holds goes straight th
   gate.hold(null);
   await waiting;
   assert.equal(passed, 1);
+});
+
+// A held request never reaches its simulator, so only the gate can say that it arrived.
+test("the state says how many requests to a provider's hosts are held now", async () => {
+  const { value } = world();
+  const handler = controlHandler(TOKEN, { ...value, hosts: { telegram: ["api.telegram.org"] } });
+  const held = async () => {
+    const reply = await send(handler, { "x-control-token": TOKEN }, { do: "state" });
+    const state = JSON.parse(reply.text);
+    return [state.telegram.held, state.bluesky.held];
+  };
+  value.gate.hold({ host: "api.telegram.org", method: "POST", path: "/" });
+  assert.deepEqual(await held(), [0, 0]);
+  const waiting = [1, 2].map(() => value.gate.pass("api.telegram.org", "POST", "/bot/sendMessage"));
+  assert.deepEqual(await held(), [2, 0]);
+  value.gate.hold(null);
+  await Promise.all(waiting);
+  assert.deepEqual(await held(), [0, 0]);
 });
 
 test("the control token is given to the simulators container alone, and its port is published to this machine only", () => {

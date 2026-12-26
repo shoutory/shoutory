@@ -201,25 +201,33 @@ const insufficient = (origin: string, scope: string): string =>
 
 export const registerMcp = (app: App, deps: McpDeps): void => defineEndpoint(app, MCP_PATH, mcpServe(deps));
 
+// The answer of a request this server does not serve, or nothing. It is built when called, after the request has been
+// charged, so it carries the limits.
+async function unservedShape(c: Context<AppEnv>): Promise<(() => Response) | undefined> {
+  if (c.req.method !== "POST")
+    return () =>
+      c.json({ error: { code: "method_not_allowed", message: "Use POST." } }, 405, { Allow: "POST" });
+  if (!(await isBatch(c.req.raw))) return undefined;
+  return () =>
+    c.json(
+      { jsonrpc: "2.0", id: null, error: { code: -32600, message: "A batch of requests is not supported." } },
+      400,
+    );
+}
+
 // Streamable HTTP, stateless, a fresh server for each request.
 function mcpServe(deps: McpDeps): (endpoint: Endpoint) => MiddlewareHandler<AppEnv> {
   return (endpoint) => async (c) => {
     const rejected = await guarded(c.req.raw, endpoint);
     if (rejected) return rejected;
     const door = await endpoint.door(c.req.raw.headers);
+    c.set("identified", true);
     const call = new Call(c, endpoint, door, deps);
     c.set("apiKey", door.kind === "api_key" ? door.key : (await call.granted())[0]?.key);
-    if (c.req.method !== "POST")
-      return c.json({ error: { code: "method_not_allowed", message: "Use POST." } }, 405, { Allow: "POST" });
-    if (await isBatch(c.req.raw)) {
-      return c.json(
-        {
-          jsonrpc: "2.0",
-          id: null,
-          error: { code: -32600, message: "A batch of requests is not supported." },
-        },
-        400,
-      );
+    const unserved = await unservedShape(c);
+    if (unserved) {
+      await call.spendIfNothingSpent();
+      return unserved();
     }
     const handler = createMcpHandler(() => buildServer(call, endpoint), {
       legacy: "stateless",
@@ -250,6 +258,7 @@ async function finished(
   if (call.missing !== undefined)
     headers.set("www-authenticate", insufficient(endpoint.publicOrigin, call.missing));
   const status = call.missing === undefined ? (answer.status as StatusCode) : 403;
+  await call.spendIfNothingSpent();
   // `newResponse` keeps the headers set on this request, the rate limits among them.
   return c.newResponse(body, { status, headers });
 }

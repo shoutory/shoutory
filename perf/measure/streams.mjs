@@ -5,10 +5,10 @@
 // own event loop, which carries all the streams.
 import { seedOne } from "../all-clients-seed.mjs";
 import { APP_URL, call, session, summary } from "../baseline/api-latency.mjs";
-import { eventAfter, openStream, plantSql, reschedule } from "../calendar-kit.mjs";
+import { eventAfter, openStream, plantStatements, reschedule } from "../calendar-kit.mjs";
 import { signInRequest } from "./k6/sign-in.js";
 import { failedRow } from "./phases.mjs";
-import { passwordHash, signInSeed } from "./seed.mjs";
+import { passwordHash, signInCookie, signInSeed } from "./seed.mjs";
 import { memoryOf } from "./soak.mjs";
 import { plantTarget } from "./web-large.mjs";
 
@@ -106,9 +106,8 @@ async function plantMoves(client, workspace, posts) {
      WHERE m.workspace_id = $1 LIMIT 1`,
     [workspace],
   );
-  await client.query(
-    plantSql({ workspace, ...plantTarget(rows, workspace), count: posts, from: 3, to: 10, labels: 0 }),
-  );
+  const plant = { workspace, ...plantTarget(rows, workspace), count: posts, from: 3, to: 10, labels: 0 };
+  for (const statement of plantStatements(plant)) await client.query(statement);
 }
 
 /** The workspaces, their posts to move, and the 201 viewers who may only read posts (the least role that opens the stream). */
@@ -145,25 +144,11 @@ async function moveTargets(client, workspace) {
 // ---------------------------------------------------------------------------------------------------------------------
 // The phase.
 
-async function cookieOf(origin, emails, user) {
-  const one = signInRequest(user, { emails, password: PASSWORD });
-  const answer = await fetch(`${APP_URL}/api/auth/sign-in/email`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      origin,
-      "x-shoutory-client": "web",
-      "x-forwarded-for": one.forwardedFor,
-    },
-    body: one.body,
-    signal: AbortSignal.timeout(30_000),
+const cookieOf = (origin, emails, user) =>
+  signInCookie(APP_URL, origin, {
+    who: `person ${user}`,
+    ...signInRequest(user, { emails, password: PASSWORD }),
   });
-  if (answer.status !== 200) throw new Error(`the sign-in of person ${user} answered ${answer.status}`);
-  return answer.headers
-    .getSetCookie()
-    .map((line) => line.split(";")[0])
-    .join("; ");
-}
 
 const mebibytes = (bytes) => (bytes === null ? null : Math.round((bytes / 2 ** 20) * 10) / 10);
 

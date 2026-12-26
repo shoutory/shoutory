@@ -50,3 +50,18 @@ describe("an object written to the folder driver", () => {
     expect(synced).toEqual([]);
   });
 });
+
+const failing = (error: Error) =>
+  new ReadableStream<Uint8Array>({
+    pull: (controller) => controller.error(error),
+  });
+const system = (code: string) => Object.assign(new Error(`${code}: a text about /some/path`), { code });
+
+describe("a write the folder driver cannot make", () => {
+  it.each(["ENOSPC", "EIO", "EROFS"])("keeps the system's code %s and none of its text", async (code) => {
+    const write = createStorageDriver(config).put("media/full.bin", failing(system(code)), 1024, {});
+    const error = (await write.catch((caught: unknown) => caught)) as Error;
+    expect(error).toMatchObject({ kind: "failed", cause: code });
+    expect(`${error.message}\n${error.stack}`).not.toMatch(/some\/path|a text/);
+  });
+});

@@ -771,14 +771,19 @@ BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
   PERFORM 1 FROM app.recurrence_rules AS u WHERE u.workspace_id = ANY (p_marked) ORDER BY u.id FOR UPDATE;
   PERFORM 1 FROM app.evergreen_pools AS e WHERE e.workspace_id = ANY (p_marked) ORDER BY e.id FOR UPDATE;
+  -- Materialized, here and for the pools: no plan asks who stands behind a version that nothing copies from.
+  WITH saved AS MATERIALIZED (
+    SELECT u.workspace_id AS ws, u.id, f.created_by
+      FROM app.recurrence_rules AS u
+      JOIN app.posts AS p ON p.workspace_id = u.workspace_id AND p.id = u.template_post_id
+      JOIN app.post_versions AS f ON f.workspace_id = p.workspace_id AND f.id = p.current_version_id
+      WHERE u.workspace_id = ANY (p_marked) AND u.active
+        AND EXISTS (SELECT 1 FROM app.approval_policies AS x WHERE x.workspace_id = u.workspace_id AND x.active
+          AND (x.covered_origins IS NULL OR 'recurrence' = ANY (x.covered_origins))))
   UPDATE app.recurrence_rules AS u SET active = false, pause_reason = 'author_unavailable', version = u.version + 1,
       updated_at = clock_timestamp()
-    FROM app.posts AS p
-    JOIN app.post_versions AS f ON f.workspace_id = p.workspace_id AND f.id = p.current_version_id
-    WHERE u.workspace_id = ANY (p_marked) AND u.active
-      AND p.workspace_id = u.workspace_id AND p.id = u.template_post_id AND app.acting_user(f.created_by) = p_user
-      AND EXISTS (SELECT 1 FROM app.approval_policies AS x WHERE x.workspace_id = u.workspace_id AND x.active
-        AND (x.covered_origins IS NULL OR 'recurrence' = ANY (x.covered_origins)));
+    FROM saved AS s
+    WHERE u.workspace_id = s.ws AND u.id = s.id AND app.acting_user(s.created_by) = p_user;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
@@ -817,11 +822,15 @@ BEGIN
     ORDER BY x.id FOR UPDATE;
   -- Their saved text leaves the pools here, not earlier: it writes the posts copied from it, which a decision takes
   -- only after their request.
-  DELETE FROM app.evergreen_items AS i USING app.post_versions AS f
-    WHERE i.workspace_id = ANY (p_marked) AND f.workspace_id = i.workspace_id AND f.id = i.source_version_id
-      AND app.acting_user(f.created_by) = p_user
-      AND EXISTS (SELECT 1 FROM app.approval_policies AS x WHERE x.workspace_id = i.workspace_id AND x.active
-        AND (x.covered_origins IS NULL OR 'evergreen' = ANY (x.covered_origins)));
+  WITH saved AS MATERIALIZED (
+    SELECT i.workspace_id AS ws, i.id, f.created_by
+      FROM app.evergreen_items AS i
+      JOIN app.post_versions AS f ON f.workspace_id = i.workspace_id AND f.id = i.source_version_id
+      WHERE i.workspace_id = ANY (p_marked)
+        AND EXISTS (SELECT 1 FROM app.approval_policies AS x WHERE x.workspace_id = i.workspace_id AND x.active
+          AND (x.covered_origins IS NULL OR 'evergreen' = ANY (x.covered_origins))))
+  DELETE FROM app.evergreen_items AS i USING saved AS s
+    WHERE i.workspace_id = s.ws AND i.id = s.id AND app.acting_user(s.created_by) = p_user;
   PERFORM 1 FROM app.posts AS p WHERE p.id = ANY (posts) ORDER BY p.id FOR NO KEY UPDATE;
   PERFORM 1 FROM app.post_variants AS v WHERE v.id = ANY (theirs) ORDER BY v.id FOR NO KEY UPDATE;
   FOR r IN

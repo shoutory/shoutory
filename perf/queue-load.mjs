@@ -153,11 +153,14 @@ export async function prepareBurst(state, count, localDue) {
   const errors = [];
   let next = 0;
   let scheduled = 0;
+  // Several people's sessions share the writes, so that one person's request limit does not stop the preparation.
+  const cookies = state.cookies ?? [state.cookie];
   const lane = async () => {
     for (let number = next; number < count; number = next) {
       next += 1;
       try {
-        await scheduleOne(state.cookie, state.targets[number % state.targets.length], number, localDue);
+        const cookie = cookies[number % cookies.length];
+        await scheduleOne(cookie, state.targets[number % state.targets.length], number, localDue);
         scheduled += 1;
       } catch (error) {
         errors.push(String(error.message).slice(0, 300));

@@ -24,11 +24,18 @@ export const SENT_BODY = `CASE WHEN CASE WHEN s.published_at IS NULL THEN s.froz
           AND so.state = 'published' AND so.frozen_version_id <> p.current_version_id) END
     THEN app.variant_sent_body(s.workspace_id, s.id) END`;
 
+// Whether the frozen version names a file, so that a post of text is spared the reading of its media. It looks where
+// media_held and variant_held look, resolved.media and each fit: a version naming neither can be held by neither.
+const NAMES_FILE = `(SELECT jsonb_path_exists(n.snapshot,
+        '$.resolved ? (exists(@.media.keyvalue()) || exists(@.variants[*].fit.keyvalue()))')
+      FROM app.post_versions AS n WHERE n.workspace_id = s.workspace_id AND n.id = s.frozen_version_id)`;
+
 // The one reading of why a target waits: a restore's hold or a client's, which a draft can carry too, or what stops a
 // scheduled one. `s` is the variant row.
 export const HOLD_REASON = `CASE WHEN s.restore_held_at IS NOT NULL THEN 'held_restore'
           WHEN s.held_at IS NOT NULL THEN 'held_client'
-          WHEN s.schedule_state = 'scheduled' AND app.variant_held(s.workspace_id, s.id, s.frozen_version_id)
+          WHEN s.schedule_state = 'scheduled' AND ${NAMES_FILE}
+              AND app.variant_held(s.workspace_id, s.id, s.frozen_version_id)
             THEN 'held_media'
           WHEN s.schedule_state = 'scheduled' AND EXISTS (SELECT 1 FROM app.posts AS hp
               JOIN app.queues AS hq ON hq.workspace_id = hp.workspace_id AND hq.id = hp.queue_id

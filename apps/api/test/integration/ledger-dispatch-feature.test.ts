@@ -9,6 +9,7 @@ import { createLogger } from "../../src/logging/logger.js";
 import { ledgerCredentials } from "../support/ledger-credentials.js";
 import {
   admin,
+  attemptedBefore,
   called,
   holdFirst,
   isCommit,
@@ -61,6 +62,94 @@ describe("a rate limit from the provider", () => {
       await e.close();
     }
   }, 30_000);
+
+  // [refusals before this send, the least and the most the post then waits in seconds]
+  it.each([
+    [1, 60, 72],
+    [4, 300, 360],
+  ])(
+    "keeps the post waiting and pauses the bucket for the same wait (%i refused before)",
+    async (before, least, most) => {
+      const e = await makeEnv();
+      try {
+        // As the installed product has it: a post put back is woken on its provider's queue.
+        await queueOf().createQueue(e.queueName, { policy: "short", retryLimit: 0 });
+        e.sim.arm("commit", { kind: "respond", status: 429, retryAfter: "1" });
+        const id = await plant(e);
+        await attemptedBefore(id, Array<string>(before).fill("rate_limited"));
+        await e.turn();
+        await e.tick();
+        expect(await opOf(id)).toMatchObject({
+          state: "pending",
+          effect: "none",
+          attempt_count: before + 1,
+        });
+        const [wait] = await rows(
+          `SELECT extract(epoch FROM o.next_attempt_at - clock_timestamp())::float8 AS post,
+           extract(epoch FROM b.paused_until - clock_timestamp())::float8 AS bucket
+         FROM app.operations o, app.rate_buckets b
+         WHERE o.id = $1 AND b.scope = 'account' AND b.key = $2`,
+          [id, await rateKey(id, e.providerId)],
+        );
+        expect(Number(wait?.post)).toBeGreaterThan(least - 5);
+        expect(Number(wait?.post)).toBeLessThan(most + 1);
+        expect(Math.abs(Number(wait?.bucket) - Number(wait?.post))).toBeLessThan(3);
+      } finally {
+        await e.close();
+      }
+    },
+    30_000,
+  );
+});
+
+describe("a refused grant after refusals for the limit", () => {
+  // The fifth counted refusal is the guard: it ends the post as before.
+  it.each([
+    ["four refusals for the limit", "retry_wait", "rate_limited"],
+    ["four refused grants", "failed", "auth_revoked"],
+  ])(
+    "after %s the post is %s",
+    async (_name, state, earlier) => {
+      const e = await makeEnv();
+      try {
+        e.sim.arm("commit", { kind: "respond", status: 401 });
+        e.sim.armAccount({ kind: "respond", status: 503 });
+        const id = await plant(e);
+        await attemptedBefore(id, Array<string>(4).fill(earlier));
+        await e.turn();
+        if (state === "retry_wait") {
+          const [row] = await rows(
+            "SELECT extract(epoch FROM next_attempt_at - clock_timestamp())::float8 AS wait FROM app.operations WHERE id = $1",
+            [id],
+          );
+          expect(Number(row?.wait)).toBeGreaterThan(50);
+          expect(Number(row?.wait)).toBeLessThan(61);
+        }
+        await e.tick();
+        expect(await opOf(id)).toMatchObject({ state, effect: "none", attempt_count: 5 });
+      } finally {
+        await e.close();
+      }
+    },
+    30_000,
+  );
+
+  it("waits the back-off of a first failure when the credential cannot be used", async () => {
+    const e = await makeEnv();
+    try {
+      const id = await plant(e, { noCredential: true });
+      await attemptedBefore(id, Array<string>(4).fill("rate_limited"));
+      await e.turn();
+      const [row] = await rows(
+        "SELECT state, extract(epoch FROM next_attempt_at - clock_timestamp())::float8 AS wait FROM app.operations WHERE id = $1",
+        [id],
+      );
+      expect(row?.state).toBe("retry_wait");
+      expect(Number(row?.wait)).toBeLessThan(61);
+    } finally {
+      await e.close();
+    }
+  }, 30_000);
 });
 
 // [the turn's providers, the plant, the log text, the reason the line carries]
@@ -94,6 +183,7 @@ describe("a claimed row that cannot be sent", () => {
           queue: e.queueName,
           owner: "owner-w",
           closing: new AbortController().signal,
+          boss: queueOf(),
         });
         expect(result).toMatchObject({ kind: "moved", to: "failed", id });
         expect(await opOf(id)).toMatchObject({ state: "failed", attempts: 0 });
@@ -378,6 +468,7 @@ describe("a provider error body", () => {
             })
           : fetch(input, init);
       try {
+        await queueOf().createQueue(e.queueName, { policy: "short", retryLimit: 0 });
         const id = await plant(e);
         await runTurn({
           pool: workerPool(),
@@ -393,6 +484,7 @@ describe("a provider error body", () => {
           queue: e.queueName,
           owner: "owner-body",
           closing: new AbortController().signal,
+          boss: queueOf(),
         });
         const [attempt] = await rows(
           "SELECT row_to_json(a)::text AS stored FROM app.operation_attempts a WHERE operation_id = $1",

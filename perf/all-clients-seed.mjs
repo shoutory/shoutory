@@ -51,8 +51,8 @@ made AS MATERIALIZED (
     now() + (CASE WHEN (${STATUSES})[g % 8 + 1] IN ('scheduled', 'in_review') THEN g ELSE -g END) * interval '1 hour' AS due
   FROM generate_series(1, ${posts}) AS g),
 p AS (
-  INSERT INTO app.posts (id, workspace_id, author_kind, author_id, status, published_at, targets_total)
-  SELECT id, '${ws}', 'user', '${AUTHOR}', status, CASE WHEN status = 'published' THEN due END, 1 FROM made
+  INSERT INTO app.posts (id, workspace_id, author_kind, author_id, status, current_version_id, published_at, targets_total)
+  SELECT id, '${ws}', 'user', '${AUTHOR}', status, version_id, CASE WHEN status = 'published' THEN due END, 1 FROM made
   RETURNING id),
 v AS (
   INSERT INTO app.post_versions (id, workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by)

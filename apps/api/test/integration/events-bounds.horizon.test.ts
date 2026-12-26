@@ -272,6 +272,36 @@ describe("a client that stops reading", () => {
   });
 });
 
+// When the stream opened and when its first heartbeat, the sign of its first look, arrived.
+const firstLook = async (cookie: string) => {
+  const stream = await openStream(fx, path(), { cookie });
+  const opened = Date.now();
+  open.push(stream);
+  expect(await stream.waitFor((frame) => frame.comment !== undefined, 4_000)).toBe(true);
+  return { opened, looked: Date.now() };
+};
+
+describe("streams opened together", () => {
+  // Long enough to tell the first looks apart; the file's other rows keep their short tick.
+  const TICK = 2_000;
+
+  it("take their first look at different moments of the first tick, and none later than it", async () => {
+    const second = await signedUser(fx, "bounds-second");
+    await addWorkspaceMember(fx, ws, second.id, "viewer");
+    const short = hub().tickMs;
+    Object.assign(hub(), { tickMs: TICK });
+    try {
+      const cookies = [viewer.cookie, second.cookie].flatMap((cookie) => Array<string>(5).fill(cookie));
+      const looks = await Promise.all(cookies.map(firstLook));
+      const waits = looks.map((one) => one.looked - one.opened);
+      expect(Math.max(...waits) - Math.min(...waits)).toBeGreaterThanOrEqual(300);
+      expect(Math.max(...waits)).toBeLessThan(TICK + 500);
+    } finally {
+      Object.assign(hub(), { tickMs: short });
+    }
+  }, 15_000);
+});
+
 describe("a stop of the process", () => {
   it("ends every open stream, refuses a new one with 503, and closes cleanly twice", async () => {
     const streams = [await connect(), await connect()];

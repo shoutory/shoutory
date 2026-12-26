@@ -71,6 +71,7 @@ CREATE FUNCTION app.bucket_limits(scope text) RETURNS TABLE(capacity integer, re
     ('branding_check', 10, 600),
     ('api_key', 600, 60),
     ('api_user', 1200, 60),
+    ('session_user', 1200, 60),
     ('ip', 300, 60),
     ('api_validate', 60, 60),
     ('cimd_fetch_ip', 5, 60),
@@ -86,7 +87,9 @@ CREATE FUNCTION app.bucket_limits(scope text) RETURNS TABLE(capacity integer, re
     ('device_guess_ip', 20, 1800),
     ('oauth_revoke_ip', 30, 60),
     ('oauth_refused_ip', 1, 3600),
-    ('oauth_refused_global', 60, 3600)
+    ('oauth_refused_global', 60, 3600),
+    ('oauth_authorize_user', 60, 60),
+    ('oauth_authorize_ip', 300, 60)
   ) AS l (name, capacity, refill_seconds) WHERE l.name = scope
 $$;
 
@@ -1440,6 +1443,29 @@ $$;
 
 ALTER FUNCTION app.outbox_mark(id uuid, created_at text, attempt integer) OWNER TO shoutory_definer;
 
+-- Gives back a row that was claimed and never begun: the try with it, the lease cleared. A row another claim holds, or
+-- held and gave back since (no lease), is left.
+CREATE FUNCTION app.outbox_release(id uuid, created_at text, attempt integer) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  written bigint;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'outbox_release', true);
+  UPDATE app.outbox AS o SET attempts = o.attempts - 1, claimed_until = NULL
+    WHERE o.created_at = outbox_release.created_at::timestamptz AND o.id = outbox_release.id
+      AND o.attempts = outbox_release.attempt AND o.claimed_until IS NOT NULL
+      AND o.dispatched_at IS NULL AND o.dead_at IS NULL;
+  GET DIAGNOSTICS written = ROW_COUNT;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN written = 1;
+END
+$$;
+
+ALTER FUNCTION app.outbox_release(id uuid, created_at text, attempt integer) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.outbox_notify() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog', 'pg_temp'
@@ -2065,7 +2091,7 @@ CREATE TABLE app.rate_buckets (
     pause_reason text,
     CONSTRAINT rate_buckets_key_check CHECK ((key ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT rate_buckets_pause_reason_check CHECK (((pause_reason IS NULL) OR ((char_length(pause_reason) >= 1) AND (char_length(pause_reason) <= 64)))),
-    CONSTRAINT rate_buckets_scope_check CHECK ((scope = ANY (ARRAY['login_account'::text, 'login_known'::text,'login_ip'::text, 'verification_resend'::text, 'invite'::text, 'invite_accept'::text, 'invite_peek'::text, 'invite_join'::text, 'unsubscribe'::text,'two_factor'::text, 'password_reset'::text, 'email_change'::text, 'totp_code'::text, 'link_confirm'::text, 'tenant_create'::text, 'connect_start'::text, 'connect_callback'::text, 'post_autosave'::text, 'account'::text, 'chat'::text, 'webhook'::text, 'instance'::text, 'app'::text, 'mention_lookup'::text, 'link_card'::text, 'shortener_test'::text, 'magic_link_send_email'::text, 'magic_link_send_ip'::text, 'magic_link_guess_ip'::text, 'portal_ip'::text, 'portal_link'::text, 'portal_new_link'::text, 'portal_lock_notice'::text, 'portal_mail'::text, 'portal_read'::text, 'portal_decide'::text, 'portal_comment'::text, 'share_ip'::text, 'share_link'::text, 'share_comment'::text, 'connect_link_ip'::text, 'connect_link'::text, 'connect_link_callback'::text, 'target_test_message'::text, 'sso_discover_ip'::text, 'sso_start_ip'::text, 'branding_check'::text, 'api_key'::text, 'api_user'::text, 'ip'::text, 'api_validate'::text, 'cimd_fetch_ip'::text, 'cimd_fetch_host'::text, 'cimd_fetch_global'::text, 'oauth_register_ip'::text, 'oauth_register_global'::text, 'webhook_test'::text, 'webhook_workspace'::text,'oauth_token_ip'::text, 'device_code_ip'::text, 'device_guess_user'::text, 'device_guess_ip'::text, 'oauth_revoke_ip'::text, 'oauth_refused_ip'::text, 'oauth_refused_global'::text])))
+    CONSTRAINT rate_buckets_scope_check CHECK ((scope = ANY (ARRAY['login_account'::text, 'login_known'::text,'login_ip'::text, 'verification_resend'::text, 'invite'::text, 'invite_accept'::text, 'invite_peek'::text, 'invite_join'::text, 'unsubscribe'::text,'two_factor'::text, 'password_reset'::text, 'email_change'::text, 'totp_code'::text, 'link_confirm'::text, 'tenant_create'::text, 'connect_start'::text, 'connect_callback'::text, 'post_autosave'::text, 'account'::text, 'chat'::text, 'webhook'::text, 'instance'::text, 'app'::text, 'mention_lookup'::text, 'link_card'::text, 'shortener_test'::text, 'magic_link_send_email'::text, 'magic_link_send_ip'::text, 'magic_link_guess_ip'::text, 'portal_ip'::text, 'portal_link'::text, 'portal_new_link'::text, 'portal_lock_notice'::text, 'portal_mail'::text, 'portal_read'::text, 'portal_decide'::text, 'portal_comment'::text, 'share_ip'::text, 'share_link'::text, 'share_comment'::text, 'connect_link_ip'::text, 'connect_link'::text, 'connect_link_callback'::text, 'target_test_message'::text, 'sso_discover_ip'::text, 'sso_start_ip'::text, 'branding_check'::text, 'api_key'::text, 'api_user'::text, 'session_user'::text, 'ip'::text,'api_validate'::text, 'cimd_fetch_ip'::text, 'cimd_fetch_host'::text, 'cimd_fetch_global'::text, 'oauth_register_ip'::text, 'oauth_register_global'::text, 'webhook_test'::text, 'webhook_workspace'::text,'oauth_token_ip'::text, 'device_code_ip'::text, 'device_guess_user'::text, 'device_guess_ip'::text, 'oauth_revoke_ip'::text, 'oauth_refused_ip'::text, 'oauth_refused_global'::text, 'oauth_authorize_user'::text, 'oauth_authorize_ip'::text])))
 );
 
 ALTER TABLE ONLY app.rate_buckets FORCE ROW LEVEL SECURITY;
@@ -2442,6 +2468,9 @@ GRANT ALL ON FUNCTION app.outbox_lag() TO shoutory_app, shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.outbox_mark(id uuid, created_at text, attempt integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.outbox_mark(id uuid, created_at text, attempt integer) TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.outbox_release(id uuid, created_at text, attempt integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.outbox_release(id uuid, created_at text, attempt integer) TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.outbox_notify() FROM PUBLIC;
 

@@ -3,6 +3,7 @@
 // failure rate and request count; the breakpoint is read from those.
 import { spawn, spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
+import { FAILED_LINES, FAILED_MARK } from "./k6/answer.js";
 import { LIMITS } from "./summary.mjs";
 
 const OUTPUT_BYTES = 64 * 1024;
@@ -86,6 +87,7 @@ export function k6Args({
   name,
   user,
   abort = true,
+  logFailed = false,
 }) {
   return [
     "run",
@@ -105,6 +107,7 @@ export function k6Args({
     "-e",
     `PLAN=${JSON.stringify(plan)}`,
     ...(abort ? [] : ["-e", "ABORT=false"]),
+    ...(logFailed ? ["-e", "LOG_FAILED=true"] : []),
     "-e",
     `P95_MS=${LIMITS.p95Ms}`,
     "-e",
@@ -292,6 +295,21 @@ function generatorCpu(name) {
  * errors) answers true. Exit 99 is k6 saying a threshold was crossed, which is how a breakpoint ends a run; any other
  * failure stops the measurement. `read` answers the scenario's output file.
  */
+// The first failed requests' lines, kept apart: the output's tail would lose them.
+function firstFailures(stream) {
+  const lines = [];
+  let rest = "";
+  stream.on("data", (piece) => {
+    const whole = (rest + piece).split("\n");
+    rest = whole.pop().slice(-OUTPUT_BYTES);
+    for (const line of whole) if (lines.length < FAILED_LINES && line.includes(FAILED_MARK)) lines.push(line);
+  });
+  return lines;
+}
+
+const withFailures = (failed, output) =>
+  [...failed, ...output.split("\n").filter((line) => !line.includes(FAILED_MARK))].join("\n");
+
 export async function runScenario({
   args,
   name,
@@ -314,6 +332,7 @@ export async function runScenario({
   child.stderr.on("data", (piece) => {
     errors = (errors + piece).slice(-2000);
   });
+  const failed = firstFailures(child.stderr);
   const exited = new Promise((done) => child.on("close", done));
   let cpuMax = 0;
   let stoppedBySampler = false;
@@ -329,7 +348,7 @@ export async function runScenario({
   }
   const code = await exited;
   // k6 only logs a summary it could not write, so what it said is kept for the one reading a missing file.
-  if (outputFile) writeFileSync(outputFile, `exit ${code}\n${output}`);
+  if (outputFile) writeFileSync(outputFile, `exit ${code}\n${withFailures(failed, output)}`);
   if (code !== 0 && code !== THRESHOLDS_CROSSED && !stoppedBySampler)
     throw new Error(`k6 ended with ${code}: ${errors.trim().slice(-400)}`);
   const result = read();

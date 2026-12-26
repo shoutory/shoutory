@@ -763,6 +763,23 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Rejected: a hand-written load generator (the arrival-rate scheduling is the part a load test has to get right, and
   infrastructure is not reinvented). Other load tools were not evaluated.
 
+## Caddy 2.11.9 (a container image, not an npm package)
+
+- Used for: the load balancer in front of two copies of the API in the stress measurements. It runs as the image
+  `caddy:2.11.9-alpine` pinned by digest in `perf/measure/compose.stress.yml`; it is never installed, bundled or shipped.
+- Licence: Apache-2.0.
+- Published: the image was pushed on 2026-11-13, more than 14 days before adoption.
+- Rejected: a hand-written proxy (infrastructure is not reinvented). Other balancers were not evaluated.
+
+## Toxiproxy 2.13.0 (a container image, not an npm package)
+
+- Used for: the network faults (reset, delay, silence, closed link) between the app and its database, a provider, the mail
+  server and the storage in the stress measurements. It runs as the image `ghcr.io/shopify/toxiproxy:2.13.0` pinned by
+  digest in `perf/measure/compose.faults.yml`; it is never installed, bundled or shipped.
+- Licence: MIT.
+- Published: the image was built on 2026-10-14, more than 14 days before adoption.
+- Rejected: a hand-written proxy (infrastructure is not reinvented). Other fault proxies were not evaluated.
+
 ## pyright 1.1.414
 
 - Used for: the strict type check of the Python client and its flow program (a root development dependency; never

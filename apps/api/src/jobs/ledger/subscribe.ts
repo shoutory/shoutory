@@ -8,9 +8,13 @@ import type { CredentialService } from "../../channels/credentials.js";
 import type { Logger } from "../../logging/logger.js";
 import { runTurn } from "./turn.js";
 
-// One job drains at most this many turns; a queue that still has work gets a new wake-up, so one job never holds the
-// worker for ever and the queue's other jobs are not starved.
+// A sender stops after this many turns and the queue gets a new wake-up, so the queue's other jobs are not starved.
+// While another sender of the job is in a turn it goes on: no new job starts before this one ends.
 const MAX_TURNS_PER_JOB = 10;
+// A job takes nothing new after this long, so a queue that is never empty still moves to a fresh job.
+const JOB_TAKES_MS = 5 * 60_000;
+// A sender with nothing to take looks again this often while another one of the job is in a turn.
+const LOOK_AGAIN_MS = 1_000;
 // A wake-up waits at most this long for its worker: a post due now is not held back for the queue's default poll.
 const POLL_SECONDS = 1;
 
@@ -39,11 +43,21 @@ export async function subscribePublish(options: PublishSubscription): Promise<vo
   }
 }
 
+// What the senders of one job share.
+interface Job {
+  /** Senders inside a turn: the look counts too, since the answer that wins an operation may be the last to come. */
+  inTurn: number;
+  readonly takesUntil: number;
+  /** Fired when a sender finds the job is over: it then ends for every one, never one sender at a time. */
+  readonly over: AbortController;
+}
+
 // A queue holds one waiting wake-up at a time, so the provider's declared concurrency lives here: one job runs that
 // many loops. The job ends when every loop has ended; a loop that failed fails the job after the others are done, so
 // no loop outlives its job.
 async function drain(options: PublishSubscription, queue: string, loops: number): Promise<void> {
-  const ended = await Promise.allSettled(Array.from({ length: loops }, () => loop(options, queue)));
+  const job: Job = { inTurn: 0, takesUntil: performance.now() + JOB_TAKES_MS, over: new AbortController() };
+  const ended = await Promise.allSettled(Array.from({ length: loops }, () => loop(options, queue, job)));
   const failed = ended.find((one) => one.status === "rejected");
   try {
     if (ended.some((one) => one.status === "fulfilled" && one.value))
@@ -56,25 +70,43 @@ async function drain(options: PublishSubscription, queue: string, loops: number)
   if (failed !== undefined) throw failed.reason;
 }
 
-// True when the turn limit was reached with work left.
-async function loop(options: PublishSubscription, queue: string): Promise<boolean> {
-  const { pool, logger, registry, adapters, fetchFor, resolveTxt, credentials, owner, closing, storage } =
-    options;
-  for (let turns = 0; turns < MAX_TURNS_PER_JOB; turns++) {
-    const result = await runTurn({
-      pool,
-      logger,
-      registry,
-      adapters,
-      fetchFor,
-      resolveTxt,
-      credentials,
-      queue,
-      owner,
-      closing,
-      storage,
-    });
-    if (result.kind === "idle" || result.kind === "closed") return false;
+// True when the sender stops with work that may be left.
+async function loop(options: PublishSubscription, queue: string, job: Job): Promise<boolean> {
+  let turns = 0;
+  while (!job.over.signal.aborted) {
+    if (performance.now() >= job.takesUntil) return true;
+    const result = await countedTurn(options, queue, job);
+    if (result.kind === "closed") return false;
+    if (result.kind === "idle") {
+      if (job.inTurn === 0 || options.closing.aborted) job.over.abort();
+      else await nap(LOOK_AGAIN_MS, job.over.signal);
+    } else if (++turns >= MAX_TURNS_PER_JOB && job.inTurn === 0) {
+      job.over.abort();
+      return true;
+    }
   }
-  return true;
+  return false;
+}
+
+// A wait that ends early when the signal fires.
+function nap(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done);
+    if (signal.aborted) done();
+  });
+}
+
+async function countedTurn(options: PublishSubscription, queue: string, job: Job) {
+  job.inTurn += 1;
+  try {
+    return await runTurn({ ...options, queue });
+  } finally {
+    job.inTurn -= 1;
+  }
 }

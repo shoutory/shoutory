@@ -58,7 +58,8 @@ async function removeKeys(
     } catch (error) {
       if (!(error instanceof StorageError)) throw error;
       failed++;
-      logger.warn({ mediaId, storageError: error.kind }, "a media object could not be deleted");
+      const what = { mediaId, storageError: error.kind, storageCode: error.cause };
+      logger.warn(what, "a media object could not be deleted");
     }
   }
   return failed;

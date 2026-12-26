@@ -82,6 +82,18 @@ describe("GET /api/v1/me", () => {
   });
 });
 
+describe("who pays for a grant that reaches no workspace yet", () => {
+  it("is the person, and not the address", async () => {
+    const user = await member("me-nowhere", [w.wsA]);
+    const issued = await tokenFor(user, [w.wsA]);
+    await w.fx.admin((a) => a.query("DELETE FROM app.workspace_members WHERE user_id = $1", [user.id]));
+    const answer = await me(issued.access);
+    expect(answer.status).toBe(200);
+    const named = [...(answer.headers.get("ratelimit-policy") ?? "").matchAll(/"([a-z_]+)"/g)];
+    expect(named.map((match) => match[1])).toEqual(["api_user"]);
+  });
+});
+
 describe("what GET /api/v1/me leaves out and refuses", () => {
   it.each([
     ["archived", "archived_at = now()"],

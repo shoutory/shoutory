@@ -1,3 +1,4 @@
+import { StorageError } from "@shoutory/core/storage";
 import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
 import type { Logger } from "../logging/logger.js";
@@ -36,6 +37,8 @@ export interface OutboxRelayOptions {
   readonly excludeTypes?: readonly string[];
   readonly intervalMs?: number;
   readonly stopTimeoutMs?: number;
+  /** A clock in ms that only goes forward. */
+  readonly now?: () => number;
 }
 
 interface Claimed {
@@ -51,6 +54,8 @@ interface Claimed {
 const DEFAULT_INTERVAL_MS = 1_000;
 const DEFAULT_BATCH = 50;
 const DEFAULT_HANDLER_TIMEOUT_MS = 60_000;
+// What `app.outbox_claim` leases a row for.
+const LEASE_MS = 5 * 60_000;
 
 class HandlerAborted extends Error {
   constructor(override readonly name: "HandlerTimeout" | "ClaimLost" | "RelayStopping") {
@@ -117,6 +122,10 @@ function keepClaim(
 }
 
 const errorKind = (error: unknown) => (error instanceof Error ? error.name : "NonError");
+const failure = (error: unknown) => ({
+  error: errorKind(error),
+  storageCode: error instanceof StorageError ? error.cause : undefined,
+});
 
 export async function waitUpTo(promise: Promise<unknown>, ms: number): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
@@ -126,6 +135,9 @@ export async function waitUpTo(promise: Promise<unknown>, ms: number): Promise<v
   await Promise.race([promise, limit]);
   clearTimeout(timer);
 }
+
+/** A tick that answers this is run again with no wait between; any other answer waits the interval. */
+export const AT_ONCE = Symbol("at once");
 
 export interface IntervalLoop {
   start(): void;
@@ -146,10 +158,13 @@ export function intervalLoop(
   function schedule(delayMs = intervalMs): void {
     timer = setTimeout(() => {
       running = tick()
-        .then(() => undefined)
-        .catch((error: unknown) => logger.error({ err: error }, `${name} tick failed`))
-        .finally(() => {
-          if (state === "running") schedule();
+        .then((answer) => (answer === AT_ONCE ? 0 : intervalMs))
+        .catch((error: unknown) => {
+          logger.error({ err: error }, `${name} tick failed`);
+          return intervalMs;
+        })
+        .then((nextMs) => {
+          if (state === "running") schedule(nextMs);
         });
     }, delayMs);
   }
@@ -212,7 +227,7 @@ async function deliver(
     };
     await runWithin(handler, event, handlerTimeoutMs, controller);
   } catch (error) {
-    logger.error({ type: row.type, id: row.id, error: errorKind(error) }, "outbox handler failed");
+    logger.error({ type: row.type, id: row.id, ...failure(error) }, "outbox handler failed");
     await fail(options, row, false);
     return false;
   } finally {
@@ -230,6 +245,23 @@ async function deliver(
   return marked.rows[0]?.ok === true;
 }
 
+// A row claimed and never begun goes back with its try. One that cannot be given back stays leased until it lapses.
+async function giveBack({ pool, logger }: OutboxRelayOptions, rows: readonly Claimed[]): Promise<void> {
+  for (const row of rows) {
+    try {
+      await withSystem(pool, "outbox_relay", (tx) =>
+        tx.query("SELECT app.outbox_release($1, $2, $3)", [row.id, row.created_at, row.attempts]),
+      );
+    } catch (error) {
+      logger.error(
+        { type: row.type, id: row.id, error: errorKind(error) },
+        "outbox rows could not be given back",
+      );
+      return;
+    }
+  }
+}
+
 // Delivery is at least once. The handler runs after the claim transaction ended (no external call inside a
 // transaction); the mark names the claim's attempt, so a claimer whose lease lapsed cannot end a row another one holds.
 // A failed or timed-out event stays unmarked until its cap, an unhandled one ends dead at once: never a simulated success.
@@ -242,24 +274,30 @@ export function createOutboxRelay(options: OutboxRelayOptions): OutboxRelay {
     excludeTypes = null,
     intervalMs = DEFAULT_INTERVAL_MS,
     stopTimeoutMs = STOP_WAIT_MS,
+    handlerTimeoutMs = DEFAULT_HANDLER_TIMEOUT_MS,
+    heartbeatMs,
+    now = () => performance.now(),
   } = options;
   const running = new Set<AbortController>();
   let stopping = false;
+  // A row is begun only while its lease still covers one handler, or one beat where the claim is kept by beats.
+  const lastStartMs = LEASE_MS - (heartbeatMs ?? handlerTimeoutMs);
 
   async function tick(): Promise<number> {
+    // Read before the claim, so the lease is never taken to end later than the database ends it.
+    const began = now();
     const claimed = await withSystem(pool, "outbox_relay", (tx) =>
       tx.query<Claimed>("SELECT * FROM app.outbox_claim($1, $2, $3)", [batch, types, excludeTypes]),
     );
     let marked = 0;
     const capped: DeadTally = new Map();
     const unhandled: DeadTally = new Map();
+    for (const row of claimed.rows.filter((one) => one.dead)) bump(capped, row.type);
+    const live = claimed.rows.filter((one) => !one.dead);
+    let next = 0;
     try {
-      for (const row of claimed.rows) {
-        if (stopping) break;
-        if (row.dead) {
-          bump(capped, row.type);
-          continue;
-        }
+      while (!stopping && next < live.length && now() - began < lastStartMs) {
+        const row = live[next++] as Claimed;
         const controller = new AbortController();
         running.add(controller);
         try {
@@ -269,6 +307,7 @@ export function createOutboxRelay(options: OutboxRelayOptions): OutboxRelay {
         }
       }
     } finally {
+      await giveBack(options, live.slice(next));
       reportDead(logger, capped, "outbox events ended dead after their last attempt");
       reportDead(logger, unhandled, "outbox events have no handler and ended dead");
     }

@@ -72,7 +72,7 @@ const MAPPING: [string, (d: Driver) => Promise<unknown>, number, string, string]
 describe("s3 driver: a refused request", () => {
   it.each(MAPPING)(
     "reaches the caller from %s as a storage class with the right kind and no key, host or credential",
-    async (_name, run, status, code, kind) => {
+    async (name, run, status, code, kind) => {
       const endpoint = await listen((request, response) => {
         const caller = /Credential=([^/]+)\//.exec(String(request.headers.authorization))?.[1] ?? "";
         if (status === 0) {
@@ -90,6 +90,10 @@ describe("s3 driver: a refused request", () => {
       );
       expect(error).toBeInstanceOf(StorageError);
       expect(error).toMatchObject({ kind });
+      // The store's own name for the failure is one word, which the log may hold; a dropped connection has a code, and
+      // the answer to a `head` has no body to name anything.
+      const named = status === 0 ? "ECONNRESET" : code;
+      expect((error as Error).cause).toBe(name.startsWith("head ") ? undefined : named);
       const own = Object.fromEntries(Object.getOwnPropertyNames(error).map((n) => [n, (error as never)[n]]));
       const haystack = [
         String(error),

@@ -39,28 +39,49 @@ async function stamped<T>(c: Context<AppEnv>, work: () => Promise<T>): Promise<T
   }
 }
 
+const urlRefusal = () => new Refusal("credential_in_url", "a credential was sent in the URL");
+
+async function spendAddress(c: Context<AppEnv>, limiter: RateLimiter): Promise<void> {
+  const readings = await stamped(c, () => limiter.spendAddress(c.get("clientAddress"))).catch(
+    (error: unknown) => {
+      // The mark keeps a flood out of the request log.
+      if (error instanceof LimitRefusal && error.code === "too_many_requests") c.set("addressRefused", true);
+      throw error;
+    },
+  );
+  stamp(c, readings);
+  c.set("limits", readings);
+}
+
 /**
- * The first thing a publicApi route does, before the input is validated and before any session is read: the credential
- * check, and the token of the address bucket. The token is spent whatever follows, a refused URL included, and is never
- * given back.
+ * For a route no member signs in to: the credential check and the token of the address bucket, before anything else.
+ * The token is spent whatever follows, a refused URL included, and is never given back.
  */
 export const publicEdge =
   (limiter: RateLimiter): MiddlewareHandler<AppEnv> =>
   async (c, next) => {
     const refused = credentialInUrl(c.req.url);
-    const readings = await stamped(c, () => limiter.spendAddress(c.get("clientAddress"))).catch(
-      (error: unknown) => {
-        // Only a refusal by this bucket sets the mark: no later step can refuse for the address.
-        if (error instanceof LimitRefusal && error.code === "too_many_requests")
-          c.set("addressRefused", true);
-        throw error;
-      },
-    );
-    stamp(c, readings);
-    c.set("limits", readings);
-    if (refused) throw new Refusal("credential_in_url", "a credential was sent in the URL");
+    await spendAddress(c, limiter);
+    if (refused) throw urlRefusal();
     await next();
   };
+
+/**
+ * For a route that asks who is calling: the address pays only for a call in which no identity stood, once the answer is
+ * known, so an empty address bucket never refuses a person or a key.
+ */
+export const unprovenEdge =
+  (limiter: RateLimiter): MiddlewareHandler<AppEnv> =>
+  async (c, next) => {
+    c.set("limits", []);
+    await next();
+    if (!c.get("identified")) await spendAddress(c, limiter);
+  };
+
+export const refuseUrlCredential: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (credentialInUrl(c.req.url)) throw urlRefusal();
+  await next();
+};
 
 /** The key's bucket and its creator's, taken after the key is known and before the permission check. */
 export async function spendKey(
@@ -84,7 +105,14 @@ export async function spendValidate(
   c.set("limits", readings);
 }
 
-/** The signed-in user's bucket, taken after authentication and before the permission check. */
+/** The signed-in person's bucket, taken after the session is read and before the step-up and permission checks. */
+export async function spendSession(c: Context<AppEnv>, limiter: RateLimiter, userId: string): Promise<void> {
+  const readings = await stamped(c, () => limiter.spendSession(userId));
+  stamp(c, readings);
+  c.set("limits", readings);
+}
+
+/** A person's automation bucket, for a connected app that reaches no workspace. */
 export async function spendUser(c: Context<AppEnv>, limiter: RateLimiter, userId: string): Promise<void> {
   const readings = await stamped(c, () => limiter.spendUser(userId, c.get("limits")));
   stamp(c, readings);

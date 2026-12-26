@@ -316,6 +316,8 @@ export async function growTo(client, { sources, target }) {
 }
 
 export const SIGN_IN_USERS = 200;
+export const LOAD_PEOPLE = 200;
+const SIGN_INS_AT_A_TIME = 10;
 
 /**
  * The hash the app stores for a password, in its own format (a salt, a colon and the scrypt key with the library's
@@ -376,3 +378,70 @@ export const signInSeed = (emails, hash) => ({
   SELECT id, 'credential', id, $2 FROM made`,
   values: [emails, hash],
 });
+
+// Seeded users as admins of every one of the workspaces, so each may read and publish wherever the load goes.
+const memberSeed = (emails, workspaces) => ({
+  text: `INSERT INTO app.workspace_members (workspace_id, user_id, role_id)
+  SELECT w.id, u.id, (SELECT id FROM app.roles WHERE workspace_id IS NULL AND key = 'admin')
+  FROM auth."user" AS u CROSS JOIN unnest($2::uuid[]) AS w(id)
+  WHERE u.email = ANY($1::text[])`,
+  values: [emails, workspaces],
+});
+
+/** The session cookie of one sign-in against the app at `url`, sent from the request's forwarded address. */
+export async function signInCookie(url, origin, { who, body, forwardedFor }) {
+  const answer = await fetch(`${url}/api/auth/sign-in/email`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      origin,
+      "x-shoutory-client": "web",
+      "x-forwarded-for": forwardedFor,
+    },
+    body,
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (answer.status !== 200) throw new Error(`the sign-in of ${who} answered ${answer.status}`);
+  return answer.headers
+    .getSetCookie()
+    .map((line) => line.split(";")[0])
+    .join("; ");
+}
+
+/** The people the load is made of, seeded once: members of every workspace the load spreads over. */
+export async function loadPeople(world, { url, origin }) {
+  const targets = [...world.targets, ...(world.neighbourTargets ?? [])];
+  world.seededPeople ??= await seedPeople({
+    client: world.client,
+    url,
+    origin,
+    label: "person",
+    count: LOAD_PEOPLE,
+    workspaces: [...new Set(targets.map((one) => one.workspace))],
+  });
+  return world.seededPeople;
+}
+
+/**
+ * Seeds `count` users named after `label`, makes them members of the workspaces and signs each in from an address of its
+ * own, so that no one person's or address's limit is met by their load. Answers each one's email, address and cookie.
+ * The addresses are in a range set aside for documentation, which no proxy list trusts.
+ */
+export async function seedPeople({ client, url, origin, label, count, workspaces }) {
+  const password = `load-${label}-password-1`;
+  const people = Array.from({ length: count }, (_, at) => ({
+    email: `load-${label}-${at}@e2e.test`,
+    address: `203.0.113.${at + 1}`,
+  }));
+  const emails = people.map((one) => one.email);
+  await client.query(signInSeed(emails, await passwordHash(password)));
+  await client.query(memberSeed(emails, workspaces));
+  const signedIn = async ({ email, address }) => {
+    const request = { who: email, body: JSON.stringify({ email, password }), forwardedFor: address };
+    return { email, address, cookie: await signInCookie(url, origin, request) };
+  };
+  const signed = [];
+  for (let at = 0; at < people.length; at += SIGN_INS_AT_A_TIME)
+    signed.push(...(await Promise.all(people.slice(at, at + SIGN_INS_AT_A_TIME).map(signedIn))));
+  return signed;
+}

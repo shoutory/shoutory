@@ -119,6 +119,17 @@ async function chooseDraft(host: HTMLElement) {
   await settle();
 }
 
+describe("the time of a card", () => {
+  it.each([
+    ["still to come", "2099-06-01T09:00:00Z", "Goes out"],
+    ["passed when the column was read", "2020-06-01T09:00:00Z", "Was due"],
+  ])("%s says %s", async (_when, due, phrase) => {
+    const one = card(1, { targets: [target(1, { due_at: due })] });
+    const { host } = await visit({ board: board({ scheduled: [one] }) });
+    expect(byId(host, "board-card")?.textContent).toContain(phrase);
+  });
+});
+
 describe("the Move to menu", () => {
   it.each([
     ["a movable post lists Draft and nothing else", card(1), ["Draft"]],

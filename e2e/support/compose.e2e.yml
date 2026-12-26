@@ -89,6 +89,7 @@ services:
           - pds.example
           - auth.example
           - plc.directory
+          - video.bsky.app
           - app.shoutory.test
     # The https port is fixed for the run, because the app's public origin names it; the control port is the runner's.
     ports:

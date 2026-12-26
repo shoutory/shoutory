@@ -61,11 +61,15 @@ test("measure.yml names no secret and no environment", () => {
   assert.equal(workflow().environment, undefined);
 });
 
-// The weekly soak waits in its own group, so a dispatched smoke is never queued behind it, and a scheduled run never takes
-// the place of a dispatched full measurement (a group holds one running and one pending run).
-test("measure.yml queues a second run instead of cancelling the first, and keeps the schedule in a group of its own", () => {
+// Each suite waits in a group of its own, each run on its own machine, so that runs of different suites wait for nothing
+// (a group holds one running and one pending run). The weekly soak keeps a group no run started by hand shares, a soak
+// included, so neither takes the other's place.
+test("measure.yml queues a second run of a suite instead of cancelling the first, and keeps the schedule in a group of its own", () => {
   const { concurrency } = workflow();
-  assert.equal(concurrency.group, "measure-${{ github.event_name == 'schedule' && 'soak' || 'dispatch' }}");
+  assert.equal(
+    concurrency.group,
+    "measure-${{ github.event_name == 'schedule' && 'weekly' || inputs.suite || 'soak' }}",
+  );
   assert.equal(concurrency["cancel-in-progress"], false);
 });
 
@@ -84,6 +88,12 @@ test("the measure step is cut after the minutes of its suite and scale", () => {
     ["capacity", 345, 120],
     ["guarantees", 130, 60],
     ["scale", 140, 75],
+    ["stress-a", 160, 140],
+    ["stress-b", 190, 180],
+    ["stress-c", 130, 120],
+    ["stress-d", 270, 110],
+    ["stress-e", 100, 90],
+    ["stress-f", 235, 225],
   ])
     assert.ok(
       limits.includes(`inputs.suite == '${suite}' && (inputs.scale == 'full' && ${full} || ${smoke})`),
@@ -131,6 +141,46 @@ test("the image scan flags a reference with no digest and passes one with a dige
   assert.deepEqual(unpinned(`docker pull grafana/k6:2.4.0${digest}`), []);
   assert.deepEqual(unpinned("    image: postgres:18.6-alpine"), []);
   assert.deepEqual(unpinned("    image: library/postgres:18.6-alpine"), ["library/postgres:18.6-alpine"]);
+});
+
+// An image with no slash in its name, such as an official one, is not caught by the scan above.
+test("every image a measurement overlay names carries a tag and a digest", () => {
+  const images = globSync("perf/measure/compose*.yml", { cwd: root })
+    .flatMap((file) => [...read(file).matchAll(/^\s*image:\s*(\S+)/gm)])
+    .map((one) => one[1])
+    .filter((image) => !image.startsWith("${"));
+  assert.ok(images.length > 0, "an overlay names an image");
+  for (const image of images) assert.match(image, /^[a-z0-9./_-]+:[\w.-]+@sha256:[0-9a-f]{64}$/);
+});
+
+// A stress run counts each copy's answered requests in its log, so no run may reach the size the log is rotated at.
+// A daemon refuses a written-out "-1", so the size is a number with a unit. The run on the base stack uses the split
+// overlay alone.
+test("each API copy a stress run counts keeps its whole log, whatever the daemon's defaults", () => {
+  for (const [file, names] of [
+    ["perf/measure/compose.measure.yml", ["shoutory"]],
+    ["perf/measure/compose.stress.yml", ["shoutory", "shoutory2"]],
+  ]) {
+    const { services } = parse(read(file), { logLevel: "error" });
+    for (const name of names) {
+      const { driver, options } = services[name].logging ?? {};
+      assert.equal(driver, "json-file", `${file}: ${name}`);
+      const [, size, unit] = /^([1-9]\d*)([kmg])$/.exec(options["max-size"]) ?? [];
+      assert.ok(size * 1024 ** "kmg".indexOf(unit) >= 1024 ** 2, `${name}: max-size ${options["max-size"]}`);
+    }
+  }
+});
+
+// Compose merges such a service's lists twice, and some versions refuse the file over the repeated items.
+test("no overlay service extends another under a name the self-host file already defines", () => {
+  // The overlays' `!reset` tags are Compose's own, so the reader's warnings about them are off.
+  const services = (file) => Object.entries(parse(read(file), { logLevel: "error" }).services);
+  const selfHost = new Set(services("docker/compose.yml").map(([name]) => name));
+  const extending = globSync("perf/measure/compose*.yml", { cwd: root })
+    .flatMap((file) => services(file))
+    .filter(([name, service]) => selfHost.has(name) && service.extends)
+    .map(([name]) => name);
+  assert.deepEqual(extending, []);
 });
 
 test("every image reference in scripts, perf and .github carries a sha256 digest", () => {

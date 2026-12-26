@@ -102,6 +102,11 @@ describe("the scheduled upkeep of the worker role", () => {
         { name: "sweep_upload_parts", key: "" },
         { name: "zone_recompute", key: "" },
       ]);
+      // Every hour: a part of a table that could not be made waits one hour for the next try, not a day.
+      const made = await admin((a) =>
+        a.query("SELECT cron FROM pgboss.schedule WHERE name = 'ensure_partitions'"),
+      );
+      expect(made.rows).toEqual([{ cron: "17 * * * *" }]);
       const partitioned = classes.filter(({ kind }) => kind === "partition").map(({ class: name }) => name);
       expect([...PARTITION_CLASSES].sort()).toEqual(partitioned);
     } finally {

@@ -1,4 +1,4 @@
-// What `perf/calendar.mjs` and the measure run share: the statement that plants scheduled posts, and one session's event
+// What `perf/calendar.mjs` and the measure run share: the statements that plant scheduled posts, and one session's event
 // stream with the move of a post whose event is timed. The session is the caller's, as its cookie header.
 import { randomUUID } from "node:crypto";
 import { APP_URL, call } from "./baseline/api-latency.mjs";
@@ -8,32 +8,61 @@ const EVENT_WAIT_MS = 10_000;
 const STREAM_OPEN_MS = 30_000;
 const BASE = (workspace) => `/api/v1/workspaces/${workspace}`;
 
-// One statement plants `count` scheduled posts, each with a version that holds its text, a target and `labels` labels, due
-// `from` to `to` days ahead. No operation exists for any of them, as for a post the admission has not reached.
-export const plantSql = ({ workspace, channel, author, count, from, to, labels }) => `
+// At commit each planted post is checked against every outbox row of its own transaction, so a statement's size is capped.
+export const PLANT_BATCH = 1000;
+
+const labelsSql = (workspace, tag, labels) => `
+INSERT INTO app.labels (workspace_id, name, colour)
+SELECT '${workspace}', 'perf label ${tag} ' || s, 'blue' FROM generate_series(1, ${labels}) AS s`;
+
+// A marked post's text is its own marker, so what a network received can be traced to it.
+const textOf = (marked) => (marked ? "'m-' || version_id" : "'Calendar load post ' || n");
+
+// What the worker reads when the post falls due: the draft and, for the network, the resolved text of its one channel.
+const snapshotOf = (channel, text) => {
+  const variant = `'channel_id', '${channel}', 'locale', NULL, 'text', ${text}`;
+  return `jsonb_build_object(
+      'draft', jsonb_build_object('variants',
+        jsonb_build_array(jsonb_build_object(${variant}, 'media', '[]'::jsonb))),
+      'resolved', jsonb_build_object('variants',
+        jsonb_build_array(jsonb_build_object(${variant}, 'settings', '{}'::jsonb))))`;
+};
+
+const postsSql = ({ workspace, channel, author, count, from, to, marked }, tag, first, last) => `
 WITH g AS (
   SELECT n, uuidv7() AS post_id, uuidv7() AS version_id,
     date_trunc('minute', now()) + (${from} * interval '1 day') + (n * ((${to} - ${from}) * interval '1 day') / ${count}) AS due
-  FROM generate_series(1, ${count}) AS n),
+  FROM generate_series(${first}, ${last}) AS n),
 l AS (
-  INSERT INTO app.labels (workspace_id, name, colour)
-  SELECT '${workspace}', 'perf label ' || s || ' ' || gen_random_uuid(), 'blue' FROM generate_series(1, ${labels}) AS s
-  RETURNING id),
+  SELECT id FROM app.labels WHERE workspace_id = '${workspace}' AND name LIKE 'perf label ${tag} %'),
 p AS (
   INSERT INTO app.posts (id, workspace_id, author_kind, author_id, status, current_version_id, first_due_at, targets_total)
   SELECT post_id, '${workspace}', 'user', '${author}', 'scheduled', version_id, due, 1 FROM g RETURNING id),
 v AS (
   INSERT INTO app.post_versions (id, workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by)
   SELECT version_id, '${workspace}', post_id, 1, 'scheduled',
-    jsonb_build_object('draft', jsonb_build_object('variants',
-      jsonb_build_array(jsonb_build_object('text', 'Calendar load post ' || n)))),
+    ${snapshotOf(channel, textOf(marked))},
     sha256(convert_to('calendar load ' || post_id::text, 'UTF8')), '${author}' FROM g RETURNING id),
 w AS (
-  INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state, due_at, local_due, due_tz, "text")
+  INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state, due_at, local_due, due_tz, "text",
+    frozen_version_id)
   SELECT '${workspace}', post_id, '${channel}', 'scheduled', due, due AT TIME ZONE 'UTC', 'UTC',
-    'Calendar load post ' || n FROM g RETURNING id)
+    ${textOf(marked)}, version_id FROM g RETURNING id)
 INSERT INTO app.post_labels (workspace_id, post_id, label_id)
 SELECT '${workspace}', g.post_id, l.id FROM g CROSS JOIN l`;
+
+/**
+ * The statements that plant `count` scheduled posts, each with a version that holds its text, a target and the `labels`
+ * labels of this planting, due `from` to `to` days ahead. No operation exists for any of them, as for a post the admission
+ * has not reached. Each statement is its own transaction.
+ */
+export function plantStatements(plant) {
+  const tag = randomUUID().slice(0, 8);
+  const statements = plant.labels > 0 ? [labelsSql(plant.workspace, tag, plant.labels)] : [];
+  for (let first = 1; first <= plant.count; first += PLANT_BATCH)
+    statements.push(postsSql(plant, tag, first, Math.min(plant.count, first + PLANT_BATCH - 1)));
+  return statements;
+}
 
 // The stream is read with `fetch` and the lines of the event stream are parsed here: a blank line ends an event.
 export async function openStream(workspace, cookie) {

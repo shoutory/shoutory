@@ -1,0 +1,50 @@
+# Measurement only: two webhook receivers, and a domain whose names the DNS sidecar never answers. Used as one more `-f`
+# file after `perf/measure/compose.measure.yml`.
+services:
+  receiver: &receiver # The app's own image brings a Node; the image's code is not used.
+    image: ${SHOUTORY_IMAGE:?set SHOUTORY_IMAGE}
+    # The key's folder is private to the run's user, and root alone reads it whoever started the run.
+    user: "0:0"
+    entrypoint: ["/nodejs/bin/node"]
+    command: ["/receivers/receivers.mjs", "signed"]
+    volumes:
+      - type: bind
+        source: ${SHOUTORY_E2E_SIM_DIR:-/nonexistent}
+        target: /sim
+        read_only: true
+      - ../perf/measure/receivers.mjs:/receivers/receivers.mjs:ro
+    networks:
+      default:
+        aliases:
+          - hooks.test
+
+  silent:
+    <<: *receiver
+    command: ["/receivers/receivers.mjs", "silent"]
+    networks:
+      default:
+        aliases:
+          - silent.test
+
+  # The status page names what is wrong, and is read with this token.
+  shoutory:
+    environment:
+      SHOUTORY_STATUS_TOKEN: measurement-status-token-of-no-worth
+
+# Every query for `lost.test` is dropped, which a lookup sees as no answer at all.
+# https://coredns.io/plugins/erratic/ (read 2026-12-25)
+configs:
+  corefile:
+    content: |
+      lost.test {
+        log
+        erratic {
+          drop 1
+        }
+      }
+      . {
+        log
+        template ANY ANY {
+          rcode NXDOMAIN
+        }
+      }

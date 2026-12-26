@@ -5,6 +5,24 @@ import { judgeRoute, measureRoutes, openPortal, ROUTES } from "./api.mjs";
 
 const IDS = { organization: "org-1", workspace: "ws-1" };
 
+// Creating a post, registering a file and others answer 400 without a key. Creating an organization or a workspace takes
+// one or none, and it becomes the row's id, so anything but a UUIDv7 is refused there.
+test("the harness's call sends an Idempotency-Key with every write, and a caller's own one stands", async (t) => {
+  const { call } = await import("../baseline/api-latency.mjs");
+  const keys = [];
+  t.mock.method(globalThis, "fetch", async (_url, { headers }) => {
+    keys.push(headers["idempotency-key"]);
+    return new Response('{"data":{}}');
+  });
+  await call("POST", "/api/v1/workspaces/w/posts", {}, "c");
+  await call("POST", "/api/v1/workspaces/w/posts", {}, "c");
+  await call("POST", "/api/v1/workspaces/w/posts", {}, "c", { "idempotency-key": "mine" });
+  await call("GET", "/api/v1/workspaces/w/posts", undefined, "c");
+  assert.match(String(keys[0]), /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.notEqual(keys[0], keys[1]);
+  assert.deepEqual(keys.slice(2), ["mine", undefined]);
+});
+
 // A small server that answers every path at once. The time a call reports is the one its table gives, as the helper of the
 // run reports the time it measured, so no judgement here depends on how busy this machine is.
 async function serve(durations) {

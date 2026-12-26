@@ -8,7 +8,8 @@ import {
   type TestDatabase,
   withAdminClient,
 } from "../../src/testing/template.js";
-import { seedMembers, U, WA } from "../support/members-seed.js";
+import { plantAgent } from "../support/agent-seed.js";
+import { seedMembers, U, WA, WB } from "../support/members-seed.js";
 import { openTx } from "../support/race.js";
 
 const env = readTestEnv();
@@ -53,6 +54,7 @@ const candidates = async (subject: string) =>
 const levelsOf = async (subject: string) => (await candidates(subject)).map((row) => row.level);
 
 interface Channel {
+  ws?: string;
   state?: string;
   tokenIn?: string | null;
   refresh?: boolean;
@@ -64,7 +66,7 @@ async function plantChannel(o: Channel = {}): Promise<string> {
     `INSERT INTO app.channels (workspace_id, provider_id, account_kind, provider_account_id, display_name, nickname,
        connection_state, reconnect_deadline)
      VALUES ($1, $2, 'profile', $2, $2, 'Shop page', $3, now() + $4::interval) RETURNING id`,
-    [WA, provider, o.state ?? "connected", o.deadlineIn ?? null],
+    [o.ws ?? WA, provider, o.state ?? "connected", o.deadlineIn ?? null],
   );
   if (o.tokenIn !== undefined || o.deadlineIn !== undefined) {
     await rows(
@@ -397,6 +399,64 @@ describe("held media candidates use the one held-media predicate", () => {
   });
 });
 
+// How often one look for notices asked whether a variant is held, with the planner kept from reading by index.
+async function askedOfHeld(): Promise<number> {
+  return admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL track_functions = 'all'");
+    for (const scan of ["indexscan", "bitmapscan", "indexonlyscan"])
+      await client.query(`SET LOCAL enable_${scan} = off`);
+    await client.query(
+      `SELECT set_config('app.principal_kind', 'job', true), set_config('app.principal_id', $1, true),
+         set_config('app.job_purpose', 'ledger', true)`,
+      [LEDGER.principalId],
+    );
+    await client.query("SET LOCAL ROLE shoutory_worker");
+    await client.query("SELECT * FROM app.notice_candidates(500)");
+    await client.query("RESET ROLE");
+    const [seen] = (
+      await client.query("SELECT calls::int FROM pg_stat_xact_user_functions WHERE funcname = 'variant_held'")
+    ).rows;
+    await client.query("ROLLBACK");
+    return (seen?.calls as number | undefined) ?? 0;
+  });
+}
+
+describe("the cost of looking for held media", () => {
+  // Scheduled targets of one channel with their frozen text version, the first `due` of them due a minute ago and the
+  // others tomorrow, in one statement so that the planting is not what the row's time goes on.
+  async function plantWaiting(due: number, later: number) {
+    const channel = await plantChannel();
+    await rows(
+      `WITH g AS (
+         SELECT uuidv7() AS post, uuidv7() AS version,
+           now() + CASE WHEN n <= $4::int THEN interval '-1 minute' ELSE interval '1 day' END AS due
+         FROM generate_series(1, $4::int + $5::int) AS n),
+       p AS (
+         INSERT INTO app.posts (id, workspace_id, author_kind, author_id, status)
+         SELECT post, $1, 'user', $2, 'scheduled' FROM g),
+       v AS (
+         INSERT INTO app.post_versions (id, workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by)
+         SELECT version, $1, post, 1, 'scheduled', '{"version": 1, "resolved": {"media": {}, "variants": []}}',
+           decode(repeat('ab', 32), 'hex'), $2 FROM g)
+       INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state, frozen_version_id, due_at)
+       SELECT $1, post, $3, 'scheduled', version, due FROM g`,
+      [WA, U.editor, channel, due, later],
+    );
+  }
+
+  it("asks once at most of each due variant, and of no other, whatever plan is chosen", async () => {
+    await plantWaiting(5, 20);
+    const [due] = await rows(
+      `SELECT count(*)::int AS n FROM app.post_variants
+         WHERE schedule_state = 'scheduled' AND due_at <= now()`,
+    );
+    const calls = await askedOfHeld();
+    expect(calls).toBeGreaterThanOrEqual(5);
+    expect(calls).toBeLessThanOrEqual(due?.n as number);
+  });
+});
+
 describe("the post of a held target that reconnect did not save", () => {
   it("is a day-30 candidate once its operation was cancelled by the deadline, and not for another cancel", async () => {
     const passed = await plantTarget({ state: "cancelled" });
@@ -434,5 +494,224 @@ describe("who may call the scans", () => {
 
   it("refuses a limit outside 1 to 500", async () => {
     await expect(run("SELECT * FROM app.notice_candidates(0)")).rejects.toMatchObject({ code: "22023" });
+  });
+});
+
+// Posts published `ago` on each of the channels, settled, as `author` wrote them, or the agent with `key`.
+async function plantPublished(o: {
+  posts: number;
+  channels: string[];
+  author: string;
+  ago: string;
+  key?: string;
+  ws?: string;
+}) {
+  return admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    const made = await client.query(
+      `WITH p AS (
+         INSERT INTO app.posts (workspace_id, author_kind, author_id, origin_principal, status)
+         SELECT $1, CASE WHEN $6::uuid IS NULL THEN 'user' ELSE 'service' END, coalesce($6::uuid, $2::uuid), $6::uuid,
+           'published' FROM generate_series(1, $3::int) RETURNING id),
+       v AS (
+         INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state, due_at, published_at)
+         SELECT $1, p.id, c.id, 'settled', now() - $4::interval, now() - $4::interval
+         FROM p CROSS JOIN unnest($5::uuid[]) AS c (id))
+       SELECT id FROM p`,
+      [o.ws ?? WA, o.author, o.posts, o.ago, o.channels, o.key ?? null],
+    );
+    await client.query("COMMIT");
+    return made.rows.map((row) => row.id as string);
+  });
+}
+
+// The notice of each of these posts, as the job would have left it.
+const tell = (posts: string[]) =>
+  rows(
+    `INSERT INTO app.notifications (workspace_id, user_id, kind, subject_id, level)
+     SELECT DISTINCT $1::uuid, $2::uuid, 'post_published', v.post_id, 'd' || extract(epoch FROM v.due_at)::bigint
+     FROM app.post_variants AS v WHERE v.post_id = ANY ($3::uuid[])`,
+    [WA, U.editor, posts],
+  );
+
+// What one look for notices added to `counter`, with the planner kept from reading the whole table.
+async function addedByOneLook(counter: string): Promise<number> {
+  return admin(async (client) => {
+    const look = async () => Number((await client.query(counter)).rows[0].n);
+    // Both looks of a difference are planned on statistics of the rows that are there.
+    await client.query("ANALYZE app.post_variants, app.posts, app.notifications, app.operations");
+    await client.query("BEGIN");
+    await client.query("SET LOCAL track_functions = 'all'");
+    await client.query("SET LOCAL enable_seqscan = off");
+    await client.query(
+      `SELECT set_config('app.principal_kind', 'job', true), set_config('app.principal_id', $1, true),
+         set_config('app.job_purpose', 'ledger', true)`,
+      [LEDGER.principalId],
+    );
+    const before = await look();
+    await client.query("SET LOCAL ROLE shoutory_worker");
+    await client.query("SELECT * FROM app.notice_candidates(500)");
+    await client.query("RESET ROLE");
+    const read = (await look()) - before;
+    await client.query("ROLLBACK");
+    return read;
+  });
+}
+
+// The rows of post_variants one look read, and how often it asked who can be told.
+const variantsRead = () =>
+  addedByOneLook(
+    `SELECT seq_tup_read + coalesce(idx_tup_fetch, 0) AS n FROM pg_stat_xact_all_tables
+     WHERE schemaname = 'app' AND relname = 'post_variants'`,
+  );
+const peopleAsked = () =>
+  addedByOneLook(
+    `SELECT coalesce(sum(calls), 0) AS n FROM pg_stat_xact_user_functions
+     WHERE schemaname = 'app' AND funcname = 'notice_people'`,
+  );
+
+const publishedNamed = async () =>
+  new Set(
+    (await run("SELECT * FROM app.notice_candidates(500)"))
+      .filter((row) => row.kind === "post_published")
+      .map((row) => row.subject_id as string),
+  );
+
+// Puts a person on a role of the workspace that holds no posts.view, and answers how to undo it. No role may be saved
+// without it, so the role is written past the trigger that says so.
+async function withoutView(user: string) {
+  const [held] = await rows(
+    "SELECT role_id FROM app.workspace_members WHERE workspace_id = $1 AND user_id = $2",
+    [WA, user],
+  );
+  const role = await admin(async (client) => {
+    await client.query("SET session_replication_role = replica");
+    return client.query(
+      `INSERT INTO app.roles (workspace_id, key, name, permissions)
+       VALUES ($1, 'sees-nothing', 'sees-nothing', '{}') RETURNING id`,
+      [WA],
+    );
+  });
+  const seat = "UPDATE app.workspace_members SET role_id = $3 WHERE workspace_id = $1 AND user_id = $2";
+  await rows(seat, [WA, user, role.rows[0].id]);
+  return () => rows(seat, [WA, user, held?.role_id]);
+}
+
+describe("who a published post is told to", () => {
+  it("is asked once for each writer, and names the posts of the writer who can be told", async () => {
+    const channels = [await plantChannel()];
+    const before = await peopleAsked();
+    const told = await plantPublished({ posts: 20, channels, author: U.admin2, ago: "2 minutes" });
+    const lost = await plantPublished({ posts: 20, channels, author: randomUUID(), ago: "2 minutes" });
+    const asked = (await peopleAsked()) - before;
+    expect(asked).toBeGreaterThanOrEqual(1);
+    expect(asked).toBeLessThanOrEqual(2);
+    const named = await publishedNamed();
+    expect([told.filter((id) => named.has(id)).length, lost.filter((id) => named.has(id)).length]).toEqual([
+      20, 0,
+    ]);
+  });
+
+  it.each([
+    [
+      "a suspended author",
+      async () => {
+        const set = 'UPDATE auth."user" SET suspended_at = $2 WHERE id = $1';
+        await rows(set, [U.approver, new Date()]);
+        return { writer: { author: U.approver }, undo: () => rows(set, [U.approver, null]) };
+      },
+    ],
+    [
+      "an agent whose person holds no posts.view",
+      async () => {
+        const { key } = await admin((client) => plantAgent(client, { ws: WA, createdBy: U.viewer }));
+        return { writer: { author: key, key }, undo: await withoutView(U.viewer) };
+      },
+    ],
+  ])("does not name the post of %s", async (_who, arrange) => {
+    const { writer, undo } = await arrange();
+    const channels = [await plantChannel()];
+    const [theirs] = await plantPublished({ posts: 1, channels, ago: "2 minutes", ...writer });
+    const [other] = await plantPublished({ posts: 1, channels, ago: "2 minutes", author: U.editor });
+    const named = await publishedNamed();
+    await undo();
+    expect([named.has(theirs as string), named.has(other as string)]).toEqual([false, true]);
+  });
+});
+
+// A person of their own who is an active editor of that one workspace.
+async function memberOf(ws: string): Promise<string> {
+  const user = randomUUID();
+  await rows(
+    `INSERT INTO auth."user" (id, name, email, email_verified)
+     VALUES ($1::uuid, 'seat', $1::text || '@example.test', true)`,
+    [user],
+  );
+  await rows(
+    `INSERT INTO app.workspace_members (workspace_id, user_id, role_id)
+     SELECT $1, $2, id FROM app.roles WHERE workspace_id IS NULL AND key = 'editor'`,
+    [ws, user],
+  );
+  return user;
+}
+
+describe("who a published post is told to", () => {
+  it("answers for one workspace at a time, though the writer is the same", async () => {
+    const writers = [await memberOf(WA), await memberOf(WB)];
+    const channels = { [WA]: [await plantChannel()], [WB]: [await plantChannel({ ws: WB })] };
+    const planted: string[][] = [];
+    // Each writer is a member of one workspace only, a different one, and both plant in the same order: whichever
+    // workspace is read first, one of the two would be answered for by the wrong one.
+    for (const author of writers)
+      for (const ws of [WA, WB]) {
+        const to = { posts: 1, channels: channels[ws] as string[], author, ws, ago: "2 minutes" };
+        planted.push(await plantPublished(to));
+      }
+    const named = await publishedNamed();
+    expect(planted.map(([post]) => named.has(post as string))).toEqual([true, false, false, true]);
+  });
+
+  it("names the posts oldest first", async () => {
+    const channels = [await plantChannel()];
+    const post = async (ago: string) =>
+      (await plantPublished({ posts: 1, channels, author: U.editor, ago }))[0] as string;
+    // Planted out of order, so that neither the ids nor the planting give the order away.
+    const [newest, oldest, middle] = [
+      await post("1 minute"),
+      await post("9 minutes"),
+      await post("5 minutes"),
+    ];
+    const ours = new Set([newest, oldest, middle]);
+    const listed = (await run("SELECT * FROM app.notice_candidates(500)"))
+      .map((row) => row.subject_id as string)
+      .filter((id) => ours.has(id));
+    expect(listed).toEqual([oldest, middle, newest]);
+  });
+});
+
+describe("the cost of looking for published posts to tell", () => {
+  it("reads the channels of posts already told once, and not again to count them", async () => {
+    const channels = [await plantChannel(), await plantChannel(), await plantChannel()];
+    // Other posts of the last day, so the planner does not choose its order for an almost empty table.
+    await plantPublished({
+      posts: 500,
+      channels: [await plantChannel()],
+      author: randomUUID(),
+      ago: "4 hours",
+    });
+    const before = await variantsRead();
+    const posts = await plantPublished({ posts: 50, channels, author: U.editor, ago: "3 hours" });
+    await tell(posts);
+    const more = (await variantsRead()) - before;
+    expect(more).toBeGreaterThanOrEqual(150);
+    expect(more).toBeLessThanOrEqual(225);
+  });
+
+  it("still names the newest post that can be told behind 500 older ones that cannot", async () => {
+    const channels = [await plantChannel()];
+    await plantPublished({ posts: 500, channels, author: randomUUID(), ago: "3 hours" });
+    const [newest] = await plantPublished({ posts: 1, channels, author: U.editor, ago: "1 minute" });
+    expect((await candidates(newest as string)).map((row) => row.kind)).toEqual(["post_published"]);
   });
 });

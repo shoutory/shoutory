@@ -28,6 +28,7 @@ import {
   holdFirst,
   opOf,
   plant,
+  queueOf,
   rows,
   useDispatchEnv,
   workerPool,
@@ -422,6 +423,7 @@ async function uploaded(id: string): Promise<void> {
     queue: provider.queueName,
     owner: "owner-stop",
     closing: new AbortController().signal,
+    boss: queueOf(),
     storage: files.media.storage,
   });
   expect(await opOf(id)).toMatchObject({ state: "processing" });

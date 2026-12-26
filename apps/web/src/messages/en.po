@@ -1855,6 +1855,18 @@ msgid "posts.row.goes_out"
 msgstr "Goes out <0/>"
 
 #. js-lingui-explicit-id
+msgid "posts.row.was_due"
+msgstr "Was due <0/>"
+
+#. js-lingui-explicit-id
+msgid "posts.meaning.waiting_turn"
+msgstr "It was due <0/> and is waiting its turn."
+
+#. js-lingui-explicit-id
+msgid "posts.target.waiting_turn"
+msgstr "Waiting its turn"
+
+#. js-lingui-explicit-id
 msgid "settings.colour.green"
 msgstr "Green"
 
@@ -2061,6 +2073,14 @@ msgstr "Its time passed and we never send late."
 #. js-lingui-explicit-id
 msgid "posts.meaning.missed"
 msgstr "Its time passed; we never send late"
+
+#. js-lingui-explicit-id
+msgid "posts.meaning.not_accepted"
+msgstr "{platform} did not accept it before its time passed, so nothing was posted to {place}"
+
+#. js-lingui-explicit-id
+msgid "posts.resolve.intro.not_accepted"
+msgstr "{platform} did not accept it before its time passed, so nothing was posted to {place}."
 
 #. js-lingui-explicit-id
 msgid "onboarding.type_personal"
@@ -2653,6 +2673,10 @@ msgstr "Nothing was posted"
 #. js-lingui-explicit-id
 msgid "posts.meaning.failed_file"
 msgstr "{platform} did not accept a file of this post, so nothing was posted to {place}"
+
+#. js-lingui-explicit-id
+msgid "posts.meaning.failed_stopped"
+msgstr "Nothing was posted. Publishing stopped three times while this post was being prepared. Duplicate it, and change its files if it has any."
 
 #. js-lingui-explicit-id
 #: src/features/posts/post-words.tsx
@@ -5649,6 +5673,14 @@ msgstr "refused"
 #. js-lingui-explicit-id
 msgid "posts.attempt.error.unknown"
 msgstr "unknown failure"
+
+#. js-lingui-explicit-id
+msgid "posts.attempt.error.stopped"
+msgstr "interrupted on our side, will be sent again"
+
+#. js-lingui-explicit-id
+msgid "posts.attempt.error.stopped.closed"
+msgstr "interrupted on our side"
 
 #. js-lingui-explicit-id
 msgid "posts.attempt.other"
@@ -12085,6 +12117,10 @@ msgstr "New evidence shows a post to {who} may be live. Check the post."
 #. js-lingui-explicit-id
 msgid "notices.operation_missed"
 msgstr "A post to {who} was not published in time."
+
+#. js-lingui-explicit-id
+msgid "notices.operation_not_accepted"
+msgstr "A post to {who} was not accepted before its time passed, so it was not published."
 
 #. js-lingui-explicit-id
 msgid "notices.replacement_stopped"

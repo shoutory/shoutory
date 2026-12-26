@@ -1847,6 +1847,18 @@ msgid "posts.row.goes_out"
 msgstr "سيُنشر في <0/>"
 
 #. js-lingui-explicit-id
+msgid "posts.row.was_due"
+msgstr "كان موعده <0/>"
+
+#. js-lingui-explicit-id
+msgid "posts.meaning.waiting_turn"
+msgstr "كان موعده <0/>، وهو بانتظار دوره."
+
+#. js-lingui-explicit-id
+msgid "posts.target.waiting_turn"
+msgstr "بانتظار دوره"
+
+#. js-lingui-explicit-id
 msgid "settings.colour.green"
 msgstr "أخضر"
 
@@ -2053,6 +2065,14 @@ msgstr "مضى وقته ولا نرسل متأخرًا أبدًا."
 #. js-lingui-explicit-id
 msgid "posts.meaning.missed"
 msgstr "مضى وقته ولا نرسل متأخرًا"
+
+#. js-lingui-explicit-id
+msgid "posts.meaning.not_accepted"
+msgstr "لم تستقبل منصة {platform} المنشور قبل انتهاء مهلته، فلم يُنشر على {place}"
+
+#. js-lingui-explicit-id
+msgid "posts.resolve.intro.not_accepted"
+msgstr "لم تستقبل منصة {platform} المنشور قبل انتهاء مهلته، فلم يُنشر على {place}."
 
 #. js-lingui-explicit-id
 msgid "onboarding.type_personal"
@@ -2645,6 +2665,10 @@ msgstr "لم يُنشر شيء"
 #. js-lingui-explicit-id
 msgid "posts.meaning.failed_file"
 msgstr "لم تقبل {platform} ملفًا من هذا المنشور، لذلك لم يُنشر شيء على {place}"
+
+#. js-lingui-explicit-id
+msgid "posts.meaning.failed_stopped"
+msgstr "لم يُنشر شيء. توقّف النشر ثلاث مرات أثناء تجهيز هذا المنشور. انسخه، وغيّر ملفاته إن وُجدت."
 
 #. js-lingui-explicit-id
 #: src/features/posts/post-words.tsx
@@ -5649,6 +5673,14 @@ msgstr "رُفض"
 #. js-lingui-explicit-id
 msgid "posts.attempt.error.unknown"
 msgstr "فشل غير معروف"
+
+#. js-lingui-explicit-id
+msgid "posts.attempt.error.stopped"
+msgstr "انقطعت من جهتنا، وستُعاد المحاولة"
+
+#. js-lingui-explicit-id
+msgid "posts.attempt.error.stopped.closed"
+msgstr "انقطعت من جهتنا"
 
 #. js-lingui-explicit-id
 msgid "posts.attempt.other"
@@ -12085,6 +12117,10 @@ msgstr "تشير أدلة جديدة إلى أن منشورًا إلى {who} ق�
 #. js-lingui-explicit-id
 msgid "notices.operation_missed"
 msgstr "لم يُنشر منشور إلى {who} في الوقت المحدد."
+
+#. js-lingui-explicit-id
+msgid "notices.operation_not_accepted"
+msgstr "لم تستقبل المنصة المنشور الموجّه إلى {who} قبل انتهاء مهلته، فلم يُنشر."
 
 #. js-lingui-explicit-id
 msgid "notices.replacement_stopped"

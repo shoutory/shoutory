@@ -17,6 +17,7 @@
     "rules": {
       "preset": "recommended",
       "correctness": {
+        "noUndeclaredVariables": "error",
         "noUnusedImports": "error",
         "noUnusedVariables": "error",
         "noUnusedFunctionParameters": "error"
@@ -122,6 +123,10 @@
           }
         }
       }
+    },
+    {
+      "includes": ["perf/measure/k6/**"],
+      "javascript": { "globals": ["__ENV"] }
     },
     {
       "includes": ["apps/api/**"],

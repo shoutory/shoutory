@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { withTenant } from "../../src/context/with-tenant.js";
+import { createAppPool } from "../../src/pool.js";
 import {
   cloneTemplate,
   readTestEnv,
@@ -515,4 +516,49 @@ describe("purge_expired", () => {
       expect(left.sort()).toEqual(expected.sort());
     },
   );
+});
+
+// Every connection made from now on reports the plan of each statement, those inside functions too, as a notice.
+const EXPLAINED = [
+  "session_preload_libraries = 'auto_explain'",
+  "auto_explain.log_min_duration = 0",
+  "auto_explain.log_nested_statements = on",
+  "auto_explain.log_format = json",
+  "auto_explain.log_level = notice",
+];
+
+describe("a claim of the app's own pool over a large backlog", () => {
+  let large: TestDatabase;
+  beforeAll(async () => {
+    large = await cloneTemplate(env, inject("shoutoryTemplate"));
+    await withAdminClient(env, large.name, async (client) => {
+      await client.query(`INSERT INTO app.outbox (type, payload)
+        SELECT 'operation.admitted', '{}' FROM generate_series(1, 10000)`);
+      await client.query("ANALYZE app.outbox");
+      for (const setting of EXPLAINED) await client.query(`ALTER DATABASE "${large.name}" SET ${setting}`);
+    });
+  }, 120_000);
+  afterAll(() => large.drop());
+
+  it("compiles nothing when it finds nothing of its kind", async () => {
+    const pool = createAppPool(large.url("worker"), () => undefined, 1);
+    const plans: string[] = [];
+    try {
+      const client = await pool.connect();
+      try {
+        client.on("notice", ({ message = "" }) => {
+          if (message.includes("plan:")) plans.push(message);
+        });
+        const claimed = await client.query("SELECT * FROM app.outbox_claim(1, $1, NULL)", [["media.fit"]]);
+        expect(claimed.rowCount).toBe(0);
+      } finally {
+        client.release();
+      }
+    } finally {
+      await pool.end();
+    }
+    const claim = plans.filter((plan) => plan.includes("picked"));
+    expect(claim).toHaveLength(1);
+    expect(claim[0]).not.toContain('"JIT"');
+  });
 });

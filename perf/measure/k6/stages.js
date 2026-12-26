@@ -21,6 +21,35 @@ export function stageAt(ends, elapsedSeconds) {
 }
 
 /**
+ * A scenario's numbers beside each stage of its plan, from the metrics of k6's summary. k6 leaves out a metric that got no
+ * sample, so a stage the load was stopped before is one with no request.
+ */
+export function stageFigures(metrics, name, { stages, totals }) {
+  return stages.map((stage, at) => {
+    const values = (metric) => metrics[`${name}_${metric}_stage_${at}`]?.values;
+    const count = (metric) => values(metric)?.count ?? 0;
+    const failures = values("failure");
+    const requests = failures ? failures.passes + failures.fails : 0;
+    return {
+      target: stage.target,
+      total: totals ? totals[at] : stage.target,
+      duration: stage.duration,
+      requests,
+      p95: requests === 0 ? null : values("latency")["p(95)"],
+      median: requests === 0 ? null : values("latency").med,
+      failureRate: requests === 0 ? null : failures.rate,
+      limited: count("limited"),
+      unanswered: count("unanswered"),
+      late: count("late"),
+      slow: count("slow"),
+      gaveUp: count("gave_up"),
+      retries: count("retries"),
+      dropped: 0,
+    };
+  });
+}
+
+/**
  * The stages with the dropped iterations put on the stage the run had reached when it ended. k6 counts drops for a whole
  * scenario, not for a stage, and a run with abort rules ends at its first drop, so the end of the run is where they happened.
  */

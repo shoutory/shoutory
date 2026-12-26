@@ -166,7 +166,30 @@ describe("the choices of each state", () => {
     expect(document.body.querySelector('[role="dialog"] h2')?.textContent).toBe(title);
     expect(choiceKinds()).toEqual(kinds);
   });
+});
 
+describe("a missed post the network did not accept", () => {
+  it("says so, with the same choices", async () => {
+    await open(
+      answers(
+        held(
+          {
+            state: "missed",
+            effect: "none",
+            reason_code: "provider_not_accepting",
+            resolutions: listed("publish_late", "reschedule"),
+          },
+          { schedule_state: "settled" },
+        ),
+      ),
+    );
+    expect(dialog()?.textContent).toContain("did not accept it before its time passed");
+    expect(dialog()?.textContent).not.toContain("we never send late");
+    expect(choiceKinds()).toEqual(["publish_late", "reschedule"]);
+  });
+});
+
+describe("what a choice asks for", () => {
   it("a post past due names no duplicate risk and asks for no sentence", async () => {
     await open(answers(PAST_DUE));
     expect(dialog()?.textContent).not.toMatch(/duplicate/i);

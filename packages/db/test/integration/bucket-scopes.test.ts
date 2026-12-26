@@ -51,6 +51,17 @@ describe("the scopes of the throttle buckets", () => {
   });
 
   it.each([
+    ["oauth_authorize_user", 60],
+    ["oauth_authorize_ip", 300],
+  ])("let %s ask for authorization %d times a minute", async (scope, capacity) => {
+    const rows = await withAdminClient(env, db.name, async (client) => {
+      const found = await client.query("SELECT capacity, refill_seconds FROM app.bucket_limits($1)", [scope]);
+      return found.rows;
+    });
+    expect(rows).toEqual([{ capacity, refill_seconds: 60 }]);
+  });
+
+  it.each([
     ["oauth_refused_ip", 1],
     ["oauth_refused_global", 60],
   ])("let %s write %d refusals an hour", async (scope, capacity) => {
