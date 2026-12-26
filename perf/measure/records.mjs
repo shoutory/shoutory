@@ -15,7 +15,9 @@ async function readOnly(client, work) {
   } catch (error) {
     return { notRead: error.message };
   } finally {
-    await client.query("ROLLBACK").catch((error) => ({ notRead: error.message }));
+    await client.query("ROLLBACK").catch((error) => {
+      process.stderr.write(`a record's transaction did not roll back: ${error.message}\n`);
+    });
   }
 }
 
