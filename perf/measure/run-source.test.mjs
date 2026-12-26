@@ -75,7 +75,8 @@ test("the database audit is taken before the stack goes, on a connection of its 
   assert.match(body.slice(0, audit).split("\n").at(-1), /^\s*if \(world\.stack\) await $/);
   assert.ok(audit < body.indexOf("world.stack?.down()"));
   const taker = bodyOf("saveAudit");
-  assert.match(taker, /world\.connect\(/, "a connection of its own, as the observer's may be lost");
+  // The stress suites have a `world.connect` of their own, by role, so the run's helper is called.
+  assert.match(taker, /await connect\(world, password\)/, "a connection of its own, as the observer's may be lost");
   assert.match(taker, /statement_timeout/, "and no read of it is unbounded");
   assert.match(taker, /takeAudit\(/);
   assert.match(taker, /world\.targets/, "the sample workspace is a seeded one");

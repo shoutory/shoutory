@@ -1066,7 +1066,7 @@ async function saveAudit(run, world) {
   const { SHOUTORY_POSTGRES_PASSWORD: password } = process.env;
   let client;
   try {
-    client = await world.connect(password);
+    client = await connect(world, password);
     await client.query("SET statement_timeout = '60s'");
     const audit = await takeAudit(client, { samples: { workspace: world.targets?.[0]?.workspace } });
     const text = logOrRefusal(JSON.stringify(audit), stackSecrets(world.stack.env));
@@ -1083,7 +1083,6 @@ async function saveAudit(run, world) {
 function troubleWorld(run, world, recoveryRate) {
   world.recoveryRate = recoveryRate;
   world.sleep = sleep;
-  world.connect = (password) => connect(world, password);
   world.call = call;
   world.docker = docker;
   world.burst = { prepare: prepareBurst, work: burstWork };
