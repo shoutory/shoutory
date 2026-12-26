@@ -144,6 +144,29 @@ export interface IntervalLoop {
   stop(): Promise<void>;
 }
 
+// Quick runs of the one-second loops are the normal case; only a longer one says something about a stall.
+const SLOW_RUN_MS = 250;
+
+/**
+ * Runs `run` and logs its name and duration when it took longer than 250 ms, whether it ended or failed. `details`, read
+ * after the run, adds the run's own breakdown to that line.
+ */
+export async function timedRun<T>(
+  loop: string,
+  logger: Logger,
+  run: () => Promise<T>,
+  details?: () => Record<string, unknown>,
+): Promise<T> {
+  const startedAt = performance.now();
+  try {
+    return await run();
+  } finally {
+    const durationMs = Math.round(performance.now() - startedAt);
+    if (durationMs > SLOW_RUN_MS)
+      logger.info({ loop, durationMs, ...details?.() }, "interval loop run was slow");
+  }
+}
+
 export function intervalLoop(
   name: string,
   tick: () => Promise<unknown>,
@@ -151,13 +174,14 @@ export function intervalLoop(
   intervalMs: number,
   stopMs: number,
   firstMs = intervalMs,
+  details?: () => Record<string, unknown>,
 ): IntervalLoop {
   let state: "idle" | "running" | "stopped" = "idle";
   let timer: NodeJS.Timeout | undefined;
   let running: Promise<void> = Promise.resolve();
   function schedule(delayMs = intervalMs): void {
     timer = setTimeout(() => {
-      running = tick()
+      running = timedRun(name, logger, tick, details)
         .then((answer) => (answer === AT_ONCE ? 0 : intervalMs))
         .catch((error: unknown) => {
           logger.error({ err: error }, `${name} tick failed`);

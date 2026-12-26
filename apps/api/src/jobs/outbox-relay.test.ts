@@ -12,6 +12,73 @@ function running(answer: () => Promise<unknown>) {
   return { tick, loop };
 }
 
+describe("the line for a slow run of a loop", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  function capture() {
+    const lines: { level: string; fields: unknown; message: unknown }[] = [];
+    const keep = (level: string) => (fields: unknown, message: unknown) =>
+      void lines.push({ level, fields, message });
+    const captured = {
+      info: keep("info"),
+      warn: keep("warn"),
+      error: keep("error"),
+      child: () => captured,
+    };
+    return { captured, lines };
+  }
+
+  const after = (ms: number, end: () => unknown) => () =>
+    new Promise((resolve) => setTimeout(resolve, ms)).then(end);
+
+  it.each([
+    { tookMs: 100, logged: false },
+    { tookMs: 250, logged: false },
+    { tookMs: 251, logged: true },
+    { tookMs: 4_000, logged: true },
+  ])("a run of $tookMs ms is logged: $logged", async ({ tookMs, logged }) => {
+    const { captured, lines } = capture();
+    const tick = after(tookMs, () => undefined);
+    const loop = intervalLoop("timed", tick, captured, INTERVAL_MS, INTERVAL_MS, 0);
+    loop.start();
+    await vi.advanceTimersByTimeAsync(tookMs);
+    await loop.stop();
+    const line = {
+      level: "info",
+      fields: { loop: "timed", durationMs: tookMs },
+      message: "interval loop run was slow",
+    };
+    expect(lines).toEqual(logged ? [line] : []);
+  });
+
+  it("a run that fails is logged with its duration as well as its error", async () => {
+    const { captured, lines } = capture();
+    const tick = after(500, () => {
+      throw new Error("boom");
+    });
+    const loop = intervalLoop("failing", tick, captured, INTERVAL_MS, INTERVAL_MS, 0);
+    loop.start();
+    await vi.advanceTimersByTimeAsync(500);
+    await loop.stop();
+    expect(lines.map((line) => line.level)).toEqual(["info", "error"]);
+    expect(lines[0]?.fields).toEqual({ loop: "failing", durationMs: 500 });
+  });
+
+  it("a slow run that asks to run again at once still does", async () => {
+    const { captured } = capture();
+    const tick = vi.fn(after(300, () => AT_ONCE));
+    const loop = intervalLoop("eager", tick, captured, INTERVAL_MS, INTERVAL_MS, 0);
+    loop.start();
+    await vi.advanceTimersByTimeAsync(310);
+    expect(tick).toHaveBeenCalledTimes(2);
+    // Stopping waits for the run in flight, which only the clock ends.
+    const stopped = loop.stop();
+    await vi.advanceTimersByTimeAsync(300);
+    await stopped;
+  });
+});
+
 describe("the wait between two ticks of a loop", () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
