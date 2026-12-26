@@ -19,6 +19,7 @@ const {
   refusalWaitOver,
   signedBy,
   sinceOwnRefusal,
+  worstSinceRefusal,
   standingInLine,
   timesRefused,
   unpublished,
@@ -124,6 +125,27 @@ test("each published post is timed from the later of its due time and its channe
   for (const [name, found, refusals, seconds] of JUDGED) {
     assert.equal(sinceOwnRefusal(found, refusals, () => 1.2).secondsAfterRefusals, seconds, name);
   }
+});
+
+// The record of a failed limit names the post the judge timed, with the refusal it was timed from.
+test("the worst post is named with its operation, its channel and the refusal it is timed from", () => {
+  const found = [
+    { operation: "op-1", ...post("c-1", "published", 364) },
+    { operation: "op-2", ...post("c-2", "published", 365) },
+    { operation: "op-3", ...post("c-2", "pending", 900) },
+  ];
+  const refusals = [refusal("c-1", 10), refusal("c-2", 20), refusal("c-2", 500)];
+  assert.deepEqual(
+    worstSinceRefusal(found, refusals, () => 1.2),
+    {
+      operation: "op-1",
+      channel: "c-1",
+      due: found[0].due,
+      at: found[0].at,
+      refusedAt: refusals[0].at,
+    },
+  );
+  assert.equal(worstSinceRefusal([found[2]], refusals, () => 1.2), null);
 });
 
 test("the post judged is the one furthest past its own channel's rate", () => {

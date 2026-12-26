@@ -5,6 +5,7 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { APP_URL } from "../baseline/api-latency.mjs";
 import { plantStatements } from "../calendar-kit.mjs";
+import { recordRefusals } from "./records.mjs";
 import { atRate, disturbed, exchange, noisePng, PROBE_EVERY_MS, principal } from "./stress-cases-c.mjs";
 import { receipts } from "./stress-cases-d.mjs";
 import { connectBluesky, posted } from "./stress-cases-e.mjs";
@@ -211,9 +212,14 @@ const onLoad = (world, count, each = 1) =>
 async function faultCase(run, world, number, work) {
   const name = `case-${number.toLowerCase()}`;
   const evidence = { case: number, cuts: [], requests: [] };
+  // What a case answers is the record it wants made, once its load has stopped.
+  let record;
   await observing({ run, world }, name, evidence, () =>
-    disturbed(world, `case${number}`, evidence, LONGEST[number], () => work(world, evidence)),
+    disturbed(world, `case${number}`, evidence, LONGEST[number], async () => {
+      record = await work(world, evidence);
+    }),
   );
+  if (typeof record === "function") await record(run);
   await concluded(run, name, evidence);
 }
 
@@ -378,13 +384,26 @@ const latestOn = (refusals, channel, by = Infinity) =>
  * there before it went out.
  */
 export function sinceOwnRefusal(found, refusals, rateOf) {
-  const timed = published(found).map((one) => {
-    const from = Math.max(one.due, latestOn(refusals, one.channel, one.at));
-    return { secondsAfterRefusals: (one.at - from) / 1000, rateSeconds: rateOf(one.channel) };
-  });
-  const past = (one) => one.secondsAfterRefusals - one.rateSeconds;
-  const none = { secondsAfterRefusals: 0, rateSeconds: 0 };
-  return timed.sort((a, b) => past(b) - past(a))[0] ?? none;
+  const furthest = furthestPast(found, refusals, rateOf);
+  if (!furthest) return { secondsAfterRefusals: 0, rateSeconds: 0 };
+  return { secondsAfterRefusals: furthest.seconds, rateSeconds: furthest.rate };
+}
+
+const furthestPast = (found, refusals, rateOf) =>
+  published(found)
+    .map((post) => {
+      const from = Math.max(post.due, latestOn(refusals, post.channel, post.at));
+      return { post, seconds: (post.at - from) / 1000, rate: rateOf(post.channel) };
+    })
+    .sort((a, b) => b.seconds - b.rate - (a.seconds - a.rate))[0];
+
+/** The post `sinceOwnRefusal` judged, with the refusal on its channel it was timed from; null when none was published. */
+export function worstSinceRefusal(found, refusals, rateOf) {
+  const furthest = furthestPast(found, refusals, rateOf);
+  if (!furthest) return null;
+  const { operation, channel, due, at } = furthest.post;
+  const refused = latestOn(refusals, channel, at);
+  return { operation, channel, due, at, refusedAt: Number.isFinite(refused) ? refused : null };
 }
 
 export const timesRefused = (refusals) =>
@@ -511,6 +530,8 @@ async function longRefusal(world, evidence) {
     since,
     "discord",
   );
+  const worst = worstSinceRefusal(seen.found, seen.refusals, rateOf);
+  return (run) => recordRefusals(run, world, { network: "discord", since, worst });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

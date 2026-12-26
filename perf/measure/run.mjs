@@ -1172,9 +1172,17 @@ const faultPhases = (run, world, minutes) =>
   inTime(world, [
     ["case-3", minutes.case3, withK6(run, world, networkFaultPhase)],
     ["case-4", minutes.case4, withK6(run, world, heldPoolsPhase)],
-    ["case-13", minutes.case13, withK6(run, world, mailDownPhase)],
+    [
+      "case-13",
+      minutes.case13,
+      (limits) => world.observed("case-13", () => withK6(run, world, mailDownPhase)(limits)),
+    ],
     // Last: it moves the app to another storage.
-    ["case-5", minutes.case5, withK6(run, world, storageLostPhase)],
+    [
+      "case-5",
+      minutes.case5,
+      (limits) => world.observed("case-5", () => withK6(run, world, storageLostPhase)(limits)),
+    ],
   ]);
 
 // The figures of the killed copy are read right after the spike, while its requests are recent.

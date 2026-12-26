@@ -102,6 +102,12 @@ test("the write burst runs in the capacity suite before the k6 phase, so the las
   assert.match(phase, /writeBurstRows\(/);
 });
 
+test("cases 5 and 13 are watched like cases 11, 16 and 17, for their statements and waits", () => {
+  const body = listOf("faultPhases");
+  for (const name of ["case-13", "case-5"])
+    assert.match(body, new RegExp(`world\\.observed\\("${name}"`), name);
+});
+
 test("the containers' CPU is sampled around every phase of a stress suite and written beside it", () => {
   assert.match(bodyOf("withStack"), /sampledPhase\(run, world, suite, name, work\)/);
   const from = source.indexOf("const sampledPhase =");
