@@ -41,6 +41,33 @@ for (const row of DRAINS) {
   });
 }
 
+// A due retry is claimed by the first tick after its time, so a wait well over the tick's period is a late claim.
+test("each drain sample keeps how long the oldest due operation has waited unclaimed, by state", async () => {
+  const answers = [
+    [
+      ["pending", "5", "0", "0", "2"],
+      ["retry_wait", "11", "9", "9", "34"],
+      ["claimed", "1", "0", "0", ""],
+    ],
+    [],
+  ];
+  const asked = [];
+  const world = {
+    rows: (sql) => {
+      asked.push(sql);
+      return answers.shift() ?? [];
+    },
+    sleep: async () => undefined,
+  };
+  const samples = [];
+  await sampleDrain(world, Date.now(), samples);
+  assert.deepEqual(
+    samples.map((one) => one.oldestDueSeconds),
+    [{ pending: 2, retry_wait: 34 }, {}],
+  );
+  assert.match(asked[0], /min\(next_attempt_at\)\s+FILTER \(WHERE state IN \('pending', 'retry_wait'\) AND next_attempt_at <= /);
+});
+
 // A load that only a stop ends, as k6 does, and it then fails too: the work's error is the one to read.
 test("a run whose work fails stops its load at once and throws the work's error", {
   timeout: 2000,

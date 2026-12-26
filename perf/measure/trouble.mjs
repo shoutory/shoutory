@@ -15,6 +15,7 @@ import {
   faultStep,
   neverResentRow,
   neverTwiceRow,
+  oldestDue,
   recoveredAfter,
   recoveryRows,
   resentAfterPossible,
@@ -378,12 +379,15 @@ export async function sampleDrain(world, releasedAt, samples, { untilNoneWaits =
     const states = world.rows(
       `SELECT state, count(*), count(*) FILTER (WHERE state = 'retry_wait' AND next_attempt_at > clock_timestamp()),
               count(*) FILTER (WHERE due_at <= clock_timestamp()
-                AND (state = 'retry_wait' OR (state = 'pending' AND next_attempt_at > clock_timestamp())))
+                AND (state = 'retry_wait' OR (state = 'pending' AND next_attempt_at > clock_timestamp()))),
+              round(extract(epoch FROM clock_timestamp() - min(next_attempt_at)
+                FILTER (WHERE state IN ('pending', 'retry_wait') AND next_attempt_at <= clock_timestamp())))
          FROM app.operations WHERE state IN ${OPEN_STATES} GROUP BY state`,
     );
     const open = dueOpen(states);
     const waiting = states.reduce((sum, [, , , later]) => sum + Number(later), 0);
-    samples.push({ seconds: Math.round((Date.now() - releasedAt) / 1000), open, waiting });
+    const seconds = Math.round((Date.now() - releasedAt) / 1000);
+    samples.push({ seconds, open, waiting, oldestDueSeconds: oldestDue(states) });
     if (Object.keys(open).length === 0 && !(untilNoneWaits && waiting > 0)) break;
     await world.sleep(DRAIN_POLL_MS);
   }
