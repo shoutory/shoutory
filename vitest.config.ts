@@ -1,5 +1,6 @@
 import { globSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { defineConfig, type Plugin } from "vitest/config";
@@ -42,6 +43,11 @@ const workspaceSources = globSync("{apps,packages,packages/providers}/*/package.
 );
 const webResolve = { alias: workspaceSources };
 
+// Each worker of these projects loads and renders the app in its own thread. With one worker per core, as Vitest
+// starts them on a large machine, a test of 1.4 s alone took over 5 s and met its limit. Three is what a CI runner of
+// four cores already starts. The four need the same number, because one run holds two of them.
+const inProcess = { maxWorkers: Math.min(3, availableParallelism() - 1) };
+
 const horizonFiles = "{apps,packages}/*/test/integration/**/*.horizon.test.ts";
 const integrationInclude = [
   "{apps,packages}/*/test/integration/**/*.test.ts",
@@ -58,10 +64,11 @@ export default defineConfig({
   test: {
     forceRerunTriggers: RERUN_TRIGGERS,
     projects: [
-      { ssr, test: { name: "unit", include: unit, exclude: nodeExclude } },
+      { ssr, test: { ...inProcess, name: "unit", include: unit, exclude: nodeExclude } },
       {
         ssr,
         test: {
+          ...inProcess,
           name: "unit-chatham",
           include: unit,
           exclude: nodeExclude,
@@ -72,12 +79,13 @@ export default defineConfig({
       {
         plugins: [linguiForWeb()],
         resolve: webResolve,
-        test: { name: "web", environment: "happy-dom", include: web, exclude },
+        test: { ...inProcess, name: "web", environment: "happy-dom", include: web, exclude },
       },
       {
         plugins: [linguiForWeb()],
         resolve: webResolve,
         test: {
+          ...inProcess,
           name: "web-chatham",
           environment: "happy-dom",
           include: web,
@@ -104,10 +112,10 @@ export default defineConfig({
         test: {
           ...integration,
           name: "integration-horizon",
-          // `outbox_claim` offers a row only once no transaction older than it is running anywhere in the cluster (the
-          // visibility horizon), so a file that reads it must not share the server with another file's open transaction:
-          // some files hold one for seconds on purpose. These files are group 1 (`sequence.groupOrder`: Vitest runs group 0,
-          // the other integration files, to its end first) and run one at a time.
+          // `outbox_claim` and the event readers offer a row only once no transaction older than it is running anywhere in
+          // the cluster (the visibility horizon), so a file that reads one must not share the server with another file's
+          // open transaction: some files hold one for seconds on purpose. These files are group 1 (`sequence.groupOrder`:
+          // Vitest runs group 0, the other integration files, to its end first) and run one at a time.
           sequence: { groupOrder: 1 },
           maxWorkers: 1,
           fileParallelism: false,

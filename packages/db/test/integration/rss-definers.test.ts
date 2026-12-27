@@ -71,7 +71,7 @@ const DELETE = "SELECT app.rss_feed_delete($1, $2) AS gone";
 const CLAIM = "SELECT * FROM app.rss_feeds_claim($1)";
 const RECORD = "SELECT * FROM app.record_feed_items($1, $2, $3, $4::jsonb)";
 const FAILED = "SELECT app.rss_feed_failed($1, $2, $3, $4, $5::timestamptz) AS failures";
-const CANDIDATES = "SELECT * FROM app.notice_candidates(100) WHERE kind = 'feed_failing'";
+const CANDIDATES = "SELECT * FROM app.notice_candidates('feed_failing', 100)";
 const RECIPIENTS = "SELECT user_id FROM app.notice_recipients($1, 'feed_failing', $2) ORDER BY user_id";
 
 const hex = (label: string) => createHash("sha256").update(label).digest("hex");

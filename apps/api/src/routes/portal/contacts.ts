@@ -2,14 +2,14 @@ import type { OriginPolicy } from "@shoutory/core/http/origin-policy";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
+import { callDefiner, holdSession } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
+import { type App, defineRoute } from "../../http/define-route.js";
+import { pageAnswer, pageQuery } from "../../http/input.js";
 import { requireMail } from "../../mail/configured.js";
 import { queueReviewMail } from "../../portal/review-mail.js";
 import { digestOfSecret, newSecret } from "../../portal/session.js";
 import { linkBaseOf } from "../../security/origin-policy.js";
-import { type App, defineRoute } from "../define-route.js";
-import { callDefiner, holdSession } from "../definer-refusal.js";
-import { pageAnswer, pageQuery } from "../input.js";
 
 // The agency side of the review links: the contacts a link can go to, and the grants made for them. The definers check
 // the caller's permission again. A mailed link exists only in the mail, sealed in the outbox; a copied one is answered
@@ -30,8 +30,12 @@ const issueBody = z.strictObject({ contact_id: lowerUuid, scope: z.literal("work
 const handBody = z.strictObject({ contact_id: lowerUuid });
 const switchBody = z.strictObject({ enabled: z.boolean() });
 
-const CONTACTS = `SELECT id, email, display_name, locale, status, created_at FROM app.portal_contacts
-  WHERE workspace_id = $1 AND ($2::uuid IS NULL OR id > $2) ORDER BY id LIMIT $3`;
+const CONTACTS = `SELECT c.id, c.email, c.display_name, c.locale, c.status, c.created_at,
+    coalesce(n.steps, '{}') AS needed_in_steps
+  FROM app.portal_contacts AS c
+  LEFT JOIN (SELECT portal_contact_id, array_agg(step_no ORDER BY step_no) AS steps
+    FROM app.portal_contact_needed_steps($1) GROUP BY portal_contact_id) AS n ON n.portal_contact_id = c.id
+  WHERE c.workspace_id = $1 AND ($2::uuid IS NULL OR c.id > $2) ORDER BY c.id LIMIT $3`;
 const GRANTS = `SELECT g.id, g.portal_contact_id, c.email AS contact_email, g.scope, g.expires_at, g.revoked_at,
     g.token_consumed_at, g.created_at, g.handed,
     CASE WHEN g.handed THEN NOT app.portal_maker_ok(g.workspace_id, g.created_by) ELSE false END AS stopped
@@ -71,6 +75,28 @@ function registerContacts(app: App): void {
       return { id: made.id };
     },
   });
+}
+
+const contactParams = z.strictObject({ workspace_id: workspaceId, contact_id: lowerUuid });
+
+// Disabling ends every review link of the contact; enabling gives none back.
+function registerContactStatus(app: App): void {
+  for (const action of ["disable", "enable"] as const) {
+    defineRoute(app, {
+      method: "post",
+      path: `${BASE}/contacts/{contact_id}/${action}`,
+      policy: "session",
+      access: MANAGE,
+      params: contactParams,
+      handler: async ({ tx, scope, params: path }) => {
+        await callDefiner(tx, `SELECT app.portal_contact_${action}($1, $2)`, [
+          scope.workspaceId,
+          path.contact_id,
+        ]);
+        return { id: path.contact_id };
+      },
+    });
+  }
 }
 
 type Issued = { readonly id: string };
@@ -230,6 +256,7 @@ function registerHanded(app: App, auth: AuthService, policy: OriginPolicy): void
 export function registerPortalContacts(app: App, auth: AuthService, policy: OriginPolicy): void {
   registerHanded(app, auth, policy);
   registerContacts(app);
+  registerContactStatus(app);
   registerGrants(app, auth, policy);
   registerGrantActions(app, auth, policy);
 }

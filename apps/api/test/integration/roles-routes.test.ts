@@ -85,7 +85,7 @@ describe("who reaches the roles of a workspace", () => {
     ]);
   });
 
-  it("archiving a role that a member holds answers 409 in_use, and that member's codes open the members route", async () => {
+  it("archiving a role that a member holds answers 409 role_in_use, and that member's codes open the members route", async () => {
     const made = await dataOf(await create(owner, named(), ["posts.view", "settings.manage"]));
     const lead = await signedUser(fx, "roles-lead");
     await addWorkspaceMember(fx, ws, lead.id, "viewer");
@@ -101,7 +101,7 @@ describe("who reaches the roles of a workspace", () => {
     expect(await errorOf(await send(owner, "DELETE", `${base()}/${(made as { id: string }).id}`))).toEqual([
       409,
       "conflict",
-      "in_use",
+      "role_in_use",
     ]);
   });
 

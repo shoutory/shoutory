@@ -351,10 +351,15 @@ function alertChanges(logger: Logger, before: readonly Cause[], after: readonly 
  * alert for each cause that appeared or cleared since the last answer.
  */
 export async function evaluateCauses(deps: StatusDeps & { readonly logger: Logger }): Promise<void> {
+  const at = await timed(deps);
+  const [claim] = await rows<{ won: boolean }>(at.pool, "SELECT app.causes_claim($1) AS won", [at.now]);
+  if (claim?.won) await storeCauses({ ...deps, now: at.now });
+}
+
+/** Works the causes out now and stores them over an older answer, whoever holds the minute's claim. */
+export async function storeCauses(deps: StatusDeps & { readonly logger: Logger }): Promise<void> {
   const { pool, logger } = deps;
   const at = await timed(deps);
-  const [claim] = await rows<{ won: boolean }>(pool, "SELECT app.causes_claim($1) AS won", [at.now]);
-  if (!claim?.won) return;
   const found = await workOutCauses(at);
   if (deps.signal?.aborted) return;
   const unread = ({ cause }: Cause) => found.unavailable.includes(cause);

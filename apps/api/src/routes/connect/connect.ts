@@ -1,13 +1,14 @@
+import type { ReasonCode } from "@shoutory/core/reasons/catalog";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
 import type { ConnectOutcome, ConnectService, FinishInput } from "../../channels/connect.js";
 import type { SecretConnect } from "../../channels/secret-connect.js";
 import { toRefusal } from "../../errors/refusal.js";
+import { type App, type AppEnv, defineRoute } from "../../http/define-route.js";
 import type { PortalSession } from "../../portal/session.js";
 import type { ChannelCheck } from "../channels/channels.js";
 import { registerConfirmLinked } from "../channels/confirm-linked.js";
-import { type App, type AppEnv, defineRoute } from "../define-route.js";
 import { registerShareConnect } from "../share/connect.js";
 
 // The callback is a browser navigation, so it answers a 302 to one fixed web path, never JSON. The start's bucket also
@@ -72,20 +73,38 @@ function registerStart(app: App, auth: AuthService, connect: ConnectService): vo
   });
 }
 
+// The reason a result page is given for each way a flow ends without a channel, as a code of the catalogue.
+const ENDED = {
+  start_again: "connect_start_again",
+  not_accepted: "connect_not_accepted",
+  refused: "connect_refused",
+  failed: "connect_failed",
+  provider_error: "connect_provider_error",
+  wrong_account: "connect_wrong_account",
+  sign_in: "connect_sign_in",
+  rate_limited: "connect_rate_limited",
+  unavailable: "connect_unavailable",
+  // A flow a client's link started is handed to the client's half, so this page is never told of one.
+  link_flow: "connect_start_again",
+} as const satisfies Record<string, ReasonCode>;
+
 // The exact keys of each outcome: `workspace` only when the flow was taken, and always the flow's own, never a value of
 // the callback's query.
 const paramsOf = (outcome: ConnectOutcome): Record<string, string> => {
   const workspace = outcome.workspaceId === undefined ? {} : { workspace: outcome.workspaceId };
   if (outcome.kind === "connected") return { channel: outcome.channelId, ...workspace };
-  if (outcome.kind === "provider_error")
-    return { reason: outcome.kind, message: outcome.message, ...workspace };
-  if (outcome.kind === "wrong_account")
-    return { reason: outcome.kind, channel: outcome.channelId ?? "", ...workspace };
-  return { reason: outcome.kind, ...workspace };
+  const reason = ENDED[outcome.kind];
+  if (outcome.kind === "provider_error") return { reason, message: outcome.message, ...workspace };
+  if (outcome.kind === "wrong_account") return { reason, channel: outcome.channelId ?? "", ...workspace };
+  return { reason, ...workspace };
 };
 
 // A client's callback names a reason and nothing else: no workspace, channel or provider text.
-const linkParamsOf = (outcome: ConnectOutcome): Record<string, string> => ({ reason: outcome.kind });
+const linkParamsOf = (outcome: ConnectOutcome): Record<string, string> => {
+  if (outcome.kind !== "connected") return { reason: ENDED[outcome.kind] };
+  // A channel that was already confirmed waits for nobody.
+  return { reason: outcome.renewed === true ? "renewed" : "connected" };
+};
 
 function redirectTo(
   c: Context<AppEnv>,
@@ -102,12 +121,12 @@ function redirectTo(
 function failedRedirect(c: Context<AppEnv>, error: unknown, path: string): Response {
   const refusal = toRefusal(error);
   if (refusal.code === "too_many_requests") {
-    return redirectTo(c, { reason: "rate_limited" }, refusal.retryAfterSeconds, path);
+    return redirectTo(c, { reason: ENDED.rate_limited }, refusal.retryAfterSeconds, path);
   }
   if (refusal.code === "service_unavailable")
-    return redirectTo(c, { reason: "unavailable" }, undefined, path);
+    return redirectTo(c, { reason: ENDED.unavailable }, undefined, path);
   if (path === LINK_RESULT_PATH && refusal.code === "not_found") {
-    return redirectTo(c, { reason: "refused" }, undefined, path);
+    return redirectTo(c, { reason: ENDED.refused }, undefined, path);
   }
   throw error;
 }
@@ -125,7 +144,7 @@ async function linkCallback(
     // A cookie that opens nothing costs its address a portal read, as on every portal route.
     const link = await caller.portal();
     if (link?.linkKind !== "connect") {
-      return redirectTo(c, { reason: caller.signedIn ? "refused" : "sign_in" });
+      return redirectTo(c, { reason: caller.signedIn ? ENDED.refused : ENDED.sign_in });
     }
     await deps.auth.throttle.spendIp("connect_link_ip", caller.clientAddress);
     await deps.auth.throttle.spend("connect_link_callback", link.grantId);

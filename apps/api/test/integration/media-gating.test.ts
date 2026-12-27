@@ -50,7 +50,6 @@ beforeEach(async () => {
   const worker = await startWorker({
     connectionString: db.url("worker"),
     pool: db.pool("worker"),
-    authPool: db.pool("auth"),
     logger,
     mail: {
       keys,

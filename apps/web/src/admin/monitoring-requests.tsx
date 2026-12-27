@@ -103,6 +103,11 @@ export function RequestsSection({ requests }: { requests: Monitoring["requests"]
           span={requests.last_day}
         />
       </FigureTable>
+      <p className="text-sm text-text-muted">
+        <Trans id="admin.monitoring.requests_counted">
+          Counts every server that reported in this time, stopped ones too.
+        </Trans>
+      </p>
     </Section>
   );
 }

@@ -1,8 +1,8 @@
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
-import { type App, defineRoute } from "../define-route.js";
-import { callDefiner } from "../definer-refusal.js";
+import { callDefiner } from "../../errors/definer-refusal.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import { asAdminWrite } from "./admin.js";
 
 const MAX_CHARACTERS = 500;

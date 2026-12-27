@@ -4,7 +4,7 @@ import { useParams } from "react-router";
 import { z } from "zod";
 import { useDigits } from "../account/prefs";
 import { useLoad } from "../account/use-load";
-import { authCopy } from "../auth/auth-copy";
+import { shellCopy } from "../auth/auth-copy";
 import { formatNumber, type Locale } from "../i18n/i18n";
 import { NotFoundPage } from "../pages/system-pages";
 import { useShellData, type Workspace } from "../shell/shell-data";
@@ -55,7 +55,7 @@ function Usage({ workspace }: { workspace: Workspace }) {
     return <LoadingStatus shape="detail" label={<Trans id="system.loading">Loading</Trans>} retry={reload} />;
   if (state.status === "failed")
     return (
-      <ErrorPanel focusOnMount error={state.error} onRetry={reload} {...authCopy("link", state.error)} />
+      <ErrorPanel focusOnMount error={state.error} onRetry={reload} {...shellCopy("link", state.error)} />
     );
   return (
     <dl className="flex max-w-md flex-col gap-5">

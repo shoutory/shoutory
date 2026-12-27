@@ -49,6 +49,7 @@ Optional manifest fields, each left out where the network has no such thing:
 | `settingsInTextLimit`    | Settings whose text the network counts in the text limit of every message                                        |
 | `warningSetting`         | The text setting that is the post's content warning; previews cover the post with it                             |
 | `sensitiveSetting`       | The yes-or-no setting that marks the files as sensitive                                                          |
+| `editSettings`           | The settings `edit` sends. An edit of a published post that changes any other setting is refused                 |
 | `followUpsAreMessages`   | The network has no reply for a part or a first comment: each arrives as a message of its own                     |
 
 In a result, `fileRefused` says the network's own answer lays a final refusal on a file of the post and nothing was posted

@@ -23,89 +23,42 @@ import {
   queueNames,
 } from "./evergreen-data";
 
-type Words = Record<string, [string, string]>;
+type Titles = Record<string, string>;
 
 // The posts list answers its own envelope with a cursor, so it is read as it comes; the newest hundred are offered.
 const readBare = <T,>(schema: ZodType<T>, path: string) => request(schema, path, { envelope: false });
 
-function useItemWords(): Words {
+function useItemTitles(): Titles {
   const { t } = useLingui();
   return {
-    not_published: [
-      t({ id: "evergreen.refused.not_published", message: "This post has not gone out yet" }),
-      t({
-        id: "evergreen.refused.not_published.meaning",
-        message: "Only a post that was published can join a pool. Nothing was changed. Publish it first.",
-      }),
-    ],
-    already_in_pool: [
-      t({ id: "evergreen.refused.in_pool", message: "This post is already in a pool" }),
-      t({
-        id: "evergreen.refused.in_pool.meaning",
-        message: "A post sits in one pool. Nothing was changed. Remove it from that pool first.",
-      }),
-    ],
-    channel_not_in_queue: [
-      t({ id: "evergreen.refused.channel", message: "A channel of this post is not in the queue" }),
-      t({
-        id: "evergreen.refused.channel.meaning",
-        message:
-          "The queue must post to every channel the post went to. Nothing was changed. Add the channel to the queue.",
-      }),
-    ],
-    is_copy: [
-      t({ id: "evergreen.refused.copy", message: "A pool made this post" }),
-      t({
-        id: "evergreen.refused.copy.meaning",
-        message: "Add the post it was made from instead. Nothing was changed.",
-      }),
-    ],
+    not_published: t({ id: "evergreen.refused.not_published", message: "This post has not gone out yet" }),
+    already_in_pool: t({ id: "evergreen.refused.in_pool", message: "This post is already in a pool" }),
+    channel_not_in_queue: t({
+      id: "evergreen.refused.channel",
+      message: "A channel of this post is not in the queue",
+    }),
+    is_copy: t({ id: "evergreen.refused.copy", message: "A pool made this post" }),
   };
 }
 
-function usePoolWords(): Words {
+function usePoolTitles(): Titles {
   const { t } = useLingui();
   return {
-    pool_exists: [
-      t({ id: "evergreen.refused.exists", message: "This queue already has a pool" }),
-      t({
-        id: "evergreen.refused.exists.meaning",
-        message: "A queue has one pool. Nothing was changed. Change the pool it has.",
-      }),
-    ],
-    pool_cap: [
-      t({ id: "evergreen.refused.pool_cap", message: "This workspace has 20 pools" }),
-      t({
-        id: "evergreen.refused.pool_cap.meaning",
-        message: "That is the most it can hold. Nothing was changed. Delete a pool you no longer use first.",
-      }),
-    ],
-    item_cap: [
-      t({ id: "evergreen.refused.item_cap", message: "This pool has 500 posts" }),
-      t({
-        id: "evergreen.refused.item_cap.meaning",
-        message: "That is the most it can hold. Nothing was changed. Remove a post first.",
-      }),
-    ],
-    version_changed: [
-      t({ id: "evergreen.refused.changed", message: "Someone changed this pool first" }),
-      t({
-        id: "evergreen.refused.changed.meaning",
-        message: "Nothing was changed. Reload the page to see the pool as it is now.",
-      }),
-    ],
+    pool_exists: t({ id: "evergreen.refused.exists", message: "This queue already has a pool" }),
+    pool_cap: t({ id: "evergreen.refused.pool_cap", message: "This workspace has 20 pools" }),
+    item_cap: t({ id: "evergreen.refused.item_cap", message: "This pool has 500 posts" }),
+    version_changed: t({ id: "evergreen.refused.changed", message: "Someone changed this pool first" }),
   };
 }
 
-// Why a write was refused, in the words of its reason: what happened and what to do.
+// The title names what stopped the write; the reason catalogue says what to do.
 function Refusal({ error }: { error: ApiError }) {
   const { t } = useLingui();
-  const words = { ...useItemWords(), ...usePoolWords() };
-  const [what, meaning] = words[error.details?.reason ?? ""] ?? [
-    t({ id: "evergreen.refused.failed", message: "We could not make this change" }),
-    t({ id: "evergreen.refused.failed.meaning", message: "Nothing was changed. Try again." }),
-  ];
-  return <ErrorPanel focusOnMount error={error} what={what} meaning={meaning} />;
+  const titles = { ...useItemTitles(), ...usePoolTitles() };
+  const what =
+    titles[String(error.details?.reason ?? "")] ??
+    t({ id: "evergreen.refused.failed", message: "We could not make this change" });
+  return <ErrorPanel focusOnMount error={error} what={what} />;
 }
 
 // One write at a time: busy while it runs, and its refusal kept for the dialog to show.
@@ -237,7 +190,6 @@ function QueueChoice({
       <ErrorPanel
         error={queues.state.error}
         what={<Trans id="evergreen.queues_failed">We could not load your queues</Trans>}
-        meaning={<Trans id="evergreen.queues_failed.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={queues.reload}
       />
     );
@@ -382,7 +334,6 @@ function PostChoices({
       <ErrorPanel
         error={posts.state.error}
         what={<Trans id="evergreen.posts_failed">We could not load your published posts</Trans>}
-        meaning={<Trans id="evergreen.posts_failed.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={posts.reload}
       />
     );

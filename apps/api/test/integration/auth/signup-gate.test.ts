@@ -1,6 +1,9 @@
+import { SealedSecret } from "@shoutory/core/crypto";
+import { pepperDigest } from "@shoutory/core/crypto/digest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ipSubject } from "../../../src/auth/throttle.js";
 import { seedOrganization, seedWorkspace } from "../../support/tenancy.js";
-import { type Fixture, PASSWORD, startFixture } from "./harness.js";
+import { type Fixture, PASSWORD, PEPPER, startFixture } from "./harness.js";
 
 // The mail's language comes from the request; the account, if any, never sets it.
 const ARABIC = { "accept-language": "ar-EG,ar;q=0.9,en;q=0.8" };
@@ -117,6 +120,85 @@ describe("a closed instance", () => {
     const run = fx.auth.library.api.signUpEmail({ body: { name: "Test", email, password: PASSWORD } });
     await expect(run).rejects.toThrow();
     expect(await users(fx, email)).toBe(0);
+  });
+});
+
+const PEER = "198.51.100.77";
+const invitedSignUp = (fx: Fixture, email: string, invited: string, peer = PEER) =>
+  fx.request("/api/auth/sign-up/email", {
+    body: {
+      name: "Test",
+      email,
+      password: PASSWORD,
+      // The planted row keeps the SHA-256 of the invited address, so its token is that address.
+      invitation_token: Buffer.from(invited).toString("base64url"),
+    },
+    peer,
+  });
+const founderId = async (fx: Fixture, email: string) => {
+  await fx.signedIn(email);
+  const found = await fx.admin((client) =>
+    client.query('SELECT id FROM auth."user" WHERE email = $1', [email]),
+  );
+  return found.rows[0].id as string;
+};
+const drainGeneralBucket = (fx: Fixture) =>
+  fx.admin((client) =>
+    client.query(
+      `INSERT INTO app.rate_buckets (scope, key, tokens) VALUES ('verification_resend', $1, 0)
+       ON CONFLICT (scope, key) DO UPDATE SET tokens = 0, refilled_at = clock_timestamp() + interval '1 hour'`,
+      [pepperDigest(new SealedSecret(PEPPER), "verification_resend", ipSubject(PEER))],
+    ),
+  );
+
+describe("a sign-up that carries an invitation's token", () => {
+  let fx: Fixture;
+  beforeAll(async () => {
+    fx = await startFixture();
+  });
+  afterAll(() => fx.close());
+
+  it("has a limit of its own for the invited address, and no other address gets it", async () => {
+    const owner = await fx.signedIn("gate-founder-9@example.test");
+    const found = await fx.admin((client) =>
+      client.query('SELECT id FROM auth."user" WHERE email = $1', ["gate-founder-9@example.test"]),
+    );
+    const invited = "gate-own-bucket-1@example.test";
+    await plantInvitation(fx, invited, found.rows[0].id as string);
+    await drainGeneralBucket(fx);
+    expect((await invitedSignUp(fx, invited, invited)).status).toBe(200);
+    expect((await invitedSignUp(fx, "gate-not-invited-9@example.test", invited)).status).toBe(429);
+    expect(owner).not.toBe("");
+  });
+
+  it("counts an organization's invitation too", async () => {
+    const invited = "gate-own-bucket-2@example.test";
+    await plantOrganizationInvitation(fx, invited, await founderId(fx, "gate-founder-10@example.test"));
+    await drainGeneralBucket(fx);
+    expect((await invitedSignUp(fx, invited, invited)).status).toBe(200);
+  });
+
+  it("runs out by itself, and leaves the network's limit for other addresses", async () => {
+    const invited = "gate-own-bucket-3@example.test";
+    const peer = "198.51.100.78";
+    await plantInvitation(fx, invited, await founderId(fx, "gate-founder-11@example.test"));
+    const statuses: number[] = [];
+    for (let i = 0; i < 8; i++) statuses.push((await invitedSignUp(fx, invited, invited, peer)).status);
+    expect([statuses[0], statuses.at(-1)]).toEqual([200, 429]);
+    const other = await invitedSignUp(fx, "gate-not-invited-8@example.test", invited, peer);
+    expect(other.status).toBe(200);
+  });
+
+  it.each([
+    ["used", "SET accepted_at = now(), accepted_by = invited_by"],
+    ["revoked", "SET revoked_at = now()"],
+    ["expired", "SET expires_at = now() - interval '1 second'"],
+  ])("gives the token of a %s invitation the general limit", async (title, change) => {
+    const invited = `gate-own-bucket-${title}@example.test`;
+    await plantInvitation(fx, invited, await founderId(fx, `gate-founder-${title}@example.test`));
+    await fx.admin((client) => client.query(`UPDATE app.invitations ${change} WHERE email = $1`, [invited]));
+    await drainGeneralBucket(fx);
+    expect((await invitedSignUp(fx, invited, invited)).status).toBe(429);
   });
 });
 

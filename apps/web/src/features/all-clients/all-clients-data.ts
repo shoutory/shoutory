@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Temporal } from "temporal-polyfill";
 import { z } from "zod";
 import { ApiError, request } from "../../http/client";
-import { useSignIn } from "../channels/channels-hub";
+import { useSignIn } from "../../session/use-sign-in";
 
 // The rows of an all-clients list, read a page at a time. The server pages by a cursor the last row carries and says
 // nothing of how many rows lie beyond: the list never shows a total.

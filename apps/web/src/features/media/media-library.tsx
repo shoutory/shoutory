@@ -5,6 +5,7 @@ import { Link, useParams } from "react-router";
 import { z } from "zod";
 import { type ApiError, request } from "../../http/client";
 import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
+import { useSignIn } from "../../session/use-sign-in";
 import { isUnknownWorkspace, useCan, useShellData } from "../../shell/shell-data";
 import { Box } from "../../ui/box";
 import { Button } from "../../ui/button";
@@ -14,7 +15,6 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { SearchBox } from "../../ui/search-box";
 import { Select } from "../../ui/select";
-import { useSignIn } from "../channels/channels-hub";
 import { Uploads } from "../composer/uploads";
 import { NotKept, UploadButton, useKeptUploads } from "./library-upload";
 import {
@@ -24,16 +24,16 @@ import {
   LISTED_STATES,
   type Media,
   mediaSchema,
-  REASON_WORDS,
   reasonOf,
+  rejectWords,
   STATE_WORDS,
   stateOf,
-  UNKNOWN_REASON,
   UNKNOWN_STATE,
 } from "./media";
 import { BulkBar, type Kept, KeptWords, type SelectionState, useSelection } from "./media-bulk";
+import { MediaUsage } from "./media-usage";
 
-const pageSchema = z.object({
+export const pageSchema = z.object({
   data: z.array(mediaSchema),
   meta: z.object({ next_cursor: z.string().nullable() }),
 });
@@ -166,7 +166,7 @@ function useWords() {
     },
     reason: (media: Media) => {
       const known = reasonOf(media.reject_reason);
-      return { known, words: i18n._(known === "unknown" ? UNKNOWN_REASON : REASON_WORDS[known]) };
+      return { known, words: rejectWords(media.reject_reason) };
     },
     all: t({ id: "media.filter.all", message: "All" }),
     image: t({ id: "media.filter.type.image", message: "Images" }),
@@ -218,17 +218,20 @@ function SelectBox() {
 function Tile({ media, ws, words, onTag, selectable, kept }: TileProps) {
   const { t } = useLingui();
   const reason = media.state === "rejected" ? words.reason(media) : null;
+  // A failure belongs to one read of the list: the next read tries the thumbnail again.
+  const [failed, setFailed] = useState<Media>();
   return (
     <div className="flex gap-3 sm:flex-col">
       {selectable ? <SelectBox /> : null}
       <div className="size-16 shrink-0 overflow-hidden rounded-md bg-surface-2 sm:aspect-square sm:size-auto">
-        {hasThumb(media) ? (
+        {hasThumb(media) && failed !== media ? (
           <img
             data-testid="tile-thumb"
             src={`/api/v1/workspaces/${ws}/media/${media.id}/derivatives/thumb`}
             alt=""
             loading="lazy"
             decoding="async"
+            onError={() => setFailed(media)}
             className="size-full object-cover"
           />
         ) : (
@@ -491,11 +494,7 @@ function Empty({ filtered, onClear }: { filtered: boolean; onClear: () => void }
 function Failed({ error, retry }: { error: ApiError; retry: () => void }) {
   return (
     <div className="flex flex-col items-start gap-3">
-      <ErrorPanel
-        what={<Trans id="media.failed.what">We could not load your media</Trans>}
-        meaning={<Trans id="media.failed.meaning">Nothing was changed. Try again.</Trans>}
-        error={error}
-      />
+      <ErrorPanel what={<Trans id="media.failed.what">We could not load your media</Trans>} error={error} />
       <Button data-testid="media-retry" onPress={retry}>
         <Trans id="media.retry">Try again</Trans>
       </Button>
@@ -539,6 +538,7 @@ function MediaLibrary({ ws }: { ws: string }) {
         </h1>
         {mayUpload ? <UploadButton onPick={(files) => void uploads.uploader.add(files)} /> : null}
       </div>
+      <MediaUsage ws={ws} files={rows.length} />
       <Uploads entries={uploads.uploader.entries} onRetry={uploads.uploader.retry} />
       <NotKept files={uploads.notKept} />
       <Toolbar filters={filters} words={words} onChange={setFilters} />

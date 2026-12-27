@@ -164,4 +164,20 @@ describe("a failure after the key load", () => {
     expect(printed).toContain("migration check failed");
     for (const form of spellings(KEK)) expect(printed).not.toContain(form);
   });
+
+  it.each([
+    ["api", "SHOUTORY_DATABASE_URL_APP"],
+    ["worker", "SHOUTORY_DATABASE_URL_WORKER"],
+  ])("role %s connected with the wrong database role names %s", async (role, variable) => {
+    vi.mocked(assertMigrationsApplied).mockRejectedValueOnce(
+      Object.assign(new Error("permission denied for table schema_migrations"), { code: "42501" }),
+    );
+    const sink = io();
+    const started = await main([], envFor(role), sink.io, {
+      routes: () => undefined,
+      keys: loading(ring()),
+    });
+    expect(started).toEqual({ exitCode: 1 });
+    expect(sink.err.join("\n")).toContain(variable);
+  });
 });

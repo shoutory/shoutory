@@ -2,7 +2,7 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import type { AuditKeys } from "@shoutory/core/audit/signing";
 import { open, SealedSecret, type StoredSecret } from "@shoutory/core/crypto";
 import type { Entitlements } from "@shoutory/core/entitlements";
-import { EnvKeyProvider } from "@shoutory/core/keys";
+import { EnvKeyProvider, type KeyProvider } from "@shoutory/core/keys";
 import type { StorageDriver } from "@shoutory/core/storage";
 import { createAppPool, createAuthDb } from "@shoutory/db/pool";
 import { cloneTemplate, readTestEnv, type TestDatabase, withAdminClient } from "@shoutory/db/testing";
@@ -346,6 +346,8 @@ export interface FixtureOptions {
   /** The server's own address, for a test that serves the app on a port; absent, `ORIGIN`. */
   readonly publicOrigin?: string;
   readonly pepper?: SealedSecret;
+  /** The key ring of the app's routes, sign-in apart; absent, `keys`. */
+  readonly keys?: KeyProvider;
   readonly secrets?: readonly string[];
   /** Sign-up is open to anyone unless a test says `false`. */
   readonly signupOpen?: boolean;
@@ -568,7 +570,7 @@ function buildOn(
     publicOrigin: originOf(options),
     trustedProxies: options.trustedProxies ?? [],
     pool: appPool,
-    keys,
+    keys: options.keys ?? keys,
     logger,
     auth: options.limiter ? { ...auth, limiter: options.limiter } : auth,
     ...clock,

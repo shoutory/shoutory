@@ -21,6 +21,12 @@ __all__ = [
     "ListMediaPartsAnswer",
     "CreateMediaPartUrlsBody",
     "CreateMediaPartUrlsAnswer",
+    "BulkDeletePostsBody",
+    "BulkDeletePostsAnswer",
+    "BulkLabelPostsBody",
+    "BulkLabelPostsAnswer",
+    "BulkReschedulePostsBody",
+    "BulkReschedulePostsAnswer",
     "ListPostsAnswer",
     "CreatePostBody",
     "CreatePostAnswer",
@@ -35,12 +41,16 @@ __all__ = [
     "EditPublishedPostAnswer",
     "PublishPostBody",
     "PublishPostAnswer",
+    "QueuePostBody",
+    "QueuePostAnswer",
     "ResumeThreadBody",
     "ResumeThreadAnswer",
     "SchedulePostBody",
     "SchedulePostAnswer",
     "UnschedulePostBody",
     "UnschedulePostAnswer",
+    "ArrangeQueueBody",
+    "ArrangeQueueAnswer",
     "ListRequestsAnswer",
     "ListWebhookEndpointsAnswer",
     "CreateWebhookEndpointBody",
@@ -508,6 +518,108 @@ CreateMediaPartUrlsAnswer = TypedDict(
     },
 )
 
+BulkDeletePostsBody = TypedDict(
+    "BulkDeletePostsBody",
+    {
+        "post_ids": list[str],
+    },
+)
+
+BulkDeletePostsAnswerDataRowsItem = TypedDict(
+    "BulkDeletePostsAnswerDataRowsItem",
+    {
+        "outcome": Literal["done", "refused"] | str,
+        "post_id": str,
+        "reason": NotRequired[str],
+    },
+)
+
+BulkDeletePostsAnswerData = TypedDict(
+    "BulkDeletePostsAnswerData",
+    {
+        "rows": list[BulkDeletePostsAnswerDataRowsItem],
+    },
+)
+
+BulkDeletePostsAnswer = TypedDict(
+    "BulkDeletePostsAnswer",
+    {
+        "data": BulkDeletePostsAnswerData,
+    },
+)
+
+BulkLabelPostsBody = TypedDict(
+    "BulkLabelPostsBody",
+    {
+        "label_ids": list[str],
+        "post_ids": list[str],
+    },
+)
+
+BulkLabelPostsAnswerDataRowsItem = TypedDict(
+    "BulkLabelPostsAnswerDataRowsItem",
+    {
+        "outcome": Literal["done", "refused"] | str,
+        "post_id": str,
+        "reason": NotRequired[str],
+    },
+)
+
+BulkLabelPostsAnswerData = TypedDict(
+    "BulkLabelPostsAnswerData",
+    {
+        "rows": list[BulkLabelPostsAnswerDataRowsItem],
+    },
+)
+
+BulkLabelPostsAnswer = TypedDict(
+    "BulkLabelPostsAnswer",
+    {
+        "data": BulkLabelPostsAnswerData,
+    },
+)
+
+BulkReschedulePostsBodyPostsItem = TypedDict(
+    "BulkReschedulePostsBodyPostsItem",
+    {
+        "first_due_at": str,
+        "post_id": str,
+    },
+)
+
+BulkReschedulePostsBody = TypedDict(
+    "BulkReschedulePostsBody",
+    {
+        "confirm_approval_reset": NotRequired[bool],
+        "posts": list[BulkReschedulePostsBodyPostsItem],
+        "shift_days": int,
+    },
+)
+
+BulkReschedulePostsAnswerDataRowsItem = TypedDict(
+    "BulkReschedulePostsAnswerDataRowsItem",
+    {
+        "outcome": Literal["done", "refused"] | str,
+        "post_id": str,
+        "reason": NotRequired[str],
+        "state": NotRequired[Literal["scheduled", "needs_approval"] | str],
+    },
+)
+
+BulkReschedulePostsAnswerData = TypedDict(
+    "BulkReschedulePostsAnswerData",
+    {
+        "rows": list[BulkReschedulePostsAnswerDataRowsItem],
+    },
+)
+
+BulkReschedulePostsAnswer = TypedDict(
+    "BulkReschedulePostsAnswer",
+    {
+        "data": BulkReschedulePostsAnswerData,
+    },
+)
+
 ListPostsAnswerDataItemLabelsItem = TypedDict(
     "ListPostsAnswerDataItemLabelsItem",
     {
@@ -521,12 +633,14 @@ ListPostsAnswerDataItemTargetsItem = TypedDict(
     "ListPostsAnswerDataItemTargetsItem",
     {
         "channel_id": str,
+        "channel_name": str | None,
         "due_at": str | None,
         "due_disambiguation": str | None,
         "due_tz": str | None,
         "hold_reason": str | None,
         "local_due": str | None,
         "locale": str | None,
+        "operation_kind": str | None,
         "operation_state": str | None,
         "presence": str,
         "published_at": str | None,
@@ -810,6 +924,7 @@ GetPostAnswerDataActivityEntriesItem = TypedDict(
         "at": str,
         "decision": NotRequired[Literal["approve", "request_changes", "reject"] | str],
         "handed_by": NotRequired[GetPostAnswerDataActivityEntriesItemHandedBy],
+        "resolution": NotRequired[Literal["attest_published", "attest_not_executed", "supersede", "dismiss", "publish_late", "reschedule", "drop", "confirm_removed"] | str],
     },
 )
 
@@ -887,12 +1002,21 @@ GetPostAnswerDataTargetsItemOperationResolutionsItem = TypedDict(
 GetPostAnswerDataTargetsItemOperation = TypedDict(
     "GetPostAnswerDataTargetsItemOperation",
     {
+        "already_published": bool,
         "effect": str,
         "id": str,
         "kind": str,
         "part_index": int,
         "reason_code": str | None,
         "resolutions": list[GetPostAnswerDataTargetsItemOperationResolutionsItem],
+        "state": str,
+    },
+)
+
+GetPostAnswerDataTargetsItemPartsItem = TypedDict(
+    "GetPostAnswerDataTargetsItemPartsItem",
+    {
+        "part_index": int,
         "state": str,
     },
 )
@@ -911,6 +1035,7 @@ GetPostAnswerDataTargetsItem = TypedDict(
         "actions": list[Literal["schedule", "publish_now", "unschedule", "cancel", "resolve", "edit", "delete", "duplicate"] | str],
         "attempts": NotRequired[list[GetPostAnswerDataTargetsItemAttemptsItem]],
         "channel_id": str,
+        "channel_name": str | None,
         "confirming": bool,
         "confirms": bool,
         "copy_failed": NotRequired[bool],
@@ -922,6 +1047,7 @@ GetPostAnswerDataTargetsItem = TypedDict(
         "local_due": str | None,
         "locale": str | None,
         "operation": GetPostAnswerDataTargetsItemOperation | None,
+        "parts": NotRequired[list[GetPostAnswerDataTargetsItemPartsItem]],
         "presence": str,
         "published_at": str | None,
         "schedule_state": str,
@@ -1211,6 +1337,48 @@ PublishPostAnswer = TypedDict(
     },
 )
 
+QueuePostBody = TypedDict(
+    "QueuePostBody",
+    {
+        "due_tz": NotRequired[str],
+        "fold": NotRequired[Literal["earlier", "later"]],
+        "local_due": NotRequired[str],
+        "queue_id": NotRequired[str],
+        "require_approval": NotRequired[bool],
+        "slot_at": NotRequired[str],
+        "variant_ids": NotRequired[list[str]],
+    },
+)
+
+QueuePostAnswerDataWarningsItem = TypedDict(
+    "QueuePostAnswerDataWarningsItem",
+    {
+        "count": int,
+        "reason": Literal["shortener_failed"] | str,
+        "variant": str,
+    },
+)
+
+QueuePostAnswerData = TypedDict(
+    "QueuePostAnswerData",
+    {
+        "due_at": str | None,
+        "outcome": Literal["scheduled", "needs_approval"] | str,
+        "post_id": str,
+        "queue_id": str,
+        "slot_at": str | None,
+        "variant_ids": list[str],
+        "warnings": NotRequired[list[QueuePostAnswerDataWarningsItem]],
+    },
+)
+
+QueuePostAnswer = TypedDict(
+    "QueuePostAnswer",
+    {
+        "data": QueuePostAnswerData,
+    },
+)
+
 ResumeThreadBody = TypedDict(
     "ResumeThreadBody",
     {
@@ -1231,9 +1399,8 @@ ResumeThreadAnswerDataVariantsItem = TypedDict(
 ResumeThreadAnswerData = TypedDict(
     "ResumeThreadAnswerData",
     {
-        "outcome": Literal["resumed", "needs_approval"] | str,
+        "outcome": Literal["resumed"] | str,
         "post_id": str,
-        "reason": Literal["needs_approval"] | str | None,
         "state": Literal["draft", "in_review", "changes_requested", "approved", "scheduled", "publishing", "published", "partially_published", "needs_attention", "failed", "missed", "archived"] | str,
         "variants": list[ResumeThreadAnswerDataVariantsItem],
     },
@@ -1309,6 +1476,47 @@ UnschedulePostAnswer = TypedDict(
     "UnschedulePostAnswer",
     {
         "data": UnschedulePostAnswerData,
+    },
+)
+
+ArrangeQueueBodyMovesItem = TypedDict(
+    "ArrangeQueueBodyMovesItem",
+    {
+        "post_id": str,
+        "slot_at": str,
+    },
+)
+
+ArrangeQueueBody = TypedDict(
+    "ArrangeQueueBody",
+    {
+        "confirm_approval_reset": NotRequired[bool],
+        "moves": list[ArrangeQueueBodyMovesItem],
+        "version": int,
+    },
+)
+
+ArrangeQueueAnswerDataMovedItem = TypedDict(
+    "ArrangeQueueAnswerDataMovedItem",
+    {
+        "outcome": str,
+        "post_id": str,
+        "slot_at": str,
+    },
+)
+
+ArrangeQueueAnswerData = TypedDict(
+    "ArrangeQueueAnswerData",
+    {
+        "moved": list[ArrangeQueueAnswerDataMovedItem],
+        "version": NotRequired[int],
+    },
+)
+
+ArrangeQueueAnswer = TypedDict(
+    "ArrangeQueueAnswer",
+    {
+        "data": ArrangeQueueAnswerData,
     },
 )
 
@@ -1915,6 +2123,63 @@ class Operations:
             timeout=timeout,
         ))
 
+    def bulk_delete_posts(
+        self,
+        *,
+        workspace_id: str,
+        body: BulkDeletePostsBody,
+        idempotency_key: str | None = None,
+        timeout: float | None = None,
+    ) -> BulkDeletePostsAnswer:
+        return cast("BulkDeletePostsAnswer", self._call(
+            "POST",
+            "/api/v1/workspaces/{workspace_id}/post-bulk/delete",
+            {"workspace_id": workspace_id},
+            {},
+            body=body,
+            keyed=True,
+            idempotency_key=idempotency_key,
+            timeout=timeout,
+        ))
+
+    def bulk_label_posts(
+        self,
+        *,
+        workspace_id: str,
+        body: BulkLabelPostsBody,
+        idempotency_key: str | None = None,
+        timeout: float | None = None,
+    ) -> BulkLabelPostsAnswer:
+        return cast("BulkLabelPostsAnswer", self._call(
+            "POST",
+            "/api/v1/workspaces/{workspace_id}/post-bulk/label",
+            {"workspace_id": workspace_id},
+            {},
+            body=body,
+            keyed=True,
+            idempotency_key=idempotency_key,
+            timeout=timeout,
+        ))
+
+    def bulk_reschedule_posts(
+        self,
+        *,
+        workspace_id: str,
+        body: BulkReschedulePostsBody,
+        idempotency_key: str | None = None,
+        timeout: float | None = None,
+    ) -> BulkReschedulePostsAnswer:
+        return cast("BulkReschedulePostsAnswer", self._call(
+            "POST",
+            "/api/v1/workspaces/{workspace_id}/post-bulk/reschedule",
+            {"workspace_id": workspace_id},
+            {},
+            body=body,
+            keyed=True,
+            idempotency_key=idempotency_key,
+            timeout=timeout,
+        ))
+
     def list_posts(
         self,
         *,
@@ -2071,6 +2336,26 @@ class Operations:
             timeout=timeout,
         ))
 
+    def queue_post(
+        self,
+        *,
+        workspace_id: str,
+        post_id: str,
+        body: QueuePostBody,
+        idempotency_key: str | None = None,
+        timeout: float | None = None,
+    ) -> QueuePostAnswer:
+        return cast("QueuePostAnswer", self._call(
+            "POST",
+            "/api/v1/workspaces/{workspace_id}/posts/{post_id}/queue",
+            {"workspace_id": workspace_id, "post_id": post_id},
+            {},
+            body=body,
+            keyed=True,
+            idempotency_key=idempotency_key,
+            timeout=timeout,
+        ))
+
     def resume_thread(
         self,
         *,
@@ -2126,6 +2411,26 @@ class Operations:
             "POST",
             "/api/v1/workspaces/{workspace_id}/posts/{post_id}/unschedule",
             {"workspace_id": workspace_id, "post_id": post_id},
+            {},
+            body=body,
+            keyed=True,
+            idempotency_key=idempotency_key,
+            timeout=timeout,
+        ))
+
+    def arrange_queue(
+        self,
+        *,
+        workspace_id: str,
+        queue_id: str,
+        body: ArrangeQueueBody,
+        idempotency_key: str | None = None,
+        timeout: float | None = None,
+    ) -> ArrangeQueueAnswer:
+        return cast("ArrangeQueueAnswer", self._call(
+            "POST",
+            "/api/v1/workspaces/{workspace_id}/queues/{queue_id}/arrange",
+            {"workspace_id": workspace_id, "queue_id": queue_id},
             {},
             body=body,
             keyed=True,

@@ -131,8 +131,8 @@ function Reset({ bulk }: { bulk: Bulk }) {
       {t({
         id: "posts.bulk.confirm_reset",
         message: plural(count, {
-          one: "Move 1 post and ask for approval again",
-          other: `Move ${shown} posts and ask for approval again`,
+          one: "Move 1 post and ask for approval",
+          other: `Move ${shown} posts and ask for approval`,
         }),
       })}
     </Button>

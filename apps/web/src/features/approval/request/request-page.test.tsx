@@ -96,7 +96,7 @@ describe("what the request shows", () => {
     const settings = allById("approval-setting").map((one) => one.textContent ?? "");
     expect(settings[0]).not.toContain("default");
     expect(settings[1]).toContain("default");
-    expect(byId("approval-steps")?.textContent).toContain("Mona, former member");
+    expect(byId("approval-steps")?.textContent).toContain("\u2068Mona\u2069, \u2068former member\u2069");
     expect(byId("approval-state")?.dataset.state).toBe("open");
   });
 
@@ -133,6 +133,91 @@ describe("what the request shows", () => {
     closeApp();
     await open(requestView({ can_withdraw: true }));
     expect(byId("approval-withdraw")).not.toBeNull();
+  });
+});
+
+describe("a step a client is asked in", () => {
+  const view = (live_grant: boolean, contacts: unknown[] = [{ name: "Acme Client" }]) =>
+    requestView({
+      steps: [
+        {
+          step_no: 1,
+          kind: "portal",
+          role_key: null,
+          role_label: null,
+          min_approvals: 1,
+          approvals: 0,
+          approvers: [],
+          contacts,
+          live_grant,
+        },
+      ],
+      can_decide: false,
+      decide_reason: "not_in_step",
+    });
+  const linksPage = () => byId("approval-links")?.getAttribute("href") ?? null;
+
+  it("names who is asked, and says nothing about a link while one reaches them", async () => {
+    await open(view(true));
+    expect(byId("approval-steps")?.textContent).toContain("Acme Client");
+    expect(byId("approval-no-link")).toBeNull();
+  });
+
+  it("says once why the decisions are off, and points the three buttons to it", async () => {
+    await open(view(true));
+    const why = "This step is for other approvers.";
+    expect(byId("approval-actions")?.textContent?.split(why)).toHaveLength(2);
+    for (const id of ["approval-approve", "approval-request-changes", "approval-reject"]) {
+      const note = byId(id)?.getAttribute("aria-describedby") ?? "";
+      expect(document.getElementById(note)?.textContent, id).toBe(why);
+    }
+  });
+
+  it("keeps the count beside the names, so no line begins with the separator", async () => {
+    await open(view(false), undefined, { role: "owner" });
+    const step = byId("approval-step")?.textContent ?? "";
+    expect(step).toContain("\u2068Acme Client\u2069 · 0 of 1 approvalsNo working link reaches them.");
+  });
+
+  it.each([
+    ["owner", "/w/w1/settings/share-links", false],
+    ["editor", null, true],
+  ])("says no link reaches them, and tells an %s what to do", async (role, link, ask) => {
+    await open(view(false), undefined, { role });
+    expect(byId("approval-no-link")).not.toBeNull();
+    expect([linksPage(), byId("approval-ask") !== null]).toEqual([link, ask]);
+    expect(byId("approval-send-link")).toBeNull();
+  });
+});
+
+describe("approving after the post's time", () => {
+  const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+  it.each([
+    ["inside the window", () => minutesAgo(10), "now"],
+    ["too far past", () => minutesAgo(600), "missed"],
+    ["still ahead", () => "2099-06-01T06:00:00.000Z", null],
+  ])("says beside Approve what happens when the time is %s", async (_name, due, state) => {
+    const [variant] = requestView().variants;
+    const schedule = { ...variant?.schedule, due_at: due() };
+    await open(requestView({ lateness_tolerance_minutes: 120, variants: [{ ...variant, schedule }] }));
+    expect(byId("approval-late")?.dataset.state ?? null).toBe(state);
+  });
+
+  const AT_ONCE = "so approving sends the post at once.";
+  const ONCE_ALL = "The post is sent at once when it is fully approved.";
+  const [only] = requestView().steps;
+  it.each([
+    ["this approval completes it", {}, AT_ONCE],
+    ["another approval is needed", { steps: [{ ...only, min_approvals: 2 }] }, ONCE_ALL],
+    ["another step follows", { steps: [only, { ...only, step_no: 2 }] }, ONCE_ALL],
+    ["the reader cannot decide", { can_decide: false, decide_reason: "own_post" }, ONCE_ALL],
+  ] as const)("says when the late post is sent where %s", async (_name, over, words) => {
+    const [variant] = requestView().variants;
+    const schedule = { ...variant?.schedule, due_at: minutesAgo(10) };
+    const late = { lateness_tolerance_minutes: 120, variants: [{ ...variant, schedule }] };
+    await open(requestView({ ...late, ...over } as Parameters<typeof requestView>[0]));
+    expect(byId("approval-late")?.textContent).toContain(words);
   });
 });
 
@@ -440,7 +525,7 @@ describe("what withdrawing a change to a published post says", () => {
 
 describe("when a decision cannot go through", () => {
   it.each([
-    ["delete_window_closed", "conflict", 409, "no longer allows this delete"],
+    ["delete_window_closed", "conflict", 409, "no longer allows this post to be deleted"],
     ["capability_missing", "unprocessable_content", 422, "can no longer do this"],
   ])("says in words why a %s refusal stops the approval", async (reason, code, status, words) => {
     await open(requestView(), (call) => (decide(call) ? refusal(code, status, { reason }) : undefined));

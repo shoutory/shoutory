@@ -197,6 +197,29 @@ describe("adding a target", () => {
   });
 });
 
+describe("a bot token the server cannot use", () => {
+  it("is named as the token and the chat, not as an address the form does not have", async () => {
+    await open({
+      targets: () => json({ data: [] }),
+      answer: (call) =>
+        call.method === "POST" && call.path === "notification-targets"
+          ? refusal("unprocessable_content", 422, { reason: "address_not_allowed" })
+          : undefined,
+    });
+    await press("target-add");
+    await press("target-kind");
+    await press("target-kind-telegram");
+    typeInto(byId("target-name") as HTMLInputElement, "Alerts");
+    typeInto(byId("target-token") as HTMLInputElement, "123:short");
+    typeInto(byId("target-chat") as HTMLInputElement, "@team_updates");
+    await click(document.querySelector('[data-testid="target-group-post_failed"] input') as HTMLElement);
+    await press("target-save");
+    const alert = document.querySelector('[role="alert"]')?.textContent;
+    expect(alert).toContain("bot token");
+    expect(alert).not.toContain("address");
+  });
+});
+
 describe("the keyboard path of the team chat block", () => {
   const dialogs = () => document.querySelectorAll('[role="dialog"], [role="alertdialog"]');
 

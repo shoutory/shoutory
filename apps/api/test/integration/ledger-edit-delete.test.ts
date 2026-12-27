@@ -1,5 +1,6 @@
 import { transition } from "@shoutory/core/ledger/client";
 import type { ProviderAdapter } from "@shoutory/provider-sdk/adapter";
+import { errorResult } from "@shoutory/provider-sdk/result";
 import { fixtureManifest } from "@shoutory/testkit/fixture-provider/manifest";
 import { describe, expect, it } from "vitest";
 import { inJob, sqlOf } from "../../src/jobs/ledger/held.js";
@@ -366,6 +367,27 @@ describe("record_evidence moves an edit or a delete only by its own evidence (fl
       await e.close();
     }
   });
+});
+
+describe("an edit or a delete the network refuses for good", () => {
+  it.each(["edit", "delete"] as const)(
+    "%s keeps no reason: the post is still out, so it did not refuse it",
+    async (kind) => {
+      const e = await makeEnv();
+      try {
+        const refused = async () => errorResult({ effect: "none", errorClass: "permanent" });
+        const base = e.adapters[e.providerId] as ProviderAdapter;
+        e.adapters[e.providerId] = { ...base, edit: refused, delete: refused };
+        const id = await plant(e, { action: { kind, externalId: await remote(e) } });
+        await e.turn();
+        const [row] = await rows("SELECT state, reason_code FROM app.operations WHERE id = $1", [id]);
+        expect(row).toEqual({ state: "failed", reason_code: null });
+      } finally {
+        await e.close();
+      }
+    },
+    30_000,
+  );
 });
 
 describe("operation_transition refuses evidence that is not the kind's own (floor)", () => {

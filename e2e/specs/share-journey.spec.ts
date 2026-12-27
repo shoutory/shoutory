@@ -43,9 +43,14 @@ interface ChannelRow {
   connection_state: string;
 }
 
-// A client connects a Mastodon simulator account through a connect link and a member lets it go live. An account a
-// member had already confirmed on this workspace is refreshed instead of waiting again, so the member's step is taken
-// only when the channel waits.
+async function mastodonChannels(page: Page, workspace: string): Promise<ChannelRow[]> {
+  const listed = await page.request.get(`/api/v1/workspaces/${workspace}/channels`);
+  const channels = ((await listed.json()) as { data: ChannelRow[] }).data;
+  return channels.filter((channel) => channel.provider_id === "mastodon");
+}
+
+// A client connects the Mastodon simulator's one account through a connect link and a member lets it go live. An account
+// a member had already confirmed on this workspace is refreshed instead of waiting again, and the page says which.
 test("a client connects an account through a connect link and a member confirms the channel", async ({
   page,
   browser,
@@ -59,17 +64,18 @@ test("a client connects an account through a connect link and a member confirms 
   const url = await page.getByTestId("client-link-address").inputValue();
   expect(new URL(url).pathname).toBe("/share/connect");
   await page.getByRole("button", { name: "Done" }).click();
+  const before = await mastodonChannels(page, workspace.id);
+  const confirmed = before.some((channel) => channel.connection_state !== "pending_confirmation");
+  const said = confirmed ? "renewed" : "connected";
   const { context, page: client } = await clientOpens(browser, url);
   await client.getByTestId("connect-start").click();
   await client.waitForURL(/\/share\/connect\?/);
-  await expect(client.getByTestId("connect-result")).toHaveAttribute("data-reason", "connected");
-  expect(new URL(client.url()).searchParams.get("reason")).toBe("connected");
+  await expect(client.getByTestId("connect-result")).toHaveAttribute("data-reason", said);
+  expect(new URL(client.url()).searchParams.get("reason")).toBe(said);
   expect([...new URL(client.url()).searchParams.keys()]).toEqual(["reason"]);
-  const listed = await page.request.get(`/api/v1/workspaces/${workspace.id}/channels`);
-  const channels = ((await listed.json()) as { data: ChannelRow[] }).data;
-  const waiting = channels.find(
-    (channel) => channel.provider_id === "mastodon" && channel.connection_state === "pending_confirmation",
-  );
+  const after = await mastodonChannels(page, workspace.id);
+  const waiting = after.find((channel) => channel.connection_state === "pending_confirmation");
+  expect(waiting !== undefined).toBe(!confirmed);
   if (waiting) {
     await page.goto(`/w/${workspace.id}/channels/${waiting.id}`);
     await page.getByTestId("detail-confirm").click();

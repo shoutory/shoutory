@@ -9,6 +9,7 @@ import {
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from "vitest";
 import {
   createOutboxRelay,
+  nothingToDo,
   type OutboxHandlers,
   type OutboxRelayOptions,
 } from "../../src/jobs/outbox-relay.js";
@@ -149,6 +150,56 @@ describe("the outbox relay's failures", () => {
     const logged = lines.slice(before);
     expect(logged.some((line) => line.includes("test.fail"))).toBe(true);
     expect(logged.some((line) => line.includes(CANARY))).toBe(false);
+  });
+});
+
+// The worker's pool, noting each statement that marks and running `before` ahead of the first of them.
+function noting(real: ReturnType<TestDatabase["pool"]>, marks: string[], before: () => Promise<unknown>) {
+  return new Proxy(real, {
+    get(target, key) {
+      if (key !== "connect") return Reflect.get(target, key);
+      return async () => {
+        const client = await target.connect();
+        return new Proxy(client, {
+          get(held, name) {
+            const value = Reflect.get(held, name);
+            if (name !== "query") return typeof value === "function" ? value.bind(held) : value;
+            return async (text: string, params?: unknown[]) => {
+              if (text.includes("app.outbox_mark")) {
+                if (marks.length === 0) await before();
+                marks.push(text);
+              }
+              return held.query(text, params);
+            };
+          },
+        });
+      };
+    },
+  });
+}
+
+describe("the events of a round that have nothing to do", () => {
+  it("are marked by one statement, which leaves alone a row whose claim was lost", async () => {
+    await admin((a) => a.query("DELETE FROM app.outbox"));
+    const ids = [];
+    for (let at = 0; at < 5; at += 1) ids.push(await plant("test.silent"));
+    const lost = ids[2] as string;
+    const marks: string[] = [];
+    // Another claim took one row after this round's claim of it.
+    const takeAway = () =>
+      admin((a) => a.query("UPDATE app.outbox SET attempts = attempts + 1 WHERE id = $1", [lost]));
+    const before = lines.length;
+    const pool = noting(db.pool("worker"), marks, takeAway);
+    const silent = createOutboxRelay({ pool, handlers: { "test.silent": nothingToDo }, logger });
+    expect(await silent.tick()).toBe(4);
+    expect(marks).toHaveLength(1);
+    const ended = await Promise.all(ids.map(async (id) => (await row(id)).dispatched_at !== null));
+    expect(ended).toEqual(ids.map((id) => id !== lost));
+    const warned = lines
+      .slice(before)
+      .map((line) => JSON.parse(line))
+      .filter((line) => line.level === "warn");
+    expect(warned).toEqual([expect.objectContaining({ type: "test.silent", id: lost })]);
   });
 });
 

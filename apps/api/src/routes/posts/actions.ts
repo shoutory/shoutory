@@ -24,7 +24,11 @@ export interface ActionFacts {
   readonly scheduleState: string;
   readonly presence: string;
   readonly publishedAt: Date | null;
-  readonly operation: { readonly state: string; readonly effect: string } | null;
+  readonly operation:
+    | ({ readonly state: string; readonly effect: string } & Partial<
+        Pick<ResolutionFacts, "kind" | "reason_code" | "part_index">
+      >)
+    | null;
   readonly postAuthorId: string | null;
   readonly principalId: string;
   readonly permissions: ReadonlySet<Permission>;
@@ -91,9 +95,14 @@ export interface Resolution {
 
 // What the resolve route accepts for an operation, by its state, kind and effect: the ledger's table of human
 // resolutions. A send needs that nothing was sent, since the screen offers no absence evidence.
-// Only the root publish is given a new time: for anything else a new time would send the root post again.
-const rootOnly = (kinds: readonly string[], op: ResolutionFacts): readonly string[] =>
-  op.kind === "publish" && op.part_index === 0 ? kinds : kinds.filter((kind) => kind !== "reschedule");
+// Only the root publish is given a new time: for anything else a new time would send the root post again. A delete or
+// an edit is never sent late as a post, since the post is on the channel already.
+const offeredLate = (kinds: readonly string[], op: ResolutionFacts): readonly string[] =>
+  kinds.filter(
+    (kind) =>
+      (kind !== "publish_late" || op.kind === "publish") &&
+      (kind !== "reschedule" || (op.kind === "publish" && op.part_index === 0)),
+  );
 
 // A missed operation is history once its channel was planned again or waits for approval.
 const passedOver = (state: string, scheduleState: string) =>
@@ -102,17 +111,17 @@ const passedOver = (state: string, scheduleState: string) =>
 function resolutionKinds(op: ResolutionFacts): readonly string[] {
   if (passedOver(op.state, op.schedule_state)) return [];
   const unsent = op.effect === "none";
-  if (op.state === "missed") return unsent ? rootOnly(["publish_late", "reschedule"], op) : [];
+  if (op.state === "missed") return unsent ? offeredLate(["publish_late", "reschedule"], op) : [];
   if (op.state === "unverified") return op.kind === "delete" ? [] : ["attest_published", "supersede"];
   if (op.state !== "needs_human") return [];
   if (op.reason_code === "past_due_after_reconnect") {
-    return unsent ? rootOnly(["publish_late", "reschedule", "drop"], op) : [];
+    return unsent ? offeredLate(["publish_late", "reschedule", "drop"], op) : [];
   }
   if (op.kind === "delete") return ["confirm_removed", "dismiss"];
   // What a restore handed over also takes the person's word that nothing was sent, to drop it or give it a new time.
   if (op.reason_code === "restored") {
     const answers = ["attest_published", "attest_not_executed", "supersede", "reschedule", "drop", "dismiss"];
-    return rootOnly(answers, op);
+    return offeredLate(answers, op);
   }
   return ["attest_published", "attest_not_executed", "supersede", "dismiss"];
 }
@@ -129,7 +138,10 @@ function operationActions(facts: ActionFacts, mayAct: boolean): TargetAction[] {
   const op = facts.operation;
   if (op === null || !mayAct) return [];
   if (WAITING.has(op.state) && op.effect === "none") return ["cancel"];
-  return NEEDS_PERSON.has(op.state) && !passedOver(op.state, facts.scheduleState) ? ["resolve"] : [];
+  if (!NEEDS_PERSON.has(op.state)) return [];
+  const unset = { kind: "publish", reason_code: null, part_index: 0 };
+  const kinds = resolutionKinds({ ...unset, ...op, schedule_state: facts.scheduleState });
+  return kinds.length > 0 ? ["resolve"] : [];
 }
 
 // The cancel and resolve rules are the Owner's and Admin's, or the author's own.

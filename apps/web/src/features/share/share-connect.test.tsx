@@ -103,12 +103,14 @@ describe("the connect button", () => {
 describe("what the page says when the provider sends the client back", () => {
   it.each([
     ["connected", "Your account is connected. It starts working once a member of the team confirms it."],
-    ["wrong_account", "That is not the account the team asked for. Nothing was connected."],
-    ["start_again", "That attempt ended or was already used. Press Connect to start again."],
-    ["refused", "This account cannot be connected through this link. Contact the team who sent it."],
-    ["failed", "We could not finish connecting. Nothing was connected."],
-    ["provider_error", "The platform did not allow the connection. Nothing was connected."],
-    ["rate_limited", "Too many tries. Wait a while, then try again."],
+    ["renewed", "Your account is connected. You can close this page."],
+    ["connect_wrong_account", "That is not the account the team asked for. Nothing was connected."],
+    ["connect_start_again", "That attempt ended or was already used. Press Connect to start again."],
+    ["connect_not_accepted", "The server did not accept this sign-in. Press Connect to try again."],
+    ["connect_refused", "This account cannot be connected through this link. Contact the team who sent it."],
+    ["connect_failed", "We could not finish connecting. Nothing was connected."],
+    ["connect_provider_error", "The platform did not allow the connection. Nothing was connected."],
+    ["connect_rate_limited", "Too many tries. Wait a while, then try again."],
   ])("%s: says its words and keeps the button", async (reason, words) => {
     stubApi();
     const { host } = await openApp(`/share/connect?reason=${reason}`);

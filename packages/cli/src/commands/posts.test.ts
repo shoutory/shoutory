@@ -167,10 +167,10 @@ describe("posts delete", () => {
     expect(deleted(run.calls)).toHaveLength(1);
   });
 
-  // The server's bodies: the agent gate names its reason, a missing scope names none.
+  // The server names each reason. This sign-in is a key, which refuses --allow-delete.
   it.each([
     ["the policy does not allow it", { reason: "agent_kind_not_allowed" }, "Settings > Agents"],
-    ["the sign-in may not", undefined, "login --server https://example.test --allow-delete"],
+    ["the key may not", { reason: "scope_missing" }, "create a key that has it."],
   ])("says what to do next when %s", async (_name, details, next) => {
     const error = { code: "forbidden", message: "The request is not allowed.", details, requestId: "req-1" };
     const run = await runSignedIn(home, [...remove, "--yes"], {
@@ -179,7 +179,7 @@ describe("posts delete", () => {
     });
     expect(run.exit).toBe(4);
     expect(run.written.stderr).toContain(next);
-    expect(run.written.stderr.includes("--allow-delete")).toBe(details === undefined);
+    expect(run.written.stderr).not.toContain("--allow-delete");
   });
 });
 
@@ -214,15 +214,6 @@ describe("posts resume", () => {
     expect(JSON.parse(run.requests.at(-1)?.body ?? "{}")).toEqual({ channel_id: first });
     expect(run.requests.at(-1)?.headers.get("idempotency-key")).toBeTruthy();
     expect(run.written.stdout).toContain("part 3");
-  });
-
-  it("says it waits for approval when nothing was sent", async () => {
-    const run = await runSignedIn(home, ["posts", "resume", post, "--channel", first], {
-      [`POST ${postPath}/resume`]: () => json({ data: { ...resumed, outcome: "needs_approval" } }),
-    });
-    expect(run.exit).toBe(0);
-    expect(run.written.stdout).toContain(`Post ${post} waits for approval; nothing was sent.`);
-    expect(run.written.stdout).not.toContain("part 3");
   });
 
   it("is a usage error without a channel", async () => {

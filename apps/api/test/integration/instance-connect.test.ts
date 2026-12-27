@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { countText } from "@shoutory/core/counting";
 import { SealedSecret } from "@shoutory/core/crypto";
+import { EnvKeyProvider, type KeyProvider } from "@shoutory/core/keys";
 import { createMastodonAdapter } from "@shoutory/provider-mastodon/adapter";
 import { mastodonManifest } from "@shoutory/provider-mastodon/manifest";
 import { startMastodonSimulator } from "@shoutory/provider-mastodon/simulator";
@@ -9,12 +10,32 @@ import { egressFetch } from "@shoutory/provider-sdk/egress";
 import { EgressError } from "@shoutory/provider-sdk/egress/errors";
 import { fetchOf } from "@shoutory/provider-sdk/egress/fetch-adapter";
 import { createOperatorPolicy } from "@shoutory/provider-sdk/egress/policy";
+import { createRegistry } from "@shoutory/provider-sdk/registry";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { channelProvidersOf, createCredentialService } from "../../src/channels/credentials.js";
+import { createBoss } from "../../src/jobs/boss.js";
+import { createLedgerTick } from "../../src/jobs/ledger/tick.js";
+import { runTurn } from "../../src/jobs/ledger/turn.js";
+import { createLogger } from "../../src/logging/logger.js";
 import { leaks } from "../support/canary.js";
 import { addWorkspaceMember, seedOrganization, seedWorkspace, signedUser } from "../support/tenancy.js";
 import { type Fixture, ORIGIN, PEPPER, startFixture } from "./auth/harness.js";
 
 type User = { id: string; cookie: string };
+
+const ring = (id: string, byte: number) =>
+  new EnvKeyProvider({
+    SHOUTORY_ACTIVE_KEY_ID: id,
+    [`SHOUTORY_KEK_${id.toUpperCase()}`]: Buffer.alloc(32, byte).toString("base64"),
+  });
+// The key ring of the app and the worker, which a row swaps for another, as a restart with other keys does.
+let loaded = ring("k1", 1);
+const swappable: KeyProvider = {
+  activeKeyId: () => loaded.activeKeyId(),
+  keyIds: () => loaded.keyIds(),
+  has: (id) => loaded.has(id),
+  getKey: (id) => loaded.getKey(id),
+};
 const PROVIDER = mastodonManifest.id;
 const INTERNAL = "internal.example.test";
 const UNREACHABLE = "unreachable.example.test";
@@ -71,6 +92,7 @@ const fetchFor = (_manifest: unknown, host: string | undefined): typeof fetch =>
 beforeAll(async () => {
   sim = await startMastodonSimulator({ now: () => new Date() });
   fx = await startFixture({
+    keys: swappable,
     channels: {
       providers: { [PROVIDER]: { adapter, manifest: mastodonManifest } },
       fetch,
@@ -143,7 +165,7 @@ const storedApps = (host: string) =>
   );
 
 describe("the per-instance app of a connect (floor)", () => {
-  it("registers one app per instance, reuses it, and registers again after the instance answers 401 for the app", async () => {
+  it("registers one app per instance, reuses it, and replaces one the instance forgot in the same press", async () => {
     sim.reset();
     const host = newHost();
     const first = await connect(admin, host);
@@ -157,15 +179,11 @@ describe("the per-instance app of a connect (floor)", () => {
     expect(sim.apps).toHaveLength(1);
 
     sim.revokeApps();
-    const refused = await connect(admin, host);
-    expect(refused.clientId).toBe(first.clientId);
-    expect(refused.result.get("reason")).toBe("start_again");
-    expect(sim.apps).toHaveLength(2);
-    expect(await storedApps(host)).toMatchObject([{ client_id: sim.apps[1]?.clientId }]);
-
     const renewed = await connect(admin, host);
+    expect(sim.apps).toHaveLength(2);
     expect(renewed.clientId).toBe(sim.apps[1]?.clientId);
     expect(renewed.result.get("channel")).not.toBeNull();
+    expect(await storedApps(host)).toMatchObject([{ client_id: sim.apps[1]?.clientId }]);
   });
 
   it("two first connects to one instance at once leave one stored app, and both authorization URLs carry it", async () => {
@@ -183,12 +201,159 @@ describe("the per-instance app of a connect (floor)", () => {
   });
 });
 
+describe("an app the instance no longer knows", () => {
+  it("replaces the app when the instance forgets it while the person is away signing in", async () => {
+    sim.reset();
+    const host = newHost();
+    const params = await approve(await authorizeUrl(await start(admin, host)));
+    sim.revokeApps();
+    expect((await callback(admin, params)).get("reason")).toBe("connect_not_accepted");
+    expect(await storedApps(host)).toMatchObject([{ client_id: sim.apps[1]?.clientId }]);
+  });
+
+  it("says the server did not accept the sign-in when it refuses the code", async () => {
+    sim.reset();
+    const host = newHost();
+    const params = await approve(await authorizeUrl(await start(admin, host)));
+    sim.faults.failNext("POST /oauth/token", {
+      kind: "respond",
+      status: 400,
+      body: { error: "invalid_grant" },
+    });
+    expect((await callback(admin, params)).get("reason")).toBe("connect_not_accepted");
+    expect(sim.apps).toHaveLength(1);
+  });
+
+  it("two people at once, at an instance that forgot the app, leave one stored app and both carry it", async () => {
+    sim.reset();
+    const host = newHost();
+    await start(admin, host);
+    sim.revokeApps();
+    const urls = await Promise.all([start(admin, host), start(admin2, host)]).then((both) =>
+      Promise.all(both.map(authorizeUrl)),
+    );
+    const stored = await storedApps(host);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.client_id).not.toBe(sim.apps[0]?.clientId);
+    expect(urls.map((url) => new URL(url).searchParams.get("client_id"))).toEqual([
+      stored[0]?.client_id,
+      stored[0]?.client_id,
+    ]);
+  });
+
+  it.each([500, 429])(
+    "gives the address when the instance answers the check of the app with %i",
+    async (status) => {
+      sim.reset();
+      const host = newHost();
+      const first = await connect(admin, host);
+      sim.faults.failNext("POST /oauth/token", { kind: "respond", status, body: { error: "Server error" } });
+      const again = await start(admin, host);
+      expect(again.status).toBe(200);
+      expect(new URL(await authorizeUrl(again)).searchParams.get("client_id")).toBe(first.clientId);
+      expect(sim.apps).toHaveLength(1);
+    },
+  );
+});
+
+// The worker's own steps for what is due: admission, then one claimed operation sent to the simulator.
+async function publishDue(): Promise<void> {
+  const registry = createRegistry([mastodonManifest]);
+  const adapters = { [PROVIDER]: mastodon };
+  const pool = fx.db.pool("worker");
+  const logger = createLogger({ secrets: [], stream: { write: () => undefined } });
+  const credentials = createCredentialService({
+    pool,
+    keys: swappable,
+    pepper: new SealedSecret(PEPPER),
+    fetch,
+    fetchFor,
+    now: () => new Date(),
+    logger,
+    providers: channelProvidersOf(registry, adapters),
+  });
+  const boss = createBoss(fx.db.url("worker"), () => undefined);
+  await boss.start();
+  const wired = { pool, boss, registry, adapters, fetchFor, credentials, logger };
+  try {
+    await boss.createQueue(`publish.${PROVIDER}`, { policy: "short", retryLimit: 0 });
+    await createLedgerTick(wired).tick();
+    const closing = new AbortController().signal;
+    await runTurn({ ...wired, queue: `publish.${PROVIDER}`, owner: "owner-reconnect", closing });
+  } finally {
+    await boss.stop({ graceful: true });
+  }
+}
+async function publishOn(channel: string): Promise<string> {
+  const posts = `/api/v1/workspaces/${workspace}/posts`;
+  const variant = { channel_id: channel, locale: null, post_type: "text", text: "After the key", parts: [] };
+  const write = (path: string, body: object) =>
+    fx.request(path, {
+      method: "POST",
+      headers: { cookie: admin.cookie, "idempotency-key": randomUUID() },
+      body,
+    });
+  const made = await write(posts, { draft: { variants: [{ ...variant, settings: {}, media: [] }] } });
+  const { id } = ((await made.json()) as { data: { id: string } }).data;
+  expect((await write(`${posts}/${id}/publish`, {})).status).toBe(200);
+  await publishDue();
+  const [sent] = await q<{ state: string }>(
+    `SELECT o.state FROM app.operations o JOIN app.post_variants v ON v.id = o.variant_id WHERE v.post_id = $1`,
+    [id],
+  );
+  return sent?.state ?? "none";
+}
+
+// The stored app's secret is sealed like any other: a key that is lost or replaced leaves it closed for good.
+describe.each([
+  ["the value of its key changed under the same id", () => ring("k1", 2)],
+  ["the id of its key is not loaded", () => ring("k2", 2)],
+])("a stored app that cannot be opened because %s", (_case, after) => {
+  afterEach(() => {
+    loaded = ring("k1", 1);
+  });
+
+  it("is replaced on connect, and the channel publishes with the new grant", async () => {
+    sim.reset();
+    const host = newHost();
+    const channel = (await connect(admin, host)).result.get("channel") ?? "";
+    loaded = after();
+    const before = fx.logged.length;
+    const again = await connect(admin, host);
+    expect(again.result.get("channel")).toBe(channel);
+    expect(again.clientId).toBe(sim.apps[1]?.clientId);
+    expect(await storedApps(host)).toMatchObject([{ client_id: sim.apps[1]?.clientId }]);
+    const said = fx.logged.slice(before).filter((line) => line.includes("credential_unusable"));
+    expect(said).toHaveLength(1);
+    expect(leaks(said.join("\n"), [sim.apps[0]?.clientSecret ?? "", sim.tokens[0] ?? ""])).toEqual([]);
+    expect(await publishOn(channel)).toBe("published");
+    expect(sim.stored()).toHaveLength(1);
+  });
+
+  it("two people at once leave one stored app and both carry it", async () => {
+    sim.reset();
+    const host = newHost();
+    await start(admin, host);
+    loaded = after();
+    const urls = await Promise.all([start(admin, host), start(admin2, host)]).then((both) =>
+      Promise.all(both.map(authorizeUrl)),
+    );
+    const stored = await storedApps(host);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.client_id).not.toBe(sim.apps[0]?.clientId);
+    expect(urls.map((url) => new URL(url).searchParams.get("client_id"))).toEqual([
+      stored[0]?.client_id,
+      stored[0]?.client_id,
+    ]);
+  });
+});
+
 describe("the secrets of a connect stay sealed (floor)", () => {
   it("seals the app secret and the token: neither is in a log, an answer, an audit row or a stored column, in any of six forms", async () => {
     sim.reset();
     const host = newHost();
     expect((await connect(admin, host)).result.get("channel")).not.toBeNull();
-    const secrets = [sim.apps[0]?.clientSecret ?? "", sim.tokens[0] ?? ""];
+    const secrets = [sim.apps[0]?.clientSecret ?? "", sim.tokens[0] ?? "", sim.appTokens[0] ?? ""];
     expect(secrets.every((secret) => secret.length >= 16)).toBe(true);
     const rows = await Promise.all(
       ["audit_logs", "channels", "channel_capability_snapshots", "oauth_flows"].map((table) =>
@@ -438,7 +603,7 @@ describe("a connect whose account cannot be read after the grant (floor)", () =>
     sim.reset({ verify: "forbidden" });
     const host = newHost();
     const connected = await connect(admin, host);
-    expect(connected.result.get("reason")).toBe("failed");
+    expect(connected.result.get("reason")).toBe("connect_failed");
     expect(connected.result.get("channel")).toBeNull();
     expect(revokes()).toHaveLength(1);
     expect(sim.tokens).toEqual([]);
@@ -458,7 +623,7 @@ describe("a connect whose account cannot be read after the grant (floor)", () =>
       sim.reset();
       identityMode = mode;
       const connected = await connect(admin, newHost());
-      expect(connected.result.get("reason")).toBe("failed");
+      expect(connected.result.get("reason")).toBe("connect_failed");
       expect(connected.result.get("channel")).toBeNull();
       expect(revokes()).toHaveLength(1);
       expect(sim.tokens).toEqual([]);
@@ -469,7 +634,7 @@ describe("a connect whose account cannot be read after the grant (floor)", () =>
     sim.reset({ verify: "forbidden" });
     sim.faults.failNext("POST /oauth/revoke", { kind: "respond", status: 500 });
     const connected = await connect(admin, newHost());
-    expect(connected.result.get("reason")).toBe("failed");
+    expect(connected.result.get("reason")).toBe("connect_failed");
     expect(connected.result.get("channel")).toBeNull();
     expect(revokes()).toHaveLength(1);
     expect(sim.tokens).toHaveLength(1);

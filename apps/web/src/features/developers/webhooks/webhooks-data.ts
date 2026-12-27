@@ -54,7 +54,10 @@ export const EVENT_NAMES = {
   "operation.published": msg({ id: "webhooks.event.published", message: "A post part was published" }),
   "operation.failed": msg({ id: "webhooks.event.failed", message: "A post part failed to publish" }),
   "operation.cancelled": msg({ id: "webhooks.event.cancelled", message: "A post part was cancelled" }),
-  "operation.missed": msg({ id: "webhooks.event.missed", message: "A post part missed its time" }),
+  "operation.missed": msg({
+    id: "webhooks.event.missed",
+    message: "A send, change or removal missed its time",
+  }),
   "operation.superseded_after_unknown_outcome": msg({
     id: "webhooks.event.superseded",
     message: "A post part was replaced after an unclear result",

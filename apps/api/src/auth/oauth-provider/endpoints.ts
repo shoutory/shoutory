@@ -1,5 +1,5 @@
-import { SCOPES } from "@shoutory/core/authz/scopes";
-import { type App, defineRoute } from "../../routes/define-route.js";
+import { APP_SCOPES } from "@shoutory/core/authz/scopes";
+import { type App, defineRoute } from "../../http/define-route.js";
 import type { AuthService } from "../auth.js";
 import { AUTH_BASE } from "../paths.js";
 import { serverMetadata } from "./handlers.js";
@@ -21,7 +21,7 @@ function mountServerMetadata(app: App, auth: AuthService): void {
 
 // An app that reads the metadata asks for every scope it lists, so deleting, which few people may grant and no MCP
 // tool uses, is left out.
-const LISTED_SCOPES = SCOPES.filter((scope) => scope !== "posts:delete");
+const LISTED_SCOPES = APP_SCOPES.filter((scope) => scope !== "posts:delete");
 
 // RFC 9728: one document per audience, naming the one authorization server.
 function mountResourceMetadata(app: App, auth: AuthService): void {

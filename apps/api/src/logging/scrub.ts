@@ -27,6 +27,8 @@ const CENSORED_KEYS: ReadonlySet<string> = new Set([
   // The user's own TOTP URI and backup codes appear once, in the enrolment answers, and never in a log.
   "totpuri",
   "backupcodes",
+  "private_key",
+  "privatekey",
 ]);
 const CENSOR = "[Redacted]";
 const TRUNCATED = "[truncated]";
@@ -131,14 +133,24 @@ function plainError(error: Error): Record<string, unknown> {
     const type = error.name === "Error" ? error.constructor.name : error.name;
     return { type, cause: error.cause };
   }
-  return { type: error.name, message: error.message, stack: error.stack, cause: error.cause };
+  const { code } = error as { code?: unknown };
+  const own = typeof code === "string" ? { code } : {};
+  return { type: error.name, ...own, message: error.message, stack: error.stack, cause: error.cause };
+}
+
+// A field named `code` may be a sign-in code, so only an error's own, and the one on the line that carries the error,
+// is logged.
+function censored(key: string, holder: object, ofError: boolean): boolean {
+  const name = key.toLowerCase();
+  if (name !== "code") return CENSORED_KEYS.has(name);
+  return !ofError && !("err" in holder && holder.err instanceof Error);
 }
 
 // It throws on a value it cannot read (a hostile getter); the logger turns that into a fixed marker line, never the
 // raw value.
 export function createScrubber(secrets: readonly string[]): Scrubber {
   const forms = registeredForms(secrets);
-  const walk = (value: unknown, depth: number, ancestors: object[]): unknown => {
+  const walk = (value: unknown, depth: number, ancestors: object[], ofError = false): unknown => {
     if (typeof value === "string") return maskString(value, forms);
     if (value === null || typeof value !== "object") return scalar(value);
     if (ArrayBuffer.isView(value)) return `[binary ${value.byteLength} bytes]`;
@@ -146,12 +158,12 @@ export function createScrubber(secrets: readonly string[]): Scrubber {
     if (ancestors.includes(value)) return CIRCULAR;
     const next = [...ancestors, value];
     const source = unwrap(value);
-    if (source !== value) return walk(source, depth + 1, next);
+    if (source !== value) return walk(source, depth + 1, next, value instanceof Error);
     const child = (item: unknown) => walk(item, depth + 1, next);
     if (Array.isArray(value)) return capped(value, child);
     const entry = ([key, item]: [string, unknown]): [string, unknown] => [
       maskString(key, forms),
-      CENSORED_KEYS.has(key.toLowerCase()) ? CENSOR : child(item),
+      censored(key, value, ofError) ? CENSOR : child(item),
     ];
     return Object.fromEntries(capped(Object.entries(value), entry, (n) => ["[more]", more(n)]));
   };

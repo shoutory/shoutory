@@ -3,6 +3,7 @@ import type { AppPool } from "@shoutory/db/pool";
 import { Refusal } from "../errors/refusal.js";
 import type { Logger } from "../logging/logger.js";
 import { startListener } from "./listener.js";
+import { createWakeGate } from "./wake-gate.js";
 
 // The live-update hub of one process. One reader follows the outbox for every workspace under the system purpose of the
 // calendar and hands each event to the streams of its workspace in memory; a stream never reads the database for events.
@@ -15,10 +16,16 @@ const PER_USER_PER_WORKSPACE = 5;
 const PER_USER = 10;
 const PER_PROCESS = 1000;
 const SAFETY_READ_MS = 5_000;
+// A person sees a change at most this much later, and a burst is read in pages and not event by event.
+const GATHER_MS = 250;
 const TICK_MS = 15_000;
 const WRITE_TIMEOUT_MS = 10_000;
 const LAG_LOG_MS = 60_000;
 const RETRY_AFTER_SECONDS = 30;
+// The reader stops asking for a page after this many failures in a row at one cursor, and only once they have gone on
+// for a while: a busy server looks often enough to fail three times within a second.
+const FAILURES_BEFORE_SKIP = 3;
+const FAILING_BEFORE_SKIP_MS = 30_000;
 /** The highest id: a cursor with it has passed every event of its xid. */
 export const MAX_UUID = "ffffffff-ffff-ffff-ffff-ffffffffffff";
 
@@ -55,6 +62,8 @@ export interface HubOptions {
   readonly logger: Logger;
   readonly now: () => number;
   readonly safetyReadMs?: number | undefined;
+  /** How long wake-ups are gathered after a read. */
+  readonly gatherMs?: number | undefined;
   readonly tickMs?: number | undefined;
   readonly lagLogMs?: number | undefined;
   readonly writeTimeoutMs?: number | undefined;
@@ -65,7 +74,8 @@ export interface EventHub {
   readonly tickMs: number;
   /** How long a write may wait for a client before the stream is cut off. */
   readonly writeTimeoutMs: number;
-  subscribe(workspaceId: string, userId: string): Subscription;
+  /** `from` is the visibility horizon when the stream opened: nothing committed below it is for this stream. */
+  subscribe(workspaceId: string, userId: string, from: bigint): Subscription;
   streams(): number;
   close(): Promise<void>;
 }
@@ -236,8 +246,9 @@ async function visibilityHorizon(pool: AppPool): Promise<bigint> {
 }
 
 // Reads every page after a cursor, hands each row on and moves the cursor. No row at or above `below` is handed on, so the
-// two sources of one read stop at the same horizon: a client that keeps the id of the last event it saw can then never
-// skip a state change that was committed while the other source was read.
+// two sources of one read stop at the same horizon: while both can be read, a client that keeps the id of the last event
+// it saw skips nothing. While one keeps failing the other goes on with later ids, and a client that reconnects from one
+// of them can miss what the failing one had; the streams open when it is passed over are told to fetch again.
 async function follow<R extends { xid: string; id: string; horizon: string | null }>(source: {
   readonly pool: AppPool;
   readonly sql: string;
@@ -277,33 +288,78 @@ function deliverers(streams: ReturnType<typeof registry>, counted: (createdAt: D
   };
 }
 
+// One source of events and its own cursor, so that a page of one that cannot be read holds back nothing of the other.
+function createSource<R extends { xid: string; id: string; horizon: string | null }>(
+  { pool, logger, now }: HubOptions,
+  source: { readonly name: string; readonly sql: string; readonly hand: (row: R) => void },
+) {
+  let at = { xid: "0", id: MAX_UUID };
+  const failures = { at: "", times: 0, since: 0 };
+  // A new cursor, not the old one moved: a read still running from before a new start then cannot move it.
+  const startAt = (horizon: bigint): void => {
+    at = { xid: (horizon - 1n).toString(), id: MAX_UUID };
+  };
+
+  // True once the same cursor has failed too often and for too long: the source then goes on from the horizon.
+  const passedOver = (error: unknown, below: bigint): boolean => {
+    const cursor = `${at.xid}/${at.id}`;
+    failures.times = failures.at === cursor ? failures.times + 1 : 1;
+    failures.at = cursor;
+    if (failures.times === 1) failures.since = now();
+    const failure = { source: source.name, reason: (error as Error).name };
+    logger.error({ event: "event_read_failed", ...failure }, "the event reader failed");
+    if (failures.times < FAILURES_BEFORE_SKIP || now() - failures.since < FAILING_BEFORE_SKIP_MS)
+      return false;
+    failures.times = 0;
+    startAt(below);
+    logger.error(
+      { event: "event_source_skipped", ...failure },
+      "events that cannot be read were passed over",
+    );
+    return true;
+  };
+
+  return {
+    startAt,
+    /** Hands on what is new below the horizon; true when events were passed over unread. */
+    async read(below: bigint, stopped: () => boolean): Promise<boolean> {
+      try {
+        await follow<R>({ pool, sql: source.sql, at, below, hand: source.hand, stopped });
+        failures.times = 0;
+        return false;
+      } catch (error) {
+        return passedOver(error, below);
+      }
+    },
+  };
+}
+
 // The reader follows the outbox and the notifications, each by its own cursor, and hands each event to the streams that
 // may have it: a state change to every stream of its workspace, a notification to the streams of the one person it is for.
 function createReader(options: HubOptions, streams: ReturnType<typeof registry>) {
   const { pool, logger, now } = options;
-  const cursor = { xid: "0", id: MAX_UUID };
-  const noticeCursor = { xid: "0", id: MAX_UUID };
   const lag = { max: 0, count: 0 };
   let draining = false;
   let again = false;
   let stopped = false;
-  let started = false;
+  // With no stream open there is nobody to read for.
+  const idle = (): boolean => stopped || streams.count() === 0;
 
   const { deliver, deliverNotice } = deliverers(streams, (createdAt) => {
     lag.max = Math.max(lag.max, Math.max(0, now() - createdAt.getTime()));
     lag.count += 1;
   });
+  const states = createSource<Row>(options, { name: "states", sql: SINCE, hand: deliver });
+  const notices = createSource<NoticeRow>(options, {
+    name: "notifications",
+    sql: NOTICES_SINCE,
+    hand: deliverNotice,
+  });
   const readAll = async (): Promise<void> => {
     const below = await visibilityHorizon(pool);
-    await follow<Row>({ pool, sql: SINCE, at: cursor, below, hand: deliver, stopped: () => stopped });
-    await follow<NoticeRow>({
-      pool,
-      sql: NOTICES_SINCE,
-      at: noticeCursor,
-      below,
-      hand: deliverNotice,
-      stopped: () => stopped,
-    });
+    const lost = [await states.read(below, () => stopped), await notices.read(below, () => stopped)];
+    // A stream that may have missed an event is told to fetch again.
+    if (lost.includes(true)) for (const stream of streams.all()) stream.drop();
   };
 
   // One read runs at a time; a wake that arrives meanwhile makes it read once more when it ends.
@@ -316,17 +372,11 @@ function createReader(options: HubOptions, streams: ReturnType<typeof registry>)
     try {
       do {
         again = false;
-        // Events below the horizon were committed before this process looked, and a stream starts from now. A failed
-        // look is tried again by the next read, so the start never depends on the database being there just then.
-        if (!started) {
-          cursor.xid = ((await visibilityHorizon(pool)) - 1n).toString();
-          noticeCursor.xid = cursor.xid;
-          started = true;
-        }
+        if (idle()) return;
         await readAll();
-      } while (again && !stopped);
+      } while (again);
     } catch (error) {
-      // A read that fails is tried again by the next notification or safety read; no stream is cut for it.
+      // The horizon could not be asked, so no source was read: the next notification or safety read tries again.
       logger.error({ event: "event_read_failed", reason: (error as Error).name }, "the event reader failed");
     } finally {
       draining = false;
@@ -335,6 +385,12 @@ function createReader(options: HubOptions, streams: ReturnType<typeof registry>)
 
   return {
     drain,
+    idle,
+    /** What was committed below the horizon is not for a stream that starts at it. */
+    startAt(horizon: bigint): void {
+      states.startAt(horizon);
+      notices.startAt(horizon);
+    },
     logLag: () => logLag(logger, lag, streams.count()),
     stop() {
       stopped = true;
@@ -354,27 +410,37 @@ function logLag(logger: Logger, lag: { max: number; count: number }, streams: nu
 export function createEventHub(options: HubOptions): EventHub {
   const streams = registry();
   const reader = createReader(options, streams);
-  const wake = () => void reader.drain();
+  const gate = createWakeGate(() => void reader.drain(), options.gatherMs ?? GATHER_MS);
+  const wake = () => {
+    if (!reader.idle()) gate.wake();
+  };
   const timers = [
     setInterval(wake, options.safetyReadMs ?? SAFETY_READ_MS),
     setInterval(() => reader.logLag(), options.lagLogMs ?? LAG_LOG_MS),
   ];
   for (const timer of timers) timer.unref();
-  // The listener's first connection wakes the reader, which makes its first read from the horizon of that moment.
   const listener = startListener(options.listenUrl, wake, options.logger);
 
   let closed = false;
   return {
     tickMs: options.tickMs ?? TICK_MS,
     writeTimeoutMs: options.writeTimeoutMs ?? WRITE_TIMEOUT_MS,
-    subscribe(workspaceId, userId) {
+    subscribe(workspaceId, userId, from) {
       if (closed) throw new Refusal("service_unavailable", "the event hub is closed");
-      return streams.open(workspaceId, userId);
+      const first = streams.count() === 0;
+      const stream = streams.open(workspaceId, userId);
+      // The first stream starts the reader where it starts itself, and what was committed since is read at once.
+      if (first) {
+        reader.startAt(from);
+        wake();
+      }
+      return stream;
     },
     streams: () => streams.count(),
     async close() {
       closed = true;
       reader.stop();
+      gate.close();
       for (const timer of timers) clearInterval(timer);
       for (const stream of streams.all()) stream.drop();
       await listener.close();

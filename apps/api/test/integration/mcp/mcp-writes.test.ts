@@ -1,3 +1,4 @@
+import { TEXTS } from "@shoutory/core/reasons/en";
 import type { EgressRequest, EgressResponse } from "@shoutory/provider-sdk/egress";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -111,7 +112,7 @@ describe("what a write answer says about a post nobody can approve", () => {
     );
     const { data } = await call(w, writer, "get_post_status", { workspace_id: w.ws, post_id: row.post_id });
     expect(data?.outcome).toBe("waiting_for_approval");
-    expect(data?.next_step).toContain("approval policy");
+    expect(data?.next_step).toContain(TEXTS.no_eligible_approver.message);
   });
 });
 
@@ -1019,7 +1020,7 @@ describe("update_post with labels and a campaign", () => {
       excerpt: "second edit",
     });
     const repeated = await call(w, writer, "update_post", { ...added.args, labels: [names[2]] });
-    expect(repeated.error?.message).toMatch(/already used with different input/);
+    expect(repeated.error?.message).toBe(TEXTS.idempotency_key_reused.message);
   });
 
   it("answers the saved version with a note when a label is refused after the text", async () => {
@@ -1133,7 +1134,12 @@ describe("a write with nothing to act on", () => {
 
 describe("a write on a post with something else not there", () => {
   it.each([
-    ["an unknown workspace", "schedule_post", () => ({ workspace_id: UNKNOWN_ID }), /workspace ids/],
+    [
+      "an unknown workspace",
+      "schedule_post",
+      () => ({ workspace_id: UNKNOWN_ID }),
+      TEXTS.workspace_required.agent_next_step as string,
+    ],
     ["an unknown media item", "update_post", () => ({ media_ids: [UNKNOWN_ID] }), /find_media/],
   ] as const)("for %s does not send %s to find the post", async (_name, tool, change, hint) => {
     const key = await actingKey();

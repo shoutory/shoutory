@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ConnectService } from "../../channels/connect.js";
-import { type App, defineRoute } from "../define-route.js";
-import { definerRefusal } from "../definer-refusal.js";
+import { definerRefusal } from "../../errors/definer-refusal.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import { type ChannelCheck, read } from "./channels.js";
 
 const channelParams = z.strictObject({

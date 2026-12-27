@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react";
 import type { ReactNode } from "react";
 import { I18nProvider as AriaI18nProvider } from "react-aria-components";
-import { useDigits } from "../account/prefs";
+import { readZone, useDigits } from "../account/prefs";
 import { type FormatPrefs, formatDate, formatNumber, type Locale, tagOf } from "../i18n/i18n";
 import { DirText } from "./dir-text";
 
@@ -20,7 +20,8 @@ export function LocalizedNumber({ value }: { value: number }) {
   return <DirText dir="ltr">{formatNumber(value, useFormatPrefs())}</DirText>;
 }
 
-const DATE_TIME: Intl.DateTimeFormatOptions = {
+/** A date and time of day, with the zone named. */
+export const DATE_TIME: Intl.DateTimeFormatOptions = {
   year: "numeric",
   month: "long",
   day: "numeric",
@@ -29,7 +30,11 @@ const DATE_TIME: Intl.DateTimeFormatOptions = {
   timeZoneName: "short",
 };
 
-export function LocalizedDateTime({ value, timeZone }: { value: Date; timeZone: string }) {
+/** For a table cell that holds a date: a table that scrolls sideways would still squeeze it to one word a line. */
+export const DATE_CELL = "min-w-52";
+
+/** An instant, named with its zone: the reader's own unless the time belongs to another. */
+export function LocalizedDateTime({ value, timeZone = readZone() }: { value: Date; timeZone?: string }) {
   return (
     <time dateTime={value.toISOString()}>{formatDate(value, useFormatPrefs(), timeZone, DATE_TIME)}</time>
   );

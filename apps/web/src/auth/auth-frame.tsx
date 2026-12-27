@@ -31,7 +31,7 @@ export function AuthFrame({
       <span translate="no" className="font-heading text-lg">
         Shoutory
       </span>
-      <h1 ref={heading} tabIndex={-1} className="font-heading text-2xl">
+      <h1 ref={heading} tabIndex={-1} className="font-heading text-2xl outline-offset-4">
         {title}
       </h1>
       {children}
@@ -42,16 +42,23 @@ export function AuthFrame({
   );
 }
 
-export function BadLink({ action }: { action: ReactNode }) {
+// The token leaves the address as soon as it is read, so a reloaded page has none and the link may still be good.
+export function BadLink({ action, reloaded }: { action: ReactNode; reloaded: boolean }) {
   return (
     <section className="flex flex-col gap-3">
       <h2 className="font-heading text-xl">
         <Trans id="auth.bad_link.what">This link cannot be used</Trans>
       </h2>
       <p>
-        <Trans id="auth.bad_link.meaning">
-          It may have expired or been used already. We can send a new one.
-        </Trans>
+        {reloaded ? (
+          <Trans id="auth.bad_link.reloaded">
+            If you reloaded this page, open it again from the mail. We can also send a new one.
+          </Trans>
+        ) : (
+          <Trans id="auth.bad_link.meaning">
+            It may have expired or been used already. We can send a new one.
+          </Trans>
+        )}
       </p>
       {action}
     </section>

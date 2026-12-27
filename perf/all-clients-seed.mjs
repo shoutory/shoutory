@@ -62,14 +62,20 @@ v AS (
     sha256(convert_to('perf ' || id::text, 'UTF8')), '${AUTHOR}' FROM made RETURNING id),
 x AS (
   INSERT INTO app.post_variants (id, workspace_id, post_id, channel_id, schedule_state, local_due, due_tz, due_at,
-    frozen_version_id, published_at, "text")
+    frozen_version_id, published_at, notice_next_at, "text")
   SELECT variant_id, '${ws}', id, channel_id,
     CASE status WHEN 'draft' THEN 'draft' WHEN 'scheduled' THEN 'scheduled' WHEN 'in_review' THEN 'needs_approval'
       ELSE 'settled' END,
     CASE WHEN status <> 'draft' THEN due AT TIME ZONE 'UTC' END, CASE WHEN status <> 'draft' THEN 'UTC' END,
     CASE WHEN status <> 'draft' THEN due END, CASE WHEN status <> 'draft' THEN version_id END,
-    CASE WHEN status = 'published' THEN due END, 'Perf post ' || g
+    CASE WHEN status = 'published' THEN due END,
+    -- Its author is told below, so a look has nothing to do for it, in the copies of a seeded volume too.
+    CASE WHEN status = 'published' THEN 'infinity'::timestamptz END, 'Perf post ' || g
   FROM made RETURNING id),
+told AS (
+  INSERT INTO app.notifications (workspace_id, user_id, kind, subject_id, level)
+  SELECT '${ws}', owner.user_id, 'post_published', made.id, 'd' || extract(epoch FROM made.due)::bigint
+  FROM made CROSS JOIN owner WHERE made.status = 'published' RETURNING 1),
 a AS (
   INSERT INTO app.approval_requests (workspace_id, post_id, version_id, kind, policy_id, policy_version, step_plan, state,
     variant_fingerprints, requested_by, created_at)

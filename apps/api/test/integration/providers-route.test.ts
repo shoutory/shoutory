@@ -27,6 +27,7 @@ const ALLOWLIST = [
   "connectable",
   "counting",
   "display_name",
+  "edit_settings",
   "follow_up_roles",
   "follow_ups_are_messages",
   "id",
@@ -37,16 +38,23 @@ const ALLOWLIST = [
   "needs_instance_host",
   "needs_login_hint",
   "needs_public_origin",
+  "secret_help",
   "secret_kind",
   "sensitive_setting",
   "settings",
   "settings_in_text_limit",
   "warning_setting",
 ];
-const NO_STEPS = { needs_login_hint: false, needs_public_origin: false, secret_kind: null };
+const NO_STEPS = {
+  needs_login_hint: false,
+  needs_public_origin: false,
+  secret_kind: null,
+  secret_help: null,
+};
 const COMPOSER = {
   capabilities: [...fixtureOAuthManifest.capabilities],
   counting: fixtureOAuthManifest.counting,
+  edit_settings: [],
   follow_up_roles: [...fixtureOAuthManifest.followUpRoles],
   follow_ups_are_messages: false,
   limits: { text_length: 500, media_max_count: 4 },
@@ -101,8 +109,9 @@ beforeAll(async () => {
               captionLength: { ...fixtureOAuthManifest.limits.textLength, value: 200 },
               altTextLength: { ...fixtureOAuthManifest.limits.textLength, value: 0 },
             },
-            providerDefault: { tag: "x", sensitive: false, max_length: 280 },
+            providerDefault: { tag: "x", sensitive: false, max_length: 280, note: "", body: "" },
             settingsAllowed: { tag: ["x", "y"] },
+            settingsText: { note: { max: 20, link: true }, body: { max: 40 } },
             settingsInTextLimit: ["tag"],
             warningSetting: "tag",
             sensitiveSetting: "sensitive",
@@ -255,6 +264,9 @@ describe("the settings the providers route declares", () => {
       { key: "max_length", type: "number", default: 280, allowed: null },
       { key: "sensitive", type: "boolean", default: false, allowed: null },
       { key: "tag", type: "string", default: "x", allowed: ["x", "y"] },
+      // A setting with a text rule follows the others, in the order the manifest declares it.
+      { key: "note", type: "string", default: "", allowed: null, max_length: 20, link: true },
+      { key: "body", type: "string", default: "", allowed: null, max_length: 40 },
     ]);
     expect(body.data.find((row) => row.id === "fixture_alpha")?.settings).toEqual([]);
   });
@@ -270,6 +282,8 @@ describe("the operator's provider list (instance admins only)", () => {
     const text = await answer.text();
     const body = JSON.parse(text) as { data: Array<Record<string, unknown>> };
     const fields = [
+      "api_ends_on",
+      "api_version",
       "auth_kind",
       "display_name",
       "id",

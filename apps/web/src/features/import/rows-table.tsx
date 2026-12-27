@@ -4,8 +4,8 @@ import { type ReactNode, useEffect, useState } from "react";
 import { readZone } from "../../account/prefs";
 import { ApiError, request } from "../../http/client";
 import { formatNumber } from "../../i18n/i18n";
-import { useChange } from "../../settings/member-actions";
 import { Button } from "../../ui/button";
+import { useChange } from "../../ui/change-actions";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
@@ -84,15 +84,6 @@ function SaveFailure({ error, stale, onStale }: { error: ApiError; stale: boolea
       focusOnMount
       error={error}
       what={<Trans id="import.edit.failed.what">The row was not saved</Trans>}
-      meaning={
-        stale ? (
-          <Trans id="import.edit.failed.stale">
-            The row was changed somewhere else. Reload the rows and edit it again.
-          </Trans>
-        ) : (
-          <Trans id="import.edit.failed.meaning">Nothing was changed. Try again.</Trans>
-        )
-      }
       {...(stale ? { onRetry: onStale } : {})}
     />
   );
@@ -188,9 +179,12 @@ function When({ row }: { row: ImportRow }) {
   const written = row.raw.local_date !== "" || row.raw.local_time !== "";
   if (written || row.slot_at === null) {
     return (
-      <>
-        {row.raw.local_date} {row.raw.local_time}
-      </>
+      <DirText dir="ltr">
+        {/* A date breaks at its hyphens and before its time unless it is told not to. */}
+        <span className="whitespace-nowrap">
+          {row.raw.local_date} {row.raw.local_time}
+        </span>
+      </DirText>
     );
   }
   return (
@@ -218,13 +212,13 @@ function RowLine({ workspace, base, job, row, editable, onSaved, onStale }: Line
   const problems = row.commit_error === null ? row.errors : [{ reason: row.commit_error, column: "" }];
   const [open, setOpen] = useState(false);
   const rowNo = row.row_no;
+  const earlier = row.repeats_row;
   return (
     <>
-      <tr data-testid="import-row" data-valid={row.valid} className="align-top">
-        <td className="pe-5" dir="ltr">
-          {row.row_no}
-        </td>
-        <td className="pe-5" dir="ltr">
+      <tr data-testid="import-row" data-valid={row.valid} className="align-top *:py-2">
+        <td className="pe-5">{row.row_no}</td>
+        {/* The cell keeps the table's direction, so its text starts where its header does. */}
+        <td className="min-w-40 pe-5">
           <When row={row} />
         </td>
         <td className="pe-5">
@@ -249,8 +243,13 @@ function RowLine({ workspace, base, job, row, editable, onSaved, onStale }: Line
               ))}
             </ul>
           )}
+          {earlier === null ? null : (
+            <span className="block text-text-muted" data-testid="import-repeat">
+              <Trans id="import.rows.repeats">Same channels, time and text as row {earlier}</Trans>
+            </span>
+          )}
         </td>
-        <td>
+        <td className="whitespace-nowrap">
           {editable && row.post_id === null ? (
             <Button data-testid="import-row-edit-open" onPress={() => setOpen(true)}>
               <Trans id="import.rows.edit">Edit row {rowNo}</Trans>
@@ -293,7 +292,6 @@ export function RowsTable({ workspace, base, job, onlyInvalid, editable, onEdite
         error={pages.error}
         onRetry={retry}
         what={<Trans id="import.rows.failed.what">We could not load the rows</Trans>}
-        meaning={<Trans id="import.rows.failed.meaning">Nothing was changed. Try again.</Trans>}
       />
     );
   }
@@ -306,6 +304,8 @@ export function RowsTable({ workspace, base, job, onlyInvalid, editable, onEdite
       version: edited.version,
       slot_at: edited.slot_at,
       slot_reason: edited.slot_reason,
+      // What the edit made of it is not in the answer; the mark comes back with the next read where it still holds.
+      repeats_row: null,
     });
     onEdited();
   };

@@ -4,15 +4,15 @@ import { Link, useParams } from "react-router";
 import { z } from "zod";
 import { ApiError, request } from "../../../http/client";
 import { NotFoundPage } from "../../../pages/system-pages";
+import { Banner } from "../../../ui/banner";
+import { Button } from "../../../ui/button";
 import {
   ConfirmChange,
   changeCopy,
   Listed,
   useHeadingFocus,
   useSubmissionKey,
-} from "../../../settings/member-actions";
-import { Banner } from "../../../ui/banner";
-import { Button } from "../../../ui/button";
+} from "../../../ui/change-actions";
 import { EmptyState } from "../../../ui/empty-state";
 import { ErrorPanel } from "../../../ui/error-panel";
 import { DeveloperGate } from "../developer-gate";
@@ -24,18 +24,13 @@ const SIGNATURE_GUIDE = "https://github.com/shoutory/shoutory/blob/main/docs/dev
 
 interface Words {
   what: ReactNode;
-  meaning: ReactNode;
+  meaning?: ReactNode;
 }
 
-const nothingQueued = <Trans id="webhooks.log.nothing_queued">Nothing was queued.</Trans>;
 const BY_REASON: Record<string, Words> = {
-  wrong_state: {
-    what: <Trans id="webhooks.log.refused.off">This endpoint is off</Trans>,
-    meaning: nothingQueued,
-  },
+  webhook_wrong_state: { what: <Trans id="webhooks.log.refused.off">This endpoint is off</Trans> },
   already_waiting: {
     what: <Trans id="webhooks.log.refused.waiting">This event is already waiting to be sent again</Trans>,
-    meaning: nothingQueued,
   },
 };
 
@@ -44,16 +39,10 @@ function sendCopy(error: ApiError): Words {
   const named = BY_REASON[error.details?.reason ?? ""];
   if (named) return named;
   if (error.code === "too_many_requests") {
-    return {
-      what: <Trans id="webhooks.log.limit.what">Too many sends</Trans>,
-      meaning: <Trans id="webhooks.log.limit.meaning">Nothing was queued. Wait a few minutes.</Trans>,
-    };
+    return { what: <Trans id="webhooks.log.limit.what">Too many sends</Trans> };
   }
   if (error.state === "not_found") {
-    return {
-      what: <Trans id="webhooks.log.gone">This delivery is no longer in the log</Trans>,
-      meaning: nothingQueued,
-    };
+    return { what: <Trans id="webhooks.log.gone">This delivery is no longer in the log</Trans> };
   }
   if (error.state === "maintenance") {
     return {

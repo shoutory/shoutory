@@ -108,6 +108,47 @@ const KEY_SHAPES = [
   ["the secret part of a key alone", "secret-part-for-log-tests-0123456789abcdefg"],
 ] as const;
 
+describe("a sign-in code and an app's private key", () => {
+  const canary = 'canary step/up+"code" 0001';
+  const forms = [
+    ["raw", canary],
+    ["percent-encoded", encodeURIComponent(canary)],
+    ["hex", Buffer.from(canary).toString("hex")],
+    ["base64", Buffer.from(canary).toString("base64")],
+    ["JSON-escaped", JSON.stringify(canary).slice(1, -1)],
+  ] as const;
+
+  it.each(
+    ["code", "private_key", "privateKey"].flatMap((name) =>
+      forms.map(([form, value]) => [name, form, value]),
+    ),
+  )("never logs the %s field, %s", (name, _form, value) => {
+    const lines: string[] = [];
+    const logger = createLogger({ secrets: [], stream: { write: (line) => void lines.push(line) } });
+    logger.info({ body: { [String(name)]: value } }, "a request body");
+    expect(JSON.parse(lines.join("")).body).toEqual({ [String(name)]: "[Redacted]" });
+  });
+
+  const logged = (fields: object) => {
+    const lines: string[] = [];
+    const logger = createLogger({ secrets: [], stream: { write: (line) => void lines.push(line) } });
+    logger.error(fields, "request failed");
+    return JSON.parse(lines.join(""));
+  };
+
+  it("keeps an error's own code, on the error and on the line that carries it", () => {
+    const refused = Object.assign(new Error("duplicate key"), { code: "23505" });
+    const line = logged({ code: "conflict", err: refused });
+    expect([line.code, line.err.code]).toEqual(["conflict", "23505"]);
+  });
+
+  it("hides a code in a body or details that hangs on an error", () => {
+    const hung = Object.assign(new Error("refused"), { cause: { body: { code: canary } } });
+    const line = logged({ code: "conflict", details: { code: canary }, err: hung });
+    expect([line.details.code, line.err.cause.body.code]).toEqual(["[Redacted]", "[Redacted]"]);
+  });
+});
+
 describe("an API key value", () => {
   it.each(KEY_SHAPES)(
     "is redacted from %s under any field name, in text, in the message and in an error",

@@ -14,6 +14,7 @@ const PER_RULE = 50;
 const HORIZON_DAYS = 14;
 const MIN_AHEAD = 2;
 const DAY_MS = 86_400_000;
+const NEVER = "9999-01-01T00:00:00Z";
 
 interface RuleRow {
   id: string;
@@ -28,8 +29,8 @@ interface RuleRow {
 }
 
 const PAGE = `SELECT id, workspace_id, rule, local_time, tz, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, version,
-  to_char(last_expanded_local, 'YYYY-MM-DD"T"HH24:MI') AS cursor, provider_ids FROM app.recurrence_rules_page($1, $2)`;
-const APPLY = `SELECT created, paused FROM app.recurrence_expand_apply($1, $2, $3, $4::timestamp, $5::timestamp, $6, $7::jsonb, $8)`;
+  to_char(last_expanded_local, 'YYYY-MM-DD"T"HH24:MI') AS cursor, provider_ids FROM app.recurrence_rules_page($1, $2, $3)`;
+const APPLY = `SELECT created, paused FROM app.recurrence_expand_apply($1, $2, $3, $4::timestamp, $5::timestamp, $6, $7::jsonb, $8, $9)`;
 
 export interface RecurrenceDeps {
   readonly pool: AppPool;
@@ -73,7 +74,26 @@ function planOf(rule: ParsedRule, row: RuleRow, now: Date, marginSeconds: number
   return { occurrences: keep, next: trimmed ? (keep.at(-1)?.occurrenceLocal ?? row.cursor) : found.cursor };
 }
 
-async function applyTo(pool: AppPool, row: RuleRow, margin: number, plan: Plan | null): Promise<Outcome> {
+// When the rule next has something to do: its next occurrence comes within the horizon, or one of the two ahead passes.
+// A rule with no occurrence left is not read again.
+function nextDueOf(rule: ParsedRule, row: RuleRow, cursor: string | null, now: Date, marginSeconds: number) {
+  const from = instantAt(now.getTime() + marginSeconds * 1000);
+  const next = expandRule(rule, row.starts_on, row.local_time, row.tz, cursor, from, 1);
+  const [first] = next.occurrences;
+  if (first === undefined) return next.truncated ? instantAt(now.getTime()) : NEVER;
+  const planned = expandRule(rule, row.starts_on, row.local_time, row.tz, null, from, PER_RULE).occurrences;
+  const lastButOne = planned.filter((one) => cursor !== null && one.occurrenceLocal <= cursor).at(-MIN_AHEAD);
+  const passes = lastButOne === undefined ? now.getTime() : millis(lastButOne.instant) - marginSeconds * 1000;
+  return instantAt(Math.min(millis(first.instant) - HORIZON_DAYS * DAY_MS, passes));
+}
+
+interface Write {
+  readonly plan: Plan;
+  readonly nextDue: string;
+}
+
+async function applyTo(pool: AppPool, row: RuleRow, margin: number, write: Write | null): Promise<Outcome> {
+  const plan = write?.plan ?? null;
   const given =
     plan === null
       ? null
@@ -98,6 +118,7 @@ async function applyTo(pool: AppPool, row: RuleRow, margin: number, plan: Plan |
           margin,
           given,
           plan === null,
+          write?.nextDue ?? null,
         ])
       ).rows[0],
   );
@@ -108,9 +129,12 @@ async function expandOne(deps: RecurrenceDeps, row: RuleRow): Promise<Outcome> {
   const parsed = parseRule(row.rule);
   const margin = marginOf(row, deps.margins);
   if (!parsed.ok) return applyTo(deps.pool, row, margin, null);
-  const plan = planOf(parsed.rule, row, deps.now(), margin);
-  if (plan.occurrences.length === 0 && plan.next === row.cursor) return { created: 0, paused: false };
-  return applyTo(deps.pool, row, margin, plan);
+  const now = deps.now();
+  const plan = planOf(parsed.rule, row, now, margin);
+  const nextDue = nextDueOf(parsed.rule, row, plan.next, now, margin);
+  const idle = plan.occurrences.length === 0 && plan.next === row.cursor;
+  if (idle && millis(nextDue) <= now.getTime()) return { created: 0, paused: false };
+  return applyTo(deps.pool, row, margin, { plan, nextDue });
 }
 
 export async function expandRecurrences(
@@ -123,7 +147,7 @@ export async function expandRecurrences(
     const page: RuleRow[] = await withSystem(
       deps.pool,
       "maintenance",
-      async (tx) => (await tx.query<RuleRow>(PAGE, [after, PAGE_SIZE])).rows,
+      async (tx) => (await tx.query<RuleRow>(PAGE, [after, PAGE_SIZE, deps.now()])).rows,
     );
     for (const row of page) {
       total.rules += 1;

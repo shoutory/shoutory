@@ -125,6 +125,78 @@
       }
     },
     {
+      "includes": [
+        "apps/api/src/**",
+        "!apps/api/src/routes/**",
+        "!apps/api/src/app.ts",
+        "!apps/api/src/main.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "hono/jwt": "Hono's jwt middleware is banned; use the Better-Auth session.",
+                  "hono/cors": "Hono's cors middleware is banned; use the in-house origin list.",
+                  "hono/serve-static": "Hono's serveStatic is banned; use the in-house static handler.",
+                  "@hono/node-server/serve-static": "serveStatic is banned; use the in-house static handler.",
+                  "hono/aws-lambda": "The ALB adapter is banned.",
+                  "better-auth/plugins": "Import an allowed plugin from its own subpath."
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "better-auth/client",
+                      "better-auth/client/*",
+                      "better-auth/react",
+                      "better-auth/vue",
+                      "better-auth/svelte",
+                      "better-auth/solid"
+                    ],
+                    "message": "No code uses the browser client; the web talks to the server through one typed fetch wrapper."
+                  },
+                  {
+                    "group": ["@react-router/dev", "@react-router/dev/*"],
+                    "message": "React Router runs in library mode."
+                  },
+                  {
+                    "group": [
+                      "better-auth/plugins/*",
+                      "!better-auth/plugins/two-factor",
+                      "!better-auth/plugins/magic-link"
+                    ],
+                    "message": "Only the allowed Better-Auth plugins may be imported."
+                  },
+                  {
+                    "group": [
+                      "@better-auth/*",
+                      "!@better-auth/oauth-provider",
+                      "!@better-auth/cimd",
+                      "!@better-auth/sso"
+                    ],
+                    "message": "Only the allowed Better-Auth plugins may be imported."
+                  },
+                  {
+                    "group": [
+                      "@fullcalendar/*",
+                      "@fullcalendar/*/*",
+                      "!@fullcalendar/react",
+                      "!@fullcalendar/react/*",
+                      "@full-ui/*"
+                    ],
+                    "message": "Only the free FullCalendar views of @fullcalendar/react may be imported; the premium packages are commercial."
+                  },
+                  { "group": ["**/routes/**"], "message": "Only the app and the routes import from routes." }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["perf/measure/k6/**"],
       "javascript": { "globals": ["__ENV"] }
     },

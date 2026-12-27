@@ -62,6 +62,8 @@ export interface MastodonSimulator extends Simulator {
   readonly tokens: readonly string[];
   /** Every access token the simulator ever issued, also the revoked ones, for the secret scan of a run. */
   readonly issued: readonly string[];
+  /** The tokens of an app itself, which act for no account. */
+  readonly appTokens: readonly string[];
   reset(settings?: SimulatorSettings): void;
   revokeApps(): void;
   issueToken(): string;
@@ -114,6 +116,7 @@ interface State {
   apps: App[];
   tokens: string[];
   issued: string[];
+  appTokens: string[];
   revoked: Set<string>;
   codes: Map<string, Grant>;
   settings: SimulatorSettings;
@@ -191,6 +194,7 @@ const authorize =
     if (!valid || query.client_id === undefined || query.redirect_uri === undefined) {
       return fail(400, "invalid_request");
     }
+    if (!knows(state, query.client_id)) return UNKNOWN_APP_PAGE;
     const code = `code-${randomBytes(8).toString("hex")}`;
     state.codes.set(code, {
       clientId: query.client_id,
@@ -207,6 +211,32 @@ const authorize =
 const INVALID_CLIENT =
   "Client authentication failed due to unknown client, no client authentication included, or unsupported authentication method.";
 
+// A token of the app itself: it acts for no account, so it is kept apart from the accounts' tokens.
+function appToken(state: State, scope: string | undefined) {
+  const access = `app-token-${randomBytes(24).toString("base64url")}`;
+  state.appTokens.push(access);
+  state.issued.push(access);
+  return {
+    status: 200,
+    body: {
+      access_token: access,
+      token_type: "Bearer",
+      scope: scope ?? "read",
+      created_at: Math.floor(state.now().getTime() / 1000),
+    },
+  };
+}
+
+// The instance's own page for a client id it does not know; nothing is sent back to the app.
+const UNKNOWN_APP_PAGE = {
+  status: 401,
+  headers: { "content-type": "text/html; charset=utf-8" },
+  body: `<!doctype html><title>An error has occurred</title><p>${INVALID_CLIENT}</p>`,
+};
+
+const knows = (state: State, clientId: string) =>
+  !state.revoked.has(clientId) && state.apps.some((app) => app.clientId === clientId);
+
 const token =
   (state: State): Handler =>
   (request) => {
@@ -215,6 +245,7 @@ const token =
     if (!app || state.revoked.has(app.clientId) || app.clientSecret !== fields.client_secret) {
       return fail(401, "invalid_client", INVALID_CLIENT);
     }
+    if (fields.grant_type === "client_credentials") return appToken(state, fields.scope);
     const grant = state.codes.get(fields.code ?? "");
     state.codes.delete(fields.code ?? "");
     const usable =
@@ -597,6 +628,7 @@ const emptyState = (settings: SimulatorSettings): Omit<State, "now"> => ({
   apps: [],
   tokens: [],
   issued: [],
+  appTokens: [],
   revoked: new Set(),
   codes: new Map(),
   settings,
@@ -637,6 +669,9 @@ export async function startMastodonSimulator(options: MastodonSimulatorOptions):
     },
     get tokens(): readonly string[] {
       return state.tokens;
+    },
+    get appTokens(): readonly string[] {
+      return state.appTokens;
     },
     reset(settings: SimulatorSettings = {}): void {
       Object.assign(state, emptyState(settings));

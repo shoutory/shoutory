@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import { Link } from "react-router";
 import { z } from "zod";
-import { authCopy } from "../auth/auth-copy";
+import { shellCopy } from "../auth/auth-copy";
 import { SubmitButton, useAction } from "../auth/auth-frame";
 import { useStepUp } from "../auth/step-up";
 import { request } from "../http/client";
@@ -68,7 +68,7 @@ function NewCodesForm({ onCodes }: { onCodes: (codes: string[]) => void }) {
         <Trans id="account.security.generate">Generate codes</Trans>
       </SubmitButton>
       {generate.failure ? (
-        <ErrorPanel focusOnMount error={generate.failure} {...authCopy("step-up", generate.failure)} />
+        <ErrorPanel focusOnMount error={generate.failure} {...shellCopy("step-up", generate.failure)} />
       ) : null}
     </Form>
   );
@@ -126,7 +126,7 @@ export function TwoFactorBlock() {
         />
       ) : null}
       {loaded.status === "failed" ? (
-        <ErrorPanel focusOnMount error={loaded.error} onRetry={reload} {...authCopy("link", loaded.error)} />
+        <ErrorPanel focusOnMount error={loaded.error} onRetry={reload} {...shellCopy("link", loaded.error)} />
       ) : null}
       {loaded.status === "done" && !loaded.data.enabled ? (
         <>

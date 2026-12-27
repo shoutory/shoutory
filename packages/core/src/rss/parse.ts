@@ -24,17 +24,10 @@ export interface ParsedFeed {
 }
 
 export type ParseRefusal =
-  | "too_large"
-  | "unsupported_charset"
-  | "not_feed"
-  | "bad_xml"
-  | "doctype"
-  | "too_deep"
-  | "field_too_long";
+  "too_large" | "unsupported_charset" | "not_feed" | "bad_xml" | "doctype" | "too_deep" | "field_too_long";
 
 export type ParseResult =
-  | { readonly ok: true; readonly feed: ParsedFeed }
-  | { readonly ok: false; readonly reason: ParseRefusal };
+  { readonly ok: true; readonly feed: ParsedFeed } | { readonly ok: false; readonly reason: ParseRefusal };
 
 class Refused extends Error {
   constructor(readonly reason: ParseRefusal) {

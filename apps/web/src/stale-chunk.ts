@@ -23,19 +23,38 @@ function markReloaded(): void {
   }
 }
 
+// Leaving a page aborts the imports it has not finished, which some browsers report as a failed load. A leave can be
+// cancelled, and nothing says so: the person doing anything more on the page does.
+const LEAVING = ["beforeunload", "pagehide"] as const;
+const STILL_HERE = ["pointerdown", "keydown", "pageshow"] as const;
+
 /**
  * After a release the chunks of the old build are gone. The first failed chunk load reloads the page once, so it fetches
- * the new build; a second failure is left to the error page.
+ * the new build; a second failure is left to the error page. A load that fails while the page is being left reloads
+ * nothing: the reload would throw the person back.
  */
 export function reloadOnStaleChunk(reload: () => void): () => void {
+  let leaving = false;
+  const leave = () => {
+    leaving = true;
+  };
+  const stay = () => {
+    leaving = false;
+  };
   const listener = (event: Event) => {
-    if (reloaded()) return;
+    if (leaving || reloaded()) return;
     markReloaded();
     event.preventDefault();
     reload();
   };
   window.addEventListener("vite:preloadError", listener);
-  return () => window.removeEventListener("vite:preloadError", listener);
+  for (const name of LEAVING) window.addEventListener(name, leave);
+  for (const name of STILL_HERE) window.addEventListener(name, stay, true);
+  return () => {
+    window.removeEventListener("vite:preloadError", listener);
+    for (const name of LEAVING) window.removeEventListener(name, leave);
+    for (const name of STILL_HERE) window.removeEventListener(name, stay, true);
+  };
 }
 
 export function clearStaleChunkFlag(): void {

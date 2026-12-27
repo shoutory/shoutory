@@ -70,7 +70,7 @@ export function useDragMove(props: {
     failure,
     picking,
     closePicking: () => setPicking(null),
-    ask: (item: CalendarItem, when: { local: string; zone: string }) =>
-      setPicking({ item, start: { ...when, reason: "", next: null } }),
+    ask: (item: CalendarItem, when: { local: string; zone: string; reason?: string }) =>
+      setPicking({ item, start: { reason: "", next: null, ...when } }),
   };
 }

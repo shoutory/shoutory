@@ -290,12 +290,12 @@ describe("the logo of the organization", () => {
     });
   });
 
-  it("answers a refused medium as a validation failure", async () => {
+  it("answers a refused medium as content that cannot be processed", async () => {
     const media = await plantMedia({ mime: "image/svg+xml" });
     const answer = await call(who.owner, "PUT", orgPath(), {
       ...ORG_BODY,
       logo: { workspace_id: ws, media_id: media },
     });
-    expect([answer.status, await codeOf(answer)]).toEqual([400, "validation_failed"]);
+    expect([answer.status, await codeOf(answer)]).toEqual([422, "unprocessable_content"]);
   });
 });

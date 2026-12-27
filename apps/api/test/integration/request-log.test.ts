@@ -1,6 +1,6 @@
 import type { Scope } from "@shoutory/core/authz/scopes";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { requestLogSettled } from "../../src/routes/define-route.js";
+import { requestLogSettled } from "../../src/http/define-route.js";
 import { leaks } from "../support/canary.js";
 import { type McpWorld, startMcpWorld } from "../support/mcp-world.js";
 import { issue, seedClient } from "../support/oauth-world.js";

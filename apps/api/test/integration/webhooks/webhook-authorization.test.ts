@@ -144,10 +144,18 @@ beforeAll(async () => {
       [w.wsA, formerAdmin.id],
     ),
   );
-  const client = await seedClient(w);
-  oauthWith = (await issue(w, w.owner, { clientId: client, workspaceIds: [w.wsA], scope: "webhooks:manage" }))
-    .access;
-  oauthWithout = (await issue(w, w.owner, { clientId: await seedClient(w), workspaceIds: [w.wsA] })).access;
+  // No app is given the scope now; this grant is one that was made when it could be.
+  const holder = await seedClient(w);
+  oauthWith = (await issue(w, w.owner, { clientId: holder, workspaceIds: [w.wsA] })).access;
+  await w.fx.admin((a) =>
+    a.query(
+      `UPDATE app.oauth_workspace_grants SET scopes = scopes || 'webhooks:manage'::text
+        WHERE client_id = $1`,
+      [holder],
+    ),
+  );
+  const plain = await seedClient(w);
+  oauthWithout = (await issue(w, w.owner, { clientId: plain, workspaceIds: [w.wsA] })).access;
   const portal = await plantPortal(w.fx, w.org, w.owner.id, { state: "consumed", workspace: w.wsA });
   portalCookie = `${DEVICE_COOKIE}=${portal.device}`;
 }, 120_000);

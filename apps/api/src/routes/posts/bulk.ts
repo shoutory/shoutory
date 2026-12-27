@@ -1,11 +1,11 @@
 import { postLabelsInput } from "@shoutory/core/content/labels";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
+import { workspaceDue } from "../../context/workspace-time.js";
+import { callDefiner, definerRefusal } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, defineRoute, EDIT, type Scoped } from "../define-route.js";
-import { callDefiner, definerRefusal } from "../definer-refusal.js";
-import { workspaceDue } from "../operations/operations.js";
-import { livePost } from "./preconditions.js";
+import { type App, defineRoute, EDIT, type Scoped } from "../../http/define-route.js";
+import { livePost } from "../../posts/preconditions.js";
 
 // Changes to many posts at once. Each post is judged by itself in a transaction of its own, so one refusal never
 // takes back what was done for another, and the answer says for every post what happened to it.
@@ -128,7 +128,7 @@ function shiftPost({ days, confirmed, seen }: Shift, by: Audit): OnePost {
         "SELECT app.audit_insert('approval.requested', 'approval_request', $1, $2, $3, $4::jsonb)",
         [done.request_id, by.requestId, by.ip, JSON.stringify({ post_id: postId })],
       );
-    return undefined;
+    return { state: done.outcome };
   };
 }
 
@@ -161,23 +161,47 @@ const undoPost: OnePost = async (tx, workspaceId, postId) => {
 
 const BASE = "/api/v1/workspaces/{workspace_id}/post-bulk";
 const idsBody = z.strictObject({ post_ids: postIds });
+const row = z.object({
+  post_id: z.string(),
+  outcome: z.enum(["done", "refused"]),
+  reason: z.string().optional(),
+});
+const rowsOutput = z.object({ rows: z.array(row) });
+const movedOutput = z.object({
+  rows: z.array(
+    row.extend({
+      state: z
+        .enum(["scheduled", "needs_approval"])
+        .optional()
+        .describe("How a moved post stands: scheduled for its new time, or waiting for approval first."),
+    }),
+  ),
+});
 
 function registerRemoval(app: App): void {
-  for (const [name, one, live] of [
-    ["delete", discardPost, true],
-    ["undo", undoPost, false],
-  ] as const) {
-    defineRoute(app, {
-      method: "post",
-      path: `${BASE}/${name}`,
-      policy: "session",
-      access: { ...EDIT, split: true },
-      params,
-      body: idsBody,
-      idempotent: "store",
-      handler: ({ scoped, body }) => eachPost(scoped, body.post_ids, one, live),
-    });
-  }
+  defineRoute(app, {
+    method: "post",
+    path: `${BASE}/delete`,
+    policy: "either",
+    scope: "posts:delete",
+    publicApi: true,
+    output: rowsOutput,
+    access: { ...EDIT, split: true },
+    params,
+    body: idsBody,
+    idempotent: "store",
+    handler: ({ scoped, body }) => eachPost(scoped, body.post_ids, discardPost),
+  });
+  defineRoute(app, {
+    method: "post",
+    path: `${BASE}/undo`,
+    policy: "session",
+    access: { ...EDIT, split: true },
+    params,
+    body: idsBody,
+    idempotent: "store",
+    handler: ({ scoped, body }) => eachPost(scoped, body.post_ids, undoPost, false),
+  });
 }
 
 export function registerBulk(app: App, ipHmac: IpHmac): void {
@@ -185,7 +209,10 @@ export function registerBulk(app: App, ipHmac: IpHmac): void {
   defineRoute(app, {
     method: "post",
     path: `${BASE}/reschedule`,
-    policy: "session",
+    policy: "either",
+    scope: "posts:schedule",
+    publicApi: true,
+    output: movedOutput,
     access: { ...EDIT, split: true },
     params,
     body: shiftBody,
@@ -200,7 +227,10 @@ export function registerBulk(app: App, ipHmac: IpHmac): void {
   defineRoute(app, {
     method: "post",
     path: `${BASE}/label`,
-    policy: "session",
+    policy: "either",
+    scope: "drafts:create",
+    publicApi: true,
+    output: rowsOutput,
     access: { ...EDIT, split: true },
     params,
     body: labelBody,

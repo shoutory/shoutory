@@ -236,7 +236,7 @@ async function applyMove(
         : { outcome: "lost_lease" as const };
     }
     case 20:
-      return fencedMove(tx, held, from, "failed", takesFile ? FILE_REFUSED : {});
+      return fencedMove(tx, held, from, "failed", takesFile ? FILE_REFUSED : refusalOf(held));
     case 21:
       return fencedMove(tx, held, from, "paused", {
         reasonCode: outcome.reasonCode,
@@ -273,6 +273,10 @@ interface Attempt {
 
 /** What a final refusal of a file is recorded as, which is what the person is told. */
 export const FILE_REFUSED = { reasonCode: "media_rejected" } as const;
+
+// A send the channel would not take says so; a failed edit or delete has its own words.
+export const refusalOf = (held: Held): { readonly reasonCode?: "send_refused" } =>
+  held.claim.kind === "publish" ? { reasonCode: "send_refused" } : {};
 
 // The provider's id of the post is logged too: if the process stops before a write lands, that line is its only trace.
 const keeping = (deps: Dispatcher, held: Held, externalId: string | undefined) => ({

@@ -3,9 +3,9 @@ import { Checkbox, CheckboxGroup, Label } from "react-aria-components";
 import { z } from "zod";
 import { useLoad } from "../../../account/use-load";
 import { requestPages } from "../../../http/client";
-import { Listed } from "../../../settings/member-actions";
 import { Box } from "../../../ui/box";
 import { Button } from "../../../ui/button";
+import { Listed } from "../../../ui/change-actions";
 import { DirText } from "../../../ui/dir-text";
 import { EVENT_NAMES, type EventType, eventTypeSchema, eventTypesPath, GROUP_NAMES } from "./webhooks-data";
 

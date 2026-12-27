@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router";
 import type { ZodType } from "zod";
 import { useLoad } from "../account/use-load";
 import { request } from "../http/client";
-import { Listed } from "../settings/member-actions";
+import { Listed } from "../ui/change-actions";
 import { Select } from "../ui/select";
 import { Stamp } from "./monitoring-figures";
 import { type PlatformNumbers, platformNumbersSchema } from "./platform-numbers-answer";

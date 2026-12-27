@@ -4,9 +4,9 @@ import type { StorageDriver } from "@shoutory/core/storage";
 import type { AppPool } from "@shoutory/db/pool";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
+import { callDefiner } from "../../errors/definer-refusal.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import { requirePortal, withPortal } from "../../portal/session.js";
-import { type App, defineRoute } from "../define-route.js";
-import { callDefiner } from "../definer-refusal.js";
 import { servedProfile } from "../media/library.js";
 import { type CommentChallenge, spendComment } from "../portal/comments.js";
 import { type Served, serveStored } from "../portal/media.js";
@@ -76,7 +76,7 @@ export function registerShareMedia(app: App, pool: AppPool, storage: StorageDriv
     policy: "portal",
     access: "none",
     params: mediaParams,
-    handler: async ({ portal, params: ids }) => {
+    handler: async ({ c, portal, params: ids }) => {
       const session = await requirePortal(portal, "preview");
       const found = await withPortal(pool, session, (tx) =>
         callDefiner<Served>(tx, "SELECT * FROM app.share_media($1, $2, $3)", [
@@ -85,7 +85,7 @@ export function registerShareMedia(app: App, pool: AppPool, storage: StorageDriv
           ids.profile,
         ]),
       );
-      return serveStored(storage, found, ids.profile);
+      return serveStored(storage, found, ids.profile, c.req.header("if-none-match"));
     },
   });
 }

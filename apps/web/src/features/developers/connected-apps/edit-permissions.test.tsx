@@ -114,7 +114,7 @@ describe("editing an app's permissions", () => {
   });
 
   it.each([
-    ["a set changed meanwhile", 409, "conflict", "version_changed", "Reload the page"],
+    ["a set changed meanwhile", 409, "conflict", "version_changed", "as it is now"],
     ["a holder who may not approve", 403, "forbidden", "decide_needs_approver", "cannot approve posts"],
     ["a holder who is no admin", 403, "forbidden", "delete_needs_admin", "Owner or Admin"],
     ["an archived workspace", 403, "forbidden", "workspace_archived", "archived"],

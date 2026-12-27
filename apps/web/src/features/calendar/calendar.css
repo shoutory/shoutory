@@ -32,6 +32,34 @@
   --fc-classic-large-dot-width: 10px;
 }
 
+/* The "+N more" link and its popover's close button: the smallest a control may be to a mouse and to a finger. A rule
+   here and not a utility class, as the library sets the link's minimum to nothing with `!important`. */
+/* biome-ignore-start lint/complexity/noImportantStyles: only another important rule beats the library's */
+.calendar-target {
+  min-inline-size: 1.5rem !important;
+  min-block-size: 1.5rem !important;
+}
+
+@media (pointer: coarse) {
+  .calendar-target {
+    min-inline-size: 2.75rem !important;
+    min-block-size: 2.75rem !important;
+  }
+}
+/* biome-ignore-end lint/complexity/noImportantStyles: only another important rule beats the library's */
+
+/* The library lays the "+N" link of a week's column over the card of that time, and a card an hour tall shows little but
+   its time: the cards of a day that has the link end where it starts. */
+.calendar-grid div:has(> div > .calendar-column-more) > div:not(:has(> .calendar-column-more)) {
+  margin-inline-end: 1.5rem;
+}
+
+@media (pointer: coarse) {
+  .calendar-grid div:has(> div > .calendar-column-more) > div:not(:has(> .calendar-column-more)) {
+    margin-inline-end: 2.75rem;
+  }
+}
+
 /* The weekend of the workspace: a tint, never the only mark of the day. */
 .calendar-weekend {
   background: var(--color-surface-2);

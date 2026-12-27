@@ -1,6 +1,6 @@
+import { callDefiner, holdSession } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
 import { requestLocale } from "../../mail/templates.js";
-import { callDefiner, holdSession } from "../../routes/definer-refusal.js";
 import { type AuthService, CLIENT_IP_HEADER } from "../auth.js";
 import { authCookies } from "../cookie.js";
 import { answerCode, refusalFromAnswer } from "../error-map.js";
@@ -8,7 +8,7 @@ import { type Ctx, type Handler, libraryHeaders, respond } from "../forward.js";
 import { AUTH_BASE } from "../paths.js";
 import { register } from "./dcr.js";
 import { deleteStepUp } from "./delete-step-up.js";
-import { audiencesOf } from "./provider.js";
+import { audiencesOf, grantableOf, NO_RIGHT, scopeForApp, scopesAsked } from "./provider.js";
 import { withCaller } from "./registration-audit.js";
 import { waitPage } from "./wait-page.js";
 
@@ -29,6 +29,8 @@ function checkedQuery(ctx: Ctx): URLSearchParams | null {
   if (resources.length !== 1 || ![api, mcp].includes(resources[0] ?? "")) return null;
   if (query.has("request") || query.has("request_uri")) return null;
   query.set("prompt", "consent");
+  const scope = scopeForApp(query.get("scope"));
+  if (scope !== null) query.set("scope", scope);
   return query;
 }
 
@@ -104,17 +106,17 @@ function signedQuery(ctx: Ctx): { clientId: string; scopes: string[] } {
   if (!Number.isFinite(issuedAt) || ctx.auth.now() - issuedAt > AUTHORIZATION_STATE_MAX_AGE_MS) {
     throw new Refusal("validation_failed", "the authorization request is too old; start again");
   }
-  return { clientId, scopes: (query.get("scope") ?? "").split(" ").filter((scope) => scope !== "") };
+  return { clientId, scopes: scopesAsked(query.get("scope")) };
 }
 
-// Deciding approvals is granted by a box of its own, never by allowing the app. The scopes that give no right of their
-// own cannot stand alone.
+// Deciding approvals is granted by a box of its own, never by allowing the app.
 const DECIDE = "approvals:decide";
-const NO_RIGHT: ReadonlySet<string> = new Set(["offline_access", "openid", "profile", "email"]);
 
+// A request that named no scope reaches here with the client's own list, so what only a key holds is dropped again.
 function grantedScopes(ctx: Ctx, asked: string[]): string[] {
-  if (ctx.body.decide_approvals === true) return asked;
-  const granted = asked.filter((scope) => scope !== DECIDE);
+  const grantable = grantableOf(asked);
+  const granted =
+    ctx.body.decide_approvals === true ? grantable : grantable.filter((scope) => scope !== DECIDE);
   if (granted.length < asked.length && granted.every((scope) => NO_RIGHT.has(scope))) {
     throw new Refusal("validation_failed", "nothing is left to grant", {
       details: { reason: "invalid_scope" },

@@ -57,6 +57,11 @@ const WRONG = {
   wrong_type: (
     <Trans id="upload.wrong_type">This file is not the type the link takes. Choose another one.</Trans>
   ),
+  other_size: (
+    <Trans id="upload.other_size">
+      This file is not the size the link was made for. Choose that same file, or ask for a new link.
+    </Trans>
+  ),
 };
 
 // The message replaces the whole page body, so focus goes to it: a region mounted with its text is not announced.
@@ -76,7 +81,7 @@ function Facts({ link }: { link: UploadLink }) {
       <dt className="text-text-muted">
         <Trans id="upload.name">File</Trans>
       </dt>
-      <dd data-testid="upload-name" className="break-all">
+      <dd data-testid="upload-name" className="min-w-0 wrap-anywhere">
         <DirText>{link.file_name}</DirText>
       </dd>
       {link.content_type === null ? null : (

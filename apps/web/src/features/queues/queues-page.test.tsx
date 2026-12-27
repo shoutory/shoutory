@@ -19,6 +19,7 @@ import {
   stubComposerApi,
   typeInto,
 } from "../../../test/support/composer-api";
+import { forgetZone, UNKNOWN } from "../../../test/support/unknown-zone";
 
 // The queues of a workspace with the next ten times each posts, the pause and resume impact, and the editor.
 // The states checked: loading, empty first use, failed, partial (the channels did not load), offline and a viewer who
@@ -90,6 +91,12 @@ describe("the states of the queues screen", () => {
     await open({ role: "viewer", queues: () => json({ data: [] }) });
     expect(document.body.textContent).toContain("No queues yet");
     expect(byId("queue-new")).toBeNull();
+  });
+
+  it("says a missing permission is a refusal, not a load that failed", async () => {
+    await open({ queues: () => refusal("forbidden", 403) });
+    expect(document.body.textContent).toContain("You do not have access to this page");
+    expect(document.body.textContent).not.toMatch(/could not load|try again/i);
   });
 
   it("says it could not load the queues, with a retry", async () => {
@@ -175,6 +182,18 @@ describe("the next ten times a queue posts", () => {
   });
 });
 
+describe("a queue in a zone this browser does not know", () => {
+  it("opens with words in place of the times, and its editor saves nothing in that zone", async () => {
+    forgetZone();
+    const stub = await open({ queues: () => json({ data: [queue({ tz: UNKNOWN })] }) });
+    expect(byId("queue-card")?.textContent).toContain("Your browser does not know this time zone");
+    await press("queue-edit");
+    expect(byId("queue-editor")?.textContent).toContain("Your browser does not know this time zone");
+    await press("queue-save");
+    expect(callsOf(stub, "PUT", "/queues/queue-1")).toHaveLength(0);
+  });
+});
+
 describe("pausing and resuming show what they change first", () => {
   const impact = (change: Record<string, unknown> = {}) =>
     json({ data: { held: 3, would_miss: [], truncated: false, ...change } });
@@ -220,7 +239,8 @@ describe("pausing and resuming show what they change first", () => {
     });
     await press("queue-toggle");
     await press("queue-impact-confirm");
-    expect(byId("queue-impact")?.textContent).toContain("Nothing was changed");
+    expect(byId("queue-impact")?.textContent).toContain("We could not change this queue");
+    expect(byId("queue-impact")?.textContent).toContain("Ask a workspace Owner or Admin");
   });
 });
 
@@ -273,8 +293,8 @@ describe("deleting a queue says what happens to its posts first", () => {
 describe("a refused queue delete", () => {
   it.each([
     ["has_pool", "conflict", 409, "has an evergreen pool"],
-    ["busy", "conflict", 409, "Nothing was deleted. Try again."],
-    ["version_changed", "conflict", 409, "changed since you opened it"],
+    ["busy", "conflict", 409, "Something else is changing this right now."],
+    ["version_changed", "conflict", 409, "changed this since you opened it"],
   ])("a refusal for %s keeps the queue and says nothing was deleted", async (reason, code, status, words) => {
     await open({ answer: answering(() => refusal(code, status, { reason })) });
     await press("queue-delete");

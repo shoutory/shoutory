@@ -223,6 +223,8 @@ interface Envelope {
   readonly error?: {
     readonly code?: string;
     readonly message?: string;
+    readonly next_step?: string;
+    readonly fix_url?: string | null;
     readonly requestId?: string;
     readonly details?: Readonly<Record<string, unknown>>;
   };
@@ -243,6 +245,8 @@ function refusalOf(request: Prepared, status: number, text: string, lost: boolea
     code: error?.code,
     requestId: error?.requestId,
     details: error?.details,
+    nextStep: error?.next_step,
+    fixUrl: error?.fix_url,
     ...failedOf(request, unknown),
   });
 }

@@ -7,7 +7,7 @@ import { ConfigError } from "@shoutory/core/config";
 import type { Context } from "hono";
 import { z } from "zod";
 import { Refusal } from "../errors/refusal.js";
-import { type App, type AppEnv, defineRoute } from "../routes/define-route.js";
+import { type App, type AppEnv, defineRoute } from "../http/define-route.js";
 
 const TYPES: Readonly<Record<string, string>> = {
   ".html": "text/html; charset=utf-8",
@@ -123,6 +123,8 @@ function shellResponder(html: string) {
       "Content-Type": TYPES[".html"] ?? "",
       "Cache-Control": SHELL_CACHE,
       Vary: "Accept-Encoding",
+      // A header, not a robots.txt rule: a crawler that is kept out never reads it.
+      "X-Robots-Tag": "noindex",
     };
     const chosen = acceptedEncodings(acceptEncoding)[0];
     if (!chosen) return new Response(plain, { headers });
@@ -140,6 +142,9 @@ function locate(base: string, url: string): { segments: string[]; file: string }
     throw new Refusal("validation_failed", "outside the root");
   return { segments, file };
 }
+
+// Never the shell: an asset, what a client asks for to learn about this server, and a path with a file extension.
+const NEVER_SHELL: ReadonlySet<string | undefined> = new Set([ASSET_DIR, ".well-known"]);
 
 // A missing asset, an API path or a path with a file extension is a 404, never the shell.
 function handler(root: string, shell: string | undefined) {
@@ -161,7 +166,7 @@ function handler(root: string, shell: string | undefined) {
     if (!isCopy && segments.length > 0 && (await isFile(file))) {
       return serve(file, segments[0] === ASSET_DIR ? IMMUTABLE : cacheOf(file), accept);
     }
-    if (segments[0] === ASSET_DIR || extname(file) !== "") throw new Refusal("not_found", "no such file");
+    if (NEVER_SHELL.has(segments[0]) || extname(file) !== "") throw new Refusal("not_found", "no such file");
     return shellResponse(accept);
   };
 }

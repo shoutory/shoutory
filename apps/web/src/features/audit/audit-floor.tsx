@@ -6,6 +6,7 @@ import { Button } from "../../ui/button";
 import { ErrorPanel } from "../../ui/error-panel";
 import { Select } from "../../ui/select";
 import { readFloor, saveFloor } from "./audit-data";
+import { useYearsLabel } from "./audit-retention";
 
 const asFailure = (error: unknown): ApiError =>
   error instanceof ApiError ? error : new ApiError("invalid_response", 0, undefined, { cause: error });
@@ -35,6 +36,7 @@ function Preview({ months, saved }: { months: number; saved: number }) {
 export function FloorPanel({ org }: { org: string }) {
   const { t } = useLingui();
   const stepUp = useStepUp();
+  const yearsOf = useYearsLabel();
   const [saved, setSaved] = useState<number | null>(null);
   const [choice, setChoice] = useState("12");
   const [failed, setFailed] = useState<ApiError | null>(null);
@@ -68,7 +70,6 @@ export function FloorPanel({ org }: { org: string }) {
       {failed ? (
         <ErrorPanel
           what={<Trans id="audit.floor.failed.what">We could not change the retention floor</Trans>}
-          meaning={<Trans id="audit.floor.failed.meaning">Nothing was changed. Try again.</Trans>}
           error={failed}
         />
       ) : null}
@@ -80,7 +81,7 @@ export function FloorPanel({ org }: { org: string }) {
           onChange={setChoice}
           options={YEARS.map((months) => ({
             value: String(months),
-            label: t({ id: "audit.retention.option", message: `${months / 12} years` }),
+            label: yearsOf(months),
           }))}
         />
         <Button data-testid="audit-floor-save" onPress={save}>

@@ -15,6 +15,7 @@ let fx: Fixture;
 let dir: string;
 let real: ReturnType<typeof createFsDriver>;
 let owner: string;
+let ownerCookie: string;
 let wsA: string;
 let wsB: string;
 let channelA: string;
@@ -22,6 +23,7 @@ let channelB: string;
 const lines: string[] = [];
 const logger = createLogger({ secrets: [], stream: { write: (line) => void lines.push(line) } });
 const failing = new Set<string>();
+const hanging = new Set<string>();
 const deleted: string[] = [];
 
 const storage: StorageDriver = {
@@ -34,6 +36,8 @@ const storage: StorageDriver = {
   async delete(key) {
     deleted.push(key);
     if (failing.has(key)) throw new StorageError("failed");
+    // A disk that hangs: the call never ends.
+    if (hanging.has(key)) await new Promise<never>(() => undefined);
     await real.delete(key);
   },
 };
@@ -43,7 +47,7 @@ beforeAll(async () => {
   real = createFsDriver(dir);
   fx = await startFixture({ storage: real });
   const founder = await signedUser(fx, "media-gc-org");
-  owner = founder.id;
+  [owner, ownerCookie] = [founder.id, founder.cookie];
   const org = await seedOrganization(fx, owner);
   [wsA, wsB] = [await seedWorkspace(fx, org), await seedWorkspace(fx, org)];
   [channelA, channelB] = [await seedChannel(fx, wsA), await seedChannel(fx, wsB)];
@@ -76,7 +80,7 @@ async function plantAsset(o: Planted = {}): Promise<Asset> {
       `INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, source, created_by, state, sha256,
          created_at, in_library, deleted_at, unreferenced_since)
        VALUES ($1::uuid, $2::uuid, $3, 'gc.png', 'upload', $4::uuid, $5::text,
-         CASE WHEN $5::text IN ('uploaded', 'scanning', 'processing', 'ready') THEN sha256(convert_to($1::text, 'UTF8')) END,
+         CASE WHEN $5::text IN ('uploaded', 'scanning', 'processing', 'ready', 'deleted') THEN sha256(convert_to($1::text, 'UTF8')) END,
          now() - make_interval(secs => $6::float8 * 86400), $7,
          CASE WHEN $5::text = 'deleted' THEN now() - make_interval(secs => $8::float8 * 86400) END,
          CASE WHEN $5::text = 'ready' AND $9 THEN now() - make_interval(secs => $6::float8 * 86400) END)`,
@@ -175,7 +179,7 @@ async function reference(asset: Asset, role = "attachment"): Promise<void> {
     ),
   );
 }
-const run = (options?: { limit?: number }) =>
+const run = (options?: { limit?: number; deadlineMs?: number }) =>
   collectMedia({ pool: fx.db.pool("worker"), storage, logger }, options);
 
 type Holder = (asset: Asset) => Promise<unknown>;
@@ -217,6 +221,11 @@ describe("the garbage collection removes what nothing needs, in each arm", () =>
     ["a rejected asset 29 days old", { state: "rejected", ageDays: 29 }, false],
     ["a deleted asset 31 days after its deletion", { state: "deleted", deletedDays: 31 }, true],
     ["a deleted asset 29 days after its deletion", { state: "deleted", deletedDays: 29 }, false],
+    [
+      "a finished medium removed 25 hours after it was registered",
+      { state: "deleted", ageDays: 25 / 24, deletedDays: 0 },
+      false,
+    ],
   ] as [string, Planted, boolean][])("%s", async (_what, planted, collected) => {
     const asset = await plantAsset(planted);
     await run();
@@ -224,6 +233,37 @@ describe("the garbage collection removes what nothing needs, in each arm", () =>
     expect([await stored(asset.key), await stored(asset.derivativeKey)]).toEqual(
       collected ? [false, false] : [true, true],
     );
+  });
+});
+
+describe("when the clock of an unused object starts and ends", () => {
+  // Removing it never keeps it longer than leaving it would.
+  it("an upload a person removed while it waited keeps its object until a day after it was registered, then loses it", async () => {
+    const asset = await plantAsset({ state: "pending_upload", ageDays: 0 });
+    const removed = await fx.request(`/api/v1/workspaces/${wsA}/media/${asset.id}`, {
+      method: "DELETE",
+      headers: { cookie: ownerCookie },
+    });
+    expect(removed.status).toBe(204);
+    const registered = (hours: number) =>
+      fx.admin((client) =>
+        client.query(
+          "UPDATE app.media_assets SET created_at = now() - make_interval(hours => $2::int) WHERE id = $1",
+          [asset.id, hours],
+        ),
+      );
+    await registered(23);
+    await run();
+    expect([await rowOf(asset.id), await stored(asset.key)]).toEqual([
+      { state: "deleted", removed: false },
+      true,
+    ]);
+    await registered(25);
+    await run();
+    expect([await rowOf(asset.id), await stored(asset.key)]).toEqual([
+      { state: "deleted", removed: true },
+      false,
+    ]);
   });
 
   it("starts the 30 days of an old asset it finds unused for the first time, and keeps it", async () => {
@@ -300,4 +340,44 @@ describe("a failed delete of an object never stops the run (floor)", () => {
     expect(await rowOf(later.id)).toMatchObject({ state: "deleted", removed: true });
     for (const asset of failed) expect(await rowOf(asset.id)).toMatchObject({ removed: false });
   });
+});
+
+describe("a delete that never ends (floor)", () => {
+  it("is given up at the run's deadline, counted as failed and never as removed, and a later run removes it", async () => {
+    await run();
+    const asset = await plantAsset();
+    hanging.add(asset.key);
+    try {
+      expect(await run({ deadlineMs: 1500 })).toMatchObject({ removed: 0, failed: 1 });
+    } finally {
+      hanging.delete(asset.key);
+    }
+    expect(await rowOf(asset.id)).toMatchObject({ state: "deleted", removed: false });
+    await fx.admin((client) =>
+      client.query("UPDATE app.media_assets SET deleted_at = now() - interval '31 days' WHERE id = $1", [
+        asset.id,
+      ]),
+    );
+    await run();
+    expect([await rowOf(asset.id), await stored(asset.key)]).toEqual([
+      { state: "deleted", removed: true },
+      false,
+    ]);
+  }, 20_000);
+
+  it("starts no removal after the run's deadline: the next key is never asked for", async () => {
+    await run();
+    const asset = await plantAsset();
+    const both = [asset.key, asset.derivativeKey];
+    for (const key of both) hanging.add(key);
+    deleted.length = 0;
+    lines.length = 0;
+    try {
+      expect(await run({ deadlineMs: 1500 })).toMatchObject({ removed: 0, failed: 1 });
+    } finally {
+      for (const key of both) hanging.delete(key);
+    }
+    expect(deleted.filter((key) => both.includes(key))).toHaveLength(1);
+    expect(lines.filter((line) => line.includes("not started") && line.includes(asset.id))).toHaveLength(1);
+  }, 20_000);
 });

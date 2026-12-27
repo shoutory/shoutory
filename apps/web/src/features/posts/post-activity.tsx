@@ -45,6 +45,26 @@ const DECISIONS: Record<NonNullable<ActivityEntry["decision"]>, MessageDescripto
   reject: msg({ id: "activity.decision.reject", message: "Rejected the post" }),
 };
 
+const RESOLVED: Readonly<Record<string, MessageDescriptor>> = {
+  attest_published: msg({ id: "activity.resolved.attest_published", message: "Said the post had gone out" }),
+  attest_not_executed: msg({
+    id: "activity.resolved.attest_not_executed",
+    message: "Said the post had not gone out",
+  }),
+  supersede: msg({ id: "activity.resolved.supersede", message: "Replaced a send that was not confirmed" }),
+  dismiss: msg({ id: "activity.resolved.dismiss", message: "Closed a send that was not confirmed" }),
+  publish_late: msg({ id: "activity.resolved.publish_late", message: "Chose to post it late" }),
+  reschedule: msg({ id: "activity.resolved.reschedule", message: "Gave a missed send a new time" }),
+  drop: msg({ id: "activity.resolved.drop", message: "Chose not to send it" }),
+  confirm_removed: msg({ id: "activity.resolved.confirm_removed", message: "Confirmed it was removed" }),
+};
+
+function wordsOf(entry: ActivityEntry): MessageDescriptor {
+  if (entry.decision !== undefined) return DECISIONS[entry.decision];
+  const resolved = entry.resolution === undefined ? undefined : RESOLVED[entry.resolution];
+  return resolved ?? ACTIONS[entry.action];
+}
+
 // The words for an actor that has no name to show.
 const NAMELESS: Record<ActivityEntry["actor"]["type"], MessageDescriptor> = {
   member: msg({ id: "activity.actor.member", message: "Removed member" }),
@@ -56,7 +76,7 @@ const NAMELESS: Record<ActivityEntry["actor"]["type"], MessageDescriptor> = {
 
 function Entry({ entry }: { entry: ActivityEntry }) {
   const { i18n } = useLingui();
-  const words = entry.decision === undefined ? ACTIONS[entry.action] : DECISIONS[entry.decision];
+  const words = wordsOf(entry);
   const member = entry.handed_by?.name ?? i18n._(NAMELESS.member);
   return (
     <li data-testid="activity-entry" className="flex flex-col border-s-2 border-border ps-3 text-sm">

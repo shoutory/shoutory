@@ -352,7 +352,11 @@ describe("Check now", () => {
   });
 
   it.each<[string, () => Response, string]>([
-    ["409 not_connected", () => refusal("conflict", 409, { reason: "not_connected" }), "not_connected"],
+    [
+      "409 channel_not_connected",
+      () => refusal("conflict", 409, { reason: "channel_not_connected" }),
+      "channel_not_connected",
+    ],
     [
       "409 provider_unavailable",
       () => refusal("conflict", 409, { reason: "provider_unavailable" }),
@@ -376,7 +380,7 @@ describe("Check now, when the channel changed or went away", () => {
   it("a 409 not_connected shows the channel's current state from a fresh read", async () => {
     const { host, stub } = await visit({
       ...listOf(row(1)),
-      check: () => refusal("conflict", 409, { reason: "not_connected" }),
+      check: () => refusal("conflict", 409, { reason: "channel_not_connected" }),
       channel: () => json({ data: row(1, { connection_state: "needs_reconnect", actions: ["reconnect"] }) }),
     });
     click(part(host, 1, "card-check") as HTMLElement);
@@ -421,7 +425,7 @@ describe("Check now, when the fresh read after a 409 not_connected fails", () =>
   ])("answering %s", async (_what, read, reason) => {
     const { host } = await visit({
       ...listOf(row(1)),
-      check: () => refusal("conflict", 409, { reason: "not_connected" }),
+      check: () => refusal("conflict", 409, { reason: "channel_not_connected" }),
       channel: read,
     });
     click(part(host, 1, "card-check") as HTMLElement);

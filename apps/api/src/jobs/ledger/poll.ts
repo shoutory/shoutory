@@ -12,6 +12,7 @@ import {
   FILE_REFUSED,
   quotaDenied,
   refsSchema,
+  refusalOf,
   sendReady,
   timeoutOf,
 } from "./dispatch.js";
@@ -119,6 +120,11 @@ async function deadlineLeft(options: PollOptions, held: Held): Promise<number | 
 // replace the stored ones in the same move, and the last attempt ends as a refused file.
 async function endWait(pool: AppPool, held: Held, manifest: Manifest, refs?: { media: [] }): Promise<void> {
   const spent = countedAttempts(held) + 1 >= manifest.maxAttempts;
+  const why = refs === undefined ? refusalOf(held).reasonCode : FILE_REFUSED.reasonCode;
+  const changes = {
+    ...(refs === undefined ? {} : { provider_refs: refs }),
+    ...(spent && why !== undefined ? { reason_code: why } : {}),
+  };
   await inJob(pool, held.claim.workspaceId, (tx) =>
     transition(sqlOf(tx), {
       workspaceId: held.claim.workspaceId,
@@ -128,9 +134,7 @@ async function endWait(pool: AppPool, held: Held, manifest: Manifest, refs?: { m
       to: spent ? "failed" : "retry_wait",
       actor: "P",
       ...(spent ? {} : { attemptInSeconds: 0 }),
-      ...(refs === undefined
-        ? {}
-        : { changes: { provider_refs: refs, ...(spent ? { reason_code: FILE_REFUSED.reasonCode } : {}) } }),
+      ...(Object.keys(changes).length === 0 ? {} : { changes }),
     }),
   );
 }

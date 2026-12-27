@@ -12,7 +12,7 @@ import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
-import { useFormatPrefs } from "../../ui/localized";
+import { DATE_CELL, useFormatPrefs } from "../../ui/localized";
 import { type Pool, type PoolItem, poolList } from "./evergreen-data";
 import { AddPostDialog, Confirm, PoolDialog, remove } from "./evergreen-dialogs";
 
@@ -82,7 +82,8 @@ function When({ at }: { at: string }) {
 
 function Status({ pool }: { pool: Pool }) {
   const words = useWords();
-  if (pool.last_fill_status === null) {
+  // The last fill's "empty" is old news once a post is in the pool again.
+  if (pool.last_fill_status === null || (pool.last_fill_status === "pool_empty" && pool.items.length > 0)) {
     return <Trans id="evergreen.status.waiting">Not filled yet</Trans>;
   }
   return (
@@ -210,11 +211,18 @@ function ItemRow({
     <tr data-testid="evergreen-item" className="border-t border-border">
       <td className="align-top py-3 pe-4">
         <DirText>{item.text === "" ? item.post_id : item.text}</DirText>
+        {item.blocked === "source_deleted" ? (
+          <p className="text-sm text-text-muted">
+            <Trans id="evergreen.item.source_deleted">
+              Passed over: the post was removed from a channel.
+            </Trans>
+          </p>
+        ) : null}
       </td>
       <td className="align-top py-3 pe-4">
         <DirText>{pool.queue_name}</DirText>
       </td>
-      <td className="align-top py-3 pe-4">
+      <td className={`align-top py-3 pe-4 ${DATE_CELL}`}>
         {item.uses === 0 ? (
           <Trans id="evergreen.never_used">Not used yet</Trans>
         ) : (
@@ -466,7 +474,6 @@ export function EvergreenPage() {
         focusOnMount
         error={pools.state.error}
         what={<Trans id="evergreen.load.what">We could not load the pools</Trans>}
-        meaning={<Trans id="evergreen.load.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={pools.reload}
       />
     );

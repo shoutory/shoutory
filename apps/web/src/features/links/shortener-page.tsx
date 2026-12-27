@@ -70,7 +70,6 @@ export function ShortenerPage() {
         focusOnMount
         error={loaded.state.error}
         what={<Trans id="links.shortener.load.what">We could not load the shortener settings</Trans>}
-        meaning={<Trans id="links.shortener.load.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={loaded.reload}
       />
     );

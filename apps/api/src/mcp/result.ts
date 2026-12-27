@@ -1,5 +1,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import type { RouteAnswer } from "../routes/define-route.js";
+import { entryOfReason, isReasonCode, type ReasonCode } from "@shoutory/core/reasons/catalog";
+import { TEXTS } from "@shoutory/core/reasons/en";
+import type { RouteAnswer } from "../http/define-route.js";
 
 const ERROR_CODES = [
   "validation_failed",
@@ -50,16 +52,42 @@ export class ToolFailure extends Error {
   }
 }
 
+/** The catalogue's words for a code, with the step for an agent where it has one. */
+export function wordsOf(code: ReasonCode): { message: string; nextStep: string } {
+  const { message, next_step, agent_next_step } = TEXTS[code];
+  return { message, nextStep: agent_next_step ?? next_step };
+}
+
+/** A tool's refusal in the catalogue's words for one code. */
+export function said(closed: ErrorCode, code: ReasonCode, retryAfterSeconds?: number): ToolFailure {
+  const { message, nextStep } = wordsOf(code);
+  return new ToolFailure(closed, message, nextStep, retryAfterSeconds);
+}
+
+// Reasons of a route that are codes of their own here.
+const OWN_CODE = ["agent_policy_required", "agent_kind_not_allowed", "unknown_channel"] as const;
+
+/** A route's refusal: the reason's words where it names one, else the words of its own code. */
+export function refusedAs(
+  closed: ErrorCode,
+  code: string | undefined,
+  reason: string | undefined,
+  retryAfterSeconds?: number,
+): ToolFailure {
+  const own = OWN_CODE.find((known) => known === reason);
+  if (own !== undefined) return said(own, own, retryAfterSeconds);
+  const entry = entryOfReason(reason) ?? (isReasonCode(code) ? code : "internal_error");
+  const { message, nextStep } = wordsOf(entry);
+  const named = reason === undefined ? message : `${message} (${reason})`;
+  return new ToolFailure(closed, named, nextStep, retryAfterSeconds);
+}
+
 export const MAX_TEXT = 40_000;
 
 /** structuredContent and one text block of the same JSON. */
 export function ok(data: Record<string, unknown>): CallToolResult {
   const text = JSON.stringify(data);
-  if (text.length > MAX_TEXT) {
-    return failure(
-      new ToolFailure("too_large", "The answer is longer than a tool result may be.", "Ask for fewer items."),
-    );
-  }
+  if (text.length > MAX_TEXT) return failure(said("too_large", "too_large"));
   return { content: [{ type: "text", text }], structuredContent: data };
 }
 
@@ -76,35 +104,11 @@ export function failure(error: ToolFailure): CallToolResult {
   return { isError: true, content: [{ type: "text", text: JSON.stringify(data) }] };
 }
 
-export const UNNAMED_NEXT = "Check the id, or list what this connection can see first.";
-
-export const WORKSPACE_NEXT =
-  "Ask which workspace to use. list_channels needs one too; the person's workspace ids are in their Shoutory URLs.";
+export const UNNAMED_NEXT = wordsOf("not_found").nextStep;
 
 /** `next` names the tool that lists what the id may be, where the caller knows it. */
 export const notFound = (next: string = UNNAMED_NEXT) =>
-  new ToolFailure("not_found", "Nothing with that id is visible to this connection.", next);
-
-const NEXT: Readonly<Record<string, string>> = {
-  validation_failed: "Fix the input as the message says and call again.",
-  forbidden: "Ask a workspace admin for a role or a key that allows this.",
-  conflict: "Read the post's current state with get_post_status, then decide.",
-  stale_version: "Read the post again with get_post_status and use its current version_id.",
-  unprocessable: "Change the content or the time as the message says.",
-  unavailable: "Wait a little and call again.",
-};
-
-// Reasons of a route that are codes of their own here, each with its message and next step.
-const OWN_CODE = ["agent_policy_required", "agent_kind_not_allowed", "unknown_channel"] as const;
-const POLICY_NEXT = "Ask a workspace admin to change the agent policy of this connection.";
-const SAID: Readonly<Record<(typeof OWN_CODE)[number], readonly [message: string, next: string]>> = {
-  agent_policy_required: ["This connection has no agent policy in the workspace.", POLICY_NEXT],
-  agent_kind_not_allowed: ["This connection's agent policy does not allow that kind of action.", POLICY_NEXT],
-  unknown_channel: [
-    "A channel id is not a channel of this workspace; list_channels gives the ids.",
-    "Get the channel ids with list_channels.",
-  ],
-};
+  new ToolFailure("not_found", wordsOf("not_found").message, next);
 
 const CODE_OF: Readonly<Record<number, ErrorCode>> = {
   400: "validation_failed",
@@ -122,28 +126,18 @@ const asRecord = (value: unknown): Record<string, unknown> =>
 /** What a route answered, as the tool failure it is, or nothing when the route succeeded. */
 export function failureOf(answer: RouteAnswer): ToolFailure | undefined {
   if (answer.status < 400) return undefined;
-  if (answer.status === 429) {
-    const wait = Number(answer.headers.get("retry-after"));
-    return new ToolFailure(
-      "rate_limited",
-      "This connection has used its allowance for now.",
-      "Wait the number of seconds given and call again.",
-      Number.isFinite(wait) && wait >= 1 ? Math.ceil(wait) : 5,
-    );
-  }
   const error = asRecord(asRecord(answer.body).error);
   const details = asRecord(error.details);
   const reason = typeof details.reason === "string" ? details.reason : undefined;
-  const own = OWN_CODE.find((code) => code === reason);
-  if (own !== undefined) return new ToolFailure(own, ...SAID[own]);
+  const routeCode = typeof error.code === "string" ? error.code : undefined;
+  if (answer.status === 429) {
+    const wait = Number(answer.headers.get("retry-after"));
+    const seconds = Number.isFinite(wait) && wait >= 1 ? Math.ceil(wait) : 5;
+    return refusedAs("rate_limited", "too_many_requests", reason, seconds);
+  }
   const code = CODE_OF[answer.status] ?? "unavailable";
   if (code === "not_found") return notFound();
-  const said = typeof error.message === "string" ? error.message : "The request was refused.";
-  return new ToolFailure(
-    code,
-    reason === undefined ? said : `${said} (${reason})`,
-    NEXT[code] ?? NEXT.unavailable ?? "",
-  );
+  return refusedAs(code, routeCode, reason);
 }
 
 /** The `data` of a route's answer; a refusal throws as a tool failure. */

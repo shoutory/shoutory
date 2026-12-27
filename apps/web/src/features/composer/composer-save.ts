@@ -1,10 +1,10 @@
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { ApiError, request } from "../../http/client";
-import { useSubmissionKey } from "../../settings/member-actions";
+import { useSignIn } from "../../session/use-sign-in";
 import { useOnline } from "../../shell/offline-banner";
-import { useSignIn } from "../channels/channels-hub";
-import { type Doc, substitute, toDraft } from "./composer-data";
+import { useSubmissionKey } from "../../ui/change-actions";
+import { asStored, type Doc, substitute, toDraft } from "./composer-data";
 import { keptKey } from "./kept-words";
 
 export type SaveState = "saved" | "saving" | "unsaved" | "paused";
@@ -61,6 +61,8 @@ interface Args {
   notYet?: boolean;
   /** The values of the workspace's variables; with none, a variable is sent as typed. */
   values?: Readonly<Record<string, string>>;
+  /** The channels that have the post: a save carries each as the server last took it. */
+  sent?: ReadonlySet<string> | undefined;
   onCreated: (id: string) => void;
   onReplace: (doc: Doc) => void;
 }
@@ -114,6 +116,31 @@ function send(base: string, now: Baseline, doc: Doc, submission: Submission): Pr
   });
 }
 
+interface Unanswered {
+  readonly doc: Doc;
+  readonly json: string;
+  readonly version: Baseline["version"];
+}
+
+// A save whose answer was lost may have gone through, so it is sent again as it was before anything newer: the server
+// answers it as the first one, and the writer meets no conflict with themself.
+function useUnanswered() {
+  const kept = useRef<Unanswered | null>(null);
+  return useMemo(
+    () => ({
+      of: (now: Baseline) => (kept.current?.version === now.version ? kept.current : null),
+      note: (error: ApiError, now: Baseline, doc: Doc, json: string) => {
+        if (error.code !== "network") kept.current = null;
+        else if (now.postId !== undefined) kept.current ??= { doc, json, version: now.version };
+      },
+      done: () => {
+        kept.current = null;
+      },
+    }),
+    [],
+  );
+}
+
 // What each refusal of a save does to the screen: a conflict waits for a choice, a fast pace waits a moment, a lost
 // network waits for the network, and anything else is shown.
 function useRefusal({ held, patch }: Core, signIn: () => void, retry: () => void) {
@@ -164,47 +191,70 @@ function useSettle({ userId, workspace }: Args, core: Core, onCreated: () => (id
   );
 }
 
-function useSend(args: Args, core: Core) {
+// Sends one document, after any earlier one whose answer was lost, and says whether the server took it.
+function useDeliver(args: Args, core: Core, created: () => (id: string) => void, retry: () => void) {
   const { workspace } = args;
-  const { baseline, docRef, held, patch } = core;
+  const { baseline } = core;
   const signIn = useSignIn();
-  const latest = useRef({ args, signIn });
-  latest.current = { args, signIn };
-  const chain = useRef<Promise<unknown>>(Promise.resolve());
-  const again = useRef<() => void>(() => undefined);
-  const created = useCallback(() => latest.current.args.onCreated, []);
+  const latestSignIn = useRef(signIn);
+  latestSignIn.current = signIn;
+  const signInNow = useCallback(() => latestSignIn.current(), []);
   const settle = useSettle(args, core, created);
   const submission = useSubmissionKey();
+  const refuse = useRefusal(core, signInNow, retry);
+  const unanswered = useUnanswered();
 
-  const signInNow = useCallback(() => latest.current.signIn(), []);
+  return useCallback(
+    async (sending: Doc, json: string): Promise<boolean> => {
+      const base = `/api/v1/workspaces/${workspace}`;
+      try {
+        const lost = unanswered.of(baseline.current);
+        // Compared as sent: with variables written in, the same words on the screen are another body.
+        if (lost && JSON.stringify(lost.doc) !== JSON.stringify(sending)) {
+          settle(await send(base, baseline.current, lost.doc, submission), lost.json);
+          unanswered.done();
+        }
+        settle(await send(base, baseline.current, sending, submission), json);
+        unanswered.done();
+        submission.done();
+        return true;
+      } catch (error) {
+        if (!(error instanceof ApiError)) throw error;
+        unanswered.note(error, baseline.current, sending, json);
+        refuse(error, json);
+        return false;
+      }
+    },
+    [workspace, baseline, settle, refuse, submission, unanswered],
+  );
+}
+
+function useSend(args: Args, core: Core) {
+  const { baseline, docRef, held, patch } = core;
+  const latest = useRef(args);
+  latest.current = args;
+  const chain = useRef<Promise<unknown>>(Promise.resolve());
+  const again = useRef<() => void>(() => undefined);
+  const created = useCallback(() => latest.current.onCreated, []);
   const retryNow = useCallback(() => again.current(), []);
-  const refuse = useRefusal(core, signInNow, retryNow);
+  const deliver = useDeliver(args, core, created, retryNow);
 
   // `resolve` writes the values of the variables into the text that is sent, for a schedule or a publish; the document on
   // screen keeps its tokens, so what is saved as the person types is never changed by it.
   const run = useCallback(
     async (resolve = false): Promise<boolean> => {
       const json = JSON.stringify(docRef.current);
-      const now = baseline.current;
-      const { args: current } = latest.current;
+      const current = latest.current;
       const sending = resolve ? substitute(docRef.current, current.values ?? {}) : docRef.current;
-      if (json === now.json && JSON.stringify(sending) === json) return true;
+      if (json === baseline.current.json && JSON.stringify(sending) === json) return true;
       if (held.current || !current.canSave || docRef.current.variants.length === 0 || !navigator.onLine) {
         patch({ state: "unsaved" });
         return false;
       }
       patch({ state: "saving" });
-      try {
-        settle(await send(`/api/v1/workspaces/${workspace}`, now, sending, submission), json);
-        submission.done();
-        return true;
-      } catch (error) {
-        if (!(error instanceof ApiError)) throw error;
-        refuse(error, json);
-        return false;
-      }
+      return deliver(sending, json);
     },
-    [workspace, baseline, docRef, held, patch, settle, refuse, submission],
+    [baseline, docRef, held, patch, deliver],
   );
 
   return useCallback(
@@ -290,10 +340,13 @@ function useOffer(args: Args, baseline: RefObject<Baseline>) {
  */
 export function useSaver(args: Args) {
   const core = useCore(args);
-  const saveNow = useSend(args, core);
-  const { offer, restore, discard } = useOffer(args, core.baseline);
-  const online = useAutosave(args, core, saveNow, offer !== null);
   const { baseline, held, patch, view } = core;
+  const doc = args.sent ? asStored(args.doc, JSON.parse(baseline.current.json) as Doc, args.sent) : args.doc;
+  core.docRef.current = doc;
+  const shaped = { ...args, doc };
+  const saveNow = useSend(shaped, core);
+  const { offer, restore, discard } = useOffer(args, baseline);
+  const online = useAutosave(shaped, core, saveNow, offer !== null);
   return {
     ...view,
     offer,
@@ -314,6 +367,11 @@ export function useSaver(args: Args) {
       held.current = false;
       patch({ conflict: null, failure: null, state: "saved", savedAt: new Date() });
       args.onReplace(doc);
+    },
+    // The server moved on by another road: what it now holds is the base of the next save, and the screen stays.
+    rebase: (doc: Doc, version: string) => {
+      baseline.current = { ...baseline.current, json: JSON.stringify(doc), version };
+      patch({});
     },
     /** The document the server last held, as the page saved it. */
     savedJson: () => baseline.current.json,

@@ -129,6 +129,36 @@ describe("who reads the post lists of the home", () => {
   });
 });
 
+describe("a thread with only its first part out", () => {
+  it("is never listed as published in Recent while a part is still to go", async () => {
+    const at = await space("thread");
+    const planted = await plant(at, {
+      dueInMs: -HOUR,
+      text: "first of two",
+      scheduleState: "in_progress",
+      opState: "published",
+      effect: "confirmed",
+      publishedAgoMs: HOUR,
+    });
+    await fx.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query(
+        `INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, part_index, state,
+           effect, fencing_token, last_actor, due_at, next_attempt_at, lateness_deadline, idempotency_marker,
+           requested_by, lease_seconds)
+         SELECT workspace_id, variant_id, channel_id, provider_id, queue, kind, 1, 'pending', 'none', 1, 'S', due_at,
+           now(), now() + interval '2 hours', idempotency_marker || '-2', requested_by, lease_seconds
+         FROM app.operations WHERE variant_id = $1 AND part_index = 0`,
+        [planted.variant],
+      );
+      await client.query("COMMIT");
+    });
+    const states = (await read(at, "recent")).map((row) => row.state);
+    expect(states).toEqual(["in_progress"]);
+  });
+});
+
 describe("what each list holds", () => {
   it("next gives the five soonest scheduled targets due after now, however far the fifth is", async () => {
     const at = await space("next");
@@ -197,7 +227,8 @@ describe("why a scheduled row will not go out", () => {
       client.query(
         `WITH made AS (INSERT INTO app.queues (workspace_id, name, tz, paused_at)
            VALUES ($1, 'paused-queue', 'UTC', now()) RETURNING id)
-         UPDATE app.posts SET queue_id = made.id FROM made WHERE app.posts.id = $2`,
+         UPDATE app.posts SET queue_id = made.id, queue_slot_at = (SELECT v.due_at FROM app.post_variants AS v
+           WHERE v.post_id = app.posts.id) FROM made WHERE app.posts.id = $2`,
         [at.ws, held.post],
       ),
     );

@@ -294,6 +294,117 @@ describe("the channels a duplicate drops", () => {
   });
 });
 
+// A post as it reads after its send: each channel published, failed or waiting.
+async function sentPost(states: string[], tag: string) {
+  const channels: string[] = [];
+  for (const n of states.keys()) {
+    channels.push(await seedChannel(fx, ws, "connected", `dup-${tag}-${n}`, "fixture_oauth"));
+  }
+  const post = await makePost(
+    user("editor"),
+    ws,
+    channels.map((c) => variantOf(c)),
+  );
+  await sql("UPDATE app.posts SET status = 'approved' WHERE id = $1", [post]);
+  for (const [n, state] of states.entries()) {
+    if (state !== "draft") await settle(post, channels[n] as string, state);
+  }
+  return { post, channels };
+}
+async function settle(post: string, channel: string, state: string): Promise<void> {
+  const [variant] = await sql(
+    `UPDATE app.post_variants SET schedule_state = 'settled' WHERE post_id = $1 AND channel_id = $2
+     RETURNING id`,
+    [post, channel],
+  );
+  await fx.admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(
+      `INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, state, effect,
+         fencing_token, last_actor, idempotency_marker, requested_by, lease_seconds, due_at, next_attempt_at,
+         lateness_deadline)
+       VALUES ($1, $2, $3, 'fixture_oauth', 'publish.fixture_oauth', 'publish', $4, $5, 1, 'S', $6, $7, 60,
+         now(), now(), now() + interval '2 hours')`,
+      [
+        ws,
+        variant?.id,
+        channel,
+        state,
+        state === "published" ? "confirmed" : "none",
+        randomUUID(),
+        user("editor").id,
+      ],
+    );
+    await client.query("COMMIT");
+  });
+}
+const channelsOf = async (post: string) =>
+  (await sql("SELECT channel_id FROM app.post_variants WHERE post_id = $1", [post]))
+    .map((r) => r.channel_id)
+    .sort();
+
+describe("a copy of a post that only some channels got", () => {
+  it.each(["failed", "missed", "cancelled", "draft"])(
+    "ticks only the channel that is %s, never the one that has the post",
+    async (left) => {
+      const { post, channels } = await sentPost(["published", left], `part-${left}`);
+      const copy = (await dataOf(await duplicate(user("editor"), post))) as { id: string };
+      expect(await channelsOf(copy.id)).toEqual([channels[1]]);
+    },
+  );
+
+  it("sends the same channels from a body that names them all, and says which rule left one out", async () => {
+    const { post, channels } = await sentPost(["published", "failed"], "body");
+    const body = { draft: { variants: channels.map((c) => variantOf(c, "edited")) } };
+    const copy = (await dataOf(await duplicate(user("editor"), post, body))) as {
+      id: string;
+      dropped: string[];
+      not_repeated: string[];
+    };
+    expect(await channelsOf(copy.id)).toEqual([channels[1]]);
+    expect([copy.dropped, copy.not_repeated]).toEqual([[], [channels[0]]]);
+  });
+
+  it.each(["scheduled", "needs_approval", "dispatching", "needs_human", "needs_approval after missed"])(
+    "leaves out and names a channel that is %s beside a failed one",
+    async (told) => {
+      const [state = "", earlier] = told.split(" after ");
+      const { post, channels } = await sentPost(["draft", "failed"], `other-${told.replaceAll(" ", "-")}`);
+      const other = channels[0] as string;
+      if (earlier) await settle(post, other, earlier);
+      if (state === "scheduled" || state === "needs_approval") {
+        await sql("UPDATE app.post_variants SET schedule_state = $3 WHERE post_id = $1 AND channel_id = $2", [
+          post,
+          other,
+          state,
+        ]);
+      } else await settle(post, other, state);
+      const copy = (await dataOf(await duplicate(user("editor"), post))) as {
+        id: string;
+        not_repeated: string[];
+      };
+      expect([await channelsOf(copy.id), copy.not_repeated]).toEqual([[channels[1]], [other]]);
+    },
+  );
+
+  it("says the channels left are disconnected, not that none can be reached at all", async () => {
+    const { post, channels } = await sentPost(["published", "failed"], "gone");
+    await sql("UPDATE app.channels SET connection_state = 'disconnected' WHERE id = $1", [channels[1]]);
+    const refused = await duplicate(user("editor"), post);
+    expect([refused.status, (await errorOf(refused))?.details]).toEqual([
+      422,
+      { reason: "unsent_unreachable" },
+    ]);
+  });
+
+  it("copies every channel of a post that all of them got", async () => {
+    const { post, channels } = await sentPost(["published", "published"], "whole");
+    const copy = (await dataOf(await duplicate(user("editor"), post))) as { id: string };
+    expect(await channelsOf(copy.id)).toEqual([...channels].sort());
+  });
+});
+
 describe("the channels a duplicate cannot reach", () => {
   it("a channel of another workspace in the body is dropped and named, and never read", async () => {
     const live = await seedChannel(fx, ws, "connected", "dup-own", "fixture_oauth");

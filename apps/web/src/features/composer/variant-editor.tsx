@@ -1,7 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { TextDefaults } from "@shoutory/core/content/defaults";
-import { useId, useState } from "react";
+import { type ReactNode, useContext, useId, useState } from "react";
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
+import { Link } from "react-router";
 import { Banner } from "../../ui/banner";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
@@ -16,7 +17,10 @@ import {
   type Doc,
   hasRecord,
   type Issue,
-  isLive,
+  isEditing,
+  isOutForGood,
+  isSending,
+  isStuck,
   mediaOf,
   type PostType,
   type Provider,
@@ -28,9 +32,11 @@ import {
   withVariant,
 } from "./composer-data";
 import { CounterLine, useIssueWords } from "./counters";
+import { EditLocked } from "./edit-lock";
 import { useShown } from "./helpers/variables-context";
 import { MediaSection } from "./media-picker";
 import { FirstComment, PartsBuilder } from "./parts-builder";
+import { UploaderAbove } from "./uploads";
 import { AddLanguage, RemoveLanguage, VariantLanguage } from "./variant-language";
 
 export interface Channels {
@@ -162,7 +168,7 @@ function LanguageRow({ variant, props }: { variant: VariantDoc; props: EditorPro
     (one) => variantKey({ channelId: one.channel_id, locale: one.locale }) === key,
   );
   const fixedId = useId();
-  const fixed = isLive(props.targets) ? fixedId : null;
+  const fixed = isEditing(props.targets) ? fixedId : null;
   const language = { variant, doc, onDoc, onTab, readOnly, fixed };
   return (
     <>
@@ -191,14 +197,88 @@ function LanguageRow({ variant, props }: { variant: VariantDoc; props: EditorPro
   );
 }
 
-function ChannelTab({ variant, props }: { variant: VariantDoc; props: EditorProps }) {
+function PostTypeSelect({
+  variant,
+  provider,
+  props,
+}: {
+  variant: VariantDoc;
+  provider: Provider | undefined;
+  props: EditorProps;
+}) {
   const { t } = useLingui();
   const typeWords = usePostTypeWords();
+  const published = useContext(EditLocked);
+  const { doc, onDoc, readOnly } = props;
+  const types = provider ? postTypesOf(provider) : [];
+  return (
+    <Select
+      label={t({ id: "composer.variant.post_type", message: "Post type" })}
+      testId="variant-post-type"
+      value={variant.postType}
+      options={types.map((type) => ({ value: type, label: typeWords[type] ?? type }))}
+      onChange={(postType) =>
+        onDoc(withVariant(doc, variantKey(variant), { postType: postType as PostType }))
+      }
+      unavailable={readOnly || published}
+    />
+  );
+}
+
+// Why a channel that has the post is shown and not changed. A change that waits for a decision is settled on the post.
+function OutNote({ sending, stuck }: { sending: boolean; stuck: boolean }) {
+  return (
+    <p className="text-sm text-text-muted" data-testid="channel-out">
+      {stuck ? (
+        <Trans id="composer.out.decide">
+          The last change to this channel needs a decision.{" "}
+          <Link to=".." relative="path" className="underline">
+            Settle it on the post
+          </Link>
+          .
+        </Trans>
+      ) : sending ? (
+        <Trans id="composer.out.sending">
+          A change is being sent to this channel. You can edit it again when that ends.
+        </Trans>
+      ) : (
+        <Trans id="composer.out.fixed">
+          This channel has the post, and it cannot be changed from here. Duplicate the post to write a new
+          one.
+        </Trans>
+      )}
+    </p>
+  );
+}
+
+// What a published post cannot take is open on a channel that does not have the post yet.
+function OwnLocks({
+  variant,
+  targets,
+  children,
+}: {
+  variant: VariantDoc;
+  targets: EditorProps["targets"];
+  children: ReactNode;
+}) {
+  const editing = useContext(EditLocked);
+  const target = targets.find(
+    (one) => variantKey({ channelId: one.channel_id, locale: one.locale }) === variantKey(variant),
+  );
+  return <EditLocked value={editing && target?.published_at !== null}>{children}</EditLocked>;
+}
+
+function ChannelTab({ variant, props: shown }: { variant: VariantDoc; props: EditorProps }) {
+  const { t } = useLingui();
   const words = useIssueWords();
+  const target = shown.targets.find(
+    (one) => variantKey({ channelId: one.channel_id, locale: one.locale }) === variantKey(variant),
+  );
+  const out = target !== undefined && isOutForGood(target);
+  const props = out ? { ...shown, readOnly: true } : shown;
   const { doc, onDoc, channels, readOnly, onBlur, refused } = props;
   const provider = channels.providerOf(variant.channelId);
   const overridden = variant.override !== null;
-  const types = provider ? postTypesOf(provider) : [];
   const error = inlineText(
     refused.filter((issue) => issue.variant === variantKey(variant)),
     "text",
@@ -207,14 +287,19 @@ function ChannelTab({ variant, props }: { variant: VariantDoc; props: EditorProp
   );
   return (
     <div className="flex flex-col gap-3" lang={variant.locale ?? undefined}>
-      <LanguageRow variant={variant} props={props} />
-      <p data-testid="variant-badge" data-overridden={overridden}>
-        {overridden ? (
-          <Trans id="composer.variant.overridden">Overridden</Trans>
-        ) : (
-          <Trans id="composer.variant.same">Same as base</Trans>
-        )}
-      </p>
+      {/* The language has its own lock, by the posting record, which says why. */}
+      <LanguageRow variant={variant} props={shown} />
+      {out ? (
+        <OutNote sending={isSending(target)} stuck={isStuck(target)} />
+      ) : (
+        <p data-testid="variant-badge" data-overridden={overridden}>
+          {overridden ? (
+            <Trans id="composer.variant.overridden">Overridden</Trans>
+          ) : (
+            <Trans id="composer.variant.same">Same as base</Trans>
+          )}
+        </p>
+      )}
       <TextArea
         label={t({ id: "composer.variant.label", message: "Text for this channel" })}
         testId="composer-variant-text"
@@ -240,16 +325,7 @@ function ChannelTab({ variant, props }: { variant: VariantDoc; props: EditorProp
           </Button>
         </div>
       ) : null}
-      <Select
-        label={t({ id: "composer.variant.post_type", message: "Post type" })}
-        testId="variant-post-type"
-        value={variant.postType}
-        options={types.map((type) => ({ value: type, label: typeWords[type] ?? type }))}
-        onChange={(postType) =>
-          onDoc(withVariant(doc, variantKey(variant), { postType: postType as PostType }))
-        }
-        unavailable={readOnly}
-      />
+      <PostTypeSelect variant={variant} provider={provider} props={props} />
       <MediaSection
         workspace={props.workspace}
         doc={doc}
@@ -318,13 +394,14 @@ function FollowUps({
 // The card arrives after a read, so it is written into the newest document, not the one the read was asked from.
 function VariantCard({ variant, props }: { variant: VariantDoc; props: EditorProps }) {
   const { doc, workspace, readOnly, onUpdate } = props;
+  const published = useContext(EditLocked);
   return (
     <CardEditor
       workspace={workspace}
       text={textOf(doc, variant)}
       card={variant.card}
       hasFiles={mediaOf(doc, variant).length > 0}
-      readOnly={readOnly}
+      readOnly={readOnly || published}
       onCard={(card) => onUpdate((now) => withVariant(now, variantKey(variant), { card }))}
     />
   );
@@ -366,44 +443,52 @@ export function VariantEditor(shown: Omit<EditorProps, "onRemoveLanguage">) {
           </div>
         </Banner>
       ) : null}
-      <Tabs selectedKey={tab} onSelectionChange={(key) => onTab(String(key))} className="flex flex-col gap-4">
-        <TabList
-          aria-label={t({ id: "composer.tabs.label", message: "Text and files by channel" })}
-          className="flex flex-wrap gap-2"
+      <UploaderAbove workspace={shown.workspace}>
+        <Tabs
+          selectedKey={tab}
+          onSelectionChange={(key) => onTab(String(key))}
+          className="flex flex-col gap-4"
         >
-          <Tab
-            id="all"
-            data-testid="tab-all"
-            className="min-h-10 pointer-coarse:min-h-11 cursor-default rounded-md border border-border px-4 py-2 outline-offset-2 data-[selected]:bg-highlight data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
+          <TabList
+            aria-label={t({ id: "composer.tabs.label", message: "Text and files by channel" })}
+            className="flex flex-wrap gap-2"
           >
-            <Trans id="composer.tabs.all">All channels</Trans>
-          </Tab>
-          {doc.variants.map((variant) => (
             <Tab
-              key={variantKey(variant)}
-              id={variantKey(variant)}
-              data-testid="tab-channel"
+              id="all"
+              data-testid="tab-all"
               className="min-h-10 pointer-coarse:min-h-11 cursor-default rounded-md border border-border px-4 py-2 outline-offset-2 data-[selected]:bg-highlight data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
             >
-              <DirText>{channels.nameOf(variant.channelId)}</DirText>
-              {variant.locale === null ? null : (
-                <>
-                  {" "}
-                  <DirText dir="ltr">{variant.locale}</DirText>
-                </>
-              )}
+              <Trans id="composer.tabs.all">All channels</Trans>
             </Tab>
-          ))}
-        </TabList>
-        <TabPanel id="all">
-          <BaseTab {...props} />
-        </TabPanel>
-        {doc.variants.map((variant, at) => (
-          <TabPanel key={panelKey(doc, at)} id={variantKey(variant)}>
-            <ChannelTab variant={variant} props={props} />
+            {doc.variants.map((variant) => (
+              <Tab
+                key={variantKey(variant)}
+                id={variantKey(variant)}
+                data-testid="tab-channel"
+                className="min-h-10 pointer-coarse:min-h-11 cursor-default rounded-md border border-border px-4 py-2 outline-offset-2 data-[selected]:bg-highlight data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
+              >
+                <DirText>{channels.nameOf(variant.channelId)}</DirText>
+                {variant.locale === null ? null : (
+                  <>
+                    {" "}
+                    <DirText dir="ltr">{variant.locale}</DirText>
+                  </>
+                )}
+              </Tab>
+            ))}
+          </TabList>
+          <TabPanel id="all">
+            <BaseTab {...props} />
           </TabPanel>
-        ))}
-      </Tabs>
+          {doc.variants.map((variant, at) => (
+            <TabPanel key={panelKey(doc, at)} id={variantKey(variant)}>
+              <OwnLocks variant={variant} targets={props.targets}>
+                <ChannelTab variant={variant} props={props} />
+              </OwnLocks>
+            </TabPanel>
+          ))}
+        </Tabs>
+      </UploaderAbove>
     </>
   );
 }

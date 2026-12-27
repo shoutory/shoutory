@@ -9,10 +9,10 @@ import { type FormatPrefs, formatNumber } from "../i18n/i18n";
 import { NotFoundPage } from "../pages/system-pages";
 import { useShellData, type Workspace } from "../shell/shell-data";
 import { Button } from "../ui/button";
+import { ConfirmChange, Listed, useHeadingFocus } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { LocalizedNumber, useFormatPrefs } from "../ui/localized";
-import { ConfirmChange, Listed, useHeadingFocus } from "./member-actions";
 import { blankDraft, cloneOf, type Draft, RoleEditor } from "./role-editor";
 import { holdsStrictlyMore, type RoleRow, roleLabel, rolesSchema } from "./roles";
 
@@ -20,7 +20,7 @@ const nothing = z.null();
 
 function inUseCopy(role: RoleRow, prefs: FormatPrefs) {
   return (error: ApiError) => {
-    if (error.details?.reason !== "in_use") return undefined;
+    if (error.details?.reason !== "role_in_use") return undefined;
     const members = formatNumber(role.member_count, prefs);
     const invitations = formatNumber(role.invitation_count, prefs);
     return {
@@ -28,7 +28,7 @@ function inUseCopy(role: RoleRow, prefs: FormatPrefs) {
       meaning: (
         <Trans id="roles.in_use.meaning">
           Members holding it: {members}. Pending invitations naming it: {invitations}. It may also be named in
-          an approval step. Move them to another role first. Nothing was changed.
+          an approval step. Move them to another role first.
         </Trans>
       ),
     };
@@ -119,13 +119,15 @@ function RolesTable({
         <tbody>
           {roles.map((role) => (
             <tr key={role.id}>
-              <td className="py-2 pe-5 wrap-anywhere">
-                <DirText>{roleLabel(i18n, role.key, role.name)}</DirText>
-                {role.custom ? null : (
-                  <p className="text-sm text-text-muted">
-                    <Trans id="roles.built_in">Built in</Trans>
-                  </p>
-                )}
+              <td className="py-2 pe-5">
+                <div className="min-w-40 max-w-80 break-words">
+                  <DirText>{roleLabel(i18n, role.key, role.name)}</DirText>
+                  {role.custom ? null : (
+                    <p className="text-sm text-text-muted">
+                      <Trans id="roles.built_in">Built in</Trans>
+                    </p>
+                  )}
+                </div>
               </td>
               <td className="py-2 pe-5">
                 <LocalizedNumber value={role.permissions.length} />

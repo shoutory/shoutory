@@ -3,10 +3,11 @@ import type { StorageDriver } from "@shoutory/core/storage";
 import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
 import { z } from "zod";
-import { Refusal } from "../../errors/refusal.js";
-import { type App, type AppEnv, defineRoute } from "../define-route.js";
-import { definerRefusal } from "../definer-refusal.js";
-import { pageAnswer, pageQuery } from "../input.js";
+import { definerRefusal } from "../../errors/definer-refusal.js";
+import { errorBody, Refusal } from "../../errors/refusal.js";
+import { attachmentNamed } from "../../http/content-disposition.js";
+import { type App, type AppEnv, defineRoute } from "../../http/define-route.js";
+import { pageAnswer, pageQuery } from "../../http/input.js";
 
 export interface ExportRouteDeps {
   readonly storage: StorageDriver;
@@ -58,14 +59,10 @@ const expired = (c: Context<AppEnv>, workspaceId: string): Response =>
   /\btext\/html\b/.test(c.req.header("accept") ?? "")
     ? c.redirect(`/w/${workspaceId}/settings/audit?export=expired`, 303)
     : c.json(
-        {
-          error: {
-            code: "not_found",
-            message: "The export has expired.",
-            details: { reason: "expired" },
-            requestId: c.get("requestId"),
-          },
-        },
+        errorBody(
+          c,
+          new Refusal("not_found", "the export has expired", { details: { reason: "export_expired" } }),
+        ),
         410,
       );
 
@@ -149,7 +146,7 @@ function registerRead(app: App, deps: ExportRouteDeps): void {
       const row = await scoped(false, (tx, scope) => readExport(tx, scope.workspaceId, params.export_id));
       if (stateOf(row, new Date(deps.now())) === "expired") return expired(c, params.workspace_id);
       if (row.state !== "ready" || row.object_key === null) {
-        throw new Refusal("conflict", "the export is not ready", { details: { reason: "not_ready" } });
+        throw new Refusal("conflict", "the export is not ready", { details: { reason: "export_not_ready" } });
       }
       const file = await deps.storage.get(row.object_key);
       if (file === null) return expired(c, params.workspace_id);
@@ -158,7 +155,7 @@ function registerRead(app: App, deps: ExportRouteDeps): void {
         headers: {
           "content-type": "text/csv; charset=utf-8",
           "cache-control": "no-store",
-          "content-disposition": `attachment; filename="audit-${row.from_day}-${row.to_day}.csv"`,
+          "content-disposition": attachmentNamed(`audit-${row.from_day}-${row.to_day}.csv`),
         },
       });
     },

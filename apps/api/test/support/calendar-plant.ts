@@ -14,7 +14,7 @@ export async function plantTarget(
   workspace: string,
   channel: string,
   author: string,
-  over: { dueInMs?: number; scheduleState?: string; opState?: string; effect?: string } = {},
+  over: { dueInMs?: number; scheduleState?: string; opState?: string; opKind?: string; effect?: string } = {},
 ): Promise<Planted> {
   return fx.admin(async (client) => {
     const post = (
@@ -36,7 +36,7 @@ export async function plantTarget(
       await client.query(
         `INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, state, effect,
            fencing_token, last_actor, idempotency_marker, requested_by, lease_seconds, due_at, next_attempt_at, lateness_deadline)
-         VALUES ($1, $2, $3, 'fixture_oauth', 'publish.fixture_oauth', 'publish', $6, $7, 1, 'S', $4, $5, 60,
+         VALUES ($1, $2, $3, 'fixture_oauth', 'publish.fixture_oauth', $8, $6, $7, 1, 'S', $4, $5, 60,
            now(), now(), now() + interval '2 hours') RETURNING id`,
         [
           workspace,
@@ -46,6 +46,7 @@ export async function plantTarget(
           author,
           over.opState ?? "published",
           over.effect ?? "confirmed",
+          over.opKind ?? "publish",
         ],
       )
     ).rows[0].id as string;

@@ -4,9 +4,9 @@ import type { StorageDriver } from "@shoutory/core/storage";
 import type { AppPool } from "@shoutory/db/pool";
 import type { AuthService } from "../auth/auth.js";
 import { Refusal } from "../errors/refusal.js";
+import { type App, defineRoute } from "../http/define-route.js";
 import type { Logger } from "../logging/logger.js";
 import type { RestoreCheck } from "../restore/guard.js";
-import { type App, defineRoute } from "../routes/define-route.js";
 import { statusReport } from "./status.js";
 
 export interface StatusRouteDeps {

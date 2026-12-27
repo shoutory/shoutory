@@ -230,6 +230,50 @@ describe("the DPoP nonce (floor)", () => {
   });
 });
 
+describe("the newest nonce of each server is sent at once", () => {
+  const publisher = async () => {
+    const net = await network();
+    const adapter = createBlueskyAdapter();
+    const account = accountOf(makeKeys());
+    const post = async (idempotencyKey: string) => {
+      const before = createRequests(net).length;
+      const answer = await adapter.commit(net.context, { idempotencyKey, text: "t", account });
+      return { ok: answer.ok, sent: createRequests(net).slice(before) };
+    };
+    return { net, adapter, post };
+  };
+
+  it("makes the second call to a server one request", async () => {
+    const { post } = await publisher();
+    expect((await post("kept-nonce-1")).sent).toHaveLength(2);
+    const second = await post("kept-nonce-2");
+    expect([second.ok, second.sent.length]).toEqual([true, 1]);
+    expect(proofNonce(second.sent[0]?.headers ?? {})).toBe("pds-nonce-1");
+  });
+
+  it("costs one retry when the server has changed the nonce, and keeps the new one", async () => {
+    const { net, post } = await publisher();
+    await post("changed-nonce-1");
+    net.sim.rotateNonce("pds");
+    const second = await post("changed-nonce-2");
+    expect([second.ok, second.sent.map((sent) => proofNonce(sent.headers))]).toEqual([
+      true,
+      ["pds-nonce-1", "pds-nonce-2"],
+    ]);
+    expect((await post("changed-nonce-3")).sent).toHaveLength(1);
+  });
+
+  it("never sends one server's nonce to another", async () => {
+    const { net, adapter, post } = await publisher();
+    await post("apart-nonce-1");
+    const keys = makeKeys();
+    await adapter.refresh?.(net.context, refreshInput(keys));
+    await adapter.refresh?.(net.context, refreshInput(keys));
+    const sent = tokenRequests(net).map((request) => proofNonce(request.headers));
+    expect(sent).toEqual([undefined, "auth-nonce-1", "auth-nonce-1"]);
+  });
+});
+
 describe("a nonce the PDS keeps asking for", () => {
   const video = {
     items: [{ mime: "video/mp4", size: 8, altText: null, durationMs: 1000 }],

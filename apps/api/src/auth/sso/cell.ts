@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { ReasonCode } from "@shoutory/core/reasons/catalog";
 import type { SsoReason } from "./refusal.js";
 
 /** What the provider's answer decided about the person, for the steps that run once the library made the session. */
@@ -10,13 +11,16 @@ export interface SsoDecision {
 }
 
 /** The word the browser is sent back with when a step refuses. */
-export type SsoFailure =
+export type SsoFailure = Extract<
+  ReasonCode,
   | "unverified"
   | "address_refused"
   | "no_access"
   | "provider_refused"
-  | "expired"
-  | "unavailable";
+  | "account_suspended"
+  | "link_expired"
+  | "unavailable"
+>;
 
 /** What one company sign-in learns while the library runs it; the handler reads it afterwards. */
 export interface SsoCell {

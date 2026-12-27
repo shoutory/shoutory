@@ -7,6 +7,21 @@ const moment = (at) => new Date(at).toISOString();
 const inMiB = (bytes) => `${Math.round(bytes / MiB)} MiB`;
 
 /**
+ * What the kill step saw, for a kill that was not counted. `state` is docker's of the container, `hog` how the exec that
+ * takes the memory ended, `events` the text of memory.events (null when the container cannot be asked), `minutes` the
+ * reported rows.
+ */
+export function sawAtTheKill({ state, hog, events, minutes }) {
+  const said = hog.stderr.trim();
+  return [
+    `the container is ${state.Status}, OOMKilled ${state.OOMKilled}, exit ${state.ExitCode}`,
+    `the hog ended ${hog.status}${said ? `: ${said.split("\n").slice(-6).join(" | ")}` : ""}`,
+    events === null ? "memory.events not readable" : `memory.events ${events.trim().split("\n").join(", ")}`,
+    `reported minutes: ${minutes || "none"}`,
+  ].join("; ");
+}
+
+/**
  * Null when the copy agrees with docker, else why not. `readings` are {at, cpu, memory} with cpu in percent of one
  * processor; `seenAt` is when the copy's row was seen. Docker's memory can step between two readings, so agreeing with
  * any one of the last few is agreeing.

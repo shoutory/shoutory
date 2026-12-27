@@ -35,7 +35,7 @@ export function ToastRegion() {
   return (
     <AriaToastRegion
       queue={queue}
-      className="fixed inset-be-5 inset-ie-5 z-50 flex flex-col gap-3 outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"
+      className="fixed inset-be-5 inset-e-5 z-50 flex flex-col gap-3 outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"
     >
       {({ toast }) => (
         <Toast

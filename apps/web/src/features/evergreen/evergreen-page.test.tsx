@@ -124,6 +124,13 @@ describe("what a pool shows", () => {
     expect(byId("evergreen-held-back")?.textContent).toContain("wait until a post is outside its gap");
   });
 
+  it("says on a post that was removed from a channel why it is passed over", async () => {
+    await open({
+      pools: () => json({ data: [pool({ items: [{ ...ITEM, blocked: "source_deleted" }] })] }),
+    });
+    expect(byId("evergreen-item")?.textContent).toMatch(/removed|deleted/i);
+  });
+
   it("says a post that was never used is not used yet", async () => {
     await open({
       pools: () => json({ data: [pool({ items: [{ ...ITEM, uses: 0 }], last_fill_status: null })] }),
@@ -142,6 +149,18 @@ describe("what a pool shows", () => {
     ["item_unusable", "could not be copied"],
   ])("states a pool stuck with %s in the words of the server's status", async (status, words) => {
     await open({ pools: () => json({ data: [pool({ last_fill_status: status })] }) });
+    expect(byId("evergreen-status")?.textContent).toContain(words);
+  });
+});
+
+describe("a pool that a fill once found empty", () => {
+  it.each([
+    ["with a post again", [ITEM], "Not filled yet"],
+    ["with none", [], "The pool has no post yet"],
+  ])("says of a pool %s what is so, after a fill found it empty", async (_title, items, words) => {
+    await open({
+      pools: () => json({ data: [pool({ items, last_fill_status: "pool_empty", next_picks: [] })] }),
+    });
     expect(byId("evergreen-status")?.textContent).toContain(words);
   });
 

@@ -1,12 +1,13 @@
+import type { ReasonCode } from "@shoutory/core/reasons/catalog";
 import { zoneIsKnown } from "@shoutory/core/time";
 import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
+import { callDefiner, definerRefusal } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, type AppEnv, defineRoute, type InUserTx } from "../define-route.js";
-import { callDefiner, definerRefusal } from "../definer-refusal.js";
-import { createdAnswer, createKey, nameSchema, pageAnswer, pageQuery } from "../input.js";
+import { type App, type AppEnv, defineRoute, type InUserTx } from "../../http/define-route.js";
+import { createdAnswer, createKey, nameSchema, pageAnswer, pageQuery } from "../../http/input.js";
 
 // Lowercased, as the tenant context does, so the caller's own workspace is found whatever the case of its id.
 const params = z.strictObject({ workspace_id: z.uuid().transform((id) => id.toLowerCase()) });
@@ -18,7 +19,10 @@ const profile = z
   .strictObject({
     name: nameSchema,
     slug,
-    colour: z.string().regex(/^#[0-9a-f]{6}$/),
+    colour: z
+      .string()
+      .regex(/^#[0-9a-f]{6}$/)
+      .nullable(),
     default_tz: defaultTz,
     avatar: lowerId.nullable(),
     lateness_tolerance_minutes: z.number().int(),
@@ -60,7 +64,7 @@ const ANSWER = `id, organization_id, name, slug, colour, default_tz, archived_at
 const LATENESS_MINUTES = { min: 5, max: 1440 } as const;
 const WEEKDAYS = 7;
 
-const outOfRange = (reason: string) =>
+const outOfRange = (reason: ReasonCode) =>
   new Refusal("unprocessable_content", "week setting out of range", { details: { reason } });
 
 // A week start is an ISO weekday, and the weekend a set of them: stored sorted, and a repeated or unknown day is refused.
@@ -265,6 +269,14 @@ export function registerWorkspaces(app: App, auth: Pick<AuthService, "ipHmac" | 
     access: { workspace: "workspace_id", permission: "settings.manage" },
     params,
     body: profile,
-    handler: ({ tx, scope, body }) => update(tx, scope.workspaceId, body),
+    handler: async ({ c, tx, scope, body, clientAddress }) => {
+      const answer = await update(tx, scope.workspaceId, body);
+      await tx.query("SELECT app.audit_insert('workspace.updated', 'workspace', $1, $2, $3, '{}'::jsonb)", [
+        scope.workspaceId,
+        c.get("requestId"),
+        auth.ipHmac(clientAddress),
+      ]);
+      return answer;
+    },
   });
 }

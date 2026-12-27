@@ -3,45 +3,13 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { useEffect, useRef } from "react";
 import { type ApiError, outcomeUnknown } from "../../http/client";
 import { formatNumber } from "../../i18n/i18n";
-import { changeCopy } from "../../settings/member-actions";
+import { keyWords } from "../../i18n/reason-words";
 import { Button } from "../../ui/button";
+import { changeCopy } from "../../ui/change-actions";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { useFormatPrefs } from "../../ui/localized";
 import type { Bulk, Outcome } from "./use-bulk";
-
-function useReasonWords(): Readonly<Record<string, string>> {
-  const { t } = useLingui();
-  return {
-    post_not_scheduled: t({ id: "posts.bulk.no_time", message: "It has no coming time to move" }),
-    version_changed: t({ id: "posts.bulk.changed", message: "It changed since you loaded it" }),
-    approval_reset_needs_confirm: t({ id: "posts.bulk.covered", message: "It needs approval again" }),
-    in_the_past: t({ id: "posts.bulk.past", message: "The new time is in the past" }),
-    local_time_nonexistent: t({
-      id: "posts.bulk.no_such_time",
-      message: "The clocks skip that time on the new day",
-    }),
-    local_time_ambiguous: t({
-      id: "posts.bulk.twice",
-      message: "That time happens twice on the new day",
-    }),
-    held_by_restore: t({ id: "posts.bulk.restore", message: "It is held after a restore" }),
-    held_by_client: t({ id: "posts.bulk.held", message: "A client holds it" }),
-    post_in_flight: t({ id: "posts.bulk.in_flight", message: "It is being published" }),
-    post_unknown_state: t({
-      id: "posts.bulk.unknown",
-      message: "We cannot tell whether it was published",
-    }),
-    post_published: t({ id: "posts.bulk.published", message: "Part of it is published" }),
-    recurrence_template: t({ id: "posts.bulk.template", message: "A repeating schedule uses it" }),
-    post_label_cap: t({ id: "posts.bulk.label_cap", message: "It already has too many labels" }),
-    forbidden: t({ id: "posts.bulk.forbidden", message: "You may not change this one" }),
-    publish_resolve_needed: t({ id: "posts.bulk.forbidden", message: "You may not change this one" }),
-    not_found: t({ id: "posts.bulk.not_found", message: "It is no longer there" }),
-    nothing_to_undo: t({ id: "posts.bulk.nothing_to_undo", message: "There is nothing to undo" }),
-    undo_expired: t({ id: "posts.bulk.undo_expired", message: "The ten minutes have passed" }),
-  };
-}
 
 // Why an undone post came back as a draft.
 function useGoneWords(): Readonly<Record<string, string>> {
@@ -62,14 +30,16 @@ function useGoneWords(): Readonly<Record<string, string>> {
 
 function useOutcomeWords(): (row: Outcome) => string {
   const { t } = useLingui();
-  const reasons = useReasonWords();
   const gone = useGoneWords();
   return (row) => {
     if (row.outcome === "refused") {
-      return reasons[row.reason ?? ""] ?? t({ id: "posts.bulk.refused", message: "Not changed. Try again" });
+      const said = keyWords(row.reason ?? "")?.message;
+      return said ?? t({ id: "posts.bulk.refused", message: "Not changed. Try again" });
     }
     const lost = gone[row.gone ?? ""];
     if (lost !== undefined) return lost;
+    if (row.state === "needs_approval")
+      return t({ id: "posts.bulk.moved_review", message: "Moved, waiting for approval" });
     if (row.restored === "needs_approval")
       return t({ id: "posts.bulk.back_review", message: "Back, waiting for approval" });
     if (row.restored === "restored_as_draft")

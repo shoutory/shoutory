@@ -169,9 +169,9 @@ export function VerifyPanel({ ws }: { ws: string }) {
         <ErrorPanel
           what={<Trans id="audit.verify.failed.what">We could not verify the log</Trans>}
           meaning={
-            <Trans id="audit.verify.failed.meaning">
-              Nothing was changed. Choose at most 31 days and try again.
-            </Trans>
+            state.error.details?.reason === "range_too_long" ? (
+              <Trans id="audit.verify.failed.meaning">Choose at most 31 days and try again.</Trans>
+            ) : undefined
           }
           error={state.error}
         />

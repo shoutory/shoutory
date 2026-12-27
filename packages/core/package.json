@@ -65,6 +65,14 @@
       "source": "./src/reasons/catalog.ts",
       "default": "./dist/reasons/catalog.js"
     },
+    "./reasons/en": {
+      "source": "./src/reasons/en.ts",
+      "default": "./dist/reasons/en.js"
+    },
+    "./reasons/ar": {
+      "source": "./src/reasons/ar.ts",
+      "default": "./dist/reasons/ar.js"
+    },
     "./audit/projection": {
       "source": "./src/audit/projection.ts",
       "default": "./dist/audit/projection.js"
@@ -225,6 +233,10 @@
       "source": "./src/ledger/reconcile.ts",
       "default": "./dist/ledger/reconcile.js"
     },
+    "./ledger/states": {
+      "source": "./src/ledger/states.ts",
+      "default": "./dist/ledger/states.js"
+    },
     "./net": {
       "source": "./src/net/address.ts",
       "default": "./dist/net/address.js"
@@ -282,5 +294,8 @@
     "csv-parse": "7.0.3",
     "sax": "1.6.1",
     "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "fast-check": "4.11.0"
   }
 }

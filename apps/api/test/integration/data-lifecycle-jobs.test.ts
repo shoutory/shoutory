@@ -122,6 +122,7 @@ describe("a workspace export is files of the workspace's own rows, kept for seve
       {
         asset_id: asset,
         object_key: key,
+        file_name: "kept.png",
         byte_size: 3,
         path: `/api/v1/workspaces/${ws}/data-exports/${id}/assets/${asset}`,
       },
@@ -334,7 +335,9 @@ describe("an erasure removes the person's objects before their rows and records 
         [user.id],
       ),
     );
-    expect(await runErasures({ pool: worker(), storage: store.storage, now: new Date() })).toBe(1);
+    expect(
+      await runErasures({ pool: worker(), storage: store.storage, ledger: store.storage, now: new Date() }),
+    ).toBe(1);
     expect(await userExists(user.id)).toBe(false);
     const pending = await fx.admin((a) =>
       a.query("SELECT 1 FROM auth.verification WHERE identifier = 'email-change:' || $1::text", [user.id]),
@@ -370,7 +373,7 @@ describe("an erasure removes the person's objects before their rows and records 
 describe("the ledger object of an erasure is written until it exists", () => {
   it("retries a failed write of the ledger object until it is written, and the sweep writes a row that has none", async () => {
     const user = await queuedErasure("lifecycle-erased-2");
-    await runErasures({ pool: worker(), storage: store.storage, now: new Date() });
+    await runErasures({ pool: worker(), storage: store.storage, ledger: store.storage, now: new Date() });
     const [id] = (await ledgerIds()).slice(-1);
     const down: StorageDriver = {
       ...store.storage,
@@ -443,11 +446,12 @@ describe("one erasure that cannot be done does not hold back the next (floor)", 
     const stuck = await queuedErasure("lifecycle-stuck-1");
     const next = await queuedErasure("lifecycle-stuck-2");
 
-    const run = runErasures({ pool: worker(), storage: failingFor(() => stuck.id), now: new Date() });
+    const storage = failingFor(() => stuck.id);
+    const run = runErasures({ pool: worker(), storage, ledger: store.storage, now: new Date() });
 
     await expect(run).rejects.toThrow();
     expect([await userExists(stuck.id), await userExists(next.id)]).toEqual([true, false]);
-    await runErasures({ pool: worker(), storage: store.storage, now: new Date() });
+    await runErasures({ pool: worker(), storage: store.storage, ledger: store.storage, now: new Date() });
     expect(await userExists(stuck.id)).toBe(false);
   });
 });
@@ -466,7 +470,7 @@ describe("a whole batch of erasures that cannot be done (floor)", () => {
           : store.storage.list(prefix, options),
     };
 
-    const run = runErasures({ pool: worker(), storage: refusing, now: new Date() });
+    const run = runErasures({ pool: worker(), storage: refusing, ledger: store.storage, now: new Date() });
 
     await expect(run).rejects.toThrow("50 of erasures failed");
     expect(await userExists(next.id)).toBe(false);
@@ -477,7 +481,7 @@ describe("a whole batch of erasures that cannot be done (floor)", () => {
       new AbortController().signal,
     );
     expect(await keysUnder("erasure-ledger/")).toContain(`erasure-ledger/${added[0]}.json`);
-    await runErasures({ pool: worker(), storage: store.storage, now: new Date() });
+    await runErasures({ pool: worker(), storage: store.storage, ledger: store.storage, now: new Date() });
   }, 60_000);
 });
 
@@ -485,9 +489,9 @@ describe("a ledger object that cannot be written (floor)", () => {
   it("writes the next ledger object when the oldest one cannot be written, and reports the failure", async () => {
     const before = await ledgerIds();
     await queuedErasure("lifecycle-stuck-3");
-    await runErasures({ pool: worker(), storage: store.storage, now: new Date() });
+    await runErasures({ pool: worker(), storage: store.storage, ledger: store.storage, now: new Date() });
     await queuedErasure("lifecycle-stuck-4");
-    await runErasures({ pool: worker(), storage: store.storage, now: new Date() });
+    await runErasures({ pool: worker(), storage: store.storage, ledger: store.storage, now: new Date() });
     const [oldest, newer] = (await ledgerIds()).filter((id) => !before.includes(id));
     await fx.admin((a) =>
       a.query(
@@ -527,12 +531,60 @@ const saltExists = async (ws: string) =>
   (await fx.admin((a) => a.query("SELECT 1 FROM app.workspace_key_salts WHERE workspace_id = $1", [ws])))
     .rowCount === 1;
 
+const unwritableLedger = (): StorageDriver => ({
+  ...store.storage,
+  put: async () => {
+    throw new Error("the ledger folder cannot be written");
+  },
+});
+
+describe("a ledger that cannot be written stops the loss before it starts (floor)", () => {
+  it("keeps the person and their files, though the media storage works", async () => {
+    const user = await queuedErasure("lifecycle-no-ledger");
+    await put(`users/${user.id}/avatar.webp`);
+    const deps = { pool: worker(), storage: store.storage, ledger: unwritableLedger(), now: new Date() };
+
+    await Promise.allSettled([runErasures(deps)]);
+
+    expect(await userExists(user.id)).toBe(true);
+    expect(await keysUnder(`users/${user.id}/`)).toEqual([`users/${user.id}/avatar.webp`]);
+    await runErasures({ ...deps, ledger: store.storage });
+    expect(await userExists(user.id)).toBe(false);
+  });
+
+  it("leaves nothing under the ledger's folder that a replay could read as an entry", async () => {
+    await queuedErasure("lifecycle-trial");
+    await runErasures({ pool: worker(), storage: store.storage, ledger: store.storage, now: new Date() });
+    const entries = await keysUnder("erasure-ledger/");
+    expect(entries.length).toBeGreaterThan(0);
+    expect(entries.filter((key) => !/^erasure-ledger\/[0-9a-f-]{36}\.json$/.test(key))).toEqual([]);
+  });
+
+  it("revokes no token and removes no file or row of a workspace that is due", async () => {
+    const ws = await inGrace();
+    const revoked: string[] = [];
+    const revoke = async (id: string) => revoked.push(id) > 0;
+    const ledger = unwritableLedger();
+    const deps = { pool: worker(), storage: store.storage, ledger, now: new Date(), revoke };
+
+    await Promise.allSettled([runPurges(deps)]);
+
+    expect(revoked).not.toContain(ws);
+    expect([await exists(ws), await saltExists(ws)]).toEqual([true, true]);
+    expect(await keysUnder(`ws/${ws}/`)).toEqual([`ws/${ws}/media/one.bin`]);
+    await runPurges({ ...deps, ledger: store.storage });
+    expect(await exists(ws)).toBe(false);
+  });
+});
+
+const purgeNow = () => ({ pool: worker(), storage: store.storage, ledger: store.storage, now: new Date() });
+
 describe("a purge deletes objects before rows and resumes after a stop", () => {
   it("removes the workspace's objects, rows and salt and leaves another workspace's objects alone", async () => {
     const ws = await inGrace();
     const other = await space();
     await put(`ws/${other}/media/kept.bin`);
-    const counts = await runPurges({ pool: worker(), storage: store.storage, now: new Date() });
+    const counts = await runPurges(purgeNow());
     expect(counts.purged).toBeGreaterThanOrEqual(1);
     expect(await exists(ws)).toBe(false);
     expect(await saltExists(ws)).toBe(false);
@@ -551,11 +603,16 @@ describe("a purge deletes objects before rows and resumes after a stop", () => {
         return store.storage.delete(key);
       },
     };
-    const stopped = await runPurges({ pool: worker(), storage: flaky, now: new Date() });
+    const stopped = await runPurges({
+      pool: worker(),
+      storage: flaky,
+      ledger: store.storage,
+      now: new Date(),
+    });
     expect(stopped.failed).toBeGreaterThanOrEqual(1);
     expect(await exists(ws)).toBe(true);
     expect(await saltExists(ws)).toBe(true);
-    await runPurges({ pool: worker(), storage: store.storage, now: new Date() });
+    await runPurges({ pool: worker(), storage: store.storage, ledger: store.storage, now: new Date() });
     expect(await exists(ws)).toBe(false);
     expect(await keysUnder(`ws/${ws}/`)).toEqual([]);
   });
@@ -567,7 +624,13 @@ describe("a purge deletes objects before rows and resumes after a stop", () => {
       if (id === first) throw new Error("the provider call blew up");
       return true;
     };
-    const counts = await runPurges({ pool: worker(), storage: store.storage, now: new Date(), revoke });
+    const counts = await runPurges({
+      pool: worker(),
+      storage: store.storage,
+      ledger: store.storage,
+      now: new Date(),
+      revoke,
+    });
     expect(counts.failed).toBe(1);
     expect(await exists(first)).toBe(true);
     expect(await exists(second)).toBe(false);
@@ -582,7 +645,7 @@ describe("the purge job ends with an error when a subject failed", () => {
       if (id === first) throw new Error("the provider call blew up");
       return true;
     };
-    const deps = { pool: worker(), storage: store.storage, now: new Date(), revoke };
+    const deps = { pool: worker(), storage: store.storage, ledger: store.storage, now: new Date(), revoke };
     await expect(runPurgeJob(deps)).rejects.toThrow("1 purge failed");
     expect(await exists(second)).toBe(false);
     await expect(runPurgeJob({ ...deps, revoke: async () => true })).resolves.toBeUndefined();
@@ -593,7 +656,13 @@ describe("the purge job ends with an error when a subject failed", () => {
 describe("a purge that is not ready keeps everything", () => {
   it("keeps the salt while a token revoke is pending and purges once it settles", async () => {
     const ws = await inGrace();
-    const pending = { pool: worker(), storage: store.storage, now: new Date(), revoke: async () => false };
+    const pending = {
+      pool: worker(),
+      storage: store.storage,
+      ledger: store.storage,
+      now: new Date(),
+      revoke: async () => false,
+    };
     const counts = await runPurges(pending);
     expect(counts.revoke_pending).toBeGreaterThanOrEqual(1);
     expect(await saltExists(ws)).toBe(true);
@@ -611,7 +680,7 @@ describe("a purge that is not ready keeps everything", () => {
         later(-29),
       ]),
     );
-    await runPurges({ pool: worker(), storage: store.storage, now: new Date() });
+    await runPurges({ pool: worker(), storage: store.storage, ledger: store.storage, now: new Date() });
     expect(await exists(ws)).toBe(true);
   });
 });

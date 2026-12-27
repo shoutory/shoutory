@@ -55,6 +55,7 @@ export const AUDIT_ACCESS = {
   "channel.disconnected": "replay",
   "channel.enabled": "none",
   "channel.reconnect_needed": "none",
+  "channel.renamed": "none",
   "comment.visibility_changed": "none",
   "comment.deleted": "none",
   "erasure.applied": "none",
@@ -108,9 +109,12 @@ export const AUDIT_ACCESS = {
   "organization.invitation_created": "none",
   "organization.invitation_revoked": "none",
   "organization.member_removed": "replay",
+  "organization.owner_set": "none",
   "organization.purged": "none",
   "portal.comment_created": "none",
   "portal.contact_added": "none",
+  "portal.contact_disabled": "replay",
+  "portal.contact_enabled": "replay",
   "portal.grant_issued": "none",
   "portal.grant_revoked": "none",
   "portal.handed_links_off": "replay",
@@ -191,9 +195,11 @@ export const AUDIT_ACCESS = {
   "workspace.deletion_requested": "replay",
   "workspace.deletion_restored": "replay",
   "workspace.notes_saved": "none",
+  "workspace.owner_set": "none",
   "workspace.owner_transferred": "replay",
   "workspace.purged": "none",
   "workspace.restored": "replay",
+  "workspace.updated": "none",
 } as const satisfies Record<AuditAction, AccessAnswer>;
 
 /** The actions a restore does again; each needs its handler. */

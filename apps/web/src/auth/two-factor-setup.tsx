@@ -9,7 +9,7 @@ import { type ApiError, request } from "../http/client";
 import { cleanCode } from "../i18n/i18n";
 import { ErrorPanel } from "../ui/error-panel";
 import { TextField } from "../ui/text-field";
-import { authCopy } from "./auth-copy";
+import { shellCopy } from "./auth-copy";
 import { SubmitButton, useAction } from "./auth-frame";
 
 const checked = z.object({ status: z.boolean() });
@@ -100,7 +100,7 @@ function PasswordStep({ onStarted }: { onStarted: (qr: Qr, codes: string[]) => v
         <Trans id="auth.setup.continue">Continue</Trans>
       </SubmitButton>
       {start.failure ? (
-        <ErrorPanel focusOnMount error={start.failure} {...authCopy("step-up", start.failure)} />
+        <ErrorPanel focusOnMount error={start.failure} {...shellCopy("step-up", start.failure)} />
       ) : null}
     </Form>
   );
@@ -162,7 +162,7 @@ function QrStep({ qr, onConfirmed }: { qr: Qr; onConfirmed: () => void }) {
         <Trans id="auth.setup.turn_on">Turn on</Trans>
       </SubmitButton>
       {confirm.failure ? (
-        <ErrorPanel focusOnMount error={confirm.failure} {...authCopy("challenge", confirm.failure)} />
+        <ErrorPanel focusOnMount error={confirm.failure} {...shellCopy("challenge", confirm.failure)} />
       ) : null}
     </Form>
   );

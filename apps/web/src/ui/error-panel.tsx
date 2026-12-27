@@ -1,8 +1,10 @@
 import { Trans } from "@lingui/react/macro";
 import { type ReactNode, useEffect, useRef } from "react";
 import type { ApiError } from "../http/client";
+import { refusalText } from "../i18n/reason-words";
 import { Button } from "./button";
 import { DirText } from "./dir-text";
+import { FixLink } from "./fix-link";
 import { isMailNotSetUp, MailNotSetUpMeaning, MailNotSetUpTitle } from "./mail-not-set-up";
 import { hasNoPassword, NoPassword } from "./no-password";
 
@@ -39,7 +41,7 @@ function wordsOf(
   if (error && isMailNotSetUp(error)) {
     return [<MailNotSetUpTitle key="mail" />, <MailNotSetUpMeaning key="meaning" operator={operator} />];
   }
-  return [own.what, own.meaning];
+  return [own.what, refusalText(error, own.meaning)];
 }
 
 export function ErrorPanel({
@@ -50,9 +52,12 @@ export function ErrorPanel({
   onRetry,
   focusOnMount = false,
   operator = false,
+  id,
+  testId,
 }: {
   what: ReactNode;
-  meaning: ReactNode;
+  /** The screen's own words, only where the entry of the refusal cannot say it. */
+  meaning?: ReactNode;
   error?: ApiError;
   detail?: ReactNode;
   onRetry?: () => void;
@@ -60,6 +65,9 @@ export function ErrorPanel({
   focusOnMount?: boolean;
   /** Set on the signed-out screens where the reader may be the one who runs the server. */
   operator?: boolean;
+  /** For a field to point at its refusal. */
+  id?: string;
+  testId?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [title, explanation] = wordsOf({ what, meaning }, error, operator);
@@ -69,12 +77,16 @@ export function ErrorPanel({
   return (
     <div
       ref={ref}
+      id={id}
+      data-testid={testId}
       tabIndex={focusOnMount ? -1 : undefined}
       role="alert"
+      data-error-panel
       className="flex flex-col gap-3 rounded-md border-s-4 border-danger bg-danger-bg px-5 py-4"
     >
       <div className="text-md font-medium">{title}</div>
       <p className="text-sm">{explanation}</p>
+      {error ? <FixLink error={error} /> : null}
       {onRetry && error && isRetryable(error) ? (
         <div>
           <Button onPress={onRetry}>
@@ -84,7 +96,7 @@ export function ErrorPanel({
       ) : null}
       {detail || error?.requestId ? (
         <details>
-          <summary>
+          <summary className="pointer-coarse:min-h-11">
             <Trans id="system.error.details">Details</Trans>
           </summary>
           {detail}

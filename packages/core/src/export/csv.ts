@@ -1,8 +1,9 @@
 import { type Cells, COLUMNS, isSettingColumn, type SettingColumn } from "../import/columns.js";
 
 const BOM = String.fromCodePoint(0xfeff);
-// A spreadsheet reads a cell that starts with one of these as a formula.
-const FORMULA_START = /^[=+\-@\t\r]/;
+// A spreadsheet reads a cell that starts with one of these as a formula. Quotes before one are counted in, so that the
+// quote added here is the only one the reader takes away again.
+const FORMULA_START = /^'*[=+\-@\t\r]/;
 const NEEDS_QUOTES = /[",\r\n]/;
 
 function cellOf(value: string): string {

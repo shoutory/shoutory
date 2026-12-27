@@ -20,7 +20,7 @@ const deliverySchema = z.object({
 });
 export type Delivery = z.infer<typeof deliverySchema>;
 
-const pageSchema = z.object({
+export const pageSchema = z.object({
   data: z.array(deliverySchema),
   meta: z.object({ next_cursor: z.string().nullable() }),
 });

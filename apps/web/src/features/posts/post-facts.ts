@@ -1,10 +1,12 @@
 import { POST_STATUSES } from "@shoutory/core/board";
+import { OPERATION_STATES } from "@shoutory/core/ledger/states";
 import { z } from "zod";
 import { chipSchema, filingSchema } from "../labels/label-data";
 
 const listTargetSchema = z.object({
   variant_id: z.string(),
   channel_id: z.string(),
+  channel_name: z.string().nullish(),
   locale: z.string().nullable().default(null),
   schedule_state: z.string(),
   due_at: z.string().nullable(),
@@ -36,6 +38,8 @@ export const listRowSchema = z.object({
   id: z.string(),
   status: z.string(),
   author_kind: z.string(),
+  /** Null for a member who has left; only a signed-in person's answer carries it. */
+  author_name: z.string().nullish(),
   updated_at: z.string(),
   excerpt: z.string().nullable(),
   targets: z.array(listTargetSchema),
@@ -52,6 +56,8 @@ export const operationSchema = z.object({
   part_index: z.number().int(),
   /** What the person may settle, in the order to show, and whether the route asks for a fresh password. */
   resolutions: z.array(z.object({ kind: z.string(), step_up: z.boolean() })),
+  /** A part of this send is already out somewhere, so replacing it sends nothing new. */
+  already_published: z.boolean().optional(),
 });
 
 const evidenceSchema = z.object({
@@ -77,6 +83,7 @@ const attemptSchema = z.object({
 const targetSchema = z.object({
   variant_id: z.string(),
   channel_id: z.string(),
+  channel_name: z.string().nullish(),
   locale: z.string().nullable().default(null),
   schedule_state: z.string(),
   presence: z.string(),
@@ -92,6 +99,8 @@ const targetSchema = z.object({
   sent: z.object({ text: z.string(), settings: z.record(z.string(), z.unknown()) }).nullish(),
   copy_failed: z.boolean().optional(),
   operation: operationSchema.nullable(),
+  /** A thread's parts, the first text being part 0; absent for a send of one text. */
+  parts: z.array(z.object({ part_index: z.number().int(), state: z.enum(OPERATION_STATES) })).optional(),
   evidence: z.array(evidenceSchema).optional(),
   attempts: z.array(attemptSchema).optional(),
   actions: z.array(z.string()),
@@ -134,6 +143,8 @@ const activityEntrySchema = z.object({
     name: z.string().nullable(),
   }),
   decision: z.enum(["approve", "request_changes", "reject"]).optional(),
+  /** What a person chose for a send that was not clear. */
+  resolution: z.string().optional(),
   handed_by: z.object({ name: z.string().nullable() }).optional(),
 });
 export type ActivityEntry = z.infer<typeof activityEntrySchema>;
@@ -237,6 +248,8 @@ const AWAITING_ADMISSION: ReadonlySet<string> = new Set(["scheduled", "approved"
 function isBusy(target: Target, now: number): boolean {
   if (target.presence === "removal_pending") return true;
   const operation = target.operation;
+  if (operation !== null && target.schedule_state === "in_progress" && operation.state === "published")
+    return true;
   if (operation !== null) return !TERMINAL.has(operation.state) && !NEEDS_A_PERSON.has(operation.state);
   const due = target.due_at === null ? Number.NaN : Date.parse(target.due_at);
   return AWAITING_ADMISSION.has(target.schedule_state) && due <= now + SOON_MS;
@@ -257,13 +270,18 @@ export const RESOLUTIONS = [
   "confirm_removed",
 ] as const;
 export type Resolution = (typeof RESOLUTIONS)[number];
-export type Flavour = "unclear" | "past_due" | "unverified" | "removal";
+export type Flavour = "unclear" | "past_due" | "unverified" | "removal" | "change" | "untried";
 
 /** Which words a settled operation gets: its title, its introduction and its button. */
 export function flavourOf(operation: z.infer<typeof operationSchema>): Flavour {
   const { state, kind, reason_code: reason } = operation;
-  if (state === "missed" || reason === "past_due_after_reconnect") return "past_due";
-  if (kind === "delete") return "removal";
+  // A change or a removal concerns a post that is out already, so it is never offered as one to send late.
+  const late = state === "missed" || reason === "past_due_after_reconnect";
+  if (kind === "delete" || kind === "edit") {
+    if (late) return "untried";
+    return kind === "delete" ? "removal" : "change";
+  }
+  if (late) return "past_due";
   return state === "unverified" ? "unverified" : "unclear";
 }
 
@@ -318,12 +336,16 @@ export type WordKey =
   | "published"
   | "published_draft_delivered"
   | "published_scheduled"
+  | "sending_parts"
   | "failed"
   | "cancelled"
   | "missed"
   | "superseded_after_unknown_outcome"
   | "edit_pending"
   | "edit_failed"
+  | "edit_missed"
+  | "delete_failed"
+  | "delete_missed"
   | "removal_pending"
   | "removed_at_provider"
   | "removal_unknown"
@@ -354,7 +376,7 @@ const PRESENCE_WORDS: ReadonlySet<string> = new Set([
   "removal_unknown",
   "removal_reported",
 ]);
-const TERMINAL: ReadonlySet<string> = new Set([
+export const TERMINAL: ReadonlySet<string> = new Set([
   "published",
   "failed",
   "cancelled",
@@ -386,13 +408,21 @@ const NEEDS_A_PERSON: ReadonlySet<string> = new Set([
   "blocked_reconnect",
   "paused",
 ]);
+/** An operation in such a state goes no further until a person decides or acts. */
+export const needsDecision = (state: string): boolean => NEEDS_A_PERSON.has(state) && !hasEnded(state);
+
+// The words of a change to, or a removal of, a post that is up. None means the send's own word says it.
+function changeWord(kind: Facts["kind"], state: string): WordKey | undefined {
+  if (kind === "delete" && (state === "failed" || state === "missed")) return `delete_${state}`;
+  if (kind !== "edit") return undefined;
+  if (state === "published") return "published";
+  if (TERMINAL.has(state)) return state === "missed" ? "edit_missed" : "edit_failed";
+  return ATTENTION.has(state) ? undefined : "edit_pending";
+}
 
 function stateWord(facts: Facts, state: string): WordKey {
-  if (facts.kind === "edit") {
-    if (state === "published") return "published";
-    if (TERMINAL.has(state)) return "edit_failed";
-    if (!ATTENTION.has(state)) return "edit_pending";
-  }
+  const change = changeWord(facts.kind, state);
+  if (change !== undefined) return change;
   if (state === "needs_human" && facts.reason === "past_due_after_reconnect") return "needs_human_past_due";
   if (state === "published") {
     if (facts.outcome === "draft_delivered") return "published_draft_delivered";
@@ -402,8 +432,10 @@ function stateWord(facts: Facts, state: string): WordKey {
 }
 
 // Whether the time had already come when the answer was read.
+// A "publish now" time is the server's own clock; a browser a little behind it must not call that time still to come.
+const CLOCK_SLACK_MS = 60_000;
 const isPast = (dueAt: string | null, readAt: Date | undefined): boolean =>
-  dueAt !== null && readAt !== undefined && Date.parse(dueAt) < readAt.getTime();
+  dueAt !== null && readAt !== undefined && Date.parse(dueAt) < readAt.getTime() + CLOCK_SLACK_MS;
 
 // A post that nothing holds and whose time had come waits for the network, not for its time.
 export function wordOf(facts: Facts, readAt?: Date): WordKey {
@@ -412,17 +444,23 @@ export function wordOf(facts: Facts, readAt?: Date): WordKey {
   return late ? "waiting_turn" : word;
 }
 
+function unsentWord(scheduleState: string): WordKey {
+  if (scheduleState === "draft") return "draft";
+  if (scheduleState === "needs_approval") return "awaiting_approval";
+  return ["scheduled", "approved"].includes(scheduleState) ? "pending" : "unknown";
+}
+
 function wordOfState(facts: Facts): WordKey {
   if (PRESENCE_WORDS.has(facts.presence)) return facts.presence as WordKey;
   const nothingOut = facts.state === null || facts.state === "cancelled";
   if (facts.holdReason === "held_restore" && nothingOut) return "held_restore";
   if (facts.holdReason === "held_client" && nothingOut) return "on_hold";
-  if (facts.state === null) {
-    if (facts.scheduleState === "draft") return "draft";
-    if (facts.scheduleState === "needs_approval") return "awaiting_approval";
-    return ["scheduled", "approved"].includes(facts.scheduleState) ? "pending" : "unknown";
-  }
-  return stateWord(facts, facts.state);
+  // A missed send is history once its channel has a new time or waits for approval again.
+  const passedOver = facts.state === "missed" && AWAITING_ADMISSION.has(facts.scheduleState);
+  if (facts.state === null || passedOver) return unsentWord(facts.scheduleState);
+  const word = stateWord(facts, facts.state);
+  // The first part is out and the rest are still to go.
+  return word === "published" && facts.scheduleState === "in_progress" ? "sending_parts" : word;
 }
 
 export const needsAPerson = (facts: Facts): boolean =>
@@ -450,6 +488,7 @@ const CLASS_OF_WORD: Partial<Record<WordKey, Class>> = {
   cancelled: "excluded",
   superseded_after_unknown_outcome: "excluded",
   edit_pending: "flight",
+  sending_parts: "flight",
   published_draft_delivered: "not_live",
   published_scheduled: "not_live",
   pending: "waiting",
@@ -462,12 +501,20 @@ const CLASS_OF_WORD: Partial<Record<WordKey, Class>> = {
   missed: "missed",
 };
 
+// A change or a removal that did not happen leaves the post on the channel.
+const LEFT_LIVE: ReadonlySet<WordKey> = new Set([
+  "edit_failed",
+  "edit_missed",
+  "delete_failed",
+  "delete_missed",
+]);
+
 function classOf(facts: Facts): Class {
   if (facts.state !== null && ATTENTION.has(facts.state)) return "attention";
   const word = wordOf(facts);
   const known = CLASS_OF_WORD[word];
   if (known) return known;
-  if (word === "edit_failed" || word === "published") return facts.publishedAt === null ? "other" : "live";
+  if (LEFT_LIVE.has(word) || word === "published") return facts.publishedAt === null ? "other" : "live";
   return facts.state !== null && IN_FLIGHT.has(facts.state) ? "flight" : "other";
 }
 

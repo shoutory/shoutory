@@ -8,6 +8,7 @@ import {
   type TestDatabase,
   withAdminClient,
 } from "../../src/testing/template.js";
+import { plantPolicy, plantRequest } from "../support/approval-seed.js";
 import { asUser, attempt, seedMembers, U, WA, WB } from "../support/members-seed.js";
 import { holdThenRace, openTx, waitsForLock } from "../support/race.js";
 
@@ -496,6 +497,90 @@ const REFUSED: [string, Stage, string][] = [
   ["archived", { state: "draft", postStatus: "archived" }, "post_archived"],
 ];
 const refusal = (reason: string) => ({ code: "SH409", message: `post: ${reason}` });
+
+const OTHERS: [string, Stage, string][] = [
+  ["a draft", { state: "draft" }, "post_not_scheduled"],
+  ["a published channel", { state: "settled", op: "published", published: true }, "use_edit"],
+];
+// A scheduled variant on the first channel and, on the second, one in the state given.
+async function mixed(other: Stage, first: Stage = { state: "scheduled" }) {
+  const made = await createPost([variant(CH1), variant(CH2)]);
+  const of = new Map((await variantsOf(made.post)).map((row) => [row.channel_id, row.id as string]));
+  const ids: string[] = [];
+  for (const [channel, s] of [
+    [CH1, first],
+    [CH2, other],
+  ] as const) {
+    const id = of.get(channel) as string;
+    await rows(
+      `UPDATE app.post_variants SET schedule_state = $2, due_at = $3, frozen_version_id = $4, published_at = $5
+       WHERE id = $1`,
+      [id, s.state, DUE, s.state === "draft" ? null : made.version, s.published ? DUE : null],
+    );
+    if (s.op) await plantOperation(WA, id, channel, s.op);
+    ids.push(id);
+  }
+  return { made, ids };
+}
+const unschedule = (post: string): Call => ["SELECT app.post_unschedule($1, $2, NULL) AS ids", [WA, post]];
+
+describe("a save sent again because its answer was lost", () => {
+  it.each(["post_autosave", "post_save"] as const)(
+    "%s: the same words against the same version make one version, and another author stays stale",
+    async (name) => {
+      const { post, version } = await createPost();
+      const call = write(name, post, version, [variant(CH1, { text: "two" })], "v2");
+      const [first] = await commit(EDITOR, call);
+      const [second] = await commit(EDITOR, call);
+      expect(second).toMatchObject({ outcome: "repeated", version_id: first?.version_id });
+      expect(await versionsOf(post)).toHaveLength(2);
+      const [other] = await commit(asUser(U.admin), call);
+      expect(other).toMatchObject({ outcome: "stale", version_id: first?.version_id });
+    },
+  );
+
+  it.each(["publish", "edit"])(
+    "one sent again after the post went for approval leaves the open %s request open",
+    async (kind) => {
+      const { post, version } = await createPost();
+      const call = write("post_save", post, version, [variant(CH1, { text: "two" })], `open-${kind}`);
+      const [first] = await commit(EDITOR, call);
+      const variants = (await variantsOf(post)).map((row) => row.id as string);
+      const planted = { post, version: first?.version_id as string, variants, channels: [CH1] };
+      const request = await admin(async (client) => {
+        const { policy, plan } = await plantPolicy(client, WA);
+        return plantRequest(client, WA, { planted, policy, plan, kind, requestedBy: U.editor });
+      });
+      await commit(EDITOR, call);
+      const [seen] = await rows("SELECT state FROM app.approval_requests WHERE id = $1", [request]);
+      expect(seen?.state).toBe("open");
+      await rows("DELETE FROM app.approval_requests WHERE id = $1", [request]);
+      await rows("DELETE FROM app.approval_policies WHERE workspace_id = $1", [WA]);
+    },
+  );
+});
+
+describe("unschedule of a post whose channels are not all scheduled", () => {
+  it.each(OTHERS)(
+    "unschedules the scheduled channel beside %s and leaves that one as it was",
+    async (_w, other) => {
+      const { made, ids } = await mixed(other);
+      const before = await variantState(ids[1] as string);
+      const [answer] = await commit(EDITOR, unschedule(made.post));
+      expect(answer?.ids).toEqual([ids[0]]);
+      expect((await variantState(ids[0] as string))?.schedule_state).toBe("draft");
+      expect(await variantState(ids[1] as string)).toEqual(before);
+    },
+  );
+
+  it.each(OTHERS)(
+    "with nothing scheduled, %s is refused with its own reason",
+    async (_what, other, reason) => {
+      const { made } = await mixed(other, other);
+      expect((await run(EDITOR, unschedule(made.post))).error).toMatchObject(refusal(reason));
+    },
+  );
+});
 
 describe("the state guard on a changed variant", () => {
   it.each(

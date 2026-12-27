@@ -44,6 +44,12 @@ describe("app.post_activity", () => {
     expect(answer.rows).toEqual([{ action: "post.created" }]);
   });
 
+  it("answers nothing for a post of another workspace named through one's own", async () => {
+    const [{ post }, own] = [await home(), await home()];
+    const answer = await t.exec(seat(U.viewer, own.ws), SQL, [own.ws, post]);
+    expect(answer.rows).toEqual([]);
+  });
+
   it.each([
     ["a portal principal", PORTAL],
     ["a job", JOB],

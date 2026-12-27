@@ -147,6 +147,8 @@ describe("a saved endpoint", () => {
     expect(outcome.dataset.class).toBe("server_error");
     expect(outcome.textContent).toContain("503");
     expect(outcome.textContent).not.toContain("Delivered");
+    const answer = [...outcome.querySelectorAll("code")].find((code) => code.textContent === "down");
+    expect(answer?.className).toContain("wrap-anywhere");
   });
 
   it("links each endpoint to its delivery log", async () => {

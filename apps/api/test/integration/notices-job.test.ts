@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { cloneTemplate, readTestEnv, type TestDatabase, withAdminClient } from "@shoutory/db/testing";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { sendDueNotices } from "../../src/jobs/notices/notices.js";
+import { NOTICE_KINDS, sendDueNotices } from "../../src/jobs/notices/notices.js";
 import { createLogger } from "../../src/logging/logger.js";
 import { TEMPLATES } from "../../src/mail/templates.js";
 import { leaks } from "../support/canary.js";
@@ -492,6 +492,53 @@ describe("a post held for its media", () => {
     await rows("UPDATE app.post_variants SET restore_held_at = now() WHERE id = $1", [planted.variant]);
     await run();
     expect(await noticesOf(planted.variant)).toEqual([]);
+  });
+});
+
+describe("a look of which one part fails", () => {
+  it("still sends what the other parts found", async () => {
+    const credential = await credentialOf(await plantChannel({ tokenIn: "5 days" }));
+    await plantTarget({ schedule: "scheduled", dueAgo: "1 minute", media: await asset("processing") });
+    // The question the held-media part asks of its targets now fails.
+    const asked = "app.variant_held(uuid, uuid, uuid)";
+    const [kept] = await rows("SELECT pg_get_functiondef($1::regprocedure) AS def", [asked]);
+    await rows(`CREATE OR REPLACE FUNCTION app.variant_held(p_ws uuid, p_variant uuid, p_version uuid)
+      RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'broken'; END $$`);
+    try {
+      // The job may still report the failure; what it found before and after is sent all the same.
+      await run().catch(() => undefined);
+      expect(await levelsOf(credential)).toEqual(["g1:7d"]);
+      const failed = lines
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter((line) => line.msg === "notice look failed");
+      expect(failed.map((line) => [line.kind, line.errorCode])).toEqual([["held_media", "P0001"]]);
+    } finally {
+      await rows(String(kept?.def));
+    }
+  });
+});
+
+describe("the kinds the job asks for", () => {
+  it("are all the kinds the look knows", async () => {
+    const [row] = await rows(
+      "SELECT prosrc FROM pg_proc WHERE oid = 'app.notice_candidates(text, integer)'::regprocedure",
+    );
+    const guard = /p_kind NOT IN \(([^)]+)\)/.exec(String(row?.prosrc))?.[1] ?? "";
+    const known = [...guard.matchAll(/'([a-z0-9_]+)'/g)].map((match) => match[1]);
+    expect(known.length).toBeGreaterThan(0);
+    expect([...NOTICE_KINDS].sort()).toEqual(known.sort());
+  });
+});
+
+describe("what a channel's notice mail carries", () => {
+  it("names the channel by id, so the mail can link its page", async () => {
+    const channel = await plantChannel({ tokenIn: "5 days" });
+    await run();
+    const mails = await rows(
+      "SELECT 1 FROM app.email_outbox WHERE template = 'token_expiry' AND vars ->> 'channel_id' = $1",
+      [channel],
+    );
+    expect(mails.length).toBeGreaterThan(0);
   });
 });
 

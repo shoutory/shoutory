@@ -280,7 +280,8 @@ async function remove(context: AdapterContext, post: RemotePost): Promise<Provid
   return deleted > 0 ? { ok: true, effect: "confirmed" } : { ok: true, ...NO_EFFECT };
 }
 
-const webhookInfo = z.object({ url: z.string().max(2048).catch("") });
+// An address that cannot be read is not "no webhook": the answer is then unknown and the bot does not pass.
+const webhookInfo = z.object({ url: z.string().max(2048) });
 
 // `getUpdates` fails while a webhook is set (core.telegram.org/bots/api#getupdates, read 2026-11-27), and a webhook
 // is something the person set elsewhere: the bot is refused rather than its webhook removed.

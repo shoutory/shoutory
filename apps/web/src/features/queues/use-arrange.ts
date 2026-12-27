@@ -2,7 +2,8 @@ import { useState } from "react";
 import { ApiError, keyedPost, outcomeUnknown } from "../../http/client";
 import { applied, arrangedSchema, type Move, type Queued } from "./arrange";
 
-export type Note = "moved" | "changed" | "unknown" | null;
+// A number: the moved posts that now wait for approval.
+export type Note = "moved" | "changed" | "unknown" | number | null;
 
 interface Options {
   path: string;
@@ -46,7 +47,7 @@ export function useArrange({ path, data, show, refresh, onVersion }: Options) {
       });
       show({ ...data, version: done.version, posts: applied(data.posts, done.moved) });
       onVersion(done.version);
-      setNote("moved");
+      setNote(done.moved.filter((one) => one.outcome === "needs_approval").length || "moved");
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
       failed(error, moves);

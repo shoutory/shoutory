@@ -8,7 +8,7 @@ import { test } from "node:test";
 await import("../baseline/api-latency.mjs");
 const { plantStatements } = await import("../calendar-kit.mjs");
 const { SUITE_MINUTES } = await import("./phases.mjs");
-const { copyFigures, leasedElsewhere, LOAD_SECONDS, receiptOf, UNWRITTEN } = await import(
+const { copyFigures, leasedElsewhere, LOAD_SECONDS, receiptOf, streamClient, UNWRITTEN } = await import(
   "./stress-cases.mjs"
 );
 const { manifestOf } = await import("./stress-world.mjs");
@@ -41,6 +41,7 @@ const {
   watchSockets,
 } = await import("./stress-cases-c.mjs");
 const {
+  besideProbe,
   burstLines,
   burstShares,
   cancelledIn,
@@ -52,10 +53,13 @@ const {
   receipts,
   searchesAtOnce,
   TICK_FAILED,
+  watching,
 } = await import("./stress-cases-d.mjs");
+
 const { EXPIRED_TABLES, expiredCounts, expiredDue, expiredStatements, operationsFor, tableSeconds } =
   await import("./expired-rows.mjs");
 const { planted } = await import("./planting.mjs");
+const { settledWorkspace } = await import("./stress-cases-d.mjs");
 const { createRun, phase } = await import("./phases.mjs");
 const { heldUploads, LIMITS_LOAD_SECONDS, noSpaceSaid, paddedVideo, partsOf, serverErrors, throttledOf } =
   await import("./stress-cases-e.mjs");
@@ -238,6 +242,24 @@ test("planting says each table once, with its rows and its seconds", async () =>
     lines.map((line) => line.replace(/\d+ s$/, "N s")),
     ["planted app.a: 105000 rows in N s", "planted app.b: 7 rows in N s"],
   );
+});
+
+// The triggers on posts write the events of a new post; a post of long ago has none left waiting.
+test("a workspace of long ago is planted past the triggers, so no event waits for it", async () => {
+  const sessions = [];
+  const world = {
+    newWorkspace: async () => ({ workspace: "w", channel: "c" }),
+    client: { query: async () => ({ rows: [{ user_id: "u" }] }) },
+    connect: async () => {
+      const { session } = planter(null);
+      sessions.push(session);
+      return session;
+    },
+  };
+  await settledWorkspace(world, "stress long ago", 1, 2, "test");
+  const posting = sessions.filter((one) => one.asked.some((sql) => sql.includes("INSERT INTO app.posts")));
+  assert.equal(posting.length, 1);
+  assert.ok(posting[0].asked.includes("SET session_replication_role = replica"));
 });
 
 // The phase gives a case a minute short of its limit to write down what it saw.
@@ -425,6 +447,16 @@ test("only the cancelled statements written since the purge began are its own", 
   assert.deepEqual(cancelledIn(`${line}\n${earlier}\n`, Date.parse("2026-12-25T18:00:00Z")), [line]);
 });
 
+test("a cancelled statement is found in the app's log, by a code of its own or the error's", () => {
+  const at = "2026-12-25T18:32:09.033Z";
+  const head = `{"level":"error","time":"${at}"`;
+  const own = `${at} ${head},"step":"notices","error":"error","errorCode":"57014","msg":"ledger tick step failed"}`;
+  const err = `${at} ${head},"err":{"type":"error","code":"57014","message":"stopped"},"msg":"request failed"}`;
+  const other = `${at} ${head},"step":"notices","error":"error","errorCode":"57P01","msg":"ledger tick step failed"}`;
+  const found = cancelledIn([own, err, other].join("\n"), Date.parse("2026-12-25T18:00:00Z"));
+  assert.deepEqual(found, [own, err]);
+});
+
 test("the burst is spread evenly over the channels of one workspace, the rest over the others", () => {
   const sizes = { burst: 300, inOne: 270, channels: 4, others: 3 };
   assert.deepEqual(burstShares(sizes), { inOne: [68, 68, 67, 67], others: [10, 10, 10] });
@@ -506,6 +538,26 @@ test("a paused operation's receipt is read with its time and whether it came aft
 
 const soon = () => new Promise((done) => setTimeout(done, 20));
 const leakOrg = { name: "x", target: { workspace: "w", channel: "c" } };
+
+test("the stream of the burst case stays open while the case works, and every event it got is counted", async () => {
+  const opened = [];
+  const open = async () => {
+    const stream = { state: { events: 2, resets: 0, ended: false }, closed: false };
+    stream.close = () => {
+      stream.closed = true;
+    };
+    opened.push(stream);
+    return stream;
+  };
+  const record = {};
+  await watching({ sleep: soon }, streamClient("w", "c", open), record, async () => {
+    // The server ends the first stream: the next one is opened while the work goes on.
+    opened[0].state.ended = true;
+    while (opened.length < 2) await soon();
+  });
+  assert.deepEqual(record, { events: 4, resets: 0, reopened: 1 });
+  assert.equal(opened[1].closed, true);
+});
 
 // With no handler until the case's work is over, such a failure ends the whole process.
 test("a publish loop that fails while the case goes on fails the case, not the process", async (t) => {
@@ -940,7 +992,8 @@ test("the harness's words for a lock the partition job could not take are the jo
   const source = readFileSync(new URL("../../apps/api/src/jobs/worker.ts", import.meta.url), "utf8");
   assert.ok(LOCK_REFUSED.includes("job failed"));
   assert.ok(LOCK_REFUSED.includes('"queue":"ensure_partitions"'));
-  assert.match(source, /logged\(logger, "ensure_partitions"/);
+  assert.match(source, /\{ queue: "ensure_partitions", run: \(\) => ensurePartitions\(pool\) \}/);
+  assert.match(source, /logged\(logger, queue,/);
 });
 
 // Docker's side can be behind the client's: the server's count still climbs after the last client connected.
@@ -1146,6 +1199,25 @@ test("a flood sends its rate for its whole time, waiting for no answer before th
   );
   assert.equal(answers.length, 100);
   assert.equal(started, 100);
+});
+
+test("case 16's other person reads four times a second beside the work", async (t) => {
+  const server = createServer((_request, answer) => answer.end("{}"));
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  t.after(() => server.close());
+  const rests = [];
+  const world = {
+    port: server.address().port,
+    publicHost: "app.test",
+    sleep: (ms) => {
+      rests.push(ms);
+      return new Promise((done) => setTimeout(done, 1));
+    },
+  };
+  await besideProbe(world, { cookie: "c=1" }, { requests: [] }, async () => {
+    while (rests.length === 0) await new Promise((done) => setTimeout(done, 5));
+  });
+  assert.deepEqual([...new Set(rests)], [250]);
 });
 
 // The `RateLimit` header as the app answered it: a refusal for the address, one for a key, and an allowed call.

@@ -1,21 +1,24 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import { z } from "zod";
 import { ApiError, request } from "../../http/client";
+import { reasonText } from "../../i18n/reason-words";
+import { useSignIn } from "../../session/use-sign-in";
 import { useNeedsServer } from "../../shell/offline-banner";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { TextField } from "../../ui/text-field";
-import { useSignIn } from "./channels-hub";
-import { StartError, type StartFailure, failureOf as startFailureOf } from "./connect-start";
+import type { Channel, ProviderInfo, SecretSource } from "./channel-facts";
+import { Reconnect, StartError, type StartFailure, failureOf as startFailureOf } from "./connect-start";
 
 type SecretKind = "bot_token" | "webhook_url";
 interface SecretPlatform {
   readonly id: string;
   readonly display_name: string;
   readonly secret_kind: SecretKind;
+  readonly secret_help: SecretSource;
 }
 
 const POLL_MS = 2000;
@@ -40,35 +43,6 @@ const statusAnswer = z.object({
 type StatusState = z.infer<typeof statusAnswer>["state"];
 const renewAnswer = z.object({ word: z.string().min(1).max(64) });
 
-const OWN_WORDS: Record<OwnReason, ReactNode> = {
-  host_not_allowed: (
-    <Trans id="connect.secret.host_not_allowed">
-      That address does not belong to this platform. Copy it again from the platform and try again.
-    </Trans>
-  ),
-  secret_refused: (
-    <Trans id="connect.secret.refused">
-      The platform did not accept that. Check that you copied all of it and try again.
-    </Trans>
-  ),
-  provider_unreachable: (
-    <Trans id="connect.secret.unreachable">
-      We could not reach the platform. Nothing was changed. Try again later.
-    </Trans>
-  ),
-  provider_rate_limited: (
-    <Trans id="connect.secret.rate_limited">
-      The platform asked us to wait. Nothing was changed. Try again in a few minutes.
-    </Trans>
-  ),
-  conflict: (
-    <Trans id="connect.secret.conflict">
-      This cannot be connected here. It may be used by another workspace, or its word may have expired. Start
-      again with a new word.
-    </Trans>
-  ),
-};
-
 const isOwn = (reason: unknown): reason is OwnReason => OWN_REASONS.some((one) => one === reason);
 
 function failureOf(error: ApiError): Failure {
@@ -81,7 +55,14 @@ function SecretError({ failure, testId }: { failure: Failure; testId: string }) 
   if (!isOwn(failure)) return <StartError failure={failure} testId={testId} />;
   return (
     <p data-testid={testId} data-reason={failure} role="alert" className="text-sm">
-      {OWN_WORDS[failure]}
+      {failure === "conflict" ? (
+        <Trans id="connect.secret.conflict">
+          This cannot be connected here. It may be used by another workspace, or its word may have expired.
+          Start again with a new word.
+        </Trans>
+      ) : (
+        reasonText(failure)
+      )}
     </p>
   );
 }
@@ -272,6 +253,33 @@ function Waiting({
   );
 }
 
+// What to paste, and where the network keeps it.
+function PasteIntro({ platform }: { platform: SecretPlatform }) {
+  const { i18n } = useLingui();
+  const source = platform.secret_help?.[i18n.locale === "ar" ? "ar" : "en"];
+  const provider = platform.display_name;
+  return (
+    <>
+      <p className="text-sm">
+        {platform.secret_kind === "webhook_url" ? (
+          <Trans id="connect.secret.hook.intro">
+            Paste the webhook address of the channel in <DirText>{provider}</DirText> you want to publish to.
+          </Trans>
+        ) : (
+          <Trans id="connect.secret.bot.intro">
+            Paste the token of the bot you made in <DirText>{provider}</DirText>. Shoutory keeps it sealed.
+          </Trans>
+        )}
+      </p>
+      {source === undefined ? null : (
+        <p data-testid="secret-source" className="text-sm text-text-muted">
+          {source}
+        </p>
+      )}
+    </>
+  );
+}
+
 // The pasted value is Latin and never shown: it is a secret, so it goes in a password field read left to right.
 export function SecretStep(props: {
   ws: string;
@@ -284,7 +292,6 @@ export function SecretStep(props: {
 }) {
   const { t } = useLingui();
   const { ws, platform } = props;
-  const provider = platform.display_name;
   const [typed, setTyped] = useState("");
   const [held, setHeld] = useState<{ id: string; word: string } | null>(null);
   const { call, busy, failure } = useCall();
@@ -319,19 +326,7 @@ export function SecretStep(props: {
             submit();
           }}
         >
-          <p className="text-sm">
-            {hook ? (
-              <Trans id="connect.secret.hook.intro">
-                Paste the webhook address of the channel in <DirText>{provider}</DirText> you want to publish
-                to.
-              </Trans>
-            ) : (
-              <Trans id="connect.secret.bot.intro">
-                Paste the token of the bot you made in <DirText>{provider}</DirText>. Shoutory keeps it
-                sealed.
-              </Trans>
-            )}
-          </p>
+          <PasteIntro platform={platform} />
           <TextField
             label={label}
             testId="secret-field"
@@ -367,7 +362,7 @@ export function SecretStep(props: {
 }
 
 // The Reconnect of a channel made from a secret opens the paste step for that channel, never an authorization.
-export function ReconnectSecret(props: {
+function ReconnectSecret(props: {
   ws: string;
   platform: SecretPlatform;
   channelId: string;
@@ -398,4 +393,33 @@ export function ReconnectSecret(props: {
       </Dialog>
     </>
   );
+}
+
+// A channel made from a pasted secret is reconnected by pasting it again, never through an authorization.
+export function ReconnectOf(props: {
+  row: Channel;
+  info: ProviderInfo | undefined;
+  ws: string;
+  nameId: string;
+  onConnected: () => void;
+}) {
+  const { row, info, ws, nameId } = props;
+  if (info?.secretKind) {
+    const platform = {
+      id: row.provider_id,
+      display_name: info.name,
+      secret_kind: info.secretKind,
+      secret_help: info.secretSource,
+    };
+    return (
+      <ReconnectSecret
+        ws={ws}
+        platform={platform}
+        channelId={row.id}
+        nameId={nameId}
+        onDone={props.onConnected}
+      />
+    );
+  }
+  return <Reconnect ws={ws} providerId={row.provider_id} channelId={row.id} nameId={nameId} />;
 }

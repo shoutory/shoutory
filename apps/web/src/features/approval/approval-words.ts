@@ -62,50 +62,6 @@ export function useReasonWord(): (reason: DecideReason) => string {
     })[reason];
 }
 
-const AS_REASON: Readonly<Record<string, DecideReason>> = {
-  stale_version: "stale",
-  self_approval_forbidden: "own_post",
-  already_decided: "already_decided",
-  not_in_step: "not_in_step",
-  role_lost: "role_lost",
-  request_not_open: "request_not_open",
-};
-
-/** The reason a bulk result or a refused decision names; an unknown reason reads as a plain refusal. */
-export function useRefusalWord(): (reason: string | undefined) => string {
-  const { t } = useLingui();
-  const reasonWord = useReasonWord();
-  return (reason) => {
-    const known = reason === undefined ? undefined : AS_REASON[reason];
-    if (known !== undefined) return reasonWord(known);
-    if (reason === "one_decider") {
-      return t({
-        id: "approval.reason.one_decider",
-        message: "You or your app already decided this request, so another approver must decide.",
-      });
-    }
-    if (reason === "edit_window_closed") {
-      return t({
-        id: "approval.reason.window_closed",
-        message: "The network no longer allows this edit, so it cannot be approved.",
-      });
-    }
-    if (reason === "delete_window_closed") {
-      return t({
-        id: "approval.reason.delete_window_closed",
-        message: "The network no longer allows this delete, so it cannot be approved.",
-      });
-    }
-    if (reason === "capability_missing") {
-      return t({
-        id: "approval.reason.capability_missing",
-        message: "A channel on this post can no longer do this, so it cannot be approved.",
-      });
-    }
-    return t({ id: "approval.reason.refused", message: "This request could not be approved." });
-  };
-}
-
 /** A post type in words; one the screen has no word for reads as a plain post. */
 export function usePostTypeWord(): (type: string) => string {
   const { t } = useLingui();

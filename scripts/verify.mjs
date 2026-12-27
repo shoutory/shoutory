@@ -120,14 +120,16 @@ const IMAGE_INPUTS = [
   ".dockerignore",
   "scripts/image-smoke.mjs",
   "scripts/image-smoke-figures.mjs",
+  "scripts/image-scan.mjs",
 ];
 
 export const STEPS = [
   {
     name: "typecheck",
     globs: sources,
-    // The root tsconfig.json lists the projects that have sources, so an empty package never fails the build.
-    command: node(binOf("typescript", "tsc"), "-b"),
+    // The root tsconfig.json lists the projects that have sources, so an empty package never fails the build. The
+    // browser tests are checked by the script's second command: the image is built without them.
+    command: pnpm("run", "typecheck"),
   },
   {
     name: "lint",
@@ -142,8 +144,8 @@ export const STEPS = [
   },
   {
     name: "messages",
-    globs: ["apps/web/src/messages/*.po"],
-    command: pnpm("--filter", "@shoutory/web", "exec", "lingui", "check", "missing"),
+    globs: ["apps/web/src/messages/*.po", "apps/web/src/**/*.{ts,tsx}"],
+    command: pnpm("--filter", "@shoutory/web", "run", "messages"),
   },
   { name: "unit", globs: unitTests, ...vitest("unit", "unit", "web") },
   { name: "unit-chatham", globs: unitTests, ...vitest("unit-chatham", "unit-chatham", "web-chatham") },

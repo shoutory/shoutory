@@ -59,7 +59,7 @@ describe("a workspace deletion needs the Owner, the typed name and a 30-day grac
   ])("%s does not start it", async (who, run) => {
     const s = await t.admin((client) => plantScene(client, "delete-refused"));
     const answer = await run(s);
-    expect(answer.error?.code, who).toMatch(/^(SH403|22023)$/);
+    expect(answer.error?.code, who).toMatch(/^(SH403|SH422)$/);
     const row = await t.rows("SELECT deletion_requested_at FROM app.workspaces WHERE id = $1", [s.ws]);
     expect(row).toEqual([{ deletion_requested_at: null }]);
   });
@@ -396,7 +396,7 @@ describe("an organization purge removes its workspaces, then itself, and nothing
       .map((row) => row.table_name);
     const beforeB = await t.admin((client) => fingerprint(client, orgTables, "organization_id", b.org));
 
-    expect((await askOrgDeletion(a.org, owner, "another name")).error?.code).toBe("22023");
+    expect((await askOrgDeletion(a.org, owner, "another name")).error?.code).toBe("SH422");
     expect((await askOrgDeletion(a.org, owner, await orgNameOf(a.org))).error).toBeUndefined();
     expect((await purgeOrg(a.org)).rows[0]?.outcome).toBe("purged");
 

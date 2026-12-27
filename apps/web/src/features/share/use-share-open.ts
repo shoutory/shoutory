@@ -4,19 +4,12 @@ import { useActions } from "../../auth/auth-frame";
 import { useMailedToken } from "../../auth/link-token";
 import { ApiError, request } from "../../http/client";
 
-const pageSchema = z.object({ nonce: z.string() });
-const answerSchema = z.object({ state: z.enum(["opened", "dead", "consumed", "unavailable"]) });
+export const pageSchema = z.object({ nonce: z.string() });
+export const answerSchema = z.object({ state: z.enum(["opened", "dead", "consumed", "unavailable"]) });
 
 export type ShareKind = "calendar" | "preview" | "connect";
 export type SharePhase =
-  | "loading"
-  | "ready"
-  | "opened"
-  | "dead"
-  | "used"
-  | "unavailable"
-  | "stale"
-  | "failed";
+  "loading" | "ready" | "opened" | "dead" | "used" | "unavailable" | "stale" | "failed";
 
 // A link is opened by a press, never by loading the page: the token waits in memory (the address bar is cleaned at
 // once) and travels once, with the nonce the page was loaded with. A person who comes back without a token reads the

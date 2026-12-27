@@ -26,6 +26,7 @@ import {
   VERSION_2,
   variantRow,
 } from "../../../test/support/composer-api";
+import { forgetZone, UNKNOWN } from "../../../test/support/unknown-zone";
 
 // The seeded times are in December 2026: the clock starts before them, so no test depends on the day it runs.
 let temporal: PropertyDescriptor | undefined;
@@ -147,7 +148,7 @@ describe("what the zone fields depend on", () => {
       throw new Error("the polyfill could not load");
     });
     await open();
-    expect(document.body.textContent).toContain("Shoutory did not start correctly");
+    expect(document.body.textContent).toContain("This page stopped working");
   });
 
   it("a workspace zone that only an older name has is kept and shown by its own id", async () => {
@@ -205,6 +206,32 @@ describe("a time that does not exist, a zone that is refused, and a time that ha
     expect(byId("schedule-problem")?.textContent).toContain("That time has passed");
     expect(callsOf(stub, "POST", "/schedule")).toHaveLength(0);
   });
+});
+
+describe("a zone this browser does not know", () => {
+  it.each([
+    [
+      "en",
+      "Post time zone",
+      "Your browser does not know this time zone, so a time cannot be set in it here. Update the browser, or choose another zone.",
+    ],
+    [
+      "ar",
+      "المنطقة الزمنية للمنشور",
+      "لا يعرف متصفحك هذه المنطقة الزمنية، لذلك لا يمكن تحديد وقت بها هنا. حدّث المتصفح أو اختر منطقة أخرى.",
+    ],
+  ] as const)(
+    "%s: a time in it is refused beside the field, nothing is sent and the zone stays",
+    async (locale, label, words) => {
+      forgetZone();
+      const { stub } = await open({ zone: UNKNOWN }, locale);
+      await when("2026-12-01T11:00");
+      expect(byId("schedule-problem")?.textContent).toContain(words);
+      expect(zoneField(label).value).not.toBe("");
+      await press("schedule-submit");
+      expect(callsOf(stub, "POST", "/schedule")).toHaveLength(0);
+    },
+  );
 });
 
 describe("a change to a scheduled post", () => {

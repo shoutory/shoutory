@@ -814,8 +814,21 @@ test("with reduced motion the calendar shows no animation", async ({ browser }) 
   await inPage(browser, { audience: "founder", locale: "en", theme: "light" }, async (page) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await openScreen(page, screen, browser);
-    await page.getByTestId("calendar-view-month").click();
-    expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+    const month = page.getByTestId("calendar-view-month");
+    // The press puts a ring on this button. Only the reduced-motion rule of the tokens can cut this second short.
+    await month.evaluate((button: HTMLElement) => {
+      button.style.transition = "box-shadow 1s";
+    });
+    await month.click();
+    await expect(month).toHaveAttribute("aria-pressed", "true");
+    // That rule leaves 0.01 ms, not nothing, so a change of style still counts as an animation: only a longer one moves.
+    const moving = await page.evaluate(
+      () =>
+        document
+          .getAnimations()
+          .filter((one) => Math.round(Number(one.effect?.getComputedTiming().duration) * 1000) > 10).length,
+    );
+    expect(moving).toBe(0);
   });
 });
 

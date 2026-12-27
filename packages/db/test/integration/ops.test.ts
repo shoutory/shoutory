@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { withSystem } from "../../src/context/with-system.js";
 import {
   cloneTemplate,
   readTestEnv,
@@ -210,9 +211,9 @@ describe("retention classes", () => {
   });
 });
 
-describe("worker liveness and lag", () => {
-  const status = async () => (await pool("app").query("SELECT * FROM app.worker_status()")).rows;
+const status = async () => (await pool("app").query("SELECT * FROM app.worker_status()")).rows;
 
+describe("worker liveness", () => {
   it("a beat creates the worker and the next keeps its start; 90 s of silence shows as stale", async () => {
     const beat = "SELECT app.copy_report('floor-worker-1', 'worker', NULL, NULL, false, NULL, NULL)";
     await pool("worker").query(beat);
@@ -229,6 +230,39 @@ describe("worker liveness and lag", () => {
     expect((await status())[0]).toMatchObject({ stale: true });
   });
 
+  // Its sign-off is the last that was heard of it, and it is not running however recent that is.
+  it("a copy that signed off is listed as stale, with the time it signed off", async () => {
+    await rows("DELETE FROM app.worker_heartbeats");
+    const report = "SELECT app.copy_report($1, 'worker', NULL, NULL, $2, NULL, NULL)";
+    await pool("worker").query(report, ["floor-worker-gone", false]);
+    await rows("UPDATE app.worker_heartbeats SET seen_at = now() - interval '1 hour'");
+    await pool("worker").query(report, ["floor-worker-gone", true]);
+    const [listed] = await status();
+    expect(listed).toMatchObject({ worker_id: "floor-worker-gone", stale: true });
+    const [held] = await rows("SELECT stopped_at FROM app.worker_heartbeats");
+    expect(listed?.seen_at.getTime()).toBeGreaterThanOrEqual(held?.stopped_at.getTime() - 1_000);
+  });
+
+  it("a restore marks every copy of the dump as stopped, and keeps an earlier sign-off's time", async () => {
+    await rows("DELETE FROM app.worker_heartbeats");
+    await rows(`INSERT INTO app.worker_heartbeats (worker_id, role, stopped_at) VALUES
+      ('floor-dump-running', 'worker', NULL), ('floor-dump-api', 'api', NULL),
+      ('floor-dump-stopped', 'worker', now() - interval '2 days')`);
+    await withSystem(pool("worker"), "restore", (tx) => tx.query("SELECT app.restore_revoke_access()"));
+    const found = await rows(
+      `SELECT worker_id, stopped_at IS NOT NULL AS stopped, stopped_at < now() - interval '1 day' AS earlier
+       FROM app.worker_heartbeats ORDER BY worker_id`,
+    );
+    expect(found.map((row) => [row.worker_id, row.stopped, row.earlier])).toEqual([
+      ["floor-dump-api", true, false],
+      ["floor-dump-running", true, false],
+      ["floor-dump-stopped", true, true],
+    ]);
+    expect((await status()).every((row) => row.stale)).toBe(true);
+  });
+});
+
+describe("worker lag", () => {
   // A video's row is held for up to 30 minutes by its own relay, so it never counts toward readiness.
   it("the outbox lag is the age of the oldest undispatched event other than an upload, 0 with none", async () => {
     const lag = async () =>

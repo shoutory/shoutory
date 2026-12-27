@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
 import { z } from "zod";
 import type { ResolvedKey } from "../auth/api-key.js";
-import type { RouteAnswer } from "../routes/define-route.js";
+import type { RouteAnswer } from "../http/define-route.js";
 import type { Call } from "./call.js";
 import { asRecord, dataOf, ToolFailure } from "./result.js";
 

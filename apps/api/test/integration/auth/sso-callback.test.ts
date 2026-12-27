@@ -108,10 +108,10 @@ const ROWS: [string, (email: string) => Attempt, string][] = [
   [
     "a state that was never issued",
     (e) => ({ grant: g(e), query: (q) => ({ ...q, state: "never-issued" }) }),
-    "expired",
+    "link_expired",
   ],
-  ["a state used a second time", (e) => ({ grant: g(e), twice: true }), "expired"],
-  ["no state", (e) => ({ grant: g(e), query: ({ state: _s, ...q }) => q }), "expired"],
+  ["a state used a second time", (e) => ({ grant: g(e), twice: true }), "link_expired"],
+  ["no state", (e) => ({ grant: g(e), query: ({ state: _s, ...q }) => q }), "link_expired"],
   ["a token answer with no id token", (e) => ({ grant: { ...g(e), noIdToken: true } }), "provider_refused"],
   [
     "a group name the database refuses, after the library made the session",
@@ -353,5 +353,31 @@ describe("a company sign-in under way while the account is taken over", () => {
       async () => (await attempt(fx, sim, email, { grant })).response,
     );
     expect([sessionCookieOf(response), await fx.sessionCount(email)]).toEqual([undefined, 0]);
+  });
+});
+
+const BOUND_ELSEWHERE = `INSERT INTO app.sso_identity (issuer, sub, user_id, organization_id)
+  VALUES ($1, $2, $3, $4)`;
+
+describe("an identity that is bound to another person before this sign-in binds it", () => {
+  it("ends in the neutral failure, with no session and nothing about whose it is", async () => {
+    const co = await company(fx);
+    const email = `second-${currentNumber()}@${co.domain}`;
+    const grant = { sub: `sub-${currentNumber()}`, email };
+    const other = await userIdOf(fx, "instance-owner-sso@example.test");
+    const response = await sendBeforeSessionInsert(
+      fx,
+      async (client) => {
+        await client.query(BOUND_ELSEWHERE, [SIM_ISSUER, grant.sub, other, co.org]);
+      },
+      async () => (await attempt(fx, sim, email, { grant })).response,
+    );
+    expect([response.status < 500, where(response), sessionCookieOf(response)]).toEqual([
+      true,
+      { path: "/sso/error", reason: "no_access" },
+      undefined,
+    ]);
+    expect(await fx.sessionCount(email)).toBe(0);
+    expect(fx.logged.join("")).toContain("sso_identity_bind: refused");
   });
 });

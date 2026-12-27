@@ -56,6 +56,7 @@ describe("the word of a waiting target on the card", () => {
   it.each([
     ["before its time", "2026-12-01T08:00:00.000Z", "Waiting for its time"],
     ["after its time passed", "2026-12-01T10:00:00.000Z", "Waiting its turn"],
+    ["by a browser clock a little behind the server's", "2026-12-01T08:59:30.000Z", "Waiting its turn"],
   ])("read %s says %s", (_when, at, word) => {
     const host = render(<CalendarCard item={item({})} at={new Date(at)} />);
     expect(host.textContent).toContain(word);

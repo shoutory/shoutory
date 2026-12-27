@@ -278,6 +278,35 @@ export type CreateMediaPartUrlsAnswer = {
   };
 };
 
+export type BulkDeletePostsBody = { post_ids: Array<string> };
+
+export type BulkDeletePostsAnswer = {
+  data: { rows: Array<{ outcome: "done" | "refused" | (string & {}); post_id: string; reason?: string }> };
+};
+
+export type BulkLabelPostsBody = { label_ids: Array<string>; post_ids: Array<string> };
+
+export type BulkLabelPostsAnswer = {
+  data: { rows: Array<{ outcome: "done" | "refused" | (string & {}); post_id: string; reason?: string }> };
+};
+
+export type BulkReschedulePostsBody = {
+  confirm_approval_reset?: boolean;
+  posts: Array<{ first_due_at: string; post_id: string }>;
+  shift_days: number;
+};
+
+export type BulkReschedulePostsAnswer = {
+  data: {
+    rows: Array<{
+      outcome: "done" | "refused" | (string & {});
+      post_id: string;
+      reason?: string;
+      state?: "scheduled" | "needs_approval" | (string & {});
+    }>;
+  };
+};
+
 export type ListPostsAnswer = {
   data: Array<{
     author_id: string | null;
@@ -318,12 +347,14 @@ export type ListPostsAnswer = {
     target_count: number;
     targets: Array<{
       channel_id: string;
+      channel_name: string | null;
       due_at: string | null;
       due_disambiguation: string | null;
       due_tz: string | null;
       hold_reason: string | null;
       local_due: string | null;
       locale: string | null;
+      operation_kind: string | null;
       operation_state: string | null;
       presence: string;
       published_at: string | null;
@@ -501,6 +532,16 @@ export type GetPostAnswer = {
         at: string;
         decision?: "approve" | "request_changes" | "reject" | (string & {});
         handed_by?: { name: string | null };
+        resolution?:
+          | "attest_published"
+          | "attest_not_executed"
+          | "supersede"
+          | "dismiss"
+          | "publish_late"
+          | "reschedule"
+          | "drop"
+          | "confirm_removed"
+          | (string & {});
       }>;
       has_more: boolean;
       older_removed: boolean;
@@ -574,6 +615,7 @@ export type GetPostAnswer = {
         step: string;
       }>;
       channel_id: string;
+      channel_name: string | null;
       confirming: boolean;
       confirms: boolean;
       copy_failed?: boolean;
@@ -591,6 +633,7 @@ export type GetPostAnswer = {
       local_due: string | null;
       locale: string | null;
       operation: {
+        already_published: boolean;
         effect: string;
         id: string;
         kind: string;
@@ -599,6 +642,7 @@ export type GetPostAnswer = {
         resolutions: Array<{ kind: string; step_up: boolean }>;
         state: string;
       } | null;
+      parts?: Array<{ part_index: number; state: string }>;
       presence: string;
       published_at: string | null;
       schedule_state: string;
@@ -730,13 +774,34 @@ export type PublishPostAnswer = {
   };
 };
 
+export type QueuePostBody = {
+  due_tz?: string;
+  fold?: "earlier" | "later";
+  local_due?: string;
+  queue_id?: string;
+  require_approval?: boolean;
+  slot_at?: string;
+  variant_ids?: Array<string>;
+};
+
+export type QueuePostAnswer = {
+  data: {
+    due_at: string | null;
+    outcome: "scheduled" | "needs_approval" | (string & {});
+    post_id: string;
+    queue_id: string;
+    slot_at: string | null;
+    variant_ids: Array<string>;
+    warnings?: Array<{ count: number; reason: "shortener_failed" | (string & {}); variant: string }>;
+  };
+};
+
 export type ResumeThreadBody = { channel_id: string; variant_id?: string };
 
 export type ResumeThreadAnswer = {
   data: {
-    outcome: "resumed" | "needs_approval" | (string & {});
+    outcome: "resumed" | (string & {});
     post_id: string;
-    reason: "needs_approval" | (string & {}) | null;
     state:
       | "draft"
       | "in_review"
@@ -812,6 +877,16 @@ export type UnschedulePostAnswer = {
       | (string & {});
     variant_ids: Array<string>;
   };
+};
+
+export type ArrangeQueueBody = {
+  confirm_approval_reset?: boolean;
+  moves: Array<{ post_id: string; slot_at: string }>;
+  version: number;
+};
+
+export type ArrangeQueueAnswer = {
+  data: { moved: Array<{ outcome: string; post_id: string; slot_at: string }>; version?: number };
 };
 
 export type ListRequestsAnswer = {
@@ -1207,6 +1282,57 @@ export class Shoutory extends Transport {
     );
   }
 
+  bulkDeletePosts(
+    input: { workspace_id: string; body: BulkDeletePostsBody },
+    options?: CallOptions,
+  ): Promise<BulkDeletePostsAnswer> {
+    return this.send<BulkDeletePostsAnswer>(
+      {
+        method: "POST",
+        path: "/api/v1/workspaces/{workspace_id}/post-bulk/delete",
+        query: [],
+        keyed: true,
+        body: true,
+      },
+      input,
+      options,
+    );
+  }
+
+  bulkLabelPosts(
+    input: { workspace_id: string; body: BulkLabelPostsBody },
+    options?: CallOptions,
+  ): Promise<BulkLabelPostsAnswer> {
+    return this.send<BulkLabelPostsAnswer>(
+      {
+        method: "POST",
+        path: "/api/v1/workspaces/{workspace_id}/post-bulk/label",
+        query: [],
+        keyed: true,
+        body: true,
+      },
+      input,
+      options,
+    );
+  }
+
+  bulkReschedulePosts(
+    input: { workspace_id: string; body: BulkReschedulePostsBody },
+    options?: CallOptions,
+  ): Promise<BulkReschedulePostsAnswer> {
+    return this.send<BulkReschedulePostsAnswer>(
+      {
+        method: "POST",
+        path: "/api/v1/workspaces/{workspace_id}/post-bulk/reschedule",
+        query: [],
+        keyed: true,
+        body: true,
+      },
+      input,
+      options,
+    );
+  }
+
   listPosts(
     input: {
       workspace_id: string;
@@ -1352,6 +1478,23 @@ export class Shoutory extends Transport {
     );
   }
 
+  queuePost(
+    input: { workspace_id: string; post_id: string; body: QueuePostBody },
+    options?: CallOptions,
+  ): Promise<QueuePostAnswer> {
+    return this.send<QueuePostAnswer>(
+      {
+        method: "POST",
+        path: "/api/v1/workspaces/{workspace_id}/posts/{post_id}/queue",
+        query: [],
+        keyed: true,
+        body: true,
+      },
+      input,
+      options,
+    );
+  }
+
   resumeThread(
     input: { workspace_id: string; post_id: string; body: ResumeThreadBody },
     options?: CallOptions,
@@ -1395,6 +1538,23 @@ export class Shoutory extends Transport {
       {
         method: "POST",
         path: "/api/v1/workspaces/{workspace_id}/posts/{post_id}/unschedule",
+        query: [],
+        keyed: true,
+        body: true,
+      },
+      input,
+      options,
+    );
+  }
+
+  arrangeQueue(
+    input: { workspace_id: string; queue_id: string; body: ArrangeQueueBody },
+    options?: CallOptions,
+  ): Promise<ArrangeQueueAnswer> {
+    return this.send<ArrangeQueueAnswer>(
+      {
+        method: "POST",
+        path: "/api/v1/workspaces/{workspace_id}/queues/{queue_id}/arrange",
         query: [],
         keyed: true,
         body: true,

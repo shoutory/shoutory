@@ -9,11 +9,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { z } from "zod";
 import { readZone } from "../../account/prefs";
 import { ApiError, request } from "../../http/client";
 import { NotFoundPage } from "../../pages/system-pages";
+import { useSignIn } from "../../session/use-sign-in";
 import { useNeedsServer } from "../../shell/offline-banner";
 import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
@@ -35,11 +36,10 @@ import {
   useWords,
   type Words,
 } from "./channel-facts";
-import { ReconnectSecret } from "./connect-secret";
-import { Reconnect } from "./connect-start";
+import { ReconnectOf } from "./connect-secret";
 import { ConnectWizard } from "./connect-wizard";
 
-const pageSchema = z.object({
+export const pageSchema = z.object({
   data: z.array(channelSchema),
   // Connecting is offered only when the server lists `connect`; the client never derives it.
   meta: z.object({ next_cursor: z.uuid().nullable(), actions: z.array(z.string()) }),
@@ -80,12 +80,6 @@ function appended(now: Ready, page: Page): Ready {
     more: "idle",
     focusId: last ? (fresh[0]?.id ?? null) : null,
   };
-}
-
-export function useSignIn() {
-  const navigate = useNavigate();
-  const { pathname, search } = useLocation();
-  return () => void navigate(`/sign-in?return-to=${encodeURIComponent(pathname + search)}`);
 }
 
 const onRows = (set: Dispatch<SetStateAction<ListState>>, change: (rows: Channel[]) => Channel[]) =>
@@ -154,15 +148,6 @@ function Failed({ error, retry }: { error: ApiError; retry: () => void }) {
             <Trans id="channels.hub.failed.what">We could not load your channels</Trans>
           )
         }
-        meaning={
-          forbidden ? (
-            <Trans id="channels.hub.forbidden.meaning">
-              Your role does not include channels. Ask an owner or admin of this workspace.
-            </Trans>
-          ) : (
-            <Trans id="channels.hub.failed.meaning">Nothing was changed. Try again.</Trans>
-          )
-        }
         error={error}
       />
       {forbidden ? null : (
@@ -200,16 +185,17 @@ interface CardContext {
   onConnected: () => void;
 }
 
-type CheckFailure = "not_connected" | "provider_unavailable" | "rate_limited" | "forbidden" | "failed";
+type CheckFailure =
+  "channel_not_connected" | "provider_unavailable" | "rate_limited" | "forbidden" | "failed";
 const CHECK_WORDS: Record<CheckFailure | "not_found", ReactNode> = {
-  not_connected: (
+  channel_not_connected: (
     <Trans id="channels.hub.check.not_connected">
       This channel is no longer connected. Its card now shows its current state.
     </Trans>
   ),
   provider_unavailable: (
     <Trans id="channels.hub.check.provider_unavailable">
-      The platform is not answering right now. Nothing was changed. Try again later.
+      The platform is not answering right now. Try again later.
     </Trans>
   ),
   rate_limited: (
@@ -223,11 +209,7 @@ const CHECK_WORDS: Record<CheckFailure | "not_found", ReactNode> = {
   not_found: (
     <Trans id="channels.hub.check.not_found">This channel was removed. It is no longer in the list.</Trans>
   ),
-  failed: (
-    <Trans id="channels.hub.check.failed">
-      We could not check this channel. Nothing was changed. Try again.
-    </Trans>
-  ),
+  failed: <Trans id="channels.hub.check.failed">We could not check this channel. Try again.</Trans>,
 };
 
 function failureOf(error: ApiError): CheckFailure | "not_found" {
@@ -235,7 +217,7 @@ function failureOf(error: ApiError): CheckFailure | "not_found" {
   if (error.state === "forbidden") return "forbidden";
   if (error.status === 429) return "rate_limited";
   const reason = error.status === 409 ? error.details?.reason : undefined;
-  return reason === "not_connected" || reason === "provider_unavailable" ? reason : "failed";
+  return reason === "channel_not_connected" || reason === "provider_unavailable" ? reason : "failed";
 }
 
 // A second press while one is pending is ignored (Button `busy` only marks the button). The failure line outlives a
@@ -269,7 +251,7 @@ function useCheck(row: Channel, context: CardContext, focusCard: () => void) {
     if (answer.state === "session_expired") return expired();
     if (why === "not_found") return context.onDrop(row.id);
     setFailure(afterRefresh ? "failed" : why);
-    if (why === "not_connected" && !afterRefresh) {
+    if (why === "channel_not_connected" && !afterRefresh) {
       request(channelSchema, base).then(replace, (next: unknown) => fail(next, true));
     }
   };
@@ -382,30 +364,6 @@ function Status({ row, context }: { row: Channel; context: CardContext }) {
       <ExpiryHint row={row} zone={zone} />
     </>
   );
-}
-
-// A channel made from a pasted secret is reconnected by pasting it again, never through an authorization.
-export function ReconnectOf(props: {
-  row: Channel;
-  info: ProviderInfo | undefined;
-  ws: string;
-  nameId: string;
-  onConnected: () => void;
-}) {
-  const { row, info, ws, nameId } = props;
-  if (info?.secretKind) {
-    const platform = { id: row.provider_id, display_name: info.name, secret_kind: info.secretKind };
-    return (
-      <ReconnectSecret
-        ws={ws}
-        platform={platform}
-        channelId={row.id}
-        nameId={nameId}
-        onDone={props.onConnected}
-      />
-    );
-  }
-  return <Reconnect ws={ws} providerId={row.provider_id} channelId={row.id} nameId={nameId} />;
 }
 
 function Card({ row, context, focus }: { row: Channel; context: CardContext; focus: boolean }) {

@@ -8,29 +8,28 @@ import type { Context } from "hono";
 import { z } from "zod";
 import type { Throttle } from "../../auth/throttle.js";
 import type { HealthProvider } from "../../channels/health.js";
+import { callDefiner } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
+import { type App, type AppEnv, callOrigin, defineRoute, EDIT } from "../../http/define-route.js";
+import { boundSearch, pageAnswer, pageQuery, searchText, signedPageQuery } from "../../http/input.js";
+import type { LinkDeps } from "../../links/short-links.js";
+import { activityOf, activitySchema } from "../../posts/activity.js";
+import { withAuthorNames } from "../../posts/author-names.js";
+import { APPROVAL_NOTICE, LABELS_COLUMN, readPostsPage } from "../../posts/page.js";
+import { expectedVersion, livePost, staleRefusal } from "../../posts/preconditions.js";
+import { recordedDraft, resolveDraft, timeFields, verdictOf, verdictOutput } from "../../posts/resolve.js";
 import { PageResult } from "../../public/v1/envelope.js";
-import { type App, type AppEnv, callOrigin, defineRoute, EDIT } from "../define-route.js";
-import { callDefiner } from "../definer-refusal.js";
-import { boundSearch, foldedMatch, pageAnswer, pageQuery, searchText, signedPageQuery } from "../input.js";
-import { activityOf, activitySchema } from "./activity.js";
 import { registerBulk } from "./bulk.js";
 import { registerDuplicate } from "./duplicate.js";
 import {
-  APPROVAL_NOTICE,
   confirmingOperations,
   firstConfirmedPost,
-  HOLD_REASON,
   REQUESTERS_COLUMN,
-  SENT_BODY,
   TARGETS_COLUMN,
   targetsWithActions,
 } from "./post-detail.js";
-import { expectedVersion, livePost, staleRefusal } from "./preconditions.js";
 import { registerPublish } from "./publish.js";
 import { registerReschedule } from "./reschedule.js";
-import { recordedDraft, resolveDraft, timeFields, verdictOf } from "./resolve.js";
-import type { LinkDeps } from "./short-links.js";
 
 const uuid = z.uuid().transform((id) => id.toLowerCase());
 const workspaceParams = z.strictObject({ workspace_id: uuid });
@@ -72,35 +71,6 @@ function registerCreate(app: App, providers: Providers, now: () => Date): void {
   });
 }
 
-export const verdictOutput = z.object({
-  valid: z.boolean(),
-  channels: z.array(
-    z.object({
-      channel_id: z.string(),
-      valid: z.boolean(),
-      issues: z.array(
-        z.object({
-          code: z.string(),
-          field: z.string(),
-          part_index: z.number().int().optional(),
-          limit: z.number().optional(),
-          actual: z.number().optional(),
-          media_id: z.string().optional(),
-          fix_hint: z.string(),
-        }),
-      ),
-      counts: z.array(
-        z.object({
-          field: z.string(),
-          part_index: z.number().int().optional(),
-          counted_length: z.number().int(),
-          limit: z.number().optional(),
-        }),
-      ),
-    }),
-  ),
-});
-
 // A check that changes nothing: no key is kept, no row is written, and it asks no provider and no shortener.
 function registerValidate(app: App, providers: Providers): void {
   defineRoute(app, {
@@ -119,11 +89,6 @@ function registerValidate(app: App, providers: Providers): void {
   });
 }
 
-const LABELS_COLUMN = `coalesce((SELECT jsonb_agg(jsonb_build_object('id', l.id, 'name', l.name, 'colour', l.colour)
-      ORDER BY lower(l.name), l.id)
-    FROM app.post_labels AS j JOIN app.labels AS l ON l.workspace_id = j.workspace_id AND l.id = j.label_id
-    WHERE j.workspace_id = p.workspace_id AND j.post_id = p.id), '[]'::jsonb) AS labels`;
-
 // The post, its variants and their media in one statement: one snapshot, so the ETag (the current version) always names
 // the content shown, whatever a concurrent autosave does between two reads.
 const READ_POST = `
@@ -141,7 +106,9 @@ const READ_POST = `
     ${APPROVAL_NOTICE},
     ${LABELS_COLUMN},
     (SELECT jsonb_build_object('id', k.id, 'name', k.name, 'colour', k.colour, 'archived', k.archived_at IS NOT NULL)
-      FROM app.campaigns AS k WHERE k.workspace_id = p.workspace_id AND k.id = p.campaign_id) AS campaign
+      FROM app.campaigns AS k WHERE k.workspace_id = p.workspace_id AND k.id = p.campaign_id) AS campaign,
+    (SELECT a.id FROM app.approval_requests AS a WHERE a.workspace_id = p.workspace_id AND a.post_id = p.id
+      AND a.kind = 'edit' AND a.state = 'open') AS waiting_edit
   FROM app.posts AS p WHERE p.workspace_id = $1 AND p.id = $2 AND p.deleted_at IS NULL`;
 
 // Comma-separated ids, at most ten. A post matches `labels` when it carries any of them; every filter must hold.
@@ -158,73 +125,13 @@ const listQuery = signedPageQuery.extend({
   changed_since: z.iso.datetime({ offset: true }).optional(),
 });
 
-// One row per post: the excerpt comes from the current version's draft, and a target carries only its schedule facts,
-// the held reason and the state of its latest operation, never an operation's code or a provider's words. The cursor is a
-// post id resolved to its position, so a foreign or unknown id resolves to nothing and the page is empty.
-const LIST_POSTS = `
-  SELECT p.id, p.status, p.author_kind, p.author_id, p.updated_at, p.current_version_id,
-    left(coalesce(t.sent_text, (SELECT v.snapshot -> 'draft' -> 'variants' -> 0 ->> 'text' FROM app.post_versions AS v
-      WHERE v.workspace_id = p.workspace_id AND v.id = p.current_version_id)), 140) AS excerpt,
-    t.targets, t.published_count, t.target_count, ${LABELS_COLUMN}, ${APPROVAL_NOTICE}
-  FROM app.posts AS p
-  LEFT JOIN app.posts AS c ON c.workspace_id = $1 AND c.id = $3
-  CROSS JOIN LATERAL (
-    SELECT coalesce(jsonb_agg(jsonb_build_object(
-        'variant_id', s.id, 'channel_id', s.channel_id, 'locale', s.locale, 'schedule_state', s.schedule_state,
-        'due_at', s.due_at,
-        'due_tz', s.due_tz, 'local_due', to_char(s.local_due, 'YYYY-MM-DD"T"HH24:MI'),
-        'due_disambiguation', s.due_disambiguation, 'published_at', s.published_at, 'presence', s.presence, 'hold_reason', ${HOLD_REASON},
-        'unscheduled_change', s.published_at IS NULL AND b.body IS NOT NULL,
-        'operation_state', (SELECT o.state FROM app.operations AS o
-          WHERE o.workspace_id = s.workspace_id AND o.variant_id = s.id ORDER BY o.created_at DESC, o.id DESC LIMIT 1))
-      ORDER BY s.id), '[]'::jsonb) AS targets,
-      count(*)::int AS target_count, count(s.published_at)::int AS published_count,
-      (array_agg(b.body ->> 'text' ORDER BY s.id) FILTER (WHERE b.body IS NOT NULL))[1] AS sent_text
-    FROM app.post_variants AS s
-      CROSS JOIN LATERAL (SELECT ${SENT_BODY} AS body OFFSET 0) AS b
-    WHERE s.workspace_id = p.workspace_id AND s.post_id = p.id) AS t
-  WHERE p.workspace_id = $1 AND p.deleted_at IS NULL AND ($4::text[] IS NULL OR p.status = ANY ($4))
-    AND ($3::uuid IS NULL OR (p.updated_at <= c.updated_at AND (p.updated_at < c.updated_at OR p.id < c.id)))
-    AND ($5::uuid[] IS NULL OR EXISTS (SELECT 1 FROM app.post_labels AS j
-      WHERE j.workspace_id = p.workspace_id AND j.post_id = p.id AND j.label_id = ANY ($5)))
-    AND ($6::uuid[] IS NULL OR p.campaign_id = ANY ($6))
-    AND ($7::text IS NULL OR EXISTS (SELECT 1 FROM app.post_variants AS m
-      WHERE m.workspace_id = p.workspace_id AND m.post_id = p.id AND ${foldedMatch("$7", "m.search_text")}))
-    AND ($8::timestamptz IS NULL OR p.updated_at > $8)
-  ORDER BY p.updated_at DESC, p.id DESC
-  LIMIT $2`;
-
-interface PostsPage {
-  readonly limit: number;
-  readonly cursor?: string | undefined;
-  /** The statuses a post may have, or all of them when absent: one list read for the posts list and the board. */
-  readonly statuses?: readonly string[] | undefined;
-  readonly labels?: string[] | undefined;
-  readonly campaigns?: string[] | undefined;
-  readonly q?: string | undefined;
-  readonly changed_since?: string | undefined;
-}
-
-export async function readPostsPage(tx: TenantTx, workspace: string, page: PostsPage) {
-  const found = await tx.query(LIST_POSTS, [
-    workspace,
-    page.limit,
-    page.cursor ?? null,
-    page.statuses ?? null,
-    page.labels ?? null,
-    page.campaigns ?? null,
-    page.q ?? null,
-    page.changed_since ?? null,
-  ]);
-  return found.rows;
-}
-
 const status = z.enum(POST_STATUSES);
 const labelOutput = z.object({ id: z.string(), name: z.string(), colour: z.string() });
 const nullableText = z.string().nullable();
 const listedTarget = z.object({
   variant_id: z.string(),
   channel_id: z.string(),
+  channel_name: nullableText,
   locale: nullableText,
   schedule_state: z.string(),
   due_at: nullableText,
@@ -235,6 +142,7 @@ const listedTarget = z.object({
   presence: z.string(),
   hold_reason: nullableText,
   operation_state: nullableText,
+  operation_kind: nullableText,
   unscheduled_change: z.boolean(),
 });
 const listedPost = z.object({
@@ -256,8 +164,11 @@ const approvalNotice = z.object({
   kind: z.enum(["changes_requested", "rejected", "no_approver"]),
   request_id: z.string(),
 });
-// Only a signed-in person reads why a request ended; a key's answer carries no approval notice.
-const signedInListed = listedPost.extend({ approval_notice: approvalNotice.nullable() });
+// Only a signed-in person reads why a request ended and who wrote the post; a key's answer carries neither.
+const signedInListed = listedPost.extend({
+  approval_notice: approvalNotice.nullable(),
+  author_name: nullableText,
+});
 
 function registerList(app: App): void {
   defineRoute(app, {
@@ -272,14 +183,16 @@ function registerList(app: App): void {
     access: VIEW,
     params: workspaceParams,
     query: listQuery,
-    handler: async ({ tx, scope, query, position }) => {
+    handler: async ({ c, tx, scope, query, position }) => {
       await boundSearch(tx, query.q);
       const found = await readPostsPage(tx, scope.workspaceId, {
         ...query,
         cursor: position?.id,
         statuses: query.status === undefined ? undefined : [query.status],
       });
-      const rows = found.map((row) => ({ ...row, state: row.status }));
+      const person = c.get("apiKey") === undefined;
+      const named = person ? await withAuthorNames(tx, scope.workspaceId, found) : found;
+      const rows = named.map((row) => ({ ...row, state: row.status }));
       return new PageResult(rows, query.limit, (row) => ({ createdAt: "", id: String(row.id) }));
     },
   });
@@ -376,6 +289,7 @@ const operationOutput = z.object({
   effect: z.string(),
   reason_code: nullableText,
   part_index: z.number().int(),
+  already_published: z.boolean(),
   resolutions: z.array(z.object({ kind: z.string(), step_up: z.boolean() })),
 });
 const TARGET_ACTION = z.enum([
@@ -391,6 +305,7 @@ const TARGET_ACTION = z.enum([
 const targetOutput = z.object({
   variant_id: z.string(),
   channel_id: z.string(),
+  channel_name: nullableText,
   locale: nullableText,
   schedule_state: z.string(),
   presence: z.string(),
@@ -406,6 +321,8 @@ const targetOutput = z.object({
   sent: z.object({ text: z.string(), settings: settingsSchema }).nullable(),
   copy_failed: z.boolean().optional(),
   operation: operationOutput.nullable(),
+  // A thread's parts and how each stands; a send of one text has none.
+  parts: z.array(z.object({ part_index: z.number().int(), state: z.string() })).optional(),
   evidence: z
     .array(
       z.object({
@@ -495,6 +412,8 @@ const postOutput = z.object({
 // Only a signed-in person may release a client's hold or lift it from under a restore's, so a key's answer
 // carries neither.
 const signedInPost = postOutput.extend({
+  // The open request under which an edit of the post waits; the composer holds its writing while one does.
+  waiting_edit: z.string().nullable(),
   // With the note of whoever sent it back or rejected it, read as the approval request itself is.
   approval_notice: approvalNotice
     .extend({

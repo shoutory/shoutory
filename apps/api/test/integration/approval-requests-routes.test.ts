@@ -732,6 +732,103 @@ describe("a post nobody can approve", () => {
   });
 });
 
+describe("a change to a published post that nobody may approve", () => {
+  it.each(["edit", "delete"])("is said on the post for a %s request", async (kind) => {
+    const p = await live({ author: "editor", steps: alone(), kind: "edit", publishedSecondsAgo: 60 });
+    await fx.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query(
+        "UPDATE app.approval_requests SET kind = $2, state = 'no_eligible_approver' WHERE id = $1",
+        [p.request, kind],
+      );
+      await client.query("COMMIT");
+    });
+    const notice = async () => {
+      const answer = await get(user("viewer"), `/api/v1/workspaces/${p.ws}/posts/${p.post}`);
+      return ((await answer.json()) as { data: { approval_notice: unknown } }).data.approval_notice;
+    };
+    expect(await notice()).toEqual({ kind: "no_approver", request_id: p.request, note: null });
+
+    await fx.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query(
+        `INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, state, effect,
+           last_actor, due_at, next_attempt_at, lateness_deadline, idempotency_marker, requested_by,
+           lease_seconds, fencing_token)
+         SELECT workspace_id, id, channel_id, 'fixture_oauth', 'publish.fixture_oauth', $2, 'published',
+           'confirmed', 'S', now(), now(), now() + interval '2 hours', $3, $4, 60, 1
+         FROM app.post_variants WHERE id = $1`,
+        [p.variant, kind, randomUUID(), user("editor").id],
+      );
+      await client.query("COMMIT");
+    });
+    expect(await notice()).toBeNull();
+  });
+});
+
+describe("a change to a published post that waits", () => {
+  it("is named on the post a signed-in person reads, until the request closes", async () => {
+    const p = await live({ author: "editor", steps: alone(), kind: "edit", publishedSecondsAgo: 60 });
+    const waiting = async () => {
+      const answer = await get(user("viewer"), `/api/v1/workspaces/${p.ws}/posts/${p.post}`);
+      return ((await answer.json()) as { data: { waiting_edit: unknown } }).data.waiting_edit;
+    };
+    expect(await waiting()).toBe(p.request);
+    await fx.admin((client) =>
+      client.query("UPDATE app.approval_requests SET state = 'withdrawn' WHERE id = $1", [p.request]),
+    );
+    expect(await waiting()).toBeNull();
+  });
+});
+
+describe("a client step of a request", () => {
+  const clientStep = async (elsewhere?: string) => {
+    const p = await live({ author: "editor", steps: alone() });
+    await fx.admin(async (client) => {
+      const contact = (workspace: string, email: string, name: string) =>
+        client.query(
+          "INSERT INTO app.portal_contacts (workspace_id, email, display_name) VALUES ($1, $2, $3) RETURNING id",
+          [workspace, email, name],
+        );
+      const own = await contact(p.ws, "client-dana@example.test", "Client Dana");
+      const contacts = [own.rows[0].id];
+      if (elsewhere)
+        contacts.unshift((await contact(elsewhere, "client-omar@example.test", "Other Omar")).rows[0].id);
+      await client.query("UPDATE app.approval_requests SET step_plan = $2::jsonb WHERE id = $1", [
+        p.request,
+        JSON.stringify([{ step_no: 1, kind: "portal", min_approvals: 1, contacts }]),
+      ]);
+    });
+    return p;
+  };
+
+  it("shows no name of a contact of another workspace", async () => {
+    const other = await live({ author: "editor", steps: alone() });
+    const p = await clientStep(other.ws);
+    const answer = await get(user("owner"), `${ROOT(p.ws)}/${p.request}`);
+    const { data } = (await answer.json()) as { data: { steps: { contacts: unknown }[] } };
+    expect(data.steps[0]?.contacts).toEqual([{ name: "Client Dana" }]);
+    expect(JSON.stringify(data)).not.toContain("Other Omar");
+  });
+
+  it.each([
+    ["owner", [{ name: "Client Dana" }]],
+    ["editor", []],
+    ["viewer", []],
+  ] as const)("names its contacts to an %s only where the portal list would", async (seat, contacts) => {
+    const p = await clientStep();
+    const answer = await get(user(seat), `${ROOT(p.ws)}/${p.request}`);
+    const { data } = (await answer.json()) as {
+      data: { steps: Record<string, unknown>[]; lateness_tolerance_minutes: number };
+    };
+    expect(data.steps[0]).toMatchObject({ contacts, live_grant: false });
+    expect(data.lateness_tolerance_minutes).toBe(120);
+    expect(JSON.stringify(data)).not.toContain("client-dana@");
+  });
+});
+
 // A budget request holds a publish, so it carries the publish fingerprint of what it holds.
 const budgetRequest = async (): Promise<Planted> => {
   const p = await plant("needs_approval");

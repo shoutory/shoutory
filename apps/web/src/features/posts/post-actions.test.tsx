@@ -307,9 +307,9 @@ describe("releasing a post the client holds", () => {
   });
 
   it.each([
-    ["held_has_changes", "Schedule the post again"],
+    ["held_has_changes", "Schedule it again"],
     ["pick_new_time", "This post needs a new time before it can go out"],
-    ["not_waiting", "Nothing was changed"],
+    ["not_waiting", "Look at it again to see how it is now."],
   ])("a release refused with %s says what to do", async (reason, words) => {
     const { host } = await visit({
       ...showing(target(["release"], { hold_reason: "held_client", operation: null })),

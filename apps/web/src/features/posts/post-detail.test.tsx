@@ -1,3 +1,4 @@
+import { OPERATION_STATES, type OperationState } from "@shoutory/core/ledger/states";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { click, closeApp, openApp, refusal, settle, uuidWorkspaces } from "../../../test/support/app";
@@ -62,6 +63,50 @@ const live = (n: number) => target(n);
 const sending = (n: number) => target(n, inState("dispatching"));
 const check = (n: number) => target(n, inState("needs_human", {}, "possible"));
 const failed = (n: number) => target(n, inState("failed"));
+
+describe("a thread with only its first part out", () => {
+  it("says how many parts went and never reads Published", async () => {
+    const parts = [
+      { part_index: 0, state: "published" },
+      { part_index: 1, state: "pending" },
+    ];
+    const { host } = await visit(showing(target(1, { schedule_state: "in_progress", parts })));
+    expect(text(host, "target-parts")).toContain("1 of 2");
+    expect(text(host, "target-word")).not.toBe("Published");
+  });
+});
+
+// A person told a part is still to go may post it by hand, so only a part that surely did not leave says that.
+const PART_WORDS: Record<OperationState, string> = {
+  pending: "still to go",
+  claimed: "still to go",
+  processing: "still to go",
+  retry_wait: "still to go",
+  paused: "still to go",
+  blocked_reconnect: "still to go",
+  dispatching: "being sent",
+  provider_accepted: "being sent",
+  unknown_external_state: "we could not confirm it was sent",
+  reconciling: "we could not confirm it was sent",
+  needs_human: "we could not confirm it was sent",
+  unverified: "we could not confirm it was sent",
+  superseded_after_unknown_outcome: "we could not confirm it was sent",
+  published: "sent",
+  failed: "not sent",
+  cancelled: "not sent",
+  missed: "not sent",
+};
+
+describe("what each part of a thread says", () => {
+  it("has its own words for every state an operation can be in", async () => {
+    const parts = OPERATION_STATES.map((state, part_index) => ({ part_index, state }));
+    const { host } = await visit(showing(target(1, { schedule_state: "in_progress", parts })));
+    const lines = [...(byId(host, "target-parts")?.querySelectorAll("li") ?? [])];
+    expect(lines.map((line) => line.textContent)).toEqual(
+      OPERATION_STATES.map((state, at) => `Part ${at + 1}: ${PART_WORDS[state]}`),
+    );
+  });
+});
 
 describe("the labels and campaign of the post", () => {
   it("shows the post's labels and campaign beside its targets, and an editor's controls to change them", async () => {
@@ -140,11 +185,10 @@ const noticed = (status: string, kind: string, note: Record<string, unknown> | n
       approval_notice: { kind, request_id: REQUEST, note },
     }),
 });
-const note = (name: string | null, former_member = false, client = false) => ({
+const note = (name: string | null, former_member = false) => ({
   comment: "Please shorten it",
   name,
   former_member,
-  client,
 });
 
 describe("a post sent back by a reviewer", () => {
@@ -158,7 +202,7 @@ describe("a post sent back by a reviewer", () => {
       "Changes requested",
       /former member asked/,
     ],
-    ["by an unnamed client", "rejected", note(null, false, true), "Rejected", /Client rejected it/],
+    ["by an unnamed client", "rejected", note(null), "Rejected", /Client rejected it/],
   ])("%s", async (_title, kind, said, word, sentence) => {
     const { host } = await visit(noticed("changes_requested", kind, said));
     expect(text(host, "post-headline")).toBe(word);
@@ -184,6 +228,24 @@ const nobodyCan = (targets: unknown[], permissions = ["posts.view", "posts.edit"
       approval_notice: { kind: "no_approver", request_id: REQUEST, note: null },
     }),
   workspaces: uuidWorkspaces("editor", { role_name: "Custom", permissions }),
+});
+
+describe("a change to a published post that nobody may approve", () => {
+  it("is said on the post in words of its own, which never say that it will not go out", async () => {
+    const { host } = await visit({
+      postDetail: () =>
+        detailAnswer([live(1)], {
+          status: "published",
+          approval_notice: { kind: "no_approver", request_id: REQUEST, note: null },
+        }),
+    });
+    expect(text(host, "post-headline")).toBe("Published");
+    expect(text(host, "post-note")).toContain("Nobody can approve");
+    expect(byId(host, "post-note")?.querySelector("a")?.getAttribute("href")).toBe(
+      `/w/${POST_WS}/approvals/${REQUEST}`,
+    );
+    expect(host.textContent).not.toContain("will not go out");
+  });
 });
 
 describe("a post nobody can approve", () => {

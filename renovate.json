@@ -4,7 +4,26 @@
   "minimumReleaseAge": "14 days",
   "labels": ["dependencies"],
   "vulnerabilityAlerts": { "minimumReleaseAge": "14 days" },
+  "dependencyDashboard": true,
+  "customManagers": [
+    {
+      "description": "The FFmpeg version the image builds from source",
+      "customType": "regex",
+      "managerFilePatterns": ["/^docker/Dockerfile$/"],
+      "matchStrings": ["RUN version=(?<currentValue>\\d+\\.\\d+(\\.\\d+)?); "],
+      "depNameTemplate": "FFmpeg",
+      "packageNameTemplate": "FFmpeg/FFmpeg",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "loose",
+      "extractVersionTemplate": "^n(?<version>\\d+\\.\\d+(\\.\\d+)?)$"
+    }
+  ],
   "packageRules": [
+    {
+      "description": "A line on the dashboard and no pull request: the sha256 and the release signature are checked by a person",
+      "matchPackageNames": ["FFmpeg/FFmpeg"],
+      "dependencyDashboardApproval": true
+    },
     {
       "description": "One weekly pull request for the development tools",
       "matchDepTypes": ["devDependencies"],

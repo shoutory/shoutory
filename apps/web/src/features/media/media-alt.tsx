@@ -57,7 +57,6 @@ function AltForm({ medium, base, handlers }: { medium: Detail; base: string; han
           focusOnMount
           error={save.failure}
           what={<Trans id="media.alt.failed.what">We could not save the alt text</Trans>}
-          meaning={<Trans id="media.failed.meaning">Nothing was changed. Try again.</Trans>}
         />
       ) : null}
     </form>

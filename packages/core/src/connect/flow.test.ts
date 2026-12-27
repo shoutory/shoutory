@@ -70,4 +70,8 @@ describe("a provider's error text", () => {
   it("is cut to 200 characters", () => {
     expect(providerErrorText("x".repeat(500))).toHaveLength(200);
   });
+
+  it("is cut between characters, never inside one", () => {
+    expect(providerErrorText(`${"x".repeat(199)}😀 tail`)).toBe(`${"x".repeat(199)}😀`);
+  });
 });

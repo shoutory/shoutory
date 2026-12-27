@@ -2,9 +2,9 @@ import { tmpdir } from "node:os";
 import { errorCodeSchema } from "@shoutory/core/errors";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { registeredRoutes } from "../../src/http/define-route.js";
 import { errorEnvelope } from "../../src/public/v1/envelope.js";
 import { documentText, openApiDocument } from "../../src/public/v1/openapi.js";
-import { registeredRoutes } from "../../src/routes/define-route.js";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
 import { offlineApp } from "../support/offline-app.js";
 
@@ -91,14 +91,14 @@ describe("what the document lists", () => {
     expect(headerNames(documented().paths[path]?.[method]).sort()).toEqual([...names].sort());
   });
 
-  it.each([
-    ["DELETE a post", `${POSTS}/{post_id}`, "delete", ["202", "204"]],
-    ["resume a post", `${POSTS}/{post_id}/resume`, "post", ["200", "202"]],
-  ])("%s documents its extra success answer", (_name, path, method, statuses) => {
-    expect(Object.keys(documented().paths[path]?.[method]?.responses ?? {})).toEqual(
-      expect.arrayContaining(statuses),
-    );
-  });
+  it.each([["DELETE a post", `${POSTS}/{post_id}`, "delete", ["202", "204"]]])(
+    "%s documents its extra success answer",
+    (_name, path, method, statuses) => {
+      expect(Object.keys(documented().paths[path]?.[method]?.responses ?? {})).toEqual(
+        expect.arrayContaining(statuses),
+      );
+    },
+  );
 });
 
 type Responses = Record<
@@ -173,11 +173,6 @@ describe("the types the public API document states", () => {
     ]);
   });
 
-  it("states the one reason a resume may give", () => {
-    const reason = at(`${POSTS}/{post_id}/resume`, "post", `${post}/reason`) as { enum: unknown[] };
-    expect(reason.enum).toContain("needs_approval");
-  });
-
   it("states a page size as a whole number from 1 to 100", () => {
     const parameters = at(POSTS, "get", "parameters") as { name: string; schema: unknown }[];
     expect(parameters.find((one) => one.name === "limit")?.schema).toEqual({
@@ -218,7 +213,14 @@ describe("the error details of the public API", () => {
     ["an issue with a column the schema does not name", [{ ...ISSUE, extra: "x" }], false],
   ])("describes error details as an open object of the closed value types: %s", (_name, value, accepted) => {
     const parsed = errorEnvelope.safeParse({
-      error: { code: "conflict", message: "m", requestId: "r", details: { field: value } },
+      error: {
+        code: "conflict",
+        message: "m",
+        next_step: "n",
+        fix_url: null,
+        requestId: "r",
+        details: { field: value },
+      },
     });
     expect(parsed.success).toBe(accepted);
     if (parsed.success) expect(parsed.data.error.details).toEqual({ field: value });
@@ -234,6 +236,17 @@ describe("the error details of the public API", () => {
     };
     expect(details.type).toBe("object");
     expect(details.additionalProperties.anyOf).toHaveLength(5);
+  });
+
+  it("states the next step and the page that fixes a problem on every error", () => {
+    const document = openApiDocument(documentApp()) as {
+      components: {
+        schemas: { Error: { properties: { error: { properties: object; required: string[] } } } };
+      };
+    };
+    const { properties, required } = document.components.schemas.Error.properties.error;
+    expect(Object.keys(properties)).toEqual(expect.arrayContaining(["message", "next_step", "fix_url"]));
+    expect(required).toEqual(expect.arrayContaining(["message", "next_step", "fix_url"]));
   });
 });
 

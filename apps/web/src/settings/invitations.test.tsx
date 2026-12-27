@@ -203,6 +203,7 @@ describe("an invitation that shows its link", () => {
     const { stub } = await open(noMail);
     expect(dialog().textContent).not.toContain("Send the invitation by mail");
     expect(dialog().textContent).toContain("This server sends no mail.");
+    expect(dialog().querySelector('a[href$="README.md#mail"]')?.textContent).toContain("set up mail");
     confirm("Create invitation link");
     await settle();
     expect(sentBodies(stub)).toMatchObject([{ send_mail: false }]);
@@ -266,7 +267,7 @@ describe("a new link for a pending invitation", () => {
 
   it("of one that already ended says so and the list is read again", async () => {
     const { stub } = await ask({
-      newInvitationLink: () => refusal("conflict", 409, { reason: "already_ended" }),
+      newInvitationLink: () => refusal("conflict", 409, { reason: "invitation_already_ended" }),
     });
     confirm("New link");
     await settle();
@@ -301,7 +302,7 @@ describe("revoking a pending invitation", () => {
 
   it("an invitation that already ended says so and the list is read again", async () => {
     const { stub } = await revoke({
-      revokeInvitation: () => refusal("conflict", 409, { reason: "already_ended" }),
+      revokeInvitation: () => refusal("conflict", 409, { reason: "invitation_already_ended" }),
     });
     confirm("Revoke");
     await settle();

@@ -44,14 +44,15 @@ function deferred() {
 const WS: [string, string] = ["workspace", CONNECT_WS];
 const CH: [string, string] = ["channel", CONNECT_CHANNEL];
 const REASONS: Array<[reason: string, pairs: Pairs, reads: number]> = [
-  ["start_again", [["reason", "start_again"]], 0],
-  ["refused", [["reason", "refused"], WS], 0],
-  ["provider_error", [["reason", "provider_error"], ["message", "Access denied"], WS], 0],
-  ["failed", [["reason", "failed"], WS], 0],
-  ["sign_in", [["reason", "sign_in"]], 0],
-  ["rate_limited", [["reason", "rate_limited"]], 0],
-  ["unavailable", [["reason", "unavailable"]], 0],
-  ["wrong_account", [["reason", "wrong_account"], CH, WS], 1],
+  ["start_again", [["reason", "connect_start_again"]], 0],
+  ["not_accepted", [["reason", "connect_not_accepted"], WS], 0],
+  ["refused", [["reason", "connect_refused"], WS], 0],
+  ["provider_error", [["reason", "connect_provider_error"], ["message", "Access denied"], WS], 0],
+  ["failed", [["reason", "connect_failed"], WS], 0],
+  ["sign_in", [["reason", "connect_sign_in"]], 0],
+  ["rate_limited", [["reason", "connect_rate_limited"]], 0],
+  ["unavailable", [["reason", "connect_unavailable"]], 0],
+  ["wrong_account", [["reason", "connect_wrong_account"], CH, WS], 1],
 ];
 
 describe("each reason of the redirect", () => {
@@ -82,7 +83,7 @@ describe("each reason of the redirect", () => {
 
 describe("a callback that was already used", () => {
   it("says the sign-in took too long or was already used, saves nothing and links to the start page", async () => {
-    const { host, stub } = await visit([["reason", "start_again"]]);
+    const { host, stub } = await visit([["reason", "connect_start_again"]]);
     expect(byId(host, "outcome-heading")?.textContent).toBe("This sign-in took too long or was already used");
     expect(byId(host, "connect-meaning")?.textContent).toBe(
       "Nothing was saved. Start the connection again from your channels.",
@@ -96,14 +97,14 @@ describe("a callback that was already used", () => {
 describe("a redirect the server would not write is the generic failure", () => {
   it.each<[string, Pairs]>([
     ["an unknown reason", [["reason", "bogus"], WS]],
-    ["a duplicated reason", [["reason", "failed"], ["reason", "refused"], WS]],
-    ["a reason beside a channel", [["reason", "refused"], CH, WS]],
+    ["a duplicated reason", [["reason", "connect_failed"], ["reason", "connect_refused"], WS]],
+    ["a reason beside a channel", [["reason", "connect_refused"], CH, WS]],
     ["a channel that is not a UUID", [["channel", "w1"], WS]],
     ["two channels", [CH, ["channel", OTHER_WS], WS]],
     ["no parameter at all", []],
     ["a workspace alone", [WS]],
-    ["a provider error without its message", [["reason", "provider_error"], WS]],
-    ["a provider error with an empty message", [["reason", "provider_error"], ["message", ""], WS]],
+    ["a provider error without its message", [["reason", "connect_provider_error"], WS]],
+    ["a provider error with an empty message", [["reason", "connect_provider_error"], ["message", ""], WS]],
   ])("%s", async (_what, pairs) => {
     const { host, stub } = await visit(pairs);
     expect(outcomeOf(host)).toBe("generic");
@@ -112,9 +113,9 @@ describe("a redirect the server would not write is the generic failure", () => {
   });
 
   it.each<[string, Pairs]>([
-    ["another reason", [["reason", "failed"], ["message", WORDS], WS]],
+    ["another reason", [["reason", "connect_failed"], ["message", WORDS], WS]],
     ["a channel", [CH, ["message", WORDS], WS]],
-    ["a wrong account", [["reason", "wrong_account"], CH, ["message", WORDS], WS]],
+    ["a wrong account", [["reason", "connect_wrong_account"], CH, ["message", WORDS], WS]],
   ])("a message beside %s is never read or shown", async (_what, pairs) => {
     const { host } = await visit(pairs);
     expect(outcomeOf(host)).toBe("generic");
@@ -124,7 +125,8 @@ describe("a redirect the server would not write is the generic failure", () => {
 
 describe("a provider's words", () => {
   const MARKUP = '<img src="x" onerror="alert(1)"><b>bold</b> access denied';
-  const visitWith = (message: string) => visit([["reason", "provider_error"], ["message", message], WS]);
+  const visitWith = (message: string) =>
+    visit([["reason", "connect_provider_error"], ["message", message], WS]);
 
   it("render as text inside Details, labelled as the provider's, and never in the headline or the meaning", async () => {
     const { host } = await visitWith(MARKUP);
@@ -207,7 +209,7 @@ describe("a success is only what the channel read says", () => {
 });
 
 describe("a wrong account", () => {
-  const pairs = (): Pairs => [["reason", "wrong_account"], CH, WS];
+  const pairs = (): Pairs => [["reason", "connect_wrong_account"], CH, WS];
 
   it("names the handle the channel is connected as", async () => {
     const { host } = await visit(pairs());
@@ -215,7 +217,7 @@ describe("a wrong account", () => {
   });
 
   it("beside an unlisted workspace reads nothing, names no handle and links to the root", async () => {
-    const { host, stub } = await visit([["reason", "wrong_account"], CH, ["workspace", OTHER_WS]]);
+    const { host, stub } = await visit([["reason", "connect_wrong_account"], CH, ["workspace", OTHER_WS]]);
     expect(outcomeOf(host)).toBe("wrong_account");
     expect(byId(host, "expected-handle")).toBeNull();
     expect(reads(stub)).toHaveLength(0);
@@ -236,11 +238,11 @@ describe("a wrong account", () => {
 describe("the link and the reads follow the shell's workspace list", () => {
   const upper = CONNECT_WS.toUpperCase();
   it.each<[string, Pairs, string]>([
-    ["a listed workspace", [["reason", "failed"], WS], `/w/${CONNECT_WS}/channels`],
+    ["a listed workspace", [["reason", "connect_failed"], WS], `/w/${CONNECT_WS}/channels`],
     [
       "a UUID that is not listed",
       [
-        ["reason", "failed"],
+        ["reason", "connect_failed"],
         ["workspace", OTHER_WS],
       ],
       "/",
@@ -248,12 +250,12 @@ describe("the link and the reads follow the shell's workspace list", () => {
     [
       "a listed workspace spelled in capitals",
       [
-        ["reason", "failed"],
+        ["reason", "connect_failed"],
         ["workspace", upper],
       ],
       "/",
     ],
-    ["no workspace", [["reason", "failed"]], "/"],
+    ["no workspace", [["reason", "connect_failed"]], "/"],
   ])("%s links where the list entry says, else to the root", async (_what, pairs, href) => {
     const { host } = await visit(pairs);
     expect(hrefOf(host)).toBe(href);
@@ -262,7 +264,7 @@ describe("the link and the reads follow the shell's workspace list", () => {
   it("a workspace id that is listed but is not a UUID links to the root", async () => {
     stubApi();
     const { host } = await openApp(
-      `/connect/result?${new URLSearchParams({ reason: "failed", workspace: "w1" })}`,
+      `/connect/result?${new URLSearchParams({ reason: "connect_failed", workspace: "w1" })}`,
     );
     await settle();
     expect(hrefOf(host)).toBe("/");
@@ -286,7 +288,7 @@ describe("a visit with an ended session", () => {
   const signIn = (path: string) => `?return-to=${encodeURIComponent(path)}`;
 
   it("goes to sign-in with the whole address, query included", async () => {
-    const pairs: Pairs = [["reason", "failed"], WS];
+    const pairs: Pairs = [["reason", "connect_failed"], WS];
     const { router } = await visit(pairs, {
       session: () => Promise.resolve(refusal("unauthenticated", 401)),
     });
@@ -368,7 +370,7 @@ describe("the first post step after a connection", () => {
       () => json({ data: channelRow({ connection_state: "needs_reconnect" }) }),
       [CH, WS],
     ],
-    ["a wrong account", () => json({ data: channelRow() }), [["reason", "wrong_account"], CH, WS]],
+    ["a wrong account", () => json({ data: channelRow() }), [["reason", "connect_wrong_account"], CH, WS]],
   ] as Array<[string, () => Response, Pairs]>)("offers nothing for %s", async (_name, channel, pairs) => {
     const { host, asked } = await after(none, pairs, "en", { channel });
     expect(step(host)).toBeNull();

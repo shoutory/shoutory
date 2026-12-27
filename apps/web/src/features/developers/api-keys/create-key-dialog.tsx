@@ -1,15 +1,16 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { type Scope, scopesAddableBy } from "@shoutory/core/authz/scopes";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Checkbox, CheckboxGroup, Form, Label } from "react-aria-components";
+import type { ShellWords } from "../../../auth/auth-copy";
 import { SubmitButton } from "../../../auth/auth-frame";
 import { useStepUp } from "../../../auth/step-up";
 import type { ApiError } from "../../../http/client";
 import { request } from "../../../http/client";
-import { changeCopy, useChange } from "../../../settings/member-actions";
 import type { Workspace } from "../../../shell/shell-data";
 import { Box } from "../../../ui/box";
 import { Button } from "../../../ui/button";
+import { changeCopy, useChange } from "../../../ui/change-actions";
 import { Dialog } from "../../../ui/dialog";
 import { ErrorPanel } from "../../../ui/error-panel";
 import { Select } from "../../../ui/select";
@@ -29,7 +30,7 @@ import {
 const MAX_NAME = 100;
 const MAX_REASON = 500;
 
-function createCopy(error: ApiError): { what: ReactNode; meaning: ReactNode } {
+function createCopy(error: ApiError): ShellWords {
   if (error.code === "step_up_required") {
     return {
       what: <Trans id="api_keys.create.not_confirmed.what">Your identity was not confirmed</Trans>,
@@ -45,8 +46,7 @@ function createCopy(error: ApiError): { what: ReactNode; meaning: ReactNode } {
       what: <Trans id="api_keys.create.limit.what">We could not create the key</Trans>,
       meaning: (
         <Trans id="api_keys.create.limit.meaning">
-          This organization already has 50 active keys, the most it can hold. Revoke one first. No key was
-          made.
+          This organization already has 50 active keys, the most it can hold. Revoke one first.
         </Trans>
       ),
     };
@@ -56,7 +56,7 @@ function createCopy(error: ApiError): { what: ReactNode; meaning: ReactNode } {
       what: <Trans id="api_keys.create.refused.what">We could not create the key</Trans>,
       meaning: (
         <Trans id="api_keys.create.refused.meaning">
-          Your role may not allow one of the choices, or may have changed. No key was made.
+          Your role may not allow one of the choices, or may have changed.
         </Trans>
       ),
     };
@@ -207,7 +207,7 @@ function SecretKey({ secret }: { secret: string }) {
   };
   return (
     <>
-      <p className="break-all rounded-md bg-surface-muted p-3">
+      <p className="break-all rounded-md bg-surface-2 p-3">
         <code dir="ltr" data-testid="key-secret">
           {shown ? secret : masked(secret)}
         </code>

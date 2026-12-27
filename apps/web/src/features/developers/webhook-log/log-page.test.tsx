@@ -190,6 +190,13 @@ describe("what the log shows left to right", () => {
     }
   });
 
+  it("breaks a word of a receiver's answer only when the word alone does not fit", async () => {
+    stubLog({ pages: [[delivery(1, { excerpt: "Try again later." })]] });
+    await open();
+    expect(must("delivery-excerpt").className).toContain("wrap-anywhere");
+    expect(must("delivery-excerpt").className).not.toContain("break-all");
+  });
+
   it("shows a receiver's answer as text, never as markup", async () => {
     const excerpt = '<img src=x onerror="alert(1)"><script>alert(2)</script>';
     stubLog({ pages: [[delivery(1, { excerpt })]] });
@@ -254,7 +261,11 @@ describe("sending one event again", () => {
 
 describe("a send that is refused or cannot be made", () => {
   it.each([
-    ["wrong_state", () => refusal("conflict", 409, { reason: "wrong_state" }), "This endpoint is off"],
+    [
+      "webhook_wrong_state",
+      () => refusal("conflict", 409, { reason: "webhook_wrong_state" }),
+      "This endpoint is off",
+    ],
     [
       "already_waiting",
       () => refusal("conflict", 409, { reason: "already_waiting" }),
@@ -288,7 +299,7 @@ describe("a send that is refused or cannot be made", () => {
   });
 });
 
-const off = () => refusal("conflict", 409, { reason: "wrong_state" });
+const off = () => refusal("conflict", 409, { reason: "webhook_wrong_state" });
 const focused = () => document.activeElement;
 const heading = () => document.querySelector("h1");
 const openDialog = async () => {

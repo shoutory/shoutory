@@ -6,7 +6,12 @@ import { type FileRefusal, parseImportFile } from "@shoutory/core/import/csv";
 import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
 import { z } from "zod";
+import { zoneOf } from "../../context/workspace-time.js";
+import { callDefiner } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
+import { attachmentNamed } from "../../http/content-disposition.js";
+import { type App, type AppEnv, defineRoute, type Scoped } from "../../http/define-route.js";
+import { checkCells, type Issue, rawCells } from "../../import/check.js";
 import {
   assignSlots,
   channelsOf,
@@ -16,13 +21,9 @@ import {
   slotColumns,
 } from "../../jobs/import/slots.js";
 import { nameOf } from "../../names.js";
-import { type App, type AppEnv, defineRoute, type Scoped } from "../define-route.js";
-import { callDefiner } from "../definer-refusal.js";
+import { expectedNumber } from "../../posts/preconditions.js";
+import type { Providers } from "../../posts/resolve.js";
 import { inFlightLimit } from "../in-flight.js";
-import { zoneOf } from "../operations/operations.js";
-import { expectedNumber } from "../posts/preconditions.js";
-import type { Providers } from "../posts/resolve.js";
-import { checkCells, type Issue, rawCells } from "./check.js";
 
 // A bulk import of posts from a CSV file. The upload keeps the parsed rows and the file's hash; validation and commit run
 // as worker steps that the requests below start, so no request runs a row check for the whole file. Reads need
@@ -82,10 +83,15 @@ async function jobOf(tx: TenantTx, workspaceId: string, jobId: string) {
     failed_rows: number;
     fetched_rows: number;
     schedulable_rows: number;
+    waiting_rows: number;
     fetch_until: Date | null;
   }>(
     `SELECT j.state, j.mode, j.file_name, j.total_rows, j.valid_rows, j.invalid_rows, j.imported_rows, j.failed_rows,
        j.fetch_until,
+       (SELECT count(*)::int FROM app.import_rows AS r
+         WHERE r.workspace_id = j.workspace_id AND r.job_id = j.id AND EXISTS (SELECT 1 FROM app.post_variants AS v
+           WHERE v.workspace_id = r.workspace_id AND v.post_id = r.post_id
+             AND v.schedule_state = 'needs_approval')) AS waiting_rows,
        (SELECT count(*)::int FROM app.import_rows AS r
          WHERE r.workspace_id = j.workspace_id AND r.job_id = j.id AND r.errors = '[]'::jsonb
            AND r.slot_reason IS NULL) AS schedulable_rows,
@@ -202,7 +208,7 @@ function registerUpload(app: App, ipHmac: IpHmac): void {
 const csvAnswer = (c: Context<AppEnv>, text: string, filename: string): Response =>
   c.body(text, 200, {
     "content-type": "text/csv; charset=utf-8",
-    "content-disposition": `attachment; filename="${filename}"`,
+    "content-disposition": attachmentNamed(filename),
     "x-content-type-options": "nosniff",
   });
 
@@ -233,9 +239,21 @@ function registerTemplate(app: App): void {
   });
 }
 
-const ROWS = `SELECT r.row_no, r.raw, r.errors, (r.errors = '[]'::jsonb AND r.commit_error IS NULL) AS valid,
-    r.post_id, r.commit_error, r.version, r.media, r.slot_queue, r.slot_at, r.slot_reason
+// A row repeats an earlier one of its file when both name the same channels, in whatever order, and the same time and
+// text. The whole file is read for it, which the import's cap bounds.
+const ROWS = `WITH keyed AS (
+    SELECT k.row_no, min(k.row_no) OVER (PARTITION BY k.channels, k.said) AS first
+    FROM (SELECT x.row_no,
+        (SELECT array_agg(DISTINCT lower(btrim(c.id)) ORDER BY lower(btrim(c.id)))
+          FROM unnest(string_to_array(x.raw ->> 'channels', ';')) AS c (id) WHERE btrim(c.id) <> '') AS channels,
+        jsonb_build_array(btrim(x.raw ->> 'local_date'), btrim(x.raw ->> 'local_time'),
+          btrim(x.raw ->> 'time_zone'), btrim(x.raw ->> 'fold'), x.raw ->> 'text') AS said
+      FROM app.import_rows AS x WHERE x.workspace_id = $1 AND x.job_id = $2) AS k)
+  SELECT r.row_no, r.raw, r.errors, (r.errors = '[]'::jsonb AND r.commit_error IS NULL) AS valid,
+    r.post_id, r.commit_error, r.version, r.media, r.slot_queue, r.slot_at, r.slot_reason,
+    nullif(keyed.first, r.row_no) AS repeats_row
   FROM app.import_rows AS r
+  JOIN keyed ON keyed.row_no = r.row_no
   WHERE r.workspace_id = $1 AND r.job_id = $2 AND r.row_no > $3
     AND (NOT $4::boolean OR r.errors <> '[]'::jsonb OR r.commit_error IS NOT NULL)
   ORDER BY r.row_no LIMIT $5`;
@@ -259,6 +277,9 @@ function registerRows(app: App): void {
         schedulable: job.schedulable_rows,
         invalid: job.invalid_rows,
         imported: job.imported_rows,
+        // Of the posts made to be scheduled: those that wait for an approval are not scheduled yet.
+        scheduled: job.mode === "schedule" ? job.imported_rows - job.waiting_rows : 0,
+        waiting: job.waiting_rows,
         failed: job.failed_rows,
         fetched: job.fetched_rows,
         fetch_until: job.fetch_until,

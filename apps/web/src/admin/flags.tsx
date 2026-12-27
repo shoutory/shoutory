@@ -4,8 +4,9 @@ import { z } from "zod";
 import { useLoad } from "../account/use-load";
 import { useStepUp } from "../auth/step-up";
 import { request } from "../http/client";
-import { changeCopy, Listed, useChange } from "../settings/member-actions";
+import { changeCopy, Listed, useChange } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
+import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
 import { Select } from "../ui/select";
 
@@ -83,9 +84,11 @@ function FlagRow({ flag, today, refresh }: { flag: Flag; today: string; refresh:
       {...(expired ? { "data-expired": "true" } : {})}
       className={expired ? "bg-attention-bg" : undefined}
     >
-      <td className="py-2 pe-5 wrap-anywhere">
-        <DirText dir="ltr">{flag.key}</DirText>
-        <p className="text-sm text-text-muted">{flag.description}</p>
+      <td className="py-2 pe-5">
+        <div className="min-w-40 max-w-80 break-words">
+          <DirText dir="ltr">{flag.key}</DirText>
+          <p className="text-sm text-text-muted">{flag.description}</p>
+        </div>
       </td>
       <td className="py-2 pe-5" data-testid="flag-owner">
         <DirText dir="ltr">{flag.owner}</DirText>
@@ -168,7 +171,13 @@ export function FlagsPage() {
         <Trans id="admin.flags.title">Feature flags</Trans>
       </h1>
       <Listed state={state} reload={reload} shape="table">
-        {(flags) => <FlagTable flags={flags} refresh={refresh} />}
+        {(flags) =>
+          flags.length === 0 ? (
+            <EmptyState kind="cleared" title={<Trans id="admin.flags.none">There is no flag</Trans>} />
+          ) : (
+            <FlagTable flags={flags} refresh={refresh} />
+          )
+        }
       </Listed>
     </>
   );

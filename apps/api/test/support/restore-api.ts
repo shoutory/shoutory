@@ -186,7 +186,8 @@ export async function erasePerson(world: World, api: Running, member: Member): P
   try {
     const logger = createLogger({ secrets: [], stream: { write: () => undefined } });
     const storage = createFsDriver(world.dirs.media);
-    await runErasures({ pool, storage, now: new Date(), logger });
+    const ledger = createFsDriver(world.dirs.ledger);
+    await runErasures({ pool, storage, ledger, now: new Date(), logger });
   } finally {
     await pool.end();
   }

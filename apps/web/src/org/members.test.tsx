@@ -64,6 +64,9 @@ describe("the organization members page states", () => {
     expect(rowOf(host, "Billing Four").textContent).toContain("Billing");
     expect(rowOf(host, "pending-org@example.test").textContent).toContain("Member");
     expect(rowOf(host, "old-org@example.test").textContent).toContain("Expired");
+    // The column of a date is held open, so the date takes two lines at most.
+    const when = rowOf(host, "pending-org@example.test").querySelector("time")?.closest("td");
+    expect(when?.classList).toContain("min-w-52");
   });
 
   it("is in the side rail for owners and admins only", async () => {
@@ -234,7 +237,7 @@ describe("an organization invitation that shows its link", () => {
 });
 
 describe("an organization invitation that ended elsewhere", () => {
-  const ended = () => refusal("conflict", 409, { reason: "already_ended" });
+  const ended = () => refusal("conflict", 409, { reason: "invitation_already_ended" });
 
   it.each([
     ["New link", { newOrgInvitationLink: ended }],

@@ -47,7 +47,6 @@ export function ImpactDialog({
             focusOnMount
             error={failure}
             what={<Trans id="labels.impact.failed.what">We could not do this</Trans>}
-            meaning={<Trans id="labels.impact.failed.meaning">Nothing was changed. Try again.</Trans>}
           />
         )}
         <div className="flex flex-wrap justify-end gap-3">

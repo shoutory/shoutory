@@ -15,13 +15,14 @@ import {
   faultStep,
   neverResentRow,
   neverTwiceRow,
+  oldestDue,
   recoveredAfter,
   recoveryRows,
   resentAfterPossible,
   windowsOf,
   workerBackAfter,
 } from "./guarantees.mjs";
-import { maxVusFor, mixedPlan } from "./k6.mjs";
+import { halvedRate, maxVusFor, mixedPlan, RATE_FLOOR } from "./k6.mjs";
 import { failedRow } from "./phases.mjs";
 
 const until = (world, at) => world.sleep(Math.max(0, at - Date.now()));
@@ -147,11 +148,11 @@ const fixedRate = (rate, seconds) =>
   Array.from({ length: seconds / 10 }, () => ({ duration: "10s", target: rate }));
 
 // Holds each candidate rate for `seconds` (30 unless the caller needs a longer hold), starting at the run's rate and halving
-// down to 1 a second, until the worst window is within 80 percent of the limit. The last candidate is the rate to use: the one that held,
+// down to the floor, until the worst window is within 80 percent of the limit. The last candidate is the rate to use: the one that held,
 // or the floor when none did.
 export async function calibrate(world, seconds = CALIBRATION_SECONDS) {
   const tried = [];
-  for (let rate = world.recoveryRate; ; rate = Math.max(1, Math.floor(rate / 2))) {
+  for (let rate = world.recoveryRate; ; rate = halvedRate(rate)) {
     const stages = fixedRate(rate, seconds);
     let result;
     try {
@@ -162,14 +163,14 @@ export async function calibrate(world, seconds = CALIBRATION_SECONDS) {
     }
     const windows = windowsOf(result);
     tried.push({ rate, held: calibrationHeld(windows), windows });
-    if (tried.at(-1).held || rate === 1) return tried;
+    if (tried.at(-1).held || rate === RATE_FLOOR) return tried;
   }
 }
 
 const notRunReason = (calibration, rate, seconds) =>
   calibration.at(-1).held
     ? `the windows before the kill were outside the limits at ${rate} a second`
-    : `no rate down to 1 a second held the limits for ${seconds} s`;
+    : `no rate down to ${RATE_FLOOR} a second held the limits for ${seconds} s`;
 
 /**
  * Load at a fixed total rate while the worker is killed and, after it is back, the database is restarted. It records how long
@@ -378,12 +379,15 @@ export async function sampleDrain(world, releasedAt, samples, { untilNoneWaits =
     const states = world.rows(
       `SELECT state, count(*), count(*) FILTER (WHERE state = 'retry_wait' AND next_attempt_at > clock_timestamp()),
               count(*) FILTER (WHERE due_at <= clock_timestamp()
-                AND (state = 'retry_wait' OR (state = 'pending' AND next_attempt_at > clock_timestamp())))
+                AND (state = 'retry_wait' OR (state = 'pending' AND next_attempt_at > clock_timestamp()))),
+              round(extract(epoch FROM clock_timestamp() - min(next_attempt_at)
+                FILTER (WHERE state IN ('pending', 'retry_wait') AND next_attempt_at <= clock_timestamp())))
          FROM app.operations WHERE state IN ${OPEN_STATES} GROUP BY state`,
     );
     const open = dueOpen(states);
     const waiting = states.reduce((sum, [, , , later]) => sum + Number(later), 0);
-    samples.push({ seconds: Math.round((Date.now() - releasedAt) / 1000), open, waiting });
+    const seconds = Math.round((Date.now() - releasedAt) / 1000);
+    samples.push({ seconds, open, waiting, oldestDueSeconds: oldestDue(states) });
     if (Object.keys(open).length === 0 && !(untilNoneWaits && waiting > 0)) break;
     await world.sleep(DRAIN_POLL_MS);
   }

@@ -4,14 +4,23 @@ import { Link, useNavigate } from "react-router";
 import { z } from "zod";
 import { useAction } from "../../auth/auth-frame";
 import { type ApiError, keyedPost } from "../../http/client";
+import { useSignIn } from "../../session/use-sign-in";
 import { Button } from "../../ui/button";
 import { ErrorPanel } from "../../ui/error-panel";
-import { useSignIn } from "../channels/channels-hub";
-import { refusalWords } from "./post-words";
+import { type PostRefusal, refusalWords } from "./post-words";
 
 export const accepted = z.looseObject({});
 /** What the server answers to a copy: the new post, and the channels it left out. */
-export const duplicated = z.object({ id: z.string(), dropped: z.array(z.string()) });
+export const duplicated = z.object({
+  id: z.string(),
+  dropped: z.array(z.string()),
+  /** Channels left out because they have the post, may have it, or will get it. */
+  not_repeated: z.array(z.string()).optional(),
+});
+
+/** What a copy left out, as the copy's page reads it from the router. */
+export const leftOutOf = ({ dropped, not_repeated }: z.infer<typeof duplicated>) =>
+  not_repeated?.length ? { dropped, not_repeated } : { dropped };
 
 export interface Place {
   readonly ws: string;
@@ -82,15 +91,7 @@ export const LINK =
   "inline-flex min-h-10 pointer-coarse:min-h-11 items-center rounded-md border border-border-control px-5 text-md text-link underline";
 
 /** A refusal, with the next steps the server listed (copy to a draft, edit) beside it. */
-export function Refusal({
-  error,
-  place,
-  words,
-}: {
-  error: ApiError;
-  place: Place;
-  words?: { what: ReactNode; meaning: ReactNode };
-}) {
+export function Refusal({ error, place, words }: { error: ApiError; place: Place; words?: PostRefusal }) {
   const next = (error.lists?.actions ?? []).filter((one): one is string => typeof one === "string");
   const shown = words ?? refusalWords(error);
   return (
@@ -114,7 +115,7 @@ export function DuplicateButton({ place }: { place: Place }) {
   const call = useAction(async () => {
     const path = `/api/v1/workspaces/${place.ws}/posts/${place.postId}/duplicate`;
     const copy = await post(duplicated, path, {});
-    void navigate(`/w/${place.ws}/posts/${copy.id}/edit`, { state: { dropped: copy.dropped } });
+    void navigate(`/w/${place.ws}/posts/${copy.id}/edit`, { state: leftOutOf(copy) });
   });
   return (
     <div className="flex flex-col items-start gap-3">

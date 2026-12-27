@@ -40,6 +40,8 @@ const header = (brand: MailBrand | undefined): string => {
   return image === "" && name === "" ? "" : `<div style="padding:16px 24px 0">${image}${name}</div>`;
 };
 
+const LINK_PARAGRAPH = /<p [^>]*><a href="\{\{link\}\}"[^>]*>\{\{link\}\}<\/a><\/p>/;
+
 /** The HTML part of a mail, or nothing for a template that was not built. */
 export function mailHtml(
   template: string,
@@ -68,8 +70,10 @@ export function mailHtml(
   for (let at = 0; at < built.slots; at += 1) {
     fill[`p${at}`] = at < kept.length ? slotOf(kept[at] ?? "") : at === built.slots - 1 ? last : "";
   }
+  // A row with nothing to link leaves the link's paragraph out.
+  const layout = link === "" ? built.html.replace(LINK_PARAGRAPH, "") : built.html;
   // One pass, so a value that looks like a placeholder is never filled a second time.
-  return built.html.replaceAll(
+  return layout.replaceAll(
     /\{\{(subject|link|accent|brand|p\d+)\}\}/g,
     (_, name: string) => fill[name] ?? "",
   );

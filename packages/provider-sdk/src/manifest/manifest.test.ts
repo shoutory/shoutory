@@ -229,6 +229,21 @@ const REFUSALS: [string, Mutate, string][] = [
     "settingsAllowed.visibility",
   ],
   [
+    "a text rule for a setting with no default",
+    (m) => {
+      m.settingsText = { nowhere: { max: 10 } };
+    },
+    "settingsText.nowhere",
+  ],
+  [
+    "a setting default longer than its text rule",
+    (m) => {
+      m.providerDefault = { note: "abc" };
+      m.settingsText = { note: { max: 2 } };
+    },
+    "settingsText.note",
+  ],
+  [
     "a warning setting that no default declares",
     (m) => {
       m.warningSetting = "nowhere";

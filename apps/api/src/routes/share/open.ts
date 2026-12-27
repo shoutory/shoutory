@@ -1,6 +1,7 @@
 import type { AppPool } from "@shoutory/db/pool";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import {
   clearedNonceCookie,
   deviceCookie,
@@ -9,7 +10,6 @@ import {
   presentedDevice,
   secretSchema,
 } from "../../portal/session.js";
-import { type App, defineRoute } from "../define-route.js";
 import { answer, checkNonce } from "../portal/nonce.js";
 import { callOpen, type OpenFamily, registerLinkPage, settleOpen } from "../portal/open-link.js";
 

@@ -16,7 +16,7 @@ import { DirText, isolate } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
-import { useFormatPrefs } from "../../ui/localized";
+import { DATE_CELL, useFormatPrefs } from "../../ui/localized";
 import { AddFeed } from "./rss-add";
 import { type Feed, feedList, feedSchema } from "./rss-data";
 import { Destination, QueueDialog, type Queues, queueList } from "./rss-queue";
@@ -138,7 +138,6 @@ function Confirm({
             focusOnMount
             error={refused}
             what={<Trans id="rss.change.failed">We could not change this feed</Trans>}
-            meaning={<Trans id="rss.change.failed.meaning">Nothing was changed. Try again.</Trans>}
           />
         )}
         <div className="flex flex-wrap justify-end gap-3">
@@ -235,7 +234,7 @@ function FeedRow({
   return (
     <tr data-testid="rss-row" data-feed={feed.id} className="border-t border-border">
       <td className="align-top py-3 pe-4">
-        <span className="break-all">
+        <span className="block max-w-80 break-words">
           <DirText dir="ltr">{feed.url}</DirText>
         </span>
         <p className="text-sm text-text-muted">
@@ -264,7 +263,7 @@ function FeedRow({
         <Status feed={feed} />
         <Counts feed={feed} />
       </td>
-      <td className="align-top py-3 pe-4">
+      <td className={`align-top py-3 pe-4 ${DATE_CELL}`}>
         <When at={feed.last_fetched_at} />
       </td>
       <td className="align-top py-3">
@@ -470,7 +469,6 @@ function FeedTable({
           focusOnMount
           error={change.refused}
           what={<Trans id="rss.change.failed">We could not change this feed</Trans>}
-          meaning={<Trans id="rss.change.failed.meaning">Nothing was changed. Try again.</Trans>}
         />
       ) : null}
       {choosing === null ? null : (
@@ -596,7 +594,6 @@ export function RssPage() {
         focusOnMount
         error={feeds.state.error}
         what={<Trans id="rss.load.what">We could not load the feeds</Trans>}
-        meaning={<Trans id="rss.load.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={feeds.reload}
       />
     );

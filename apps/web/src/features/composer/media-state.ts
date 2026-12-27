@@ -131,9 +131,13 @@ export interface Entry {
   error: ApiError | null;
 }
 
+type Uploaded = (id: string, mime: string, duplicate: boolean, name: string, key: number) => void;
+
 interface Held {
   file: File;
   session?: Session;
+  /** Where this file goes, when the screen has more than one place for one. */
+  into?: Uploaded;
 }
 
 const startingEntry = (key: number, name: string): Entry => ({
@@ -146,10 +150,7 @@ const startingEntry = (key: number, name: string): Entry => ({
 });
 
 /** Uploads files one at a time, each with its progress; a failed one is tried again from where it stopped. */
-export function useUploader(
-  workspace: string,
-  onUploaded: (id: string, mime: string, duplicate: boolean, name: string, key: number) => void,
-) {
+export function useUploader(workspace: string, onUploaded: Uploaded) {
   // The newest handler, so a file that ends later adds itself to the newest document.
   const onDone = useRef(onUploaded);
   onDone.current = onUploaded;
@@ -178,7 +179,7 @@ export function useUploader(
           onProgress: (percent) => change(key, { percent }),
         });
         change(key, { status: "done", duplicate: done.duplicate, percent: 100 });
-        onDone.current(done.id, one.file.type, done.duplicate, one.file.name, key);
+        (one.into ?? onDone.current)(done.id, one.file.type, done.duplicate, one.file.name, key);
       } catch (error) {
         if (!(error instanceof ApiError)) throw error;
         change(key, { status: "failed", error });
@@ -188,9 +189,9 @@ export function useUploader(
   );
 
   const add = useCallback(
-    async (files: readonly File[]) => {
+    async (files: readonly File[], into?: Uploaded) => {
       const fresh = files.map((file) => ({ key: next.current++, file }));
-      for (const { key, file } of fresh) held.current.set(key, { file });
+      for (const { key, file } of fresh) held.current.set(key, { file, ...(into ? { into } : {}) });
       last.current = next.current - 1;
       setEntries((now) => [...now, ...fresh.map(({ key, file }) => startingEntry(key, file.name))]);
       for (const { key } of fresh) await run(key);

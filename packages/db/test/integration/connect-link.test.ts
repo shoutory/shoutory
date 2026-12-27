@@ -317,6 +317,8 @@ describe("a link connect of the same account, or of a new one", () => {
     const answer = await connectBy(w, "acct-same");
     expect([answer.error, answer.channel]).toEqual([undefined, channel]);
     expect([await stateOf(channel), await generationOf(channel)]).toEqual([after, 2]);
+    const [renewed] = await t.rows("SELECT link_renewed_at FROM app.channels WHERE id = $1", [channel]);
+    expect(renewed?.link_renewed_at).toBeInstanceOf(Date);
   });
 
   it("a store that names no generation is refused and keeps the credentials", async () => {

@@ -6,11 +6,32 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defaultClientConditions, defineConfig, type Plugin } from "vite";
 
+type BuiltFile = { type: string; fileName: string; facadeModuleId?: string | null };
+const CATALOG = /[\\/]src[\\/]messages[\\/](en|ar)\.po$/;
+
+export function catalogAddresses(bundle: Record<string, BuiltFile>): Record<string, string> {
+  return Object.fromEntries(
+    Object.values(bundle).flatMap(({ fileName, facadeModuleId }) => {
+      const language = CATALOG.exec(facadeModuleId ?? "")?.[1];
+      return language === undefined ? [] : [[language, `/${fileName}`]];
+    }),
+  );
+}
+
+// The one inline script: the addresses of this build's catalogs, then the bootstrap that reads them. The dev server has
+// no bundle and names none.
 function inlineThemeBootstrap(): Plugin {
   const source = () => readFileSync(join(import.meta.dirname, "src/theme/bootstrap.js"), "utf8");
   return {
     name: "shoutory:theme-bootstrap",
-    transformIndexHtml: () => [{ tag: "script", children: source(), injectTo: "head-prepend" }],
+    transformIndexHtml: {
+      order: "post",
+      handler: (_html, { bundle }) => {
+        const catalogs = JSON.stringify(catalogAddresses(bundle ?? {}));
+        const children = `window.shoutoryCatalogs=${catalogs};\n${source()}`;
+        return [{ tag: "script", children, injectTo: "head-prepend" }];
+      },
+    },
   };
 }
 

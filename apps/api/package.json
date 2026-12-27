@@ -10,8 +10,8 @@
       "default": "./dist/main.js"
     },
     "./define-route": {
-      "source": "./src/routes/define-route.ts",
-      "default": "./dist/routes/define-route.js"
+      "source": "./src/http/define-route.ts",
+      "default": "./dist/http/define-route.js"
     },
     "./logger": {
       "source": "./src/logging/logger.ts",

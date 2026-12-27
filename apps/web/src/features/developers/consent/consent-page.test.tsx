@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   click,
   closeApp,
@@ -11,6 +11,10 @@ import {
   stubApi,
   WORKSPACES,
 } from "../../../../test/support/app";
+import { loadReasonWords } from "../../../i18n/reason-words";
+
+// The first screen in Arabic waits for the Arabic words of a refusal, later than the helper that opens it looks.
+beforeAll(() => loadReasonWords("ar"));
 
 // The consent screen: the app is named and labelled, the scopes are in plain words, nothing is sent until a person
 // presses a button, and an invalid or expired request is explained without any redirect.
@@ -153,6 +157,19 @@ describe("what the scopes of an agent mean", () => {
   });
 });
 
+describe("what the consent screen says of publishing", () => {
+  // A first policy allows drafts and scheduling, so an app that may only send at once publishes nothing by itself.
+  it.each([
+    [["posts:read", "posts:schedule"], true],
+    [["posts:read", "posts:create", "posts:schedule"], true],
+    [["posts:read", "posts:create"], false],
+  ])("says an app publishes directly for %j: %s", async (scopes, said) => {
+    stub({ display: () => json({ data: { ...DISPLAY, scopes } }), workspaces: pageOf([WORKSPACES[0]]) });
+    const { host } = await open();
+    expect(host.textContent?.includes("publishes directly, within its daily limit")).toBe(said);
+  });
+});
+
 describe("the consent screen for different people", () => {
   it("a person with one workspace sees no chooser and shares that workspace", async () => {
     const calls = stub({ workspaces: pageOf([WORKSPACES[0]]) });
@@ -201,10 +218,15 @@ describe("the consent screen for different people", () => {
 
 describe("an app that may delete posts", () => {
   const BARRED_EN = "Only an Owner or an Admin can allow deleting posts";
-  const BARRED_AR = "لا يسمح بحذف المنشورات إلا المالك أو المشرف";
+  const BARRED_AR = "لا يسمح بحذف المنشورات إلا المالك أو المدير";
 
   it.each([
-    ["en", 2, [BARRED_EN, "You are neither in: Acme One.", "Untick those workspaces or deny"], true],
+    [
+      "en",
+      2,
+      [BARRED_EN, "You are neither in: \u2068Acme One\u2069.", "Untick those workspaces or deny"],
+      true,
+    ],
     ["ar", 2, [BARRED_AR, "Acme One", "ألغِ تحديد تلك المساحات"], true],
     ["en", 1, [BARRED_EN, "Acme One", "Nothing was shared. Deny this request."], false],
     ["ar", 1, [BARRED_AR, "Acme One", "لم يُشارَك أي شيء. ارفض هذا الطلب."], false],

@@ -5,8 +5,8 @@ import { cloneTemplate, readTestEnv, type TestDatabase, withAdminClient } from "
 import { listenLoopback } from "@shoutory/provider-sdk/loopback";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { createApp } from "../../src/app.js";
+import { defineRoute, registeredRoutes } from "../../src/http/define-route.js";
 import { createLogger } from "../../src/logging/logger.js";
-import { defineRoute, registeredRoutes } from "../../src/routes/define-route.js";
 import { registerStatic } from "../../src/static/static.js";
 import { testAuth } from "../support/auth.js";
 
@@ -240,7 +240,9 @@ describe("strict input", () => {
     expect(routes.length).toBeGreaterThanOrEqual(1);
     // The contract test proves the SPA shell route is the only one with a loose query; it is skipped here.
     for (const route of routes.filter((r) => !r.looseQuery)) {
-      const response = await get(app, `${route.path}?zz-unknown-key=1`);
+      // With some cookie: a route that asks who calls tells a call with no credential to sign in before all else.
+      const headers = { cookie: "session=unknown" };
+      const response = await app.request(`${route.path}?zz-unknown-key=1`, { headers }, REMOTE);
       expect(response.status, `${route.method} ${route.path}`).toBe(400);
       const body = (await response.json()) as { error: { code: string } };
       expect(body.error.code).toBe("validation_failed");

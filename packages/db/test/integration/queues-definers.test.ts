@@ -255,15 +255,15 @@ describe("queue_save refuses what is over the caps or does not belong", () => {
           { weekday: 1, local_time: "09:00" },
         ]),
       },
-      "22023",
+      "SH422",
     ],
-    ["a weekday of 8", { slots: JSON.stringify([{ weekday: 8, local_time: "09:00" }]) }, "22023"],
+    ["a weekday of 8", { slots: JSON.stringify([{ weekday: 8, local_time: "09:00" }]) }, "SH422"],
     [
       "a local time with seconds",
       { slots: JSON.stringify([{ weekday: 1, local_time: "09:00:30" }]) },
-      "22023",
+      "SH422",
     ],
-    ["a channel of another workspace", { channels: ["foreign"] }, "22023"],
+    ["a channel of another workspace", { channels: ["foreign"] }, "SH422"],
   ])("%s is refused and no queue is made", async (_what, over, code) => {
     const before = (await rows("SELECT count(*)::int AS n FROM app.queues WHERE workspace_id = $1", [WA]))[0]
       ?.n;

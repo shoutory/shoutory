@@ -3,8 +3,8 @@ import { pepperDigest } from "@shoutory/core/crypto/digest";
 import { createAppPool } from "@shoutory/db/pool";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ipSubject } from "../../../src/auth/throttle.js";
+import { requestLogSettled } from "../../../src/http/define-route.js";
 import { createRateLimiter } from "../../../src/public/v1/rate-limit.js";
-import { requestLogSettled } from "../../../src/routes/define-route.js";
 import { leaks as canaryLeaks } from "../../support/canary.js";
 import {
   CANARY,

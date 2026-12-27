@@ -145,19 +145,12 @@ function Refusal({ error, onReload }: { error: ApiError; onReload: () => void })
             <Trans id="approval.save.failed">We could not save the approval rules</Trans>
           )
         }
-        meaning={
-          stale ? (
-            <Trans id="approval.save.stale.meaning">
-              Nothing was saved, and your edits are still here. Reload to see the rules as they are now, then
-              make your changes again.
-            </Trans>
-          ) : (
-            <Trans id="approval.save.failed.meaning">Nothing was saved. Check the steps and try again.</Trans>
-          )
-        }
       />
       {stale ? (
-        <div>
+        <div className="flex flex-col items-start gap-3">
+          <p className="text-sm">
+            <Trans id="approval.save.kept">Your edits are still here.</Trans>
+          </p>
           <Button data-testid="approval-reload" onPress={onReload}>
             <Trans id="approval.reload">Reload the rules</Trans>
           </Button>
@@ -351,7 +344,6 @@ function EditorPage({ ws, contacts }: { ws: string; contacts: ContactRead }) {
         focusOnMount
         error={load.state.error}
         what={<Trans id="approval.load.what">We could not load the approval rules</Trans>}
-        meaning={<Trans id="approval.load.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={load.reload}
       />
     );

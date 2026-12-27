@@ -16,7 +16,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Sun, 27 Dec 2026 02:05:27 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -36,7 +36,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Sun, 27 Dec 2026 02:05:27 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -58,7 +58,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Sun, 27 Dec 2026 02:05:27 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -77,7 +77,7 @@
         "status": 204,
         "headers": {
           "connection": "keep-alive",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Sun, 27 Dec 2026 02:05:27 GMT",
           "keep-alive": "timeout=5"
         }
       }
@@ -95,7 +95,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Sun, 27 Dec 2026 02:05:27 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -116,7 +116,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Sun, 27 Dec 2026 02:05:27 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -128,7 +128,7 @@
         "method": "POST",
         "url": "https://discord.com/api/webhooks/[redacted]/[redacted]?wait=true",
         "headers": {
-          "content-type": "multipart/form-data; boundary=shoutory-5aee6f12-34f3-44a9-9e88-da56ef9e6885",
+          "content-type": "multipart/form-data; boundary=shoutory-0a2b43ae-3512-4c4d-824a-e96c8adef3af",
           "user-agent": "DiscordBot (https://github.com/shoutory/shoutory, 1.0)"
         },
         "body": "[binary 1519 bytes]"
@@ -138,7 +138,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Sun, 27 Dec 2026 02:05:27 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -160,7 +160,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Sun, 27 Dec 2026 02:05:27 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -180,11 +180,33 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Sun, 27 Dec 2026 02:05:27 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
         "body": "{\"id\":\"[redacted]\",\"content\":\"Conformance run: edited.\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]?wait=true",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "DiscordBot (https://github.com/shoutory/shoutory, 1.0)"
+        },
+        "body": "{\"content\":\"Conformance run: embed.\",\"allowed_mentions\":{\"parse\":[\"users\"]},\"embeds\":[{\"title\":\"[redacted]\",\"description\":\"Conformance text.\",\"url\":\"https://example.com/conformance\"}]}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "connection": "keep-alive",
+          "content-type": "application/json",
+          "date": "Sun, 27 Dec 2026 02:05:27 GMT",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"id\":\"[redacted]\",\"content\":\"Conformance run: embed.\",\"channel_id\":\"[redacted]\",\"webhook_id\":\"[redacted]\"}"
       }
     },
     {
@@ -198,7 +220,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Sun, 27 Dec 2026 02:05:27 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -216,7 +238,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Sun, 27 Dec 2026 02:05:27 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -235,7 +257,24 @@
         "status": 204,
         "headers": {
           "connection": "keep-alive",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Sun, 27 Dec 2026 02:05:27 GMT",
+          "keep-alive": "timeout=5"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "DELETE",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]/messages/[redacted]",
+        "headers": {
+          "user-agent": "DiscordBot (https://github.com/shoutory/shoutory, 1.0)"
+        }
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "connection": "keep-alive",
+          "date": "Sun, 27 Dec 2026 02:05:27 GMT",
           "keep-alive": "timeout=5"
         }
       }

@@ -73,6 +73,7 @@ describe("one media file", () => {
     async (state, reason) => {
       const { host, stub } = await visit({ medium: () => medium({ state, reject_reason: reason }) });
       expect(pageState(host)).toBe("ready");
+      expect(byId(host, "detail-name")?.className).toContain("wrap-anywhere");
       expect(byId(host, "detail-state")?.dataset.state).toBe(state === "quarantined" ? "unknown" : state);
       expect(text(host, "detail-state")).not.toContain(state);
       expect(byId(host, "detail-reason")?.dataset.reason).toBe(reason ?? undefined);
@@ -160,7 +161,7 @@ describe("the facts of one media file", () => {
 
 describe("the size of one media file", () => {
   it.each([
-    [512, "512 byte"],
+    [512, "512 bytes"],
     [2048, "2 kB"],
     [999_999, "1 MB"],
     [1_500_000, "1.5 MB"],
@@ -210,10 +211,12 @@ describe("keeping a file", () => {
   it.each<[string, Record<string, unknown>]>([
     ["a Viewer, who may not edit", { actions: [] }],
     ["a rejected file, which cannot be kept", { state: "rejected", reject_reason: "corrupt" }],
+    ["a waiting upload, which goes after a day, kept or not", { state: "pending_upload", derivatives: {} }],
   ])("is not offered to %s", async (_name, change) => {
     const { host } = await visit({ medium: () => editable(change) });
     expect(pageState(host)).toBe("ready");
     expect(byId(host, "media-keep")).toBeNull();
+    expect(byId(host, "media-keep-note")).toBeNull();
   });
 });
 
@@ -382,7 +385,7 @@ describe("refusals and races of the fit read", () => {
       medium: () => medium({ state }),
       mediaFit: () => {
         state = "processing";
-        return refusal("conflict", 409, { reason: "not_ready" });
+        return refusal("conflict", 409, { reason: "media_not_ready" });
       },
     });
     expect(calls(stub, `/media/${ID}`)).toHaveLength(2);
@@ -393,13 +396,31 @@ describe("refusals and races of the fit read", () => {
   });
 });
 
+describe("a thumbnail that failed once", () => {
+  it("is tried again when the file is read again", async () => {
+    const fit = deferred();
+    let fits = 0;
+    const { host } = await visit({
+      medium: () => medium(),
+      mediaFit: () => (++fits === 1 ? fit.answer() : mediaPage([])),
+    });
+    act(() => {
+      byId(host, "detail-thumb")?.dispatchEvent(new Event("error"));
+    });
+    expect(byId(host, "detail-thumb")).toBeNull();
+    fit.release(refusal("conflict", 409, { reason: "media_not_ready" }));
+    await settle();
+    expect(byId(host, "detail-thumb")).not.toBeNull();
+  });
+});
+
 describe("reading the file again after a fit refusal", () => {
   it("while a fit 409 reads the file again no error shows, and a thumbnail that turned ready shows", async () => {
     const later = deferred();
     let reads = 0;
     const { host } = await visit({
       medium: () => (++reads === 1 ? medium({ derivatives: { thumb: "pending" } }) : later.answer()),
-      mediaFit: () => (reads === 1 ? refusal("conflict", 409, { reason: "not_ready" }) : mediaPage([])),
+      mediaFit: () => (reads === 1 ? refusal("conflict", 409, { reason: "media_not_ready" }) : mediaPage([])),
     });
     expect(byId(host, "fit-error")).toBeNull();
     later.release(medium());
@@ -410,7 +431,7 @@ describe("reading the file again after a fit refusal", () => {
 
   it("a fit that keeps answering 409 reads the file once more, then shows the error", async () => {
     const { host, stub } = await visit({
-      mediaFit: () => refusal("conflict", 409, { reason: "not_ready" }),
+      mediaFit: () => refusal("conflict", 409, { reason: "media_not_ready" }),
     });
     await settle();
     expect(calls(stub, `/media/${ID}`)).toHaveLength(2);
@@ -418,7 +439,7 @@ describe("reading the file again after a fit refusal", () => {
   });
 
   it.each<[string, () => Response, string]>([
-    ["409 reads the file again", () => refusal("conflict", 409, { reason: "not_ready" }), "reread"],
+    ["409 reads the file again", () => refusal("conflict", 409, { reason: "media_not_ready" }), "reread"],
     ["401 goes to sign-in", () => refusal("unauthenticated", 401), "sign-in"],
   ])("a later fit page answering %s, as the first page does", async (_name, later, outcome) => {
     const { host, stub, router } = await visit({

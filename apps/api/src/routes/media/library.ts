@@ -6,11 +6,10 @@ import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import { storedLimitsOf } from "../../channels/stored-limits.js";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, defineRoute } from "../define-route.js";
-import { boundSearch, foldedMatch, pageAnswer, pageQuery, printable, searchText } from "../input.js";
-import { channelFit, type Providers, readyMediaOf } from "../posts/resolve.js";
-import { CURSOR_MAX, cursorAfter, orderOf, SORTS, startOf } from "./library-order.js";
-import { rangedAnswer } from "./range.js";
+import { type App, defineRoute } from "../../http/define-route.js";
+import { pageAnswer, pageQuery, printable } from "../../http/input.js";
+import { cursorAfter } from "../../media/library-order.js";
+import { ANSWER, list, listQuery } from "../../media/list.js";
 import {
   assetOf,
   BASE,
@@ -20,25 +19,9 @@ import {
   mediaParams,
   VIEW_SPLIT,
   workspaceParams,
-} from "./shared.js";
-
-// An allowlist of columns: the storage key, the uploader, the codec facts and the deletion stamp are never answered.
-const ANSWER = `a.id, a.file_name, a.mime, a.byte_size::float8 AS byte_size, a.width, a.height, a.duration_ms,
-  encode(a.sha256, 'hex') AS sha256, a.state, a.reject_reason, a.in_library, a.tags, a.alt_text, a.source,
-  a.created_at,
-  (SELECT coalesce(jsonb_object_agg(d.profile, d.state), '{}') FROM app.media_derivatives AS d
-    WHERE d.workspace_id = a.workspace_id AND d.media_id = a.id) AS derivatives`;
-
-const listQuery = z.strictObject({
-  ...pageQuery.shape,
-  cursor: z.string().max(CURSOR_MAX).optional(),
-  sort: z.enum(SORTS).optional(),
-  q: searchText(255).optional(),
-  type: z.enum(["image", "video"]).optional(),
-  state: z.enum(["pending_upload", "uploaded", "scanning", "processing", "ready", "rejected"]).optional(),
-  tag: printable(64).optional(),
-  in_library: z.enum(["true", "false"]).optional(),
-});
+} from "../../media/shared.js";
+import { channelFit, type Providers, readyMediaOf } from "../../posts/resolve.js";
+import { rangedAnswer } from "./range.js";
 
 // The bounds of the tags column, checked here so a long tag is a refusal of the input, never a failed statement.
 const metadataBody = z
@@ -56,38 +39,8 @@ const metadataBody = z
 export const servedProfile = z.union([z.enum(["thumb", "stripped"]), z.string().regex(/^fit-\d+-\d+$/)]);
 const derivativeParams = z.strictObject({ ...mediaParams.shape, profile: servedProfile });
 
-export async function list(tx: TenantTx, workspaceId: string, query: z.infer<typeof listQuery>) {
-  const sort = query.sort ?? "newest";
-  const order = orderOf(sort);
-  const start = startOf(sort, query.cursor);
-  // An order by a value no index holds reads every row of the workspace, so it is bounded in time like a search.
-  await boundSearch(tx, query.q ?? (order.value ? sort : undefined));
-  const found = await tx.query(
-    `SELECT ${ANSWER} FROM app.media_assets AS a
-     WHERE a.workspace_id = $1 AND a.state <> 'deleted' AND ($2::uuid IS NULL OR ${order.after})
-       AND ${foldedMatch("$3", "app.search_fold(a.file_name)")}
-       AND ($4::text IS NULL OR a.mime LIKE $4 || '/%')
-       AND ($5::text IS NULL OR a.state = $5)
-       AND ($6::text IS NULL OR $6 = ANY (a.tags))
-       AND ($7::boolean IS NULL OR a.in_library = $7)
-     ORDER BY ${order.by} LIMIT $8`,
-    [
-      workspaceId,
-      start.id,
-      query.q ?? null,
-      query.type ?? null,
-      query.state ?? null,
-      query.tag ?? null,
-      query.in_library === undefined ? null : query.in_library === "true",
-      query.limit,
-      ...(order.value ? [start.value] : []),
-    ],
-  );
-  return found.rows;
-}
-
 // Delete is offered only in the states the delete definer accepts.
-const DELETABLE = new Set(["ready", "rejected"]);
+const DELETABLE = new Set(["pending_upload", "ready", "rejected"]);
 
 function actionsOf(scope: AuthorizedScope, state: unknown): string[] {
   if (!scope.permissions.has("library.edit")) return [];
@@ -262,10 +215,10 @@ async function fitOf(
   providers: Providers,
   page: z.infer<typeof pageQuery>,
 ) {
-  if ((await assetOf(tx, workspaceId, id)).state === "deleted")
-    throw new Refusal("not_found", "media row not visible");
+  const { state } = await assetOf(tx, workspaceId, id);
+  if (state === "deleted") throw new Refusal("not_found", "media row not visible");
   const medium = (await readyMediaOf(tx, workspaceId, [id])).get(id);
-  if (!medium) throw conflict("not_ready");
+  if (!medium) throw conflict(state === "rejected" ? "media_unavailable" : "media_not_ready");
   const channels = await tx.query<{ id: string; provider_id: string }>(
     `SELECT id, provider_id FROM app.channels
      WHERE workspace_id = $1 AND connection_state = 'connected' AND ($2::uuid IS NULL OR id > $2::uuid)

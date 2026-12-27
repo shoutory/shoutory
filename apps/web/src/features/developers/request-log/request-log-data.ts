@@ -22,7 +22,7 @@ const rowSchema = z.object({
 });
 export type CallRow = z.infer<typeof rowSchema>;
 
-const pageSchema = z.object({
+export const pageSchema = z.object({
   data: z.array(rowSchema),
   meta: z.object({ next_cursor: z.string().nullable() }),
 });

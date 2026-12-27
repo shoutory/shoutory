@@ -16,6 +16,7 @@ export const poolSchema = z.object({
       last_used_at: z.string(),
       uses: z.number(),
       text: z.string(),
+      blocked: z.enum(["source_deleted"]).optional(),
     }),
   ),
   next_picks: z.array(z.object({ slot: z.string(), item_id: z.string() })),

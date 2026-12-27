@@ -65,6 +65,8 @@ describe("email verification", () => {
     const verified = await fx.request("/api/auth/verify-email", { body: { token: tokenOf(mail) } });
     expect(verified.status).toBe(200);
     expect(cookieOf(await signIn("verify-1@example.test"))).not.toBe("");
+    const replay = await fx.request("/api/auth/verify-email", { body: { token: tokenOf(mail) } });
+    expect(cookieOf(replay)).toBe("");
   });
 
   it("a bad token on the verify POST answers 400 link_unusable in our envelope", async () => {

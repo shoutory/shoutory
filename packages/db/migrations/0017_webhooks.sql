@@ -372,7 +372,7 @@ BEGIN
     RAISE EXCEPTION 'webhook_endpoint: version_changed' USING ERRCODE = 'SH409';
   END IF;
   IF held.status = 'active' THEN
-    RAISE EXCEPTION 'webhook_endpoint: wrong_state' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'webhook_endpoint: webhook_wrong_state' USING ERRCODE = 'SH409';
   END IF;
   UPDATE app.webhook_endpoints AS e SET status = 'active', consecutive_failures = 0, version = e.version + 1,
       updated_at = clock_timestamp()
@@ -740,6 +740,31 @@ $$;
 REVOKE ALL ON FUNCTION app.webhook_fanout(p_ws uuid, p_event uuid, p_type text, p_data jsonb, p_event_at timestamp with time zone, p_now timestamp with time zone) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.webhook_fanout(p_ws uuid, p_event uuid, p_type text, p_data jsonb, p_event_at timestamp with time zone, p_now timestamp with time zone) TO shoutory_worker;
 
+-- Which of these events, each a workspace and a type, any active endpoint takes: asked once for a round of the relay,
+-- so that the rest are marked without a fan-out each.
+CREATE FUNCTION app.webhook_listened(p_ws uuid[], p_types text[]) RETURNS TABLE(workspace_id uuid, event_type text)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM app.ledger_caller();
+  IF p_ws IS NULL OR p_types IS NULL OR cardinality(p_ws) <> cardinality(p_types) OR cardinality(p_ws) > 500 THEN
+    RAISE EXCEPTION 'webhook_listened: two lists of one length, at most 500' USING ERRCODE = '22023';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'webhook_listened', true);
+  RETURN QUERY
+    SELECT q.ws, q.kind FROM (SELECT DISTINCT u.ws, u.kind FROM unnest(p_ws, p_types) AS u (ws, kind)) AS q
+      WHERE EXISTS (SELECT 1 FROM app.webhook_endpoints AS e
+        WHERE e.workspace_id = q.ws AND e.status = 'active' AND q.kind = ANY (e.event_types));
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+REVOKE ALL ON FUNCTION app.webhook_listened(p_ws uuid[], p_types text[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.webhook_listened(p_ws uuid[], p_types text[]) TO shoutory_worker;
+
 -- Gives the caller the attempts it must now send, and those whose sender's lease lapsed, which it only records. Each
 -- gets a new claim, so a sender that comes back late can write nothing. At most four of an endpoint's attempts are
 -- leased at once, and eight of a workspace's, the workspace with the fewest served first. The eight are counted from
@@ -959,7 +984,7 @@ BEGIN
     RAISE EXCEPTION 'webhook_endpoint: refused' USING ERRCODE = '42501';
   END IF;
   IF held.status <> 'active' THEN
-    RAISE EXCEPTION 'webhook_endpoint: wrong_state' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'webhook_endpoint: webhook_wrong_state' USING ERRCODE = 'SH409';
   END IF;
   IF EXISTS (SELECT 1 FROM app.webhook_deliveries AS d WHERE d.workspace_id = p_ws AND d.endpoint_id = p_endpoint
       AND d.event_id = sent.event_id AND d.status = 'pending' AND d.automatic_step IS NULL) THEN
@@ -1070,6 +1095,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('organizations', 'select', 'webhook_delivery_record', false),
   ('webhook_event_types', 'select', 'webhook_fanout', false),
   ('webhook_endpoints', 'select', 'webhook_fanout', false),
+  ('webhook_endpoints', 'select', 'webhook_listened', false),
   -- Taking a row lock needs the update policy, though the fan-out changes no endpoint.
   ('webhook_endpoints', 'update', 'webhook_fanout', false),
   ('webhook_endpoint_sequences', 'select', 'webhook_fanout', false),

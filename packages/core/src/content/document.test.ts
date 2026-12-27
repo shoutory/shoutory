@@ -311,3 +311,24 @@ describe("settingsIssues", () => {
     ]);
   });
 });
+
+describe("settingsIssues against the rules of a setting of text", () => {
+  const EMPTY = { [CH]: { note: "", link: "" } };
+  const RULES = { [CH]: { note: { max: 4 }, link: { max: 30, link: true } } };
+  const refused = (key: string) => [{ variant: 0, key, reason: "type" }];
+  it.each([
+    ["a text at its longest", { note: "abcd" }, []],
+    ["a text one over", { note: "abcde" }, refused("note")],
+    ["a length counted in UTF-16 units", { note: "ab😀c" }, refused("note")],
+    ["no link", { link: "" }, []],
+    ["an http link", { link: "http://example.com/a?b=1#c" }, []],
+    ["an https link", { link: "HTTPS://example.com" }, []],
+    ["a word", { link: "soon" }, refused("link")],
+    ["another scheme", { link: "javascript:alert(1)" }, refused("link")],
+    ["a link with a space", { link: "https://example.com/a b" }, refused("link")],
+    ["a link with no host", { link: "https://" }, refused("link")],
+    ["a link one over", { link: `https://example.com/${"a".repeat(11)}` }, refused("link")],
+  ])("%s", (_what, settings, issues) => {
+    expect(settingsIssues(asDraft(variant({ settings })), EMPTY, {}, RULES)).toEqual(issues);
+  });
+});

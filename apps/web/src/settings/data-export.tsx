@@ -7,10 +7,10 @@ import { useStepUp } from "../auth/step-up";
 import { keyedPost, request } from "../http/client";
 import { useCan } from "../shell/shell-data";
 import { Button } from "../ui/button";
+import { changeCopy, Listed, useChange } from "../ui/change-actions";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
 import { LocalizedDateTime, LocalizedNumber } from "../ui/localized";
-import { changeCopy, Listed, useChange } from "./member-actions";
 
 const exportsSchema = z.array(
   z.object({
@@ -82,8 +82,7 @@ function Outcome({ workspace, row }: { workspace: string; row: Row }) {
         <p>
           <Trans id="data_export.ready">
             Ready, <LocalizedNumber value={Math.max(1, Math.round((row.byte_size ?? 0) / MEGABYTE))} /> MB.
-            The files can be downloaded until{" "}
-            <LocalizedDateTime value={new Date(row.expires_at)} timeZone="UTC" />.
+            The files can be downloaded until <LocalizedDateTime value={new Date(row.expires_at)} />.
           </Trans>
         </p>
         <Files workspace={workspace} id={row.id} />
@@ -159,7 +158,7 @@ function ExportList({ workspace, rows, poll }: { workspace: string; rows: Row[];
         <li key={row.id} data-testid={`export-${row.state}`} className="flex flex-col gap-2">
           <h2 className="text-md font-medium">
             <Trans id="data_export.asked_at">
-              Asked <LocalizedDateTime value={new Date(row.created_at)} timeZone="UTC" />
+              Asked <LocalizedDateTime value={new Date(row.created_at)} />
             </Trans>
           </h2>
           <Outcome workspace={workspace} row={row} />

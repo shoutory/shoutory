@@ -4,7 +4,7 @@ import { z } from "zod";
 import { useLoad } from "../account/use-load";
 import { useStepUp } from "../auth/step-up";
 import { request } from "../http/client";
-import { changeCopy, Listed, useChange } from "../settings/member-actions";
+import { changeCopy, Listed, useChange } from "../ui/change-actions";
 import { ErrorPanel } from "../ui/error-panel";
 import { Switch } from "../ui/switch";
 

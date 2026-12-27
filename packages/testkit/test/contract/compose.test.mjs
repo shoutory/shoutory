@@ -43,6 +43,10 @@ test("the app starts only after migrate completed, and migrate runs once with th
   assert.deepEqual(urls, ["SHOUTORY_DATABASE_URL_OWNER"]);
 });
 
+test("migrate covers the image's /data and /ledger, so a run leaves no nameless volume behind", () => {
+  for (const folder of ["/data", "/ledger"]) assert.ok(services.migrate.tmpfs.includes(folder), folder);
+});
+
 test("compose: migrate, the app and the workers drop ALL capabilities and set no-new-privileges", () => {
   for (const name of ["migrate", ...SERVERS]) {
     assert.deepEqual(services[name].cap_drop, ["ALL"], name);
@@ -57,11 +61,16 @@ test("a worker is the app's own image and settings with the worker role, and non
   for (const key of ["read_only", "tmpfs", "volumes", "restart", "stop_grace_period", "depends_on"])
     assert.deepEqual(worker[key], app[key], key);
   for (const key of ["env_file", "healthcheck"]) assert.deepEqual(worker[key], app[key], key);
-  const own = ["SHOUTORY_ROLE", "SHOUTORY_INSTANCE_NAME", "SHOUTORY_COMPOSE"];
+  const own = ["SHOUTORY_ROLE", "SHOUTORY_INSTANCE_NAME", "SHOUTORY_COMPOSE", "SHOUTORY_DATABASE_URL_AUTH"];
   const shared = (service) =>
     Object.fromEntries(Object.entries(service.environment).filter(([name]) => !own.includes(name)));
   assert.deepEqual(shared(worker), shared(app));
   assert.equal(worker.environment.SHOUTORY_ROLE, "worker");
+});
+
+test("a worker is given no address of the auth role", () => {
+  assert.equal(Object.keys(services.worker.environment).includes("SHOUTORY_DATABASE_URL_AUTH"), false);
+  assert.equal(Object.keys(services.shoutory.environment).includes("SHOUTORY_DATABASE_URL_AUTH"), true);
 });
 
 // One name for every worker would list them as one server.
@@ -80,7 +89,8 @@ test("the database takes the app and two workers at once, and the operator can r
 test("migrate, the app and the workers are one image, which compose can also build", () => {
   for (const name of ["migrate", ...SERVERS]) {
     assert.equal(services[name].image, IMAGE, name);
-    assert.deepEqual(services[name].build, { context: "..", dockerfile: "docker/Dockerfile" }, name);
+    const args = { SHOUTORY_SOURCE_COMMIT: "${SHOUTORY_SOURCE_COMMIT:-}" };
+    assert.deepEqual(services[name].build, { context: "..", dockerfile: "docker/Dockerfile", args }, name);
   }
 });
 

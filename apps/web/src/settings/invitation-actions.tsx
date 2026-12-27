@@ -4,17 +4,12 @@ import { Button } from "../ui/button";
 import { DirText } from "../ui/dir-text";
 
 const alreadyEnded = (error: unknown) =>
-  error instanceof ApiError && error.details?.reason === "already_ended";
+  error instanceof ApiError && error.details?.reason === "invitation_already_ended";
 
 /** The words for a change to an invitation that was accepted or revoked elsewhere. */
 export function endedCopy(error: ApiError) {
   if (!alreadyEnded(error)) return undefined;
-  return {
-    what: <Trans id="invitations.ended.what">That invitation is no longer pending</Trans>,
-    meaning: (
-      <Trans id="invitations.ended.meaning">It was accepted or revoked already. Nothing was changed.</Trans>
-    ),
-  };
+  return { what: <Trans id="invitations.ended.what">That invitation is no longer pending</Trans> };
 }
 
 /** Runs a change and reads the list again, also when the invitation had already ended: it leaves at once. */
@@ -46,7 +41,7 @@ export function InvitationActions({
     </span>
   );
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex gap-2 [&_button]:whitespace-nowrap">
       <Button onPress={onNewLink}>
         <Trans id="invitations.new_link">New link</Trans>
         {whose}

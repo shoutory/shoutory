@@ -7,6 +7,7 @@ const itemSchema = z.object({
   variant_id: z.string(),
   post_id: z.string(),
   channel_id: z.string(),
+  channel_name: z.string().nullish(),
   locale: z.string().nullable().default(null),
   due_at: z.string(),
   local_due: z.string(),

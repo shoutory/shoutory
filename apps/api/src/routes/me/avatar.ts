@@ -9,10 +9,11 @@ import type { StorageDriver } from "@shoutory/core/storage";
 import type { TenantTx } from "@shoutory/db/context";
 import { fileTypeFromBuffer } from "file-type";
 import { z } from "zod";
+import { avatarAtOf } from "../../auth/avatar.js";
 import { Refusal } from "../../errors/refusal.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import { ScratchFull, scratchFor } from "../../jobs/media/scratch.js";
 import { runSharpChild } from "../../jobs/media/sharp-run.js";
-import { type App, defineRoute } from "../define-route.js";
 import { inFlightLimit } from "../in-flight.js";
 
 const PATH = "/api/v1/me/avatar";
@@ -31,14 +32,6 @@ const refused = (reason: RejectReason) =>
   new Refusal("unprocessable_content", `profile picture refused: ${reason}`, { details: { reason } });
 
 const setAt = (tx: TenantTx, at: Date | null) => tx.query("SELECT app.user_avatar_set($1)", [at]);
-
-export async function avatarAtOf(tx: TenantTx, userId: string): Promise<Date | null> {
-  const found = await tx.query<{ avatar_at: Date | null }>(
-    "SELECT avatar_at FROM app.user_profiles WHERE user_id = $1",
-    [userId],
-  );
-  return found.rows[0]?.avatar_at ?? null;
-}
 
 /**
  * Writes the body to `path`, cut at the declared length (the limit trusts the header) and at a deadline, and keeps its

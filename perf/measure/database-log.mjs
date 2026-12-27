@@ -72,6 +72,54 @@ function noteOf({ lines, unparsed }, readToEnd) {
   return said.join("; ");
 }
 
+// A plan as auto_explain writes it: the duration, the statement and then the plan, whose first node names its cost.
+// https://www.postgresql.org/docs/18/auto-explain.html (read 2026-12-26)
+const PLAN_MESSAGE = /^duration: ([\d.]+) ms {2}plan:\nQuery Text: ([\s\S]*?)\n[^\n]*\(cost=/;
+const VALUES = /'(?:[^']|'')*'|\b\d+(?:\.\d+)?\b/g;
+
+/**
+ * The log line of the slowest plan of each statement, told apart by its text without values, slowest first and no more
+ * than `bytes` in all.
+ */
+export function slowestPlans(log, bytes) {
+  const slowest = new Map();
+  for (const line of log.split("\n")) {
+    const found = PLAN_MESSAGE.exec(parsed(line)?.message ?? "");
+    if (found === null) continue;
+    const key = found[2].replace(VALUES, "?").replace(/\s+/g, " ");
+    const ms = Number(found[1]);
+    if (ms > (slowest.get(key)?.ms ?? -1)) slowest.set(key, { ms, line });
+  }
+  const kept = [];
+  let size = 0;
+  for (const { line } of [...slowest.values()].sort((a, b) => b.ms - a.ms)) {
+    size += Buffer.byteLength(line) + 1;
+    if (size > bytes + 1) break;
+    kept.push(line);
+  }
+  return kept.join("\n");
+}
+
+// A transaction that sent a NOTIFY commits behind one lock on the shared object 0 of pg_database, class 1262 (`async.c`
+// and `lmgr.c`, REL_18_STABLE, read 2026-12-26). The log says the wait once it outlasts deadlock_timeout, and a commit
+// once it outlasts log_min_duration_statement.
+const NOTIFY_WAIT =
+  /"message":"process \d+ still waiting for AccessExclusiveLock on object 0 of class 1262 of database 0 after /;
+const SLOW_COMMIT = /"message":"duration: [\d.]+ ms {2}(?:statement|execute [^:"]*): commit;?"/i;
+
+/** The figures of commits held up, counted in the database's log; null is a log that was not read. */
+export function commitWaitRows(log) {
+  const lines = log?.split("\n");
+  const row = (name, pattern, unit) => {
+    const value = lines ? lines.filter((line) => pattern.test(line)).length : null;
+    return { name, value, unit, info: true, ...(!lines && { notRun: "the database's log was not read" }) };
+  };
+  return [
+    row("waits for the lock of NOTIFY", NOTIFY_WAIT, "waits"),
+    row("slow commits", SLOW_COMMIT, "commits"),
+  ];
+}
+
 /**
  * What was read of the database's log since `from`: how many lines, the first fifty errors and how many more there were,
  * and what the container said. `carried` is what `readErrorsScript` printed; `readToEnd` says the line `mark` was in

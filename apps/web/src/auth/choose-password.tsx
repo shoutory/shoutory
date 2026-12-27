@@ -42,7 +42,7 @@ export function ChoosePasswordPage() {
   if (dead) {
     return (
       <AuthFrame title={title} step="dead">
-        <BadLink action={NEW_LINK} />
+        <BadLink reloaded={token === null} action={NEW_LINK} />
       </AuthFrame>
     );
   }

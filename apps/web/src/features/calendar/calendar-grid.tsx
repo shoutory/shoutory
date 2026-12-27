@@ -7,8 +7,9 @@ import "@fullcalendar/react/skeleton.css";
 import classicTheme from "@fullcalendar/react/themes/classic";
 import "@fullcalendar/react/themes/classic/theme.css";
 import timeGridPlugin from "@fullcalendar/react/timegrid";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useSyncExternalStore } from "react";
 import type { LoadingShape } from "../../ui/loading-status";
 import "./calendar.css";
 import { FC_VIEW, type View } from "./query-range";
@@ -40,12 +41,55 @@ export interface GridProps {
   onEmptyClick?: (at: Date) => void;
 }
 
-// Seven columns of 9rem, so the grid fits beside the side rail at 1280 px and wider. Posts at the same time sit side by side
-// (`slotEventOverlap` off, https://fullcalendar.io/docs/slotEventOverlap): left to cascade, the third of three got about a
-// fifth of a column and its excerpt clipped, side by side it gets a third. In rem, so larger text widens the columns too.
+// Seven columns of 9rem, so the grid fits beside the side rail at 1280 px and wider. In rem, so larger text widens the
+// columns too.
 const DAY_GRID_MIN = "min-w-[63rem]";
 
+const TARGET = "calendar-target";
+
+// A week's day column holds one card at a time in a place: half of it cuts words of an ordinary length into letters. The
+// rest are behind the library's own link and popover (https://fullcalendar.io/docs/eventMaxStack), whose words the
+// library has in English only and whose count it writes in Latin digits.
+const WEEK = { [FC_VIEW.week]: { eventMaxStack: 1 } };
+
+// The day's one column is wide, so every post of a time is shown, side by side (`slotEventOverlap` off).
+function useOverflow(tag: string) {
+  const { t } = useLingui();
+  const number = new Intl.NumberFormat(tag);
+  return {
+    views: WEEK,
+    slotEventOverlap: false,
+    dayMaxEvents: 3,
+    rowMoreLinkClass: TARGET,
+    columnMoreLinkClass: `${TARGET} calendar-column-more`,
+    popoverCloseClass: TARGET,
+    closeHint: t({ id: "calendar.more.close", message: "Close" }),
+    moreLinkContent: (info: { num: number; text: string }) =>
+      info.text.replace(String(info.num), number.format(info.num)),
+    moreLinkHint: (hidden: number) => {
+      const shown = number.format(hidden);
+      return t({
+        id: "calendar.more.hint",
+        message: plural(hidden, { one: `Show ${shown} more post`, other: `Show ${shown} more posts` }),
+      });
+    },
+  };
+}
+
 const isoDay = (dow: number) => (dow === 0 ? 7 : dow);
+
+// A phone, or a desktop at 200%: posts near one time would sit side by side as slivers, so the day is read as a list.
+const NARROW = "(max-width: 40rem)";
+function useNarrow(): boolean {
+  return useSyncExternalStore(
+    (changed) => {
+      const query = window.matchMedia(NARROW);
+      query.addEventListener("change", changed);
+      return () => query.removeEventListener("change", changed);
+    },
+    () => window.matchMedia(NARROW).matches,
+  );
+}
 
 export const LOADING_SHAPE: Record<View, LoadingShape> = {
   month: "month",
@@ -74,9 +118,12 @@ export function CalendarGrid(props: GridProps) {
   const { t } = useLingui();
   const ref = useRef<CalendarRef>(null);
   const { view, date } = props;
+  const narrow = useNarrow();
+  const overflow = useOverflow(props.tag);
+  const shown = view === "day" && narrow ? "listDay" : FC_VIEW[view];
   useEffect(() => {
-    ref.current?.getApi().changeView(FC_VIEW[view], date);
-  }, [view, date]);
+    ref.current?.getApi().changeView(shown, date);
+  }, [shown, date]);
   const weekendClass = (info: { dow: number }) =>
     props.weekend.includes(isoDay(info.dow)) ? "calendar-weekend" : undefined;
   return (
@@ -101,17 +148,15 @@ export function CalendarGrid(props: GridProps) {
           direction={props.direction}
           timeZone={props.zone}
           firstDay={fcFirstDay(props.firstDay)}
-          initialView={FC_VIEW[view]}
+          initialView={shown}
+          timedText={t({ id: "calendar.timed", message: "Timed" })}
           initialDate={date}
           headerToolbar={false}
           height="auto"
           events={props.events}
           displayEventTime={false}
-          dayMaxEvents={3}
-          slotEventOverlap={false}
+          {...overflow}
           columnEventClass="overflow-y-clip"
-          // The "+N more" link is text size by default; a touch target is at least 24 px high.
-          rowMoreLinkClass="min-h-6 min-w-6"
           dayCellClass={weekendClass}
           dayLaneClass={weekendClass}
           dayHeaderClass={weekendClass}

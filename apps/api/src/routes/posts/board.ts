@@ -1,8 +1,9 @@
 import { BOARD_COLUMNS, COLUMN_STATUSES } from "@shoutory/core/board";
 import { z } from "zod";
 import type { HealthProvider } from "../../channels/health.js";
-import { type App, defineRoute } from "../define-route.js";
-import { pageQuery } from "../input.js";
+import { type App, defineRoute } from "../../http/define-route.js";
+import { pageQuery } from "../../http/input.js";
+import { readPostsPage } from "../../posts/page.js";
 import { type ActionFacts, heldByOthers, moveVerdict, targetActions } from "./actions.js";
 import {
   actionFactsOf,
@@ -11,7 +12,6 @@ import {
   REQUESTERS_COLUMN,
   TARGETS_COLUMN,
 } from "./post-detail.js";
-import { readPostsPage } from "./posts.js";
 
 // The board read: the posts of one column, newest change first, each with the moves the server has an action for. The
 // only move is to draft, through the unschedule action, and only for a post whose every target lists it.

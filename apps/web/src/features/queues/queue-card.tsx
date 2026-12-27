@@ -12,6 +12,8 @@ import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
+import { browserKnowsZone } from "../../zones/known-zone";
+import { UnknownZoneNote } from "../../zones/unknown-zone";
 import { useTemporal } from "../../zones/zone-pair";
 import { cityOf } from "../../zones/zone-picker";
 import { type Impact, impactSchema, type Queue, queueSchema, weekdayDate } from "./queue-data";
@@ -61,6 +63,7 @@ function DstNoteLine({ note }: { note: DstNote }) {
 function Preview({ queue }: { queue: Queue }) {
   const ready = useTemporal();
   if (!ready) return null;
+  if (!browserKnowsZone(queue.tz)) return <UnknownZoneNote zone={queue.tz} />;
   const from = new Date().toISOString();
   const instants = nextOccurrences(slotsOf(queue), queue.tz, from, PREVIEW);
   if (instants.length === 0) {
@@ -212,9 +215,6 @@ function ImpactDialog({
         <ErrorPanel
           error={step.error}
           what={<Trans id="queues.impact.failed.what">We could not check what this changes</Trans>}
-          meaning={
-            <Trans id="queues.impact.failed.meaning">Nothing was changed. Close this and try again.</Trans>
-          }
         />
       ) : null}
       {step.name === "ready" ? (
@@ -283,24 +283,6 @@ function ConfirmLabel({ action }: { action: Action }) {
   return <Trans id="queues.resume.confirm">Resume queue</Trans>;
 }
 
-function DeleteMeaning({ reason }: { reason: string | undefined }) {
-  if (reason === "has_pool") {
-    return (
-      <Trans id="queues.delete.refused.pool">
-        Nothing was deleted. This queue has an evergreen pool; remove the pool first.
-      </Trans>
-    );
-  }
-  if (reason === "version_changed") {
-    return (
-      <Trans id="queues.delete.refused.stale">
-        Nothing was deleted. This queue changed since you opened it. Reload to see the change.
-      </Trans>
-    );
-  }
-  return <Trans id="queues.delete.refused.meaning">Nothing was deleted. Try again.</Trans>;
-}
-
 function Refusal({ action, error }: { action: Action; error: ApiError }) {
   if (action === "delete") {
     return (
@@ -308,7 +290,6 @@ function Refusal({ action, error }: { action: Action; error: ApiError }) {
         focusOnMount
         error={error}
         what={<Trans id="queues.delete.refused.what">We could not delete this queue</Trans>}
-        meaning={<DeleteMeaning reason={error.details?.reason} />}
       />
     );
   }
@@ -317,7 +298,6 @@ function Refusal({ action, error }: { action: Action; error: ApiError }) {
       focusOnMount
       error={error}
       what={<Trans id="queues.impact.refused.what">We could not change this queue</Trans>}
-      meaning={<Trans id="queues.impact.refused.meaning">Nothing was changed. Try again.</Trans>}
     />
   );
 }

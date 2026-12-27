@@ -19,11 +19,21 @@ export const OIDC_CLIENT_SECRET = `${OIDC_CLIENT_ID}-value`;
 export const OIDC_COMPANY_DOMAIN = `corp.${OIDC_HOST}`;
 export const OIDC_PERSON = { sub: "e2e-company-person", email: `person@${OIDC_COMPANY_DOMAIN}` } as const;
 
+// Where webhooks are delivered to the sample receiver.
+const RECEIVER_HOST = "receiver.test";
+
+// The agent is a native app: it names itself by the document at this address and takes its callback on the loopback.
+const AGENT_HOST = "agent.test";
+export const AGENT_CLIENT_ID = `https://${AGENT_HOST}/client.json`;
+export const AGENT_CALLBACK = "http://127.0.0.1:53682/callback";
+
 // The Bluesky simulator's documents name these hosts themselves (its handle, PDS, authorization server and web DID), and
 // the adapter follows what they say, so the names cannot be chosen here.
 export const SIMULATOR_HOSTS = {
   feeds: [FEED_HOST],
   oidc: [OIDC_HOST],
+  receiver: [RECEIVER_HOST],
+  agent: [AGENT_HOST],
   telegram: ["api.telegram.org"],
   discord: ["discord.com"],
   mastodon: [MASTODON_HOST],

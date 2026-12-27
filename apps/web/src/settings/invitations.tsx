@@ -5,11 +5,11 @@ import { readZone } from "../account/prefs";
 import { useLoad } from "../account/use-load";
 import { request, requestPages } from "../http/client";
 import type { Workspace } from "../shell/shell-data";
+import { ConfirmChange, Listed, useHeadingFocus } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
-import { LocalizedDateTime } from "../ui/localized";
+import { DATE_CELL, LocalizedDateTime } from "../ui/localized";
 import { endedCopy, InvitationActions, thenReadAgain } from "./invitation-actions";
-import { ConfirmChange, Listed, useHeadingFocus } from "./member-actions";
 import { NewLink } from "./new-link";
 import { roleLabel } from "./roles";
 
@@ -32,17 +32,21 @@ interface InvitationActs {
   onNewLink: (invitation: Invitation) => void;
 }
 
-function InvitationRow({ invitation, onRevoke, onNewLink }: { invitation: Invitation } & InvitationActs) {
+type RowProps = { invitation: Invitation; now: number } & InvitationActs;
+
+function InvitationRow({ invitation, now, onRevoke, onNewLink }: RowProps) {
   const { i18n } = useLingui();
   const at = new Date(invitation.expires_at);
   return (
     <tr>
-      <td className="py-2 pe-5 wrap-anywhere">
-        <DirText dir="ltr">{invitation.email}</DirText>
+      <td className="py-2 pe-5">
+        <div className="min-w-40 max-w-80 break-words">
+          <DirText dir="ltr">{invitation.email}</DirText>
+        </div>
       </td>
       <td className="py-2 pe-5">{roleLabel(i18n, invitation.role_key, invitation.role_name)}</td>
-      <td className="py-2 pe-5">
-        {at.getTime() < Date.now() ? (
+      <td className={`py-2 pe-5 ${DATE_CELL}`}>
+        {at.getTime() < now ? (
           <Trans id="invitations.expired">Expired</Trans>
         ) : (
           <LocalizedDateTime value={at} timeZone={readZone()} />
@@ -65,6 +69,7 @@ function InvitationTable({
   onNewLink,
 }: { invitations: Invitation[] } & InvitationActs) {
   const { t } = useLingui();
+  const now = Date.now();
   return (
     <div className="relative overflow-x-auto" data-testid="invitations-scroll">
       <table
@@ -92,6 +97,7 @@ function InvitationTable({
             <InvitationRow
               key={invitation.id}
               invitation={invitation}
+              now={now}
               onRevoke={onRevoke}
               onNewLink={onNewLink}
             />

@@ -1,8 +1,11 @@
-import { act } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { click, closeApp, json, press } from "../../../test/support/app";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { click, closeApp, json, press, refusal } from "../../../test/support/app";
 import { answerOf, item, openCalendar, waitForCards } from "../../../test/support/calendar-api";
 import { byId, type Call } from "../../../test/support/composer-api";
+import { forgetZone, UNKNOWN } from "../../../test/support/unknown-zone";
+import { ToastRegion } from "../../ui/toast";
 
 // Move mode, the keyboard path to a new day: the key starts it on a focused post, the arrows choose the day, Enter saves
 // through the schedule call, Escape leaves, and every step is said in a live message that names the zone.
@@ -27,7 +30,11 @@ const moved = () =>
     },
   });
 
-async function open(change: Record<string, unknown> = BERLIN, locale: "en" | "ar" = "en") {
+async function open(
+  change: Record<string, unknown> = BERLIN,
+  locale: "en" | "ar" = "en",
+  answered: (call: Call) => Response = moved,
+) {
   const seen: Call[] = [];
   // Today is fixed, so which days are past does not depend on when the test runs.
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -39,7 +46,7 @@ async function open(change: Record<string, unknown> = BERLIN, locale: "en" | "ar
       answer: (call) => {
         if (call.path !== SCHEDULE) return undefined;
         seen.push(call);
-        return moved();
+        return answered(call);
       },
     },
     locale,
@@ -81,6 +88,15 @@ describe("starting a move", () => {
     expect(live()).toContain("Moving");
   });
 
+  it("says a post in a zone this browser does not know cannot be given a time here, and starts nothing", async () => {
+    forgetZone();
+    const { event, seen } = await open({ ...BERLIN, due_tz: UNKNOWN });
+    press(event, "m");
+    expect(live()).toContain("Your browser does not know this time zone");
+    expect(event.getAttribute("aria-disabled")).toBe("true");
+    expect(seen).toHaveLength(0);
+  });
+
   it.each([
     ["a viewer, whose list has no move", { actions: [], move_reason: null }, "You cannot move this post."],
     ["a published post", { actions: [], move_reason: "post_published" }, "already published"],
@@ -110,6 +126,35 @@ describe("a post an approval covers", () => {
     click(byId("reschedule-save") as HTMLElement);
     await vi.waitFor(() => expect(seen).toHaveLength(1));
     expect(seen[0]?.body).toMatchObject({ local_due: "2026-12-03T10:00", confirm_approval_reset: true });
+  });
+});
+
+describe("a post only the server knows will wait", () => {
+  const answered = (call: Call) =>
+    (call.body as { confirm_approval_reset?: boolean }).confirm_approval_reset
+      ? json({ data: { post_id: "post-a", variant_id: "a", outcome: "needs_approval" } })
+      : refusal("conflict", 409, { reason: "approval_reset_needs_confirm" });
+
+  // The app mounts the toast region once; the page under test is opened without it. It is unmounted before the page is
+  // emptied, so no root is left holding toasts of a body that is gone.
+  let toastRoot: Root | undefined;
+  beforeEach(() => {
+    toastRoot = createRoot(document.body.appendChild(document.createElement("div")));
+    act(() => toastRoot?.render(createElement(ToastRegion)));
+  });
+  afterEach(() => act(() => toastRoot?.unmount()));
+
+  it("opens the form with the notice on the refusal, then says that the post waits", async () => {
+    const { event, seen } = await open(BERLIN, "en", answered);
+    press(event, "m");
+    press(event, "ArrowRight");
+    press(event, "Enter");
+    await vi.waitFor(() => expect(byId("reschedule-approval-note")).not.toBeNull());
+    expect((byId("schedule-when") as HTMLInputElement).value).toBe("2026-12-03T10:00");
+    click(byId("reschedule-save") as HTMLElement);
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
+    expect(seen[1]?.body).toMatchObject({ confirm_approval_reset: true });
+    await vi.waitFor(() => expect(document.body.textContent).toContain("It waits for approval"));
   });
 });
 

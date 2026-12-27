@@ -10,6 +10,8 @@ const WRONG_CREDENTIAL_CODES: ReadonlySet<string> = new Set([
   "INVALID_BACKUP_CODE",
 ]);
 
+export const SUSPENDED_CODE = "ACCOUNT_SUSPENDED";
+
 const BAD_LINK_CODES: ReadonlySet<string> = new Set(["INVALID_TOKEN", "TOKEN_EXPIRED", "USER_NOT_FOUND"]);
 
 function refusalFromBadRequest(code: string | undefined, message: string): Refusal {
@@ -31,6 +33,9 @@ export function refusalFromAnswer(status: number, code: string | undefined): Ref
     return new Refusal(wrong ? "invalid_credentials" : "unauthenticated", message);
   }
   if (status === 403) {
+    if (code === SUSPENDED_CODE) {
+      return new Refusal("forbidden", message, { details: { reason: "account_suspended" } });
+    }
     return new Refusal(code === "EMAIL_NOT_VERIFIED" ? "email_not_verified" : "forbidden", message);
   }
   if (status === 404) return new Refusal("not_found", message);

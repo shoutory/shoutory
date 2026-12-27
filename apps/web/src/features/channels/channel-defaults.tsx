@@ -3,14 +3,15 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { useLoad } from "../../account/use-load";
 import { ApiError, request, requestPages } from "../../http/client";
+import { useSignIn } from "../../session/use-sign-in";
 import { useOnline } from "../../shell/offline-banner";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { Select, type SelectOption } from "../../ui/select";
 import { helperBase, snippetList } from "../composer/helpers/helpers-data";
 import { presetList, presetsPath } from "../links/links-data";
+import { ChangeFailure } from "./change-failure";
 import { type Channel, channelSchema } from "./channel-facts";
-import { useSignIn } from "./channels-hub";
 
 const NONE = "none";
 
@@ -37,20 +38,6 @@ function useSaveDefaults(base: string, onChange: (row: Channel) => void) {
     }
   };
   return { busy, refused, save };
-}
-
-function Refused({ error }: { error: ApiError }) {
-  return (
-    <p data-testid="channel-defaults-error" role="alert" className="text-sm">
-      {error.state === "forbidden" ? (
-        <Trans id="channels.detail.forbidden">
-          You cannot change this channel. Ask an owner or admin of this workspace.
-        </Trans>
-      ) : (
-        <Trans id="channels.detail.failed">Nothing was changed. Try again, or reload the page.</Trans>
-      )}
-    </p>
-  );
 }
 
 interface PickProps {
@@ -157,7 +144,13 @@ function Choices({ ws, base, row, onChange, signatures, presets }: ChoicesProps)
           onChange={(utm_preset_id) => void change.save({ ...now, utm_preset_id })}
         />
       )}
-      {change.refused === null ? null : <Refused error={change.refused} />}
+      {change.refused === null ? null : (
+        <ChangeFailure
+          error={change.refused}
+          what={<Trans id="channels.defaults.save_failed">Your choice was not saved</Trans>}
+          testId="channel-defaults-error"
+        />
+      )}
     </>
   );
 }
@@ -179,7 +172,6 @@ export function ChannelDefaults({ ws, base, row, onChange }: Omit<ChoicesProps, 
         <ErrorPanel
           error={lists.error}
           what={<Trans id="channels.defaults.load_failed">We could not load your choices</Trans>}
-          meaning={<Trans id="channels.defaults.load_failed.meaning">Nothing was changed. Try again.</Trans>}
           onRetry={lists.reload}
         />
       ) : lists.status === "done" ? (

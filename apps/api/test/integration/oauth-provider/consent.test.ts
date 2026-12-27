@@ -127,9 +127,9 @@ describe("the consent POST refuses a changed or oversized request", () => {
 
 describe("a signed request whose scope the client no longer has registered", () => {
   it("is refused by the grant definer and writes no grant", async () => {
-    const narrowed = await seedClient(w, { scopes: ["posts:read", "webhooks:manage"] });
+    const narrowed = await seedClient(w, { scopes: ["posts:read", "posts:create"] });
     const query = queryOf(
-      await authorize(w, w.owner, { clientId: narrowed, scope: "posts:read webhooks:manage" }),
+      await authorize(w, w.owner, { clientId: narrowed, scope: "posts:read posts:create" }),
     );
     await w.fx.admin((a) =>
       a.query("UPDATE auth.oauth_client SET scopes = '{posts:read}' WHERE client_id = $1", [narrowed]),

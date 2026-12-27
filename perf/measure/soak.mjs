@@ -3,7 +3,7 @@
 // pure functions here; the phase and the sampler observe. A number the run did not observe is null and is a miss.
 import { spawnSync } from "node:child_process";
 import { row, windowsOf, worstOf } from "./guarantees.mjs";
-import { mixedPlan } from "./k6.mjs";
+import { halvedRate, mixedPlan, RATE_FLOOR } from "./k6.mjs";
 import { failedRow } from "./phases.mjs";
 import { LIMITS } from "./summary.mjs";
 import { calibrate } from "./trouble.mjs";
@@ -44,10 +44,8 @@ export function soakRateOf({ input, summary }) {
   }
   const held = summary?.breakpoints?.mixed?.heldRate;
   if (summary?.machine?.scale !== "full" || typeof held !== "number") return null;
-  return { rate: halved(held), source: "summary" };
+  return { rate: halvedRate(held), source: "summary" };
 }
-
-const halved = (rate) => Math.max(1, Math.floor(rate / 2));
 
 /**
  * The rows of a soak: the worst p95 and error rate over the windows against the API limits, and the largest app + worker
@@ -84,35 +82,45 @@ function claimTime(samples) {
   return calls > 0 ? (last.totalMs - first.totalMs) / calls : null;
 }
 
+const meanDead = (samples) => meanOf(samples.map((one) => one.deadTuples));
+
+// Dead rows are a finding, not a miss: autovacuum works in growing steps.
 const GROWTH = [
   {
-    name: "soak dead rows, last 10 min against twice the first",
+    name: "soak dead rows, last 10 min against autovacuum's trigger",
     unit: "rows",
-    of: (samples) => meanOf(samples.map((one) => one.deadTuples)),
+    of: meanDead,
+    limitOf: (_, last) => meanOf(last.map((one) => one.deadLimit)),
+    kind: { finding: true },
   },
   {
     name: "soak claim statement mean time, last 10 min against twice the first",
     unit: "ms",
     of: claimTime,
+    limitOf: (first) => {
+      const early = claimTime(first);
+      return early === null ? null : 2 * early;
+    },
+    kind: {},
   },
 ];
 
 const rounded = (value) => (value === null ? null : Math.round(value * 1000) / 1000);
 
 /**
- * The dead rows of the tables and the mean time of the claim statements over the last ten minutes, each at most twice what
- * it was over the first ten. Both are findings: the first span starts from empty statistics, and autovacuum works in growing
- * steps. A soak of `seconds` too short to hold both spans is not run.
+ * Over the last ten minutes: the mean dead rows of the tables, at most the number at which autovacuum starts on them
+ * (https://www.postgresql.org/docs/18/routine-vacuuming.html, 24.1.6), and the mean time of the claim statements, at most
+ * twice what it was over the first ten. A soak of `seconds` too short to hold both spans is not run.
  */
 export function growthRows({ samples, seconds }) {
-  return GROWTH.map(({ name, unit, of }) => {
-    const kind = { finding: true };
+  return GROWTH.map(({ name, unit, of, limitOf, kind }) => {
     if (seconds < 2 * GROWTH_SPAN_SECONDS)
       return { name, value: null, unit, ...kind, notRun: "the soak is shorter than two spans of 10 minutes" };
-    const first = of(samples.filter((one) => one.second <= GROWTH_SPAN_SECONDS));
-    const last = of(samples.filter((one) => one.second >= seconds - GROWTH_SPAN_SECONDS));
-    const limit = first === null ? null : rounded(2 * first);
-    const value = rounded(last);
+    const first = samples.filter((one) => one.second <= GROWTH_SPAN_SECONDS);
+    const last = samples.filter((one) => one.second >= seconds - GROWTH_SPAN_SECONDS);
+    const found = limitOf(first, last);
+    const limit = found === null ? null : rounded(found);
+    const value = rounded(of(last));
     return { name, value, limit, unit, pass: value !== null && limit !== null && value <= limit, ...kind };
   });
 }
@@ -137,7 +145,8 @@ export const memoryOf = (id) => {
   return ran.status === 0 ? parseMemoryBytes(ran.stdout) : null;
 };
 
-export const DEAD_TUPLES_SQL = "SELECT coalesce(sum(n_dead_tup), 0) AS n FROM pg_stat_user_tables";
+export const DEAD_TUPLES_SQL = `SELECT coalesce(sum(n_dead_tup), 0) AS n,
+    coalesce(sum(50 + 0.2 * n_live_tup), 0) AS allowed FROM pg_stat_user_tables`;
 
 // Every claim is a definer of its own; only the callers' statements are counted, not what runs inside them.
 export const CLAIMS_SQL = String.raw`SELECT coalesce(sum(calls), 0) AS calls, coalesce(sum(total_exec_time), 0) AS total
@@ -154,6 +163,7 @@ async function sampleDatabase(client) {
     await client.query(`SET LOCAL statement_timeout = ${STATEMENT_TIMEOUT_MS}`);
     const count = async (sql) =>
       Object.fromEntries((await client.query(sql)).rows.map((one) => [one.name, Number(one.n)]));
+    const dead = (await client.query(DEAD_TUPLES_SQL)).rows[0];
     const found = {
       connections: await count(
         "SELECT coalesce(state, 'none') AS name, count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() GROUP BY 1",
@@ -164,7 +174,8 @@ async function sampleDatabase(client) {
       tables: await count(
         "SELECT relid::regclass::text AS name, pg_total_relation_size(relid) AS n FROM pg_stat_user_tables ORDER BY 2 DESC LIMIT 10",
       ),
-      deadTuples: Number((await client.query(DEAD_TUPLES_SQL)).rows[0].n),
+      deadTuples: Number(dead.n),
+      deadLimit: Number(dead.allowed),
       claims: claimsOf((await client.query(CLAIMS_SQL)).rows[0]),
     };
     await client.query("COMMIT");
@@ -222,17 +233,17 @@ export async function chooseSoakRate(run, world) {
 async function calibrated(world) {
   const tried = await calibrate(world);
   return {
-    rate: halved(tried.at(-1).rate),
+    rate: halvedRate(tried.at(-1).rate),
     source: "calibration",
     held: tried.at(-1).held,
     tried: tried.map(({ rate, held }) => ({ rate, held })),
   };
 }
 
-// The soak's rate is half of a calibrated one; when no candidate held down to 1 a second the rate is a floor, not a rate known to hold.
+// The soak's rate is half of a calibrated one; when no candidate held down to the floor the rate is not one known to hold.
 const heldNote = (world) =>
   world.soak.held === false
-    ? `no calibration rate held the limits down to 1 a second, so the soak ran at ${world.soak.rate} a second without a rate known to hold`
+    ? `no calibration rate held the limits down to ${RATE_FLOOR} a second, so the soak ran at ${world.soak.rate} a second without a rate known to hold`
     : undefined;
 
 /**

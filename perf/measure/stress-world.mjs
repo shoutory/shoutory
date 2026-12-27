@@ -19,6 +19,8 @@ export const RETRY_FOR_MS = 90_000;
 // A case's fault begins after its load has had the windows that must be steady, and k6 the time to start.
 export const STEADY_MS = 60_000;
 export const AFTER_FAULT_SECONDS = 90;
+/** What a world holds of the stack's public address: `/mcp` and the API answer only under that name. */
+export const publicName = (origin) => ({ origin, publicHost: new URL(origin).host });
 export const APIS = [
   { name: "api-1", service: "shoutory" },
   { name: "api-2", service: "shoutory2" },

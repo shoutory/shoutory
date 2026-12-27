@@ -406,11 +406,11 @@ interface Run {
 }
 const unknownState = () => new URLSearchParams({ code: "c", state: randomBytes(32).toString("base64url") });
 const REFUSED_STATES: [kind: string, reason: string, scenario: () => Promise<Run>][] = [
-  ["unknown_state", "refused", async () => ({ who: admin, params: unknownState() })],
+  ["unknown_state", "connect_refused", async () => ({ who: admin, params: unknownState() })],
   // A real state spelled another way (a padded copy) is not the state the person was given.
   [
     "unknown_state",
-    "refused",
+    "connect_refused",
     async () => {
       const { state } = await begin(admin);
       return { who: admin, params: new URLSearchParams({ code: "c", state: `${state}=` }) };
@@ -418,7 +418,7 @@ const REFUSED_STATES: [kind: string, reason: string, scenario: () => Promise<Run
   ],
   [
     "consumed",
-    "start_again",
+    "connect_start_again",
     async () => {
       const flow = await begin(admin);
       expect(outcomeOf(await callbackAs(admin, flow.redirect)).channel).not.toBeNull();
@@ -427,7 +427,7 @@ const REFUSED_STATES: [kind: string, reason: string, scenario: () => Promise<Run
   ],
   [
     "expired",
-    "start_again",
+    "connect_start_again",
     async () => {
       const flow = await begin(admin);
       const id = (await flowOf(flow.state))?.id;
@@ -437,13 +437,13 @@ const REFUSED_STATES: [kind: string, reason: string, scenario: () => Promise<Run
   ],
   [
     "wrong_provider",
-    "refused",
+    "connect_refused",
     async () => ({ who: admin, params: (await begin(admin)).redirect, provider: SECOND }),
   ],
-  ["wrong_user", "refused", async () => ({ who: admin2, params: (await begin(admin)).redirect })],
+  ["wrong_user", "connect_refused", async () => ({ who: admin2, params: (await begin(admin)).redirect })],
   [
     "not_admin",
-    "refused",
+    "connect_refused",
     async () => {
       const leaving = await signedUser(fx, "connect-leaving");
       await addWorkspaceMember(fx, workspace, leaving.id, "admin");
@@ -455,7 +455,7 @@ const REFUSED_STATES: [kind: string, reason: string, scenario: () => Promise<Run
   ],
   [
     "ambiguous",
-    "refused",
+    "connect_refused",
     async () => {
       const flow = await begin(admin);
       await q(
@@ -470,7 +470,7 @@ const REFUSED_STATES: [kind: string, reason: string, scenario: () => Promise<Run
   ],
   [
     "wrong_instance_host",
-    "refused",
+    "connect_refused",
     async () => {
       const flow = await begin(admin, { instance_host: "a.example" });
       const params = new URLSearchParams(flow.redirect);
@@ -510,7 +510,11 @@ describe("the callback needs a live session", () => {
   it("a callback with no session answers sign_in, never reaches the take and writes no audit row", async () => {
     const flow = await begin(admin);
     const answer = await callbackAs(undefined, flow.redirect);
-    expect(outcomeOf(answer)).toMatchObject({ status: 302, path: "/connect/result", reason: "sign_in" });
+    expect(outcomeOf(answer)).toMatchObject({
+      status: 302,
+      path: "/connect/result",
+      reason: "connect_sign_in",
+    });
     expect(await refusalsOf(answer.headers.get("x-request-id"))).toEqual([]);
     expect((await flowOf(flow.state))?.consumed_at).toBeNull();
   }, 60_000);
@@ -522,7 +526,11 @@ describe("the callback needs a live session", () => {
     const lapse = "UPDATE auth.session SET expires_at = now() - interval '1 hour' WHERE user_id = $1";
     await q(lapse, [lapsing.id]);
     const answer = await callbackAs(lapsing, flow.redirect);
-    expect(outcomeOf(answer)).toMatchObject({ status: 302, path: "/connect/result", reason: "sign_in" });
+    expect(outcomeOf(answer)).toMatchObject({
+      status: 302,
+      path: "/connect/result",
+      reason: "connect_sign_in",
+    });
     expect(await refusalsOf(answer.headers.get("x-request-id"))).toEqual([]);
     expect((await flowOf(flow.state))?.consumed_at).toBeNull();
   }, 60_000);
@@ -560,7 +568,7 @@ describe("the code exchange", () => {
     const flow = await begin(admin, {}, (query) => query.set("code_challenge", mismatched));
     const [before, exchanges, mark] = [await stored(), tokenCalls(), fx.logged.length];
     const seen = outcomeOf(await callbackAs(admin, flow.redirect));
-    expect(seen).toMatchObject({ reason: "failed", channel: null });
+    expect(seen).toMatchObject({ reason: "connect_failed", channel: null });
     expect(tokenCalls()).toBe(exchanges + 1);
     expect(await stored()).toEqual(before);
     expect(failureLines(mark)).toEqual([
@@ -573,7 +581,7 @@ describe("the code exchange", () => {
     sim.faults.failNext("POST /token", { kind: "truncate" });
     const [before, mark] = [await stored(), fx.logged.length];
     const answer = await callbackAs(admin, flow.redirect);
-    expect(outcomeOf(answer)).toMatchObject({ status: 302, reason: "failed", channel: null });
+    expect(outcomeOf(answer)).toMatchObject({ status: 302, reason: "connect_failed", channel: null });
     expect(await stored()).toEqual(before);
     expect((await flowOf(flow.state))?.consumed_at).not.toBeNull();
     expect(failureLines(mark)).toHaveLength(1);
@@ -591,7 +599,7 @@ describe("the callback's own checks", () => {
       change(flow.redirect);
       const exchanges = tokenCalls();
       const seen = outcomeOf(await callbackAs(admin, flow.redirect));
-      expect(seen).toMatchObject({ reason: "refused", channel: null });
+      expect(seen).toMatchObject({ reason: "connect_refused", channel: null });
       expect(tokenCalls()).toBe(exchanges);
       expect((await flowOf(flow.state))?.consumed_at).not.toBeNull();
     },
@@ -603,7 +611,7 @@ describe("the callback's own checks", () => {
     flow.redirect.delete("code");
     const exchanges = tokenCalls();
     const seen = outcomeOf(await callbackAs(admin, flow.redirect));
-    expect(seen).toMatchObject({ reason: "failed", channel: null });
+    expect(seen).toMatchObject({ reason: "connect_failed", channel: null });
     expect(tokenCalls()).toBe(exchanges);
     expect((await flowOf(flow.state))?.consumed_at).not.toBeNull();
   }, 60_000);
@@ -619,12 +627,12 @@ describe("the callback's own checks", () => {
     });
     const answer = await callbackAs(admin, params);
     const seen = outcomeOf(answer);
-    expect(seen).toMatchObject({ reason: "provider_error", channel: null });
+    expect(seen).toMatchObject({ reason: "connect_provider_error", channel: null });
     expect(seen.message).toBe(`The user said no${"x".repeat(184)}`);
     expect(await refusalsOf(answer.headers.get("x-request-id"))).toEqual([]);
     expect([await stored(), tokenCalls()]).toEqual([before, exchanges]);
     expect((await flowOf(flow.state))?.consumed_at).not.toBeNull();
-    expect(outcomeOf(await callbackAs(admin, flow.redirect)).reason).toBe("start_again");
+    expect(outcomeOf(await callbackAs(admin, flow.redirect)).reason).toBe("connect_start_again");
   }, 60_000);
 });
 
@@ -662,7 +670,7 @@ describe("the callback redirect carries exactly the keys of its outcome", () => 
       ["channel", "workspace"],
       "mine",
     ],
-    ["provider_error", providerError, ["message", "reason", "workspace"], "workspace"],
+    ["connect_provider_error", providerError, ["message", "reason", "workspace"], "workspace"],
     ["failed (no code)", () => taken((query) => query.delete("code")), ["reason", "workspace"], "workspace"],
     [
       "refused (another issuer)",
@@ -727,7 +735,7 @@ describe("the callback redirect names the flow's own workspace and channel", () 
     expect(seen).toMatchObject({
       status: 302,
       path: "/connect/result",
-      reason: "wrong_account",
+      reason: "connect_wrong_account",
       channel: target?.id,
       workspace: mine,
     });
@@ -785,7 +793,7 @@ describe("an adapter that names the account at the code exchange", () => {
     const redirect = await approved(await authorizeUrl(started));
     const mark = fx.logged.length;
     const done = outcomeOf(await callbackAs(admin, redirect, NO_ACCOUNT));
-    expect(done).toMatchObject({ reason: "failed", channel: null });
+    expect(done).toMatchObject({ reason: "connect_failed", channel: null });
     expect(await stored(mine)).toEqual([0, 0]);
     const warned = fx.logged
       .slice(mark)
@@ -822,7 +830,7 @@ describe("two callbacks at once", () => {
     const answers = await Promise.all([callbackAs(admin, redirect), callbackAs(admin, redirect)]);
     const seen = answers.map(outcomeOf);
     expect(seen.filter((s) => s.channel !== null)).toHaveLength(1);
-    expect(seen.filter((s) => s.reason === "start_again")).toHaveLength(1);
+    expect(seen.filter((s) => s.reason === "connect_start_again")).toHaveLength(1);
     expect(await countOf("channels", mine)).toBe(1);
     expect(tokenCalls()).toBe(exchanges + 1);
   }, 60_000);
@@ -880,12 +888,16 @@ describe("the per-user buckets of start and callback", () => {
       await signedUser(fx, "connect-bucket-d"),
     ];
     for (let i = 0; i < 20; i++) {
-      expect(outcomeOf(await rawCallbackAs(first, unknownState())).reason).toBe("refused");
+      expect(outcomeOf(await rawCallbackAs(first, unknownState())).reason).toBe("connect_refused");
     }
     const limited = await rawCallbackAs(first, unknownState());
-    expect(outcomeOf(limited)).toMatchObject({ status: 302, reason: "rate_limited", keys: ["reason"] });
+    expect(outcomeOf(limited)).toMatchObject({
+      status: 302,
+      reason: "connect_rate_limited",
+      keys: ["reason"],
+    });
     expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
-    expect(outcomeOf(await rawCallbackAs(second, unknownState())).reason).toBe("refused");
+    expect(outcomeOf(await rawCallbackAs(second, unknownState())).reason).toBe("connect_refused");
   }, 120_000);
 
   it("a callback with no session spends no bucket, where one with a session spends exactly one", async () => {
@@ -920,7 +932,7 @@ describe("secrets stay out of everything that is shown or logged", () => {
     // A failed connect writes a log line too: its verifier and state must stay out of it.
     const mismatched = challengeOf("a-canary-verifier-that-is-long-enough-1234567890abcd");
     const failing = await begin(admin, {}, (query) => query.set("code_challenge", mismatched));
-    expect(outcomeOf(await callbackAs(admin, failing.redirect)).reason).toBe("failed");
+    expect(outcomeOf(await callbackAs(admin, failing.redirect)).reason).toBe("connect_failed");
     const secrets = [
       new URLSearchParams(exchange?.body.toString("utf8")).get("code_verifier") ?? "",
       state,

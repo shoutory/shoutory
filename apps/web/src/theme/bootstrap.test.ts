@@ -59,6 +59,27 @@ async function pageAfter(storedLocale: Storage, languages: string[]) {
   return { lang: document.documentElement.lang, dir: document.documentElement.dir };
 }
 
+describe("the catalog asked for from the page head", () => {
+  const catalogs = { en: "/assets/en-a1.js", ar: "/assets/ar-b2.js" };
+  const asked = () =>
+    [...document.head.querySelectorAll('link[rel="modulepreload"]')].map((link) => link.getAttribute("href"));
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.head.replaceChildren();
+  });
+
+  it.each<[string, typeof catalogs | undefined, Storage, string[]]>([
+    ["the English page asks for its own words", catalogs, "en", [catalogs.en]],
+    ["the Arabic page asks for its own words", catalogs, "ar", [catalogs.ar]],
+    ["a page built without the addresses asks for none", undefined, "en", []],
+  ])("%s", async (_name, addresses, locale, expected) => {
+    vi.stubGlobal("shoutoryCatalogs", addresses);
+    await pageAfter(locale, []);
+    expect(asked()).toEqual(expected);
+  });
+});
+
 describe("locale in the theme bootstrap", () => {
   afterEach(() => {
     vi.unstubAllGlobals();

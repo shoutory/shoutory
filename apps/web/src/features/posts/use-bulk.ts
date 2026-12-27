@@ -3,6 +3,7 @@ import { Temporal } from "temporal-polyfill";
 import { z } from "zod";
 import { readZone } from "../../account/prefs";
 import { ApiError, keyedPost } from "../../http/client";
+import { shownZone } from "../../zones/known-zone";
 import type { ListRow } from "./post-facts";
 
 // The posts chosen on the list and what is done to them. A post that was refused stays chosen.
@@ -14,6 +15,7 @@ const bulkSchema = z.object({
       post_id: z.string(),
       outcome: z.enum(["done", "refused"]),
       reason: z.string().optional(),
+      state: z.enum(["scheduled", "needs_approval"]).optional(),
       restored: z.enum(["restored", "needs_approval", "restored_as_draft"]).optional(),
       gone: z.enum(["slot_taken", "time_passed", "approval_ended", "no_approver"]).optional(),
     }),
@@ -42,7 +44,7 @@ function earliestDay(rows: readonly ListRow[]): string | undefined {
     .flatMap((row) => firstWaiting(row) ?? [])
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
   if (first === undefined) return undefined;
-  const there = Temporal.Instant.from(first.at).toZonedDateTimeISO(first.zone ?? readZone());
+  const there = Temporal.Instant.from(first.at).toZonedDateTimeISO(shownZone(first.zone ?? readZone()));
   return there.toPlainDate().toString();
 }
 

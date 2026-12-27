@@ -750,6 +750,20 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Rejected: `@modelcontextprotocol/sdk` 1.x (no 2026-07-28 envelope and no per-request handler); a hand-written JSON-RPC and
   Streamable HTTP layer (protocol code is infrastructure we do not reinvent).
 
+## @modelcontextprotocol/client 2.5.0
+
+- Used for: the browser journey in which an agent connects to `/mcp` as a real client would. Development dependency of the
+  root package only; nothing of it ships.
+- Licence: Apache-2.0, on the allowlist. Published 2026-12-08, more than 14 days before adoption, and the same version as
+  the server; 2.6.0 was 10 days old and was not taken. Changes since 2.4.0 are all opt-in. Its dependencies are `zod`,
+  `jose`, `cross-spawn`, `eventsource`, `eventsource-parser`, `pkce-challenge`, `@modelcontextprotocol/core` of the same
+  version (one copy installed) and `@opentelemetry/api` `~1.9.0`, already installed.
+- Provenance: the registry's SLSA v1 attestation names `modelcontextprotocol/typescript-sdk`, workflow `release.yml` on
+  `main`, commit `afbf9de8303246c7af7a60fa5baa5c85fe6e20db`.
+- Advisories: every published advisory of the client is fixed by 2.3.0 (read 2026-12-27).
+- Rejected: hand-written protocol and authorization requests in the test, which would prove our own reading of the
+  protocol and not what a client does.
+
 ## k6 2.4.0 (a container image, not an npm package)
 
 - Used for: the breakpoint scenarios of the measurement run. It runs as the image `grafana/k6` pinned by digest in the
@@ -786,6 +800,25 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Advisories: none read at adoption (to be re-read at each upgrade).
 - Rejected: mypy (a second toolchain installed with pip, with its own pins and hashes); no check (the package ships
   `py.typed`, so its types are part of what callers get).
+
+## oasdiff 1.44.0 (a container image, not an npm package)
+
+- Used for: comparing the public API document with the one of the last release (`scripts/api-compat.mjs`). A check only:
+  the image is pinned by digest, runs with no network and is never part of the product.
+- Licence: Apache-2.0. Published 2026-12-13, 14 days before adoption.
+- Advisories: four moderate ones are listed (2026-06-01 to 2026-11-25), about external references, git revisions and
+  uploading a comparison. The check passes two local files with external references off and uses none of the other two.
+- Rejected: a comparison of our own (finding what breaks a client is what the tool is for); `openapi-diff` (a package
+  tree to pin for the same answer).
+
+## fast-check 4.11.0
+
+- Used for: property tests of zone resolution, text counting and the ledger's moves, which draw many inputs and print
+  the seed that failed. A development dependency of `core` and `testkit` only; nothing of it is shipped.
+- Licence: MIT. Published 2026-11-21, more than 14 days before adoption; 4.11.1 and 5.0 were younger. It depends on
+  `pure-rand` 8.4.2 (MIT, published 2026-07-10) and nothing else.
+- Advisories: the vulnerability scan of the lock file reads both.
+- Rejected: tables alone (a person picks the rows, so they miss the inputs nobody thought of); a generator of our own.
 
 ## flit_core 4.2.0 (a Python package, not an npm package)
 

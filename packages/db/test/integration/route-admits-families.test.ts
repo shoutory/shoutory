@@ -35,7 +35,7 @@ interface Row {
 }
 
 const media: Refusal = { code: "42501", message: "media: refused" };
-const rank = (name: string): Refusal => ({ code: "SH403", message: `${name}: rank too low` });
+const rank = (name: string): Refusal => ({ code: "SH403", message: `${name}: rank_too_low` });
 const LATER = {
   local_due: "2099-07-01T10:00",
   due_tz: "UTC",
@@ -53,7 +53,7 @@ const ROWS: readonly Row[] = [
     reverse: only("channels.manage"),
     refusal: media,
     sql: "SELECT app.post_unschedule($1, $2, $3::uuid[]) AS ids",
-    params: (w) => [w.ws, w.post, [w.variant]],
+    params: (w) => [w.ws, w.unsentPost, [w.unsentVariant]],
   },
   {
     family: "media and library",

@@ -406,7 +406,12 @@ describe("a processing operation that waits or ends", () => {
         await turn();
       await due(made.id);
     }
-    expect(await progressOf(made.id)).toMatchObject({ state: "failed", effect: "none", commits: 0 });
+    expect(await progressOf(made.id)).toMatchObject({
+      state: "failed",
+      effect: "none",
+      commits: 0,
+      reason_code: "send_refused",
+    });
     expect(statuses()).toEqual([]);
   });
 });

@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { z } from "zod";
 import { ApiError, keyedPost, request } from "../../http/client";
 import { formatDate } from "../../i18n/i18n";
+import { refusalText } from "../../i18n/reason-words";
 import { Button } from "../../ui/button";
 import { Choice, Choices } from "../../ui/choices";
 import { Dialog } from "../../ui/dialog";
@@ -135,21 +136,8 @@ function Failure({
   const words = refusalWords(error);
   return (
     <div role="alert" data-testid="queue-add-failed" data-reason={reason ?? error.code}>
-      {reason === "channel_not_in_queue" ? (
-        <Trans id="composer.queue.channel_outside">
-          This queue does not post to every channel of this post.
-        </Trans>
-      ) : reason === "queue_slot_shared" ? (
-        <Trans id="composer.queue.slot_shared">
-          Other channels of this post still hold this queue's slot. Nothing was changed. Add the whole post to
-          the queue, or take it out of the queue first.
-        </Trans>
-      ) : (
-        <>
-          <p>{words.what}</p>
-          <p>{words.meaning}</p>
-        </>
-      )}
+      <p>{words.what}</p>
+      <p>{refusalText(error, words.meaning)}</p>
     </div>
   );
 }

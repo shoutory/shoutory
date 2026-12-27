@@ -141,6 +141,32 @@ test("the ffmpeg stage builds the release whose signature was checked, and the p
   }
 });
 
+test("Renovate follows the FFmpeg version and only says so on its dashboard, holding nothing else back", () => {
+  const config = JSON.parse(read("renovate.json"));
+  const [manager, ...others] = config.customManagers ?? [];
+  assert.equal(others.length, 0, "a second custom manager");
+  assert.match("docker/Dockerfile", new RegExp(manager?.managerFilePatterns[0].slice(1, -1)));
+  const found = [...dockerfile.matchAll(new RegExp(manager.matchStrings[0], "g"))];
+  assert.deepEqual(
+    found.map((match) => match.groups.currentValue),
+    [dockerfile.match(/\bversion=([\d.]+);/)?.[1]],
+  );
+  assert.deepEqual(
+    [manager.datasourceTemplate, manager.packageNameTemplate, manager.versioningTemplate],
+    ["github-tags", "FFmpeg/FFmpeg", "loose"],
+  );
+  const release = new RegExp(manager.extractVersionTemplate);
+  const read_as = ["n9.0.3", "n9.1", "n9.1-dev"].map((tag) => release.exec(tag)?.groups.version);
+  assert.deepEqual(read_as, ["9.0.3", "9.1", undefined]);
+  assert.equal(config.dependencyDashboard, true);
+  assert.equal(config.dependencyDashboardApproval, undefined);
+  const held = config.packageRules.filter((rule) => rule.dependencyDashboardApproval !== undefined);
+  assert.deepEqual(
+    held.map((rule) => [rule.matchPackageNames, rule.dependencyDashboardApproval]),
+    [[["FFmpeg/FFmpeg"], true]],
+  );
+});
+
 test("the FFmpeg source comes over https only, from ffmpeg.org first and two other hosts, with bounded tries", () => {
   const fetch = instructions(lines).find((line) => line.includes("sha256sum -c")) ?? "";
   const sources = fetch.match(/\b[a-z]+:\/\/[^\s"]+/g) ?? [];

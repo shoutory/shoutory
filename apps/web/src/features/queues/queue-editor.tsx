@@ -12,6 +12,8 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { useFormatPrefs } from "../../ui/localized";
 import { Select } from "../../ui/select";
 import { TextField } from "../../ui/text-field";
+import { browserKnowsZone } from "../../zones/known-zone";
+import { UnknownZoneNote } from "../../zones/unknown-zone";
 import { ZonePicker } from "../../zones/zone-picker";
 import type { Channel } from "../channels/channel-facts";
 import {
@@ -104,23 +106,11 @@ function ChannelBoxes({
 }
 
 function SaveFailure({ error }: { error: ApiError }) {
-  const stale = error.details?.reason === "version_changed";
   return (
     <ErrorPanel
       focusOnMount
       error={error}
       what={<Trans id="queues.editor.failed.what">We could not save this queue</Trans>}
-      meaning={
-        stale ? (
-          <Trans id="queues.editor.failed.stale">
-            This queue changed since you opened it. Close this and open it again to see the change.
-          </Trans>
-        ) : (
-          <Trans id="queues.editor.failed.meaning">
-            Nothing was changed. Check the fields and try again.
-          </Trans>
-        )
-      }
     />
   );
 }
@@ -174,7 +164,8 @@ export function QueueEditor({
   const [draft, setDraft] = useState<QueueDraft>(() => (queue === null ? EMPTY_DRAFT(zone) : draftOf(queue)));
   const { busy, failure, save } = useSave(workspace, queue, draft, onSaved);
   const change = (part: Partial<QueueDraft>) => setDraft((now) => ({ ...now, ...part }));
-  const ready = draft.name.trim() !== "" && draft.slots.every((slot) => /^\d\d:\d\d$/.test(slot.local_time));
+  const filled = draft.name.trim() !== "" && draft.slots.every((slot) => /^\d\d:\d\d$/.test(slot.local_time));
+  const ready = filled && browserKnowsZone(draft.tz);
   return (
     <Dialog
       isOpen
@@ -201,6 +192,7 @@ export function QueueEditor({
           value={draft.tz}
           onChange={(tz) => change({ tz })}
         />
+        <UnknownZoneNote zone={draft.tz} />
         <SlotRows slots={draft.slots} onChange={(slots) => change({ slots })} />
         <ChannelBoxes
           channels={channels}

@@ -7,6 +7,8 @@ database dump, a copy of the two volumes and the settings that open them.
 In the volume commands, `<project>` is the name of the compose project: the folder's name (`docker`) unless you set
 another. `docker volume ls` shows the full names.
 
+When something is wrong and you do not know yet that you need a restore, start with the [runbooks](runbooks.md).
+
 ## What to keep
 
 Keep these, and keep the settings **apart from the rest** (a dump next to its keys gives both to whoever finds one
@@ -24,7 +26,8 @@ place):
   the dump.
 - **The ledger volume** (`shoutory-ledger`, mounted at `/ledger`). It records what happened after a backup was taken:
   erasures, access taken away, and how far the database had got. A copy of it is for the day the volume itself is
-  lost. Never put an older copy over a volume you still have.
+  lost. Never put an older copy over a volume you still have. While it cannot be written, erasures and purges wait:
+  nothing is removed that could not be recorded. The log names the failure.
 - **The dump**, taken as described next.
 
 With S3-compatible storage the media and the ledger are in your bucket, which is your provider's to back up.
@@ -52,8 +55,8 @@ parts of the tables split by time included.
 With the filesystem driver, then copy the two volumes:
 
 ```
-docker run --rm -v <project>_shoutory-data:/from:ro -v "${PWD}:/to" --entrypoint tar postgres:18.7-alpine -czf /to/shoutory-data.tar.gz -C /from .
-docker run --rm -v <project>_shoutory-ledger:/from:ro -v "${PWD}:/to" --entrypoint tar postgres:18.7-alpine -czf /to/shoutory-ledger.tar.gz -C /from .
+docker run --rm -v <project>_shoutory-data:/from:ro -v "${PWD}:/to" --entrypoint tar postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5 -czf /to/shoutory-data.tar.gz -C /from .
+docker run --rm -v <project>_shoutory-ledger:/from:ro -v "${PWD}:/to" --entrypoint tar postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5 -czf /to/shoutory-ledger.tar.gz -C /from .
 ```
 
 Store `shoutory.dump` and the two archives where the settings files are not. Delete your own backups after 35 days; an
@@ -76,7 +79,7 @@ older one may hold data erased since, and the ledger no longer holds the access 
    database until the restored instance has signed in: copy its volume aside with
    `docker compose stop shoutory worker postgres`, then `docker volume create <project>_postgres-old` and
    `docker run --rm -v <project>_postgres-data:/from -v <project>_postgres-old:/to --entrypoint cp
-   postgres:18.7-alpine -a /from/. /to/`.
+   postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5 -a /from/. /to/`.
 4. Remove the old database and its volume: `docker compose rm --stop --force postgres` and
    `docker volume rm <project>_postgres-data`.
 5. Start an empty database: `docker compose up --detach --wait postgres`. The first start creates the roles again
@@ -93,14 +96,14 @@ older one may hold data erased since, and the ledger no longer holds the access 
 
    ```
    docker compose create shoutory
-   docker run --rm -v <project>_shoutory-data:/to -v "${PWD}:/from:ro" --entrypoint tar postgres:18.7-alpine -xzf /from/shoutory-data.tar.gz -C /to
+   docker run --rm -v <project>_shoutory-data:/to -v "${PWD}:/from:ro" --entrypoint tar postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5 -xzf /from/shoutory-data.tar.gz -C /to
    ```
 
    **Keep the ledger volume you have**: it is newer than your backup. Only when the volume itself is gone, put its
    newest copy back; what happened after that copy is then unknown:
 
    ```
-   docker run --rm -v <project>_shoutory-ledger:/to -v "${PWD}:/from:ro" --entrypoint tar postgres:18.7-alpine -xzf /from/shoutory-ledger.tar.gz -C /to
+   docker run --rm -v <project>_shoutory-ledger:/to -v "${PWD}:/from:ro" --entrypoint tar postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5 -xzf /from/shoutory-ledger.tar.gz -C /to
    ```
 
 8. Run `restore` before the app or a worker starts, after every restore. The first command brings an older backup to the schema of
@@ -125,8 +128,8 @@ Row security survives a restore: the dump records it with each table, and the re
 - Erases again what was erased after the backup: a person, a client contact, a workspace or an organization, with its
   files. The ledger names each by a keyed digest of its id, so it needs your `SHOUTORY_HMAC_PEPPER`.
 - Takes away again the access taken away after the backup, such as a revoked key or app, a removed member, a changed
-  role, a suspension or a disconnected channel. A password or second factor changed after the backup is removed, and
-  the person sets it again.
+  role, a suspension, a disconnected channel or a client contact turned off (one turned on again stays on). A password
+  or second factor changed after the backup is removed, and the person sets it again.
 - Ends every session, pending invitation, share link, portal grant, upload link, connect link, device code, sign-in
   and reset link and admin link.
 - Drops the mail, notifications, chat messages and webhook events the backup still had waiting: they may have gone
@@ -134,8 +137,8 @@ Row security survives a restore: the dump records it with each table, and the re
 - Holds every workspace, so that nothing is posted until someone has checked (step 10).
 - Starts every RSS feed from a new baseline, so items published between the backup and the restore are not posted.
 
-It prints one JSON line (`replayed`, `failed`, `access_replayed`, `workspaces_without_owner`) and then one line for
-each thing it leaves to you:
+It prints one JSON line (`replayed`, `failed`, `access_replayed`, `workspaces_without_owner`,
+`organizations_without_owner`) and then one line for each thing it leaves to you:
 
 - **"changed since the backup, check it"**: it cannot do this again by itself. Look at it and set it by hand.
 - **A suspended account.** Someone whose sign-in address changed after the backup is suspended, because the copy still
@@ -144,13 +147,16 @@ each thing it leaves to you:
   not suspended: check that address at once.
 - **A removed password or second factor.** The person sets a new password by mail. An only admin on an install with no
   mail sets it with `docker compose run --rm shoutory admin link --email <address>`.
-- **A workspace with no Owner.** A person erased again may have been its Owner. Make an existing member the Owner, as
-  the database owner role:
+- **A workspace or an organization with no Owner.** A person erased again may have been its Owner. The printed line
+  holds the command that makes one of its members the Owner. It runs as the database owner role, so give it that
+  address:
 
   ```
-  UPDATE app.workspace_members SET role_id = (SELECT id FROM app.roles WHERE workspace_id IS NULL AND key = 'owner')
-   WHERE workspace_id = '<workspace id>' AND user_id = '<member id>';
+  docker compose run --rm -e SHOUTORY_DATABASE_URL_OWNER shoutory workspace set-owner <workspace id> --email <address>
+  docker compose run --rm -e SHOUTORY_DATABASE_URL_OWNER shoutory organization set-owner <organization id> --email <address>
   ```
+
+  It refuses one that has an Owner and an address that is not an active member's, and writes an audit row.
 
 The command exits 1 when it could not finish, and names each entry it could not replay. Fix the cause and run it again;
 what it already did is not done twice. Until it has finished, the app answers 503 to every request except `/healthz`.
@@ -162,8 +168,8 @@ With `SHOUTORY_STATUS_TOKEN` set, `/statusz` answers its 503 with `restored_copy
   check that by hand. With the filesystem driver:
 
   ```
-  docker run --rm -v <project>_shoutory-ledger:/ledger --entrypoint cat postgres:18.7-alpine /ledger/<key>
-  docker run --rm -v <project>_shoutory-ledger:/ledger --entrypoint mv postgres:18.7-alpine /ledger/<key> /ledger/set-aside.json
+  docker run --rm -v <project>_shoutory-ledger:/ledger --entrypoint cat postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5 /ledger/<key>
+  docker run --rm -v <project>_shoutory-ledger:/ledger --entrypoint mv postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5 /ledger/<key> /ledger/set-aside.json
   ```
 
 ## Check the secrets
@@ -172,9 +178,11 @@ With `SHOUTORY_STATUS_TOKEN` set, `/statusz` answers its 503 with `restored_copy
 docker compose run --rm --no-deps -T shoutory secrets check
 ```
 
-It exits 0 when every sealed value the database holds is under a key id your environment has loaded and active, and
-every pepper a stored digest names is loaded; it exits 1 and names what is missing otherwise. It compares ids, not key
-values: a wrong key under the same key id passes. Keep each key value exactly as it was, and never reuse a key id for a
+It exits 0 when every sealed value the database holds is under a key id your environment has loaded and active, those
+keys open every one of them, and every pepper a stored digest names is loaded; it exits 1 and names what is missing or
+wrong otherwise. A wrong value under the same key id is named as `cannot be opened with the loaded key: k1`, followed by how
+many secrets of each kind stay closed, such as `(channel_credentials 3 of 10)`. It opens every one, so after a lost key
+this list says what is still to be entered again. Keep each key value exactly as it was, and never reuse a key id for a
 new value.
 
 ## Before you rely on a restore

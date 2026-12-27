@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { SealedSecret } from "@shoutory/core/crypto";
 import { EnvKeyProvider } from "@shoutory/core/keys";
 import { cloneTemplate, readTestEnv, type TestDatabase, withAdminClient } from "@shoutory/db/testing";
@@ -7,6 +7,7 @@ import { createMailSender, type MailSenderOptions } from "../../src/jobs/mail-se
 import { createLogger } from "../../src/logging/logger.js";
 import { enqueueMail } from "../../src/mail/enqueue.js";
 import { TEMPLATE_NAMES, TEMPLATES } from "../../src/mail/templates.js";
+import { seedWorkspace } from "../support/ledger-seed.js";
 import { type SmtpSink, startSmtpSink } from "../support/smtp-sink.js";
 
 const env = readTestEnv();
@@ -112,6 +113,35 @@ const recipientOf = async (id: string) => String((await row(id)).recipient);
 // Only this test's mail may be due, so every test drains the outbox first.
 const drain = () => withAdminClient(env, db.name, (admin) => admin.query("DELETE FROM app.email_outbox"));
 beforeEach(drain);
+
+describe("a notice mail on its way out", () => {
+  // Long lines travel quoted-printable: the soft breaks and the written equals signs are undone.
+  const decoded = (message: string) => message.replace(/=\r?\n/g, "").replaceAll("=3D", "=");
+
+  it.each([
+    ["post_published", "post_id", "posts/{id}"],
+    ["approval_requested", "request_id", "approvals/{id}"],
+    ["channel_at_risk", "channel_id", "channels/{id}"],
+    ["feed_failing", "name", "rss"],
+    ["webhook_disabled", "endpoint_id", "settings/webhooks/{id}"],
+  ] as const)("%s gets the workspace name and its link from the sender", async (template, key, page) => {
+    const target = randomUUID();
+    const ws = await withAdminClient(env, db.name, async (admin) => {
+      const made = await seedWorkspace(admin);
+      await admin.query("UPDATE app.workspaces SET name = 'Room Nine' WHERE id = $1", [made]);
+      await admin.query(
+        `INSERT INTO app.email_outbox (id, workspace_id, recipient, template, locale, vars)
+         VALUES (uuidv7(), $1, 'notice@example.test', $2, 'en', jsonb_build_object('level', 'told', $3::text, $4::text))`,
+        [made, template, key, target],
+      );
+      return made;
+    });
+    expect(await sender().tick()).toBe(1);
+    const message = decoded(sink.messages[0] ?? "");
+    expect(message).toContain(`${ORIGIN}/w/${ws}/${page.replace("{id}", target)}`);
+    expect(message).toContain("Room Nine");
+  });
+});
 
 describe("the mail sender", () => {
   it("email_outbox row holds the link only sealed; after send only digest remains", async () => {
@@ -339,7 +369,7 @@ describe.each(["en", "ar"] as const)("the canary link of a failed send in %s", (
 
   it("logs the failure by id, error name and code only", () => {
     const failure = failureLine();
-    expect(failure).toMatchObject({ id: failedId, error: "Error", code: "EMESSAGE" });
+    expect(failure).toMatchObject({ id: failedId, error: "Error", errorCode: "EMESSAGE" });
     expect(failure).not.toHaveProperty("err");
   });
 });

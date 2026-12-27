@@ -18,6 +18,15 @@ afterEach(() => {
 
 const PASSWORD = "correct horse battery 7";
 
+describe("a new password", () => {
+  it("is told how long it must be before anything is sent", async () => {
+    stubApi({});
+    const { host } = await openApp("/sign-up");
+    await settle();
+    expect(host.querySelector("form")?.textContent).toContain("At least 15 characters.");
+  });
+});
+
 describe("a form that refused what was typed", () => {
   it.each([
     {

@@ -88,7 +88,11 @@ interface Page {
   };
   readonly publishing: Block & { readonly paused: object[]; readonly api_versions: object[] };
   readonly queue: Block & { readonly jobs_waiting: number; readonly overdue_oldest_seconds: number };
-  readonly work: Block & { readonly mail: object | null; readonly channels_to_reconnect: object[] | null };
+  readonly work: Block & {
+    readonly mail_set_up: boolean;
+    readonly mail: object | null;
+    readonly channels_to_reconnect: object[] | null;
+  };
   readonly databases: Block & { readonly list: object[] };
   readonly grow: {
     readonly compose: boolean;
@@ -115,6 +119,19 @@ describe("the work the page counts", () => {
       );
     }
     expect((await page()).queue.jobs_waiting - before).toBe(1);
+  });
+
+  it("whether this installation can send mail at all", async () => {
+    expect((await page()).work.mail_set_up).toBe(true);
+    const { work } = await monitoringPage({
+      pool: fx.db.pool("app"),
+      logger: createLogger({ secrets: [], stream: { write: () => undefined } }),
+      now: new Date(),
+      providers: {},
+      compose: false,
+      mailSetUp: false,
+    });
+    expect(work.mail_set_up).toBe(false);
   });
 
   it("paused publishing by network and reason", async () => {
@@ -256,6 +273,7 @@ describe("the databases", () => {
       now: new Date(),
       providers: {},
       compose: false,
+      mailSetUp: true,
     });
     expect(databases.list?.[0]?.standbys).toEqual(answered);
   });
@@ -297,6 +315,7 @@ describe("a figure that cannot be read", () => {
       expect(work).toEqual({
         as_of: null,
         age_seconds: null,
+        mail_set_up: true,
         mail: null,
         webhooks: null,
         media: null,

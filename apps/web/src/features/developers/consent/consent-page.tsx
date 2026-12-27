@@ -6,11 +6,11 @@ import { useLoad } from "../../../account/use-load";
 import { AuthFrame, useActions } from "../../../auth/auth-frame";
 import { useStepUp } from "../../../auth/step-up";
 import { ApiError, request } from "../../../http/client";
-import { changeCopy, Listed } from "../../../settings/member-actions";
 import type { ShellData, Workspace } from "../../../shell/shell-data";
 import { Box } from "../../../ui/box";
 import { Button } from "../../../ui/button";
-import { DirText } from "../../../ui/dir-text";
+import { changeCopy, Listed } from "../../../ui/change-actions";
+import { DirText, nameList } from "../../../ui/dir-text";
 import { ErrorPanel } from "../../../ui/error-panel";
 import { DELETE_BARRED_WHAT } from "../device/device-data";
 import { WorkspaceChooser } from "../workspace-chooser";
@@ -198,15 +198,14 @@ function needsApprovalNote(workspace: Workspace) {
   ) : null;
 }
 
-const PUBLISHING: ReadonlySet<string> = new Set(["posts:create", "posts:schedule"]);
-
+// A first policy allows drafts and scheduling, not sending at once, so `posts:create` alone publishes nothing.
 function publishesDirectly(
   scopes: readonly string[],
   chosen: readonly string[],
   workspaces: readonly Workspace[],
 ) {
   const marked = workspaces.some((one) => one.needs_approval && chosen.includes(one.id));
-  return !marked && chosen.length > 0 && scopes.some((code) => PUBLISHING.has(code));
+  return !marked && chosen.length > 0 && scopes.includes("posts:schedule");
 }
 
 const REFUSED = {
@@ -222,19 +221,19 @@ const REFUSED = {
 function refusalCopy(failure: ApiError, workspaces: readonly Workspace[]) {
   const barred = failure.code === "forbidden" ? failure.lists?.workspaces : undefined;
   if (barred) {
-    const names = barred.map((id) => workspaces.find((one) => one.id === id)?.name ?? String(id)).join(", ");
+    const names = nameList(barred.map((id) => workspaces.find((one) => one.id === id)?.name ?? String(id)));
     return {
       what: DELETE_BARRED_WHAT,
       // A person with one workspace has no box to untick.
       meaning:
         workspaces.length === 1 ? (
           <Trans id="oauth.consent.delete_barred.meaning_one">
-            You are neither in: <DirText>{names}</DirText>. Nothing was shared. Deny this request.
+            You are neither in: <span>{names}</span>. Nothing was shared. Deny this request.
           </Trans>
         ) : (
           <Trans id="oauth.consent.delete_barred.meaning">
-            You are neither in: <DirText>{names}</DirText>. Nothing was shared. Untick those workspaces or
-            deny this request.
+            You are neither in: <span>{names}</span>. Nothing was shared. Untick those workspaces or deny this
+            request.
           </Trans>
         ),
     };

@@ -6,15 +6,9 @@ import { readZone } from "../../account/prefs";
 import { unasked, useLoad } from "../../account/use-load";
 import { type ApiError, request } from "../../http/client";
 import { formatNumber } from "../../i18n/i18n";
-import {
-  ConfirmChange,
-  changeCopy,
-  Listed,
-  useChange,
-  useSubmissionKey,
-} from "../../settings/member-actions";
 import { useCan, useShellData, type Workspace } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
+import { ConfirmChange, changeCopy, Listed, useChange, useSubmissionKey } from "../../ui/change-actions";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
@@ -42,7 +36,10 @@ const linkRow = z.object({
   provider_id: z.string().nullable().default(null),
   instance_host: z.string().nullable().default(null),
 });
-const linkPage = z.object({ data: z.array(linkRow), meta: z.object({ next_cursor: z.string().nullable() }) });
+export const linkPage = z.object({
+  data: z.array(linkRow),
+  meta: z.object({ next_cursor: z.string().nullable() }),
+});
 const created = z.object({ url: z.string() });
 const revoked = z.object({ id: z.string() });
 type Row = z.infer<typeof linkRow>;
@@ -61,14 +58,7 @@ function failureCopy(error: ApiError) {
       ),
     };
   if (error.code === "limit_reached")
-    return {
-      what: <Trans id="client_links.cap.what">We could not make the link</Trans>,
-      meaning: (
-        <Trans id="client_links.cap.meaning">
-          This workspace already has the most live links it can hold. Revoke one first.
-        </Trans>
-      ),
-    };
+    return { what: <Trans id="client_links.cap.what">We could not make the link</Trans> };
   return changeCopy(error);
 }
 
@@ -319,14 +309,15 @@ function MakeClientLink({
   );
 }
 
-function statusOf(row: Row): "revoked" | "expired" | "opened" | "active" {
+type LinkStatus = "revoked" | "expired" | "opened" | "active";
+
+function statusOf(row: Row, now: number): LinkStatus {
   if (row.revoked_at !== null) return "revoked";
-  if (new Date(row.expires_at).getTime() < Date.now()) return "expired";
+  if (new Date(row.expires_at).getTime() < now) return "expired";
   return row.kind === "preview" && row.consumed_at !== null ? "opened" : "active";
 }
 
-function Status({ row }: { row: Row }) {
-  const status = statusOf(row);
+function Status({ status }: { status: LinkStatus }) {
   if (status === "revoked") return <Trans id="client_links.status.revoked">Revoked</Trans>;
   if (status === "expired") return <Trans id="client_links.status.expired">Expired</Trans>;
   if (status === "opened") return <Trans id="client_links.status.opened">Opened</Trans>;
@@ -394,38 +385,51 @@ function Columns() {
 
 function Table({ rows, names, onRevoke }: { rows: Row[]; names: Providers; onRevoke: (row: Row) => void }) {
   const { t } = useLingui();
+  const now = Date.now();
   return (
-    <div className="relative overflow-x-auto" data-testid="client-links-scroll">
+    // biome-ignore lint/a11y/useSemanticElements: a region with a tab stop, so a keyboard can scroll a wide table
+    <div
+      role="region"
+      aria-label={t({ id: "client_links.list", message: "Client links" })}
+      className="relative overflow-x-auto"
+      data-testid="client-links-scroll"
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll container must be focusable to scroll by keyboard
+      tabIndex={0}
+    >
       <table
         aria-label={t({ id: "client_links.list", message: "Client links" })}
         className="w-full text-start"
       >
         <Columns />
         <tbody>
-          {rows.map((row) => (
-            <tr key={row.id} data-testid="client-link-row" data-kind={row.kind}>
-              <td className="py-2 pe-5 wrap-anywhere" id={`client-link-label-${row.id}`}>
-                <Label row={row} names={names} />
-              </td>
-              <td className="py-2 pe-5">
-                <Status row={row} />
-              </td>
-              <td className="py-2 pe-5">
-                <LocalizedDateTime value={new Date(row.expires_at)} timeZone={readZone()} />
-              </td>
-              <td className="py-2">
-                {["active", "opened"].includes(statusOf(row)) ? (
-                  <Button
-                    id={`client-link-revoke-${row.id}`}
-                    aria-labelledby={`client-link-revoke-${row.id} client-link-label-${row.id}`}
-                    onPress={() => onRevoke(row)}
-                  >
-                    <Trans id="client_links.revoke">Revoke</Trans>
-                  </Button>
-                ) : null}
-              </td>
-            </tr>
-          ))}
+          {rows
+            .map((row) => [row, statusOf(row, now)] as const)
+            .map(([row, status]) => (
+              <tr key={row.id} data-testid="client-link-row" data-kind={row.kind}>
+                <td className="py-2 pe-5" id={`client-link-label-${row.id}`}>
+                  <div className="min-w-40 max-w-80 break-words">
+                    <Label row={row} names={names} />
+                  </div>
+                </td>
+                <td className="py-2 pe-5">
+                  <Status status={status} />
+                </td>
+                <td className="py-2 pe-5 whitespace-nowrap">
+                  <LocalizedDateTime value={new Date(row.expires_at)} timeZone={readZone()} />
+                </td>
+                <td className="py-2 whitespace-nowrap">
+                  {status === "active" || status === "opened" ? (
+                    <Button
+                      id={`client-link-revoke-${row.id}`}
+                      aria-labelledby={`client-link-revoke-${row.id} client-link-label-${row.id}`}
+                      onPress={() => onRevoke(row)}
+                    >
+                      <Trans id="client_links.revoke">Revoke</Trans>
+                    </Button>
+                  ) : null}
+                </td>
+              </tr>
+            ))}
         </tbody>
       </table>
     </div>

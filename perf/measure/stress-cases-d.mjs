@@ -13,8 +13,10 @@ import {
   writes,
 } from "./expired-rows.mjs";
 import { planted } from "./planting.mjs";
+import { recordBurst, recordWaiting } from "./records.mjs";
 import { seedPeople } from "./seed.mjs";
-import { disturbed, exchange, PROBE_EVERY_MS, principal, unanswered } from "./stress-cases-c.mjs";
+import { streamClient } from "./stress-cases.mjs";
+import { disturbed, exchange, principal, unanswered } from "./stress-cases-c.mjs";
 import {
   AFTER_FAULT_SECONDS,
   awaitedLater,
@@ -172,6 +174,7 @@ async function burstOverBacklog(world, evidence, made, sizes) {
   const workspaces = [made.one.workspace, ...made.others.map((one) => one.workspace)];
   const [{ at: began }] = await rows(world, "SELECT clock_timestamp() AS at");
   await plantBurst(world, made, sizes);
+  made.record = { workspaces, quiet: made.others.map((one) => one.workspace), began };
   const markers = (await rows(world, MARKERS_SQL, [workspaces])).map((one) => one.marker);
   evidence.planted = { future: planted.future, futureDue: planted.due, burst: markers.length };
   const states = await ended(world, workspaces, markers.length);
@@ -237,17 +240,51 @@ async function afterBurst(world, evidence) {
   evidence.admission = planOf(notices, "array_agg(s.id");
 }
 
+const WATCH_EVERY_MS = 500;
+
+/**
+ * Keeps one stream open while `work` runs, as somebody looking at the burst's workspace does: the server reads for the
+ * live updates only while a stream is open. What the streams received is written into `record`.
+ */
+export async function watching({ sleep }, client, record, work) {
+  let over = false;
+  await client.tick(Date.now());
+  const kept = (async () => {
+    while (!over) {
+      await sleep(WATCH_EVERY_MS);
+      if (!over) await client.tick(Date.now());
+    }
+  })();
+  try {
+    await work();
+  } finally {
+    over = true;
+    await kept;
+    const open = client.stream?.state;
+    Object.assign(record, {
+      events: client.events + (open?.events ?? 0),
+      resets: client.resets + (open?.resets ?? 0),
+      reopened: client.ended,
+    });
+    client.stream?.close();
+  }
+}
+
 export async function backlogPhase(run, world) {
   const sizes = run.scale.stressD;
   const asked = { future: sizes.future, burst: sizes.burst };
   const evidence = { case: 11, cuts: [], requests: [], queue: [], sizes: asked };
   await observing({ run, world }, "case-11", evidence, async () => {
     world.backlog = await backlogWorld(world, sizes);
-    const work = () => burstOverBacklog(world, evidence, world.backlog, sizes);
+    evidence.stream = {};
+    const client = streamClient(world.backlog.one.workspace, world.helper);
+    const burst = () => burstOverBacklog(world, evidence, world.backlog, sizes);
+    const work = () => watching(world, client, evidence.stream, burst);
     const before = workerLogs(world);
     await disturbed(world, "case11", evidence, BACKLOG_CASE_SECONDS, work);
     await afterBurst(world, evidence);
     evidence.stepFailures = failedSteps(workerLogs(world), before);
+    if (world.backlog.record) await recordBurst(run, world, world.backlog.record);
   });
   const { admission } = evidence;
   run.write("case-11-admission.txt", admission?.plan || `no plan\n${JSON.stringify(admission?.heads ?? [])}`);
@@ -292,15 +329,17 @@ async function pageRead(world, workspace, { filter, query }, cookie) {
   return { filter, status: answer.status, rows: found, ms: answer.ms };
 }
 
-// Another person's read twice a second while `work` runs. Not a list of posts, which would be counted as a search.
-async function besideProbe(world, other, evidence, work) {
+const PROBE_REST_MS = 250;
+
+// Another person's read four times a second while `work` runs. Not a list of posts, which would be counted as a search.
+export async function besideProbe(world, other, evidence, work) {
   const over = { done: false };
   const path = "/api/v1/workspaces?limit=50";
   const probes = [];
   const reading = async () => {
     while (!over.done) {
       probes.push(await exchange(world, { path, headers: { cookie: other.cookie } }));
-      await world.sleep(PROBE_EVERY_MS);
+      await world.sleep(PROBE_REST_MS);
     }
   };
   const probing = awaitedLater(reading());
@@ -442,7 +481,7 @@ const START_PURGES = `INSERT INTO pgboss.job (name, data, retry_limit, expire_se
   WHERE q.name IN ('purge_expired', 'purge') AND NOT EXISTS (SELECT 1 FROM pgboss.job AS j
     WHERE j.name = q.name AND j.state IN ('created', 'retry', 'active'))`;
 const PURGED_TABLES = ["posts", "post_variants", "post_versions", "operations", "operation_attempts"];
-const CANCELLED = /canceling statement due to statement timeout|"code":"57014"/;
+const CANCELLED = /canceling statement due to statement timeout|"(?:code|errorCode)":"57014"/;
 
 const counted = async (world, workspace) => {
   const found = {};
@@ -475,7 +514,7 @@ const writtenPastGuards = (world, statements, who) =>
   planted(world, statements, { replica: true, log: saidOf(who) });
 
 // A workspace of `posts` published posts, each with its settled operation and attempt.
-async function settledWorkspace(world, name, number, posts, who) {
+export async function settledWorkspace(world, name, number, posts, who) {
   const made = await world.newWorkspace(name, number);
   const author = await memberOf(world, made.workspace);
   const target = { ...made, ...BACKLOG_DAYS, author, count: posts, labels: 0 };
@@ -483,7 +522,8 @@ async function settledWorkspace(world, name, number, posts, who) {
     const rows = Math.min(PLANT_BATCH, posts - at * PLANT_BATCH);
     return [sql, undefined, { name: "app.posts", rows }];
   });
-  await planted(world, inBatches, { log: saidOf(who) });
+  // Past the triggers, so that no event waits: those of posts published long ago were sent long ago.
+  await writtenPastGuards(world, inBatches, who);
   const settled = SETTLE_SQL.map((sql) => [sql, [made.workspace, author], writes(sql, posts)]);
   await writtenPastGuards(world, settled, who);
   return { workspace: made.workspace, author };
@@ -556,13 +596,14 @@ function addCounts(tables, before, after) {
 }
 
 // One workspace of published posts, removed and then purged; its counts are added to the case's.
-async function removedPurge(world, sizes, at, purge) {
+async function removedPurge({ run, world }, sizes, at, purge) {
   const posts = sizes.purge[at];
   const number = FIRST_NUMBER + 900 + at;
   const who = `removed workspace ${at + 1}`;
   const { workspace } = await settledWorkspace(world, `stress removed ${number}`, number, posts, who);
   await writtenPastGuards(world, [[REMOVE_SQL, [workspace], writes(REMOVE_SQL, 1)]], who);
   const before = await counted(world, workspace);
+  await recordWaiting(run, world, `before ${who}`);
   const began = await dbNow(world);
   const startedAt = Date.now();
   const gone = await purgedAway(world, workspace, sizes.purgeSeconds);
@@ -572,6 +613,7 @@ async function removedPurge(world, sizes, at, purge) {
   purge.workspaceGone = gone && (at === 0 || purge.workspaceGone);
   purge.seconds += Math.round(((await dbNow(world)) - began) / 1000);
   purge.cancelled.push(...cancelledSince(world, began));
+  await recordWaiting(run, world, `after ${who}`);
 }
 
 export async function purgePhase(run, world) {
@@ -588,7 +630,7 @@ export async function purgePhase(run, world) {
   evidence.purge = purge;
   await observing({ run, world }, "case-17", evidence, async () => {
     await expiredPurge(world, evidence, sizes);
-    for (const at of sizes.purge.keys()) await removedPurge(world, sizes, at, purge);
+    for (const at of sizes.purge.keys()) await removedPurge({ run, world }, sizes, at, purge);
   });
   await concluded(run, "case-17", evidence);
 }

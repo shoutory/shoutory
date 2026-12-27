@@ -84,7 +84,7 @@ describe("erasing a member deletes their identity and nothing a decision or the 
     const s = await t.admin((client) => plantScene(client, "erase-sole-owner"));
     const answer = await ask(s, s.owner, "user", s.owner);
     expect(answer.error?.message).toContain("sole_owner");
-    expect(answer.error?.message).toContain(s.ws);
+    expect((answer.error as { detail?: string }).detail).toContain(s.ws);
     const kept = await t.rows('SELECT count(*) AS users FROM auth."user" WHERE id = $1', [s.owner]);
     expect(kept).toEqual([{ users: "1" }]);
   });

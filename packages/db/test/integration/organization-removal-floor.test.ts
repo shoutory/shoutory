@@ -203,14 +203,14 @@ describe("refused removals from an organization", () => {
   const NAME = "organization_member_remove";
   it.each([
     ["the last Owner leaves", true, "owner2", "owner2", "SH409", `${NAME}: last_owner`],
-    ["an Admin removes an Owner", false, "admin", "owner", "SH403", `${NAME}: the Owner is not removed here`],
+    ["an Admin removes an Owner", false, "admin", "owner", "SH403", `${NAME}: owner_not_removable`],
     [
       "an Admin removes the other Owner too",
       false,
       "admin",
       "owner2",
       "SH403",
-      `${NAME}: the Owner is not removed here`,
+      `${NAME}: owner_not_removable`,
     ],
     ["a plain member removes the Admin", false, "member", "admin", "42501", `${NAME}: refused`],
     [

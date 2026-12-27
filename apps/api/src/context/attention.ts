@@ -1,6 +1,6 @@
 import type { AttentionEvent } from "@shoutory/core/events/catalog";
 import { instantText, nextOccurrences, QUEUE_LIMITS, type Slot } from "@shoutory/core/queue";
-import { type FIX_PAGES, REASONS, type ReasonCode, reasonOf } from "@shoutory/core/reasons/catalog";
+import { type AttentionCode, REASONS, reasonOf } from "@shoutory/core/reasons/catalog";
 import { localOf } from "@shoutory/core/time";
 
 export const EXPIRY_DAYS = 7;
@@ -32,8 +32,8 @@ export interface AttentionInput {
 
 export interface AttentionItem {
   readonly event: AttentionEvent;
-  readonly reason: ReasonCode;
-  readonly fix: (typeof FIX_PAGES)[number];
+  readonly reason: AttentionCode;
+  readonly fix: (typeof REASONS)[AttentionCode]["fix"];
   readonly subject: {
     readonly kind: "channel" | "queue" | "post";
     readonly id: string;

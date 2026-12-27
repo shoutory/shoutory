@@ -130,6 +130,7 @@ export const monitoringSchema = z
     }),
     work: z.object({
       as_of: at,
+      mail_set_up: z.boolean(),
       mail: waits,
       webhooks: waits,
       media: waits,

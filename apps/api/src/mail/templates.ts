@@ -1,3 +1,6 @@
+import { cutByCodePoint } from "@shoutory/core/names/clean-name";
+import { TEXTS as ARABIC } from "@shoutory/core/reasons/ar";
+import { TEXTS as ENGLISH } from "@shoutory/core/reasons/en";
 import { parseAccept } from "hono/utils/accept";
 import { z } from "zod";
 
@@ -28,6 +31,8 @@ export interface MailTemplate {
   readonly branded: boolean;
   // A secret never goes in vars, and every schema is strict.
   readonly vars: z.ZodType;
+  // Set where the mail names its workspace: the variable the sender puts the name in, read at the send.
+  readonly workspaceVar?: "workspace_name" | "workspaceName";
   render(
     locale: MailLocale,
     link: string,
@@ -44,6 +49,7 @@ function template<S extends z.ZodType>(spec: {
   class: MailClass;
   sealedLink?: boolean;
   branded?: boolean;
+  workspaceVar?: MailTemplate["workspaceVar"];
   vars: S;
   copy: Record<MailLocale, Copy<z.infer<S>>>;
 }): MailTemplate {
@@ -52,6 +58,7 @@ function template<S extends z.ZodType>(spec: {
     sealedLink: spec.sealedLink ?? true,
     branded: spec.branded ?? false,
     vars: spec.vars,
+    ...(spec.workspaceVar === undefined ? {} : { workspaceVar: spec.workspaceVar }),
     render(locale, link, raw) {
       const vars = spec.vars.parse(raw);
       const copy = spec.copy[locale];
@@ -97,9 +104,21 @@ const roleLabel = (locale: MailLocale, key: string, name?: string) =>
 const IGNORE = "If you did not expect this message, you can ignore it.";
 const IGNORE_AR = "إن لم تكن تتوقع هذه الرسالة فيمكنك تجاهلها.";
 const NO_VARS = z.strictObject({});
+const reviewVars = z.strictObject({ workspaceName: z.string().max(1000).optional() });
 /** The lifetime of a sign-in link, which its mail names. */
 export const MAGIC_LINK_MINUTES = 15;
+const INVITER_CHARS = 100;
+/** The inviter's name on one line and cut by code point; a provider may have sent a long or an empty one. */
+export const inviterVars = (name: string): { inviterName?: string } => {
+  const line = cutByCodePoint(name.replaceAll(/\s+/g, " ").trim(), INVITER_CHARS);
+  return line === "" ? {} : { inviterName: line };
+};
 const invitationVars = z.strictObject({
+  inviterName: z
+    .string()
+    .min(1)
+    .max(INVITER_CHARS * 2)
+    .optional(),
   workspaceName: z.string().min(1).max(128),
   role: z.string().min(1).max(32),
   /** Set for a custom role, whose key is not for people to read. */
@@ -111,17 +130,24 @@ const noticeVars = z.strictObject({
   name: z.string().min(1).max(128).optional(),
   days: z.number().int().min(1).max(365).optional(),
   replacement_stopped: z.literal(true).optional(),
+  // Set where a change or a removal failed, which leaves the post on the channel; absent for a send.
+  operation_kind: z.enum(["edit", "delete"]).optional(),
   post_id: z.string().min(1).max(64).optional(),
+  request_id: z.string().min(1).max(64).optional(),
   published: z.number().int().min(1).optional(),
   channels: z.number().int().min(1).optional(),
   step: z.number().int().min(1).max(5).optional(),
+  // Ids the sender builds the link from.
+  channel_id: z.string().min(1).max(64).optional(),
+  endpoint_id: z.string().min(1).max(64).optional(),
+  workspace_name: z.string().max(1000).optional(),
 });
 type NoticeVars = z.infer<typeof noticeVars>;
 
 const daysIn = (locale: MailLocale, count: number): string => {
   if (locale === "en") return count === 1 ? "1 day" : `${count} days`;
   if (count === 1) return "يوم واحد";
-  return count <= 10 ? `${count} أيام` : `${count} يوماً`;
+  return count <= 10 ? `${count} أيام` : `${count} يومًا`;
 };
 // The days come from the mail's own variable, else from its level (`7d`).
 const daysOf = (locale: MailLocale, vars: NoticeVars): string =>
@@ -137,7 +163,17 @@ const isReminder = (vars: NoticeVars): boolean => {
   return step !== undefined && Number(step) > 0;
 };
 
-// A notice is a few plain sentences with no link; the screen it points to is named in words.
+// A workspace's name on one line, cut by code point, with no control character.
+const workspaceLine = (name: string | undefined): string =>
+  cutByCodePoint((name ?? "").replaceAll(/[\p{Cc}\s]+/gu, " ").trim(), 128);
+const WORKSPACE_IS: Record<MailLocale, string> = { en: "Workspace: ", ar: "مساحة العمل: " };
+const noticeText = (locale: MailLocale, body: string, vars: NoticeVars, link: string): string => {
+  const name = workspaceLine(vars.workspace_name);
+  const named = name === "" ? "" : `\n${WORKSPACE_IS[locale]}${isolate(name)}`;
+  return `${body}${named}\n${link === "" ? "" : `\n${link}\n`}`;
+};
+
+// A notice is a few plain sentences, the workspace's name and a link to what it is about.
 function notice(spec: {
   en: { subject: (vars: NoticeVars) => string; text: (vars: NoticeVars) => string };
   ar: { subject: (vars: NoticeVars) => string; text: (vars: NoticeVars) => string };
@@ -145,10 +181,17 @@ function notice(spec: {
   return template({
     class: "transactional",
     sealedLink: false,
+    workspaceVar: "workspace_name",
     vars: noticeVars,
     copy: {
-      en: { subject: spec.en.subject, text: ({ vars }) => `${spec.en.text(vars)}\n` },
-      ar: { subject: spec.ar.subject, text: ({ vars }) => `${spec.ar.text(vars)}\n` },
+      en: {
+        subject: spec.en.subject,
+        text: ({ link, vars }) => noticeText("en", spec.en.text(vars), vars, link),
+      },
+      ar: {
+        subject: spec.ar.subject,
+        text: ({ link, vars }) => noticeText("ar", spec.ar.text(vars), vars, link),
+      },
     },
   });
 }
@@ -237,7 +280,7 @@ const NOTICE_TEMPLATES = {
     ar: {
       subject: (v) => `${reminderOf("ar", v)}منشور على القناة ${channelOf("ar", v)} ينتظر قرارك`,
       text: (v) =>
-        `تعذّر حسم منشور على القناة ${channelOf("ar", v)} تلقائياً. افتح المنشور لترى ما حدث واختر الخطوة التالية.`,
+        `تعذّر حسم منشور على القناة ${channelOf("ar", v)} تلقائيًا. افتح المنشور لترى ما حدث واختر الخطوة التالية.`,
     },
   }),
   unverified: notice({
@@ -256,12 +299,12 @@ const NOTICE_TEMPLATES = {
     en: {
       subject: (v) => `A post to ${channelOf("en", v)} is waiting for its media`,
       text: (v) =>
-        `A post to ${channelOf("en", v)} is due, but its media is not ready. It goes out as soon as the media is ready. Open the post to check the media.`,
+        `A post to ${channelOf("en", v)} is due. ${ENGLISH.held_media.message} ${ENGLISH.held_media.next_step}`,
     },
     ar: {
       subject: (v) => `منشور على القناة ${channelOf("ar", v)} ينتظر وسائطه`,
       text: (v) =>
-        `حان موعد منشور على القناة ${channelOf("ar", v)} لكن وسائطه ليست جاهزة. سيُنشر حالما تجهز الوسائط. افتح المنشور لتتحقق منها.`,
+        `حان موعد منشور على القناة ${channelOf("ar", v)}. ${ARABIC.held_media.message} ${ARABIC.held_media.next_step}`,
     },
   }),
   drafts_day_30: notice({
@@ -273,7 +316,7 @@ const NOTICE_TEMPLATES = {
     ar: {
       subject: (v) => `عادت المنشورات المنتظرة للقناة ${channelOf("ar", v)} إلى مسوداتك`,
       text: (v) =>
-        `لم تُعد ربط القناة ${channelOf("ar", v)} خلال 30 يوماً، فعادت المنشورات المنتظرة لها إلى مسوداتك. لم يُحذف شيء. اختر قناة أخرى، أو أعد ربطها وجدول المنشورات من جديد.`,
+        `لم تُعد ربط القناة ${channelOf("ar", v)} خلال 30 يومًا، فعادت المنشورات المنتظرة لها إلى مسوداتك. لم يُحذف شيء. اختر قناة أخرى، أو أعد ربطها وجدول المنشورات من جديد.`,
     },
   }),
   feed_failing: notice({
@@ -304,6 +347,18 @@ function event(en: readonly [string, string], ar: readonly [string, string]): Ma
   });
 }
 
+// A failed send, change and removal are each told in their own words.
+function byKind(send: MailTemplate, edit: MailTemplate, remove: MailTemplate): MailTemplate {
+  return {
+    ...send,
+    render(locale, link, raw) {
+      const kind = noticeVars.parse(raw).operation_kind;
+      const told = kind === "edit" ? edit : kind === "delete" ? remove : send;
+      return told.render(locale, link, raw);
+    },
+  };
+}
+
 // Late proof that also stopped a waiting replacement says so in place of the usual sentence.
 function lateProof(): MailTemplate {
   const words = {
@@ -328,7 +383,7 @@ function lateProof(): MailTemplate {
 const EVENT_TEMPLATES = {
   approval_requested: event(
     ["A post needs your approval", "A post is waiting for your decision. Open Approvals to review it."],
-    ["منشور ينتظر اعتمادك", "ينتظر منشور قرارك. افتح صفحة الموافقات لمراجعته."],
+    ["منشور ينتظر موافقتك", "ينتظر منشور قرارك. افتح صفحة الموافقات لمراجعته."],
   ),
   agent_budget_request: event(
     [
@@ -342,14 +397,17 @@ const EVENT_TEMPLATES = {
       "A post is still waiting for your approval",
       "A post you may approve has not been decided yet. Open Approvals to review it.",
     ],
-    ["منشور ما زال ينتظر اعتمادك", "لم يُحسم بعد منشور يمكنك اعتماده. افتح صفحة الموافقات لمراجعته."],
+    ["منشور ما زال ينتظر موافقتك", "لم يُحسم بعد منشور يمكنك اعتماده. افتح صفحة الموافقات لمراجعته."],
   ),
   approval_no_approver: event(
     [
       "No one can approve a post",
-      "No member can approve a post that is waiting, so it will not go out. Open it to check.",
+      `${ENGLISH.approval_nobody_can_decide.message} ${ENGLISH.approval_nobody_can_decide.next_step}`,
     ],
-    ["لا أحد يستطيع اعتماد منشور", "لا يستطيع أي عضو اعتماد منشور ينتظر، لذا لن يُنشر. افتحه للمراجعة."],
+    [
+      "لا أحد يستطيع اعتماد منشور",
+      `${ARABIC.approval_nobody_can_decide.message} ${ARABIC.approval_nobody_can_decide.next_step}`,
+    ],
   ),
   approval_approved: event(
     ["Your post was approved", "A post of yours was approved. Open it to see what happens next."],
@@ -378,7 +436,7 @@ const EVENT_TEMPLATES = {
       "A post could not go out without approval",
       "A post was due but is not approved, so it did not go out. Open it to ask for approval.",
     ],
-    ["تعذّر نشر منشور دون اعتماد", "حان موعد منشور غير معتمد فلم يُنشر. افتحه لطلب الاعتماد."],
+    ["تعذّر نشر منشور دون موافقة", "حان موعد منشور غير معتمد فلم يُنشر. افتحه لطلب الموافقة."],
   ),
   client_hold: event(
     [
@@ -392,14 +450,14 @@ const EVENT_TEMPLATES = {
       "The approval of a post no longer holds",
       "A post you scheduled lost its approval. Open it to send it for approval again.",
     ],
-    ["لم يعد اعتماد منشور ساريًا", "فقد منشور جدولته اعتماده. افتحه لإرساله للاعتماد من جديد."],
+    ["لم تعد الموافقة على منشور سارية", "فقد منشور جدولته الموافقة عليه. افتحه لإرساله للموافقة من جديد."],
   ),
   approval_invalidated: event(
     [
       "An approval request was closed",
       "An approval request of yours was closed because the approval policy changed. Open the post to send it again.",
     ],
-    ["أُغلق طلب اعتماد", "أُغلق طلب اعتماد لك لأن سياسة الموافقة تغيّرت. افتح المنشور لإرساله من جديد."],
+    ["أُغلق طلب موافقة", "أُغلق طلب موافقة لك لأن سياسة الموافقة تغيّرت. افتح المنشور لإرساله من جديد."],
   ),
   approval_manifest_changed: event(
     [
@@ -407,8 +465,8 @@ const EVENT_TEMPLATES = {
       "What a post would publish changed after its approval was asked for. Open it to check and ask again.",
     ],
     [
-      "تغيّر منشور بعد إرساله للاعتماد",
-      "تغيّر ما سينشره منشور بعد طلب اعتماده. افتحه لتتحقق واطلب الاعتماد من جديد.",
+      "تغيّر منشور بعد إرساله للموافقة",
+      "تغيّر ما سينشره منشور بعد طلب الموافقة عليه. افتحه لتتحقق واطلب الموافقة من جديد.",
     ],
   ),
   approval_withdrawn: event(
@@ -416,28 +474,66 @@ const EVENT_TEMPLATES = {
       "An approval request was withdrawn",
       "An approval request on a post you wrote or asked to change was withdrawn. Open the post to see why.",
     ],
-    ["سُحب طلب اعتماد", "سُحب طلب اعتماد على منشور كتبته أو طلبت تغييره. افتح المنشور لترى السبب."],
+    ["سُحب طلب موافقة", "سُحب طلب موافقة على منشور كتبته أو طلبت تغييره. افتح المنشور لترى السبب."],
   ),
-  operation_failed: event(
-    [
-      "A post to {name} failed",
-      "A post to {name} could not be published. Open the post to see why and try again.",
-    ],
-    [
-      "فشل منشور على القناة {name}",
-      "تعذّر نشر منشور على القناة {name}. افتح المنشور لترى السبب وحاول من جديد.",
-    ],
+  operation_failed: byKind(
+    event(
+      ["A post to {name} failed", "A post to {name} could not be published. Open the post to see why."],
+      ["فشل منشور على القناة {name}", "تعذّر نشر منشور على القناة {name}. افتح المنشور لترى السبب."],
+    ),
+    event(
+      [
+        "A change to a post on {name} failed",
+        "A change to a post on {name} could not be made, so the post is there as it was. Open the post to see why.",
+      ],
+      [
+        "تعذّر تعديل منشور على القناة {name}",
+        "تعذّر تعديل منشور على القناة {name}، وبقي على حاله. افتح المنشور لترى السبب.",
+      ],
+    ),
+    event(
+      [
+        "A post on {name} was not deleted",
+        "A post on {name} could not be deleted, so it is still there. Open the post to see why.",
+      ],
+      [
+        "تعذّر حذف منشور من القناة {name}",
+        "تعذّر حذف منشور من القناة {name}، ولا يزال منشورًا فيها. افتح المنشور لترى السبب.",
+      ],
+    ),
   ),
   operation_late_evidence: lateProof(),
-  operation_missed: event(
-    [
-      "A post to {name} was missed",
-      "A post to {name} was not published in time. Open the post to choose what to do.",
-    ],
-    [
-      "فات موعد منشور على القناة {name}",
-      "لم يُنشر منشور على القناة {name} في موعده. افتح المنشور لتختار ما تفعله.",
-    ],
+  operation_missed: byKind(
+    event(
+      [
+        "A post to {name} was missed",
+        "A post to {name} was not published in time. Open the post to choose what to do.",
+      ],
+      [
+        "فات موعد منشور على القناة {name}",
+        "لم يُنشر منشور على القناة {name} في موعده. افتح المنشور لتختار ما تفعله.",
+      ],
+    ),
+    event(
+      [
+        "A change to a post on {name} was not tried in time",
+        "A change to a post on {name} was not tried in time, so the post is there as it was. Open the post to edit it again.",
+      ],
+      [
+        "فات موعد تعديل منشور على القناة {name}",
+        "لم نحاول تعديل منشور على القناة {name} في الوقت المحدد، فبقي على حاله. افتح المنشور لتعدّله من جديد.",
+      ],
+    ),
+    event(
+      [
+        "A post on {name} was not deleted in time",
+        "Deleting a post on {name} was not tried in time, so it is still there. Open the post to delete it again.",
+      ],
+      [
+        "فات موعد حذف منشور من القناة {name}",
+        "لم نحاول حذف منشور من القناة {name} في الوقت المحدد، ولا يزال منشورًا فيها. افتح المنشور لتحذفه من جديد.",
+      ],
+    ),
   ),
   target_failing: event(
     [
@@ -474,7 +570,7 @@ const LINK_TEMPLATES = {
       ar: {
         subject: () => "أكّد عنوان بريدك الإلكتروني",
         text: ({ link }) =>
-          `أُنشئ حساب بهذا العنوان. افتح هذا الرابط لتأكيده:\n\n${link}\n\nإن لم تنشئ حساباً فلا تفتح الرابط.\n`,
+          `أُنشئ حساب بهذا العنوان. افتح هذا الرابط لتأكيده:\n\n${link}\n\nإن لم تنشئ حسابًا فلا تفتح الرابط.\n`,
       },
     },
   }),
@@ -518,7 +614,7 @@ const LINK_TEMPLATES = {
       ar: {
         subject: () => "لديك حساب بالفعل",
         text: ({ link }) =>
-          `حاول أحدهم التسجيل بهذا العنوان، لكن لهذا العنوان حساباً بالفعل. لتسجيل الدخول افتح:\n\n${link}\n\n${IGNORE_AR}\n`,
+          `حاول أحدهم التسجيل بهذا العنوان، لكن لهذا العنوان حسابًا بالفعل. لتسجيل الدخول افتح:\n\n${link}\n\n${IGNORE_AR}\n`,
       },
     },
   }),
@@ -609,29 +705,39 @@ const LINK_TEMPLATES = {
       en: {
         subject: ({ workspaceName }) => `You are invited to ${isolate(workspaceName)}`,
         text: ({ link, vars }) =>
-          `You are invited to join ${isolate(vars.workspaceName)} as ${roleLabel("en", vars.role, vars.roleName)}. Open this link to accept:\n\n${link}\n\n${IGNORE}\n`,
+          `${vars.inviterName ? `${isolate(vars.inviterName)} invited you` : "You are invited"} to join ${isolate(vars.workspaceName)} as ${roleLabel("en", vars.role, vars.roleName)}. Open this link to accept:\n\n${link}\n\n${IGNORE}\n`,
       },
       ar: {
         subject: ({ workspaceName }) => `دعوة للانضمام إلى ${isolate(workspaceName)}`,
         text: ({ link, vars }) =>
-          `دُعيت للانضمام إلى ${isolate(vars.workspaceName)} بدور ${roleLabel("ar", vars.role, vars.roleName)}. افتح هذا الرابط لقبول الدعوة:\n\n${link}\n\n${IGNORE_AR}\n`,
+          `${vars.inviterName ? `دعاك ${isolate(vars.inviterName)}` : "دُعيت"} للانضمام إلى ${isolate(vars.workspaceName)} بدور ${roleLabel("ar", vars.role, vars.roleName)}. افتح هذا الرابط لقبول الدعوة:\n\n${link}\n\n${IGNORE_AR}\n`,
       },
     },
   }),
   portal_review: template({
     class: "transactional",
     branded: true,
-    vars: NO_VARS,
+    workspaceVar: "workspaceName",
+    vars: reviewVars,
     copy: {
       en: {
         subject: () => "Posts are waiting for your review",
-        text: ({ link }) =>
-          `You have been sent posts to review. Open this link on the device you will use, then press Open. It opens once, on one device. If you lose it or open it somewhere else, the page lets you ask for a new one:\n\n${link}\n\n${IGNORE}\n`,
+        text: ({ link, vars }) => {
+          const name = workspaceLine(vars.workspaceName);
+          const sent =
+            name === ""
+              ? "You have been sent posts to review."
+              : `${isolate(name)} sent you posts to review.`;
+          return `${sent} Open this link on the device you will use, then press Open. It opens once, on one device. If you lose it or open it somewhere else, the page lets you ask for a new one:\n\n${link}\n\n${IGNORE}\n`;
+        },
       },
       ar: {
         subject: () => "منشورات بانتظار مراجعتك",
-        text: ({ link }) =>
-          `أُرسلت إليك منشورات لمراجعتها. افتح هذا الرابط على الجهاز الذي ستستخدمه، ثم اضغط فتح. يُفتح مرة واحدة وعلى جهاز واحد. إن فقدته أو فتحته في مكان آخر فتتيح لك الصفحة طلب رابط جديد:\n\n${link}\n\n${IGNORE_AR}\n`,
+        text: ({ link, vars }) => {
+          const name = workspaceLine(vars.workspaceName);
+          const from = name === "" ? "" : ` من ${isolate(name)}`;
+          return `أُرسلت إليك منشورات${from} لمراجعتها. افتح هذا الرابط على الجهاز الذي ستستخدمه، ثم اضغط فتح. يُفتح مرة واحدة وعلى جهاز واحد. إن فقدته أو فتحته في مكان آخر فتتيح لك الصفحة طلب رابط جديد:\n\n${link}\n\n${IGNORE_AR}\n`;
+        },
       },
     },
   }),
@@ -666,9 +772,9 @@ const PORTAL_LINK_LOCKED = template({
         "Someone tried your review link too many times, so it is paused for a while. If that was you, wait a little and try again, or use the page to ask for a new link. Nothing was opened.\n",
     },
     ar: {
-      subject: () => "رابط المراجعة متوقف مؤقتاً",
+      subject: () => "رابط المراجعة متوقف مؤقتًا",
       text: () =>
-        "حاول أحدهم استخدام رابط المراجعة الخاص بك مرات كثيرة، فتوقف لبعض الوقت. إن كنت أنت فانتظر قليلاً ثم أعد المحاولة، أو اطلب رابطاً جديداً من الصفحة. لم يُفتح شيء.\n",
+        "حاول أحدهم استخدام رابط المراجعة الخاص بك مرات كثيرة، فتوقف لبعض الوقت. إن كنت أنت فانتظر قليلًا ثم أعد المحاولة، أو اطلب رابطًا جديدًا من الصفحة. لم يُفتح شيء.\n",
     },
   },
 });
@@ -693,7 +799,7 @@ const ACCOUNT_SECURITY_COPY: Record<
     },
     ar: {
       subject: "أُضيفت خطوة ثانية لتسجيل الدخول إلى حسابك",
-      text: "أُضيفت خطوة ثانية لتسجيل الدخول (رمز من تطبيق المصادقة) إلى حسابك في Shoutory، وتم تسجيل خروج جلساتك الأخرى.",
+      text: "أُضيفت خطوة ثانية لتسجيل الدخول (رمز من تطبيق المصادقة) إلى حسابك في Shoutory، وأنهينا جلساتك الأخرى.",
     },
   },
   factor_removed: {
@@ -786,18 +892,18 @@ const SSO_NOTICES = {
       text: "A domain of your organization could not be verified again, so company sign-in is no longer required for it. People on that domain can sign in with a password or a link until an Owner verifies the domain and turns the requirement on again.",
     },
     ar: {
-      subject: "لم يعد تسجيل الدخول بحساب الشركة مطلوباً لأحد النطاقات",
-      text: "تعذّر التحقق من أحد نطاقات مؤسستك مرة أخرى، لذلك لم يعد تسجيل الدخول بحساب الشركة مطلوباً له. يستطيع أصحاب ذلك النطاق الدخول بكلمة مرور أو برابط إلى أن يتحقق مالك من النطاق ويفعّل الشرط من جديد.",
+      subject: "لم يعد تسجيل الدخول بحساب الشركة مطلوبًا لأحد النطاقات",
+      text: "تعذّر التحقق من أحد نطاقات مؤسستك مرة أخرى، لذلك لم يعد تسجيل الدخول بحساب الشركة مطلوبًا له. يستطيع أصحاب ذلك النطاق الدخول بكلمة مرور أو برابط إلى أن يتحقق مالك من النطاق ويفعّل الشرط من جديد.",
     },
   }),
   sso_break_glass_used: ssoNotice({
     en: {
-      subject: "A break-glass Owner signed in with a password",
-      text: "A break-glass Owner of your organization signed in with a password instead of the company sign-in. If you did not expect this, review the sign-in settings of the organization.",
+      subject: "An emergency Owner signed in with a password",
+      text: "An emergency Owner of your organization signed in with a password instead of the company sign-in. If you did not expect this, review the sign-in settings of the organization.",
     },
     ar: {
       subject: "دخل مالك الطوارئ بكلمة مرور",
-      text: "دخل أحد ملّاك الطوارئ في مؤسستك بكلمة مرور بدلاً من تسجيل الدخول بحساب الشركة. إن لم تكن تتوقع ذلك فراجع إعدادات تسجيل الدخول في المؤسسة.",
+      text: "دخل أحد ملّاك الطوارئ في مؤسستك بكلمة مرور بدلًا من تسجيل الدخول بحساب الشركة. إن لم تكن تتوقع ذلك فراجع إعدادات تسجيل الدخول في المؤسسة.",
     },
   }),
 } as const;
@@ -823,8 +929,8 @@ const DIGEST_GROUPS: Record<MailLocale, ReadonlyArray<readonly [string, string]>
     ["webhooks", "Webhooks"],
   ],
   ar: [
-    ["approval_requests", "طلبات الاعتماد"],
-    ["approval_results", "نتائج الاعتماد"],
+    ["approval_requests", "طلبات الموافقة"],
+    ["approval_results", "نتائج الموافقة"],
     ["published", "منشورات نُشرت"],
     ["post_failed", "منشورات فشل نشرها"],
     ["post_missed", "منشورات فاتها موعدها"],

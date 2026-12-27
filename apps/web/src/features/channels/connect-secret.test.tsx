@@ -95,6 +95,16 @@ describe.each(["en", "ar"] as const)(
   },
 );
 
+describe("where a pasted secret comes from", () => {
+  const source = { en: "Open the channel settings.", ar: "افتح إعدادات القناة." };
+
+  it.each(["en", "ar"] as const)("is said in the provider's own words (%s)", async (locale) => {
+    const row = { auth_kind: "webhook_url", secret_kind: "webhook_url", secret_help: source };
+    await open(row, {}, locale);
+    expect(byId("secret-source")?.textContent).toBe(source[locale]);
+  });
+});
+
 describe("the secret step while offline", () => {
   it("leaves its continue button aria-disabled with the offline reason and sends nothing", async () => {
     const { stub } = await open({ auth_kind: "webhook_url", secret_kind: "webhook_url" });

@@ -305,6 +305,16 @@ const mediaNotReady = set(
   "variant",
 );
 
+/** Moves the post into a new paused queue, holding a slot that many hours after its due time. */
+const inPausedQueue = (hoursAway: number) =>
+  set(
+    `WITH q AS (INSERT INTO app.queues (workspace_id, name, tz, paused_at)
+       SELECT workspace_id, 'paused', 'UTC', now() FROM app.posts WHERE id = $1 RETURNING id)
+     UPDATE app.posts SET queue_id = q.id, queue_slot_at = (SELECT max(v.due_at) FROM app.post_variants v
+       WHERE v.post_id = posts.id) + interval '${hoursAway} hours' FROM q WHERE posts.id = $1`,
+    "post",
+  );
+
 const PASSED: ReadonlyArray<
   readonly [string, Change | null, before: boolean, after: boolean, dueAgo?: number]
 > = [
@@ -330,17 +340,8 @@ const PASSED: ReadonlyArray<
   ],
   ["was deleted", set("UPDATE app.posts SET deleted_at = now() WHERE id = $1", "post"), false, false],
   ["is archived", set("UPDATE app.posts SET status = 'archived' WHERE id = $1", "post"), false, false],
-  [
-    "is in a paused queue",
-    set(
-      `WITH q AS (INSERT INTO app.queues (workspace_id, name, tz, paused_at)
-         SELECT workspace_id, 'paused', 'UTC', now() FROM app.posts WHERE id = $1 RETURNING id)
-       UPDATE app.posts SET queue_id = q.id FROM q WHERE posts.id = $1`,
-      "post",
-    ),
-    false,
-    false,
-  ],
+  ["waits for the slot of a paused queue", inPausedQueue(0), false, false],
+  ["was moved off the slot of a paused queue", inPausedQueue(24), true, true],
   [
     "is no longer scheduled",
     set("UPDATE app.post_variants SET schedule_state = 'draft' WHERE id = $1", "variant"),

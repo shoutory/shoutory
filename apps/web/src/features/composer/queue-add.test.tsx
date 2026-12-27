@@ -207,7 +207,7 @@ describe("add to queue when it cannot be done", () => {
     await open({ add: () => refusal("conflict", 409, { reason: "queue_slot_shared" }) });
     await chooseQueue();
     await press("queue-add-confirm");
-    expect(byId("queue-add-failed")?.textContent).toContain("still hold this queue's slot");
+    expect(byId("queue-add-failed")?.textContent).toContain("still hold this queue's time");
     closeApp();
     await open({ add: () => refusal("conflict", 409, { reason: "queue_slot_shared" }) }, "ar");
     await chooseQueue();

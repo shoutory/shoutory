@@ -20,7 +20,6 @@ import { CalendarGrid, type GridProps as CalendarGridProps, LOADING_SHAPE } from
 import { CalendarCard, CLOCK, LINK } from "./card";
 import { useDragMove } from "./drag/use-drag-move";
 import { CalendarFilters, isFiltered } from "./filters";
-import { reasonWords } from "./move-reason";
 import { VIEWS, type View } from "./query-range";
 import { EmptySlotView, QuickView, RescheduleDialog } from "./quick-view";
 import { useCalendar } from "./use-calendar";
@@ -185,15 +184,6 @@ function Notes({ c, canEdit }: { c: ReturnType<typeof useCalendar>; canEdit: boo
             <Trans id="calendar.load.what">We could not load the calendar</Trans>
           )
         }
-        meaning={
-          forbidden ? (
-            <Trans id="calendar.forbidden.meaning">
-              Your role does not include posts. Ask an admin of this workspace.
-            </Trans>
-          ) : (
-            <Trans id="calendar.load.meaning">Nothing was changed. Try again.</Trans>
-          )
-        }
         onRetry={c.reload}
       />
     );
@@ -226,14 +216,11 @@ function AsOf({ at, zone }: { at: Date; zone: string }) {
   );
 }
 
-// A move with the keyboard that the server refused: its reason in words, and nothing changed.
+// A move with the keyboard that the server refused.
 function MoveRefusal({ error }: { error: ApiError }) {
-  const { t } = useLingui();
-  const words = refusalWords(error);
-  const said = reasonWords(error.details?.reason, t);
   return (
     <div data-testid="move-refusal">
-      <ErrorPanel error={error} what={said ?? words.what} meaning={words.meaning} />
+      <ErrorPanel error={error} {...refusalWords(error)} />
     </div>
   );
 }
@@ -265,7 +252,7 @@ function Grid({
       card={(id) => {
         const found = c.byId.get(id);
         if (found === undefined) return null;
-        const named = names(found.channel_id);
+        const named = names(found.channel_id, found.channel_name);
         return (
           <CalendarCard
             item={found}
@@ -399,7 +386,7 @@ function Overlays(props: {
         <QuickView
           workspace={workspace}
           item={opened}
-          channel={names(opened.channel_id).channel}
+          channel={names(opened.channel_id, opened.channel_name).channel}
           provider={names(opened.channel_id).provider}
           reconnect={names(opened.channel_id).row?.actions.includes("reconnect") ?? false}
           zone={c.zone}

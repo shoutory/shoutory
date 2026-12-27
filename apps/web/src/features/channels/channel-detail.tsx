@@ -8,6 +8,7 @@ import { readZone } from "../../account/prefs";
 import { useAction } from "../../auth/auth-frame";
 import { ApiError, request } from "../../http/client";
 import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
+import { useSignIn } from "../../session/use-sign-in";
 import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
@@ -15,6 +16,7 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus, useFirstSettled } from "../../ui/loading-status";
 import { LocalizedDateTime } from "../../ui/localized";
 import { TextField } from "../../ui/text-field";
+import { ChangeFailure } from "./change-failure";
 import { ChannelDefaults } from "./channel-defaults";
 import { DisconnectButton } from "./channel-disconnect";
 import {
@@ -29,12 +31,10 @@ import {
   useWords,
 } from "./channel-facts";
 import { ChannelHealth, useChannelHealth } from "./channel-health";
-import { ReconnectOf, useSignIn } from "./channels-hub";
+import { ReconnectOf } from "./connect-secret";
 
 type State =
-  | { status: "loading" }
-  | { status: "failed"; error: ApiError }
-  | { status: "ready"; row: Channel };
+  { status: "loading" } | { status: "failed"; error: ApiError } | { status: "ready"; row: Channel };
 
 function useChannel(base: string) {
   const [state, setState] = useState<State>({ status: "loading" });
@@ -66,19 +66,16 @@ function useChannel(base: string) {
   return { state, retry, refresh, replace };
 }
 
-// Every refusal says nothing was changed: a call that fails changes no field of the page.
-function Refused({ error, testId, id }: { error: ApiError; testId: string; id?: string }) {
-  return (
-    <p data-testid={testId} id={id} role="alert" className="text-sm">
-      {error.state === "forbidden" ? (
-        <Trans id="channels.detail.forbidden">
-          You cannot change this channel. Ask an owner or admin of this workspace.
-        </Trans>
-      ) : (
-        <Trans id="channels.detail.failed">Nothing was changed. Try again, or reload the page.</Trans>
-      )}
-    </p>
-  );
+type MoveName = "disable" | "enable" | "confirm";
+
+function MoveFailed({ move }: { move: MoveName }) {
+  if (move === "disable") {
+    return <Trans id="channels.detail.disable.failed">The channel was not turned off</Trans>;
+  }
+  if (move === "enable") {
+    return <Trans id="channels.detail.enable.failed">The channel was not turned on</Trans>;
+  }
+  return <Trans id="channels.detail.confirm.failed">The channel was not confirmed</Trans>;
 }
 
 function Rename({ row, base, onChange }: { row: Channel; base: string; onChange: (row: Channel) => void }) {
@@ -114,20 +111,19 @@ function Rename({ row, base, onChange }: { row: Channel; base: string; onChange:
       <Button type="submit" data-testid="detail-rename" busy={save.pending}>
         <Trans id="channels.detail.rename">Save nickname</Trans>
       </Button>
-      {save.failure ? <Refused error={save.failure} testId="detail-rename-error" id={errorId} /> : null}
+      {save.failure ? (
+        <ChangeFailure
+          error={save.failure}
+          what={<Trans id="channels.detail.rename.failed">The nickname was not saved</Trans>}
+          testId="detail-rename-error"
+          id={errorId}
+        />
+      ) : null}
     </Form>
   );
 }
 
-function Move({
-  move,
-  base,
-  onChange,
-}: {
-  move: "disable" | "enable" | "confirm";
-  base: string;
-  onChange: (row: Channel) => void;
-}) {
+function Move({ move, base, onChange }: { move: MoveName; base: string; onChange: (row: Channel) => void }) {
   const expired = useSignIn();
   const run = useAction(
     async () => onChange(await request(channelSchema, `${base}/${move}`, { method: "POST" })),
@@ -147,7 +143,9 @@ function Move({
         {move === "enable" ? <Trans id="channels.detail.enable">Turn on</Trans> : null}
         {move === "confirm" ? <Trans id="channels.detail.confirm">Confirm channel</Trans> : null}
       </Button>
-      {run.failure ? <Refused error={run.failure} testId="detail-move-error" /> : null}
+      {run.failure ? (
+        <ChangeFailure error={run.failure} what={<MoveFailed move={move} />} testId="detail-move-error" />
+      ) : null}
     </div>
   );
 }
@@ -245,7 +243,6 @@ function Failed({ error, retry }: { error: ApiError; retry: () => void }) {
     <div className="flex flex-col items-start gap-3">
       <ErrorPanel
         what={<Trans id="channels.detail.load_failed.what">We could not load this channel</Trans>}
-        meaning={<Trans id="channels.detail.load_failed.meaning">Nothing was changed. Try again.</Trans>}
         error={error}
       />
       <Button data-testid="detail-retry" onPress={retry}>

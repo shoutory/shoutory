@@ -9,6 +9,8 @@ import { SubmitButton } from "../../auth/auth-frame";
 import { useInstanceMode } from "../../auth/instance-mode";
 import { type ApiError, request, requestPages } from "../../http/client";
 import { NotFoundPage } from "../../pages/system-pages";
+import { useCan, useCanOpenShareLinks, useShellData, type Workspace } from "../../shell/shell-data";
+import { Button } from "../../ui/button";
 import {
   ConfirmChange,
   changeCopy,
@@ -16,9 +18,7 @@ import {
   useChange,
   useHeadingFocus,
   useSubmissionKey,
-} from "../../settings/member-actions";
-import { useCan, useCanOpenShareLinks, useShellData, type Workspace } from "../../shell/shell-data";
-import { Button } from "../../ui/button";
+} from "../../ui/change-actions";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
@@ -28,6 +28,7 @@ import { LocalizedDateTime } from "../../ui/localized";
 import { Select } from "../../ui/select";
 import { TextField } from "../../ui/text-field";
 import { ClientLinks, type ClientLinksState, useClientLinks } from "./client-links";
+import { ContactStatus } from "./contact-status";
 import { HandedLinkDialog, HandedSwitch, handedSchema, type LinkTarget } from "./handed-links";
 
 const workspaceLocale = z.object({ portal_default_locale: z.enum(["en", "ar"]) });
@@ -36,8 +37,14 @@ const MAX_NAME = 200;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const REVIEW_SCOPE = "workspace_review_scope";
 
-const contactsSchema = z.array(
-  z.object({ id: z.string(), email: z.string(), display_name: z.string().nullable(), status: z.string() }),
+export const contactsSchema = z.array(
+  z.object({
+    id: z.string(),
+    email: z.string(),
+    display_name: z.string().nullable(),
+    status: z.string(),
+    needed_in_steps: z.array(z.number()),
+  }),
 );
 const grantsSchema = z.array(
   z.object({
@@ -53,7 +60,10 @@ const grantsSchema = z.array(
     stopped: z.boolean(),
   }),
 );
-const grantPage = z.object({ data: grantsSchema, meta: z.object({ next_cursor: z.string().nullable() }) });
+export const grantPage = z.object({
+  data: grantsSchema,
+  meta: z.object({ next_cursor: z.string().nullable() }),
+});
 const made = z.object({ id: z.string() });
 type Contact = z.infer<typeof contactsSchema>[number];
 type Grant = z.infer<typeof grantsSchema>[number];
@@ -65,29 +75,15 @@ const readPage = (schema: ZodType<GrantPage>, path: string) => request(schema, p
 
 function linkCopy(error: ApiError) {
   if (error.details?.reason === "contact_exists")
-    return {
-      what: <Trans id="share_links.exists.what">That contact already exists</Trans>,
-      meaning: <Trans id="share_links.exists.meaning">Send a link to the existing contact instead.</Trans>,
-    };
+    return { what: <Trans id="share_links.exists.what">That contact already exists</Trans> };
+  if (error.details?.reason === "contact_disabled")
+    return { what: <Trans id="share_links.contact.refused.what">This contact is disabled</Trans> };
   if (error.details?.reason === "handed_links_off")
-    return {
-      what: <Trans id="share_links.handed.turned_off.what">Copying links is turned off</Trans>,
-      meaning: <Trans id="share_links.handed.turned_off.meaning">An Owner can turn it on.</Trans>,
-    };
+    return { what: <Trans id="share_links.handed.turned_off.what">Copying links is turned off</Trans> };
   if (error.details?.reason === "contact_cap")
-    return {
-      what: <Trans id="share_links.cap.what">We could not add the contact</Trans>,
-      meaning: (
-        <Trans id="share_links.cap.meaning">
-          This workspace already has the most contacts it can hold. Nothing was changed.
-        </Trans>
-      ),
-    };
+    return { what: <Trans id="share_links.cap.what">We could not add the contact</Trans> };
   if (error.code === "too_many_requests")
-    return {
-      what: <Trans id="share_links.limit.what">Too many links sent</Trans>,
-      meaning: <Trans id="share_links.limit.meaning">Wait a while, then try again. Nothing was sent.</Trans>,
-    };
+    return { what: <Trans id="share_links.limit.what">Too many links sent</Trans> };
   return changeCopy(error);
 }
 
@@ -261,35 +257,45 @@ function ContactRow({
     submission.done();
     onSent();
   });
+  const off = contact.status === "disabled";
   return (
     <tr>
-      <td className="py-2 pe-5 wrap-anywhere">
-        {contact.display_name ? (
-          <div>
-            <DirText>{contact.display_name}</DirText>
-          </div>
-        ) : null}
-        <DirText dir="ltr">{contact.email}</DirText>
-      </td>
       <td className="py-2">
-        <div className="flex flex-wrap gap-3">
-          {ways.mail ? (
-            <Button
-              busy={issue.pending}
-              aria-disabled={issue.pending || !issue.online}
-              onPress={() => void issue.run()}
-            >
-              {t({ id: "share_links.send", message: "Send a link" })}
-            </Button>
-          ) : null}
-          {show ? (
-            <Button
-              data-testid="contact-show-link"
-              onPress={() => show({ id: contact.id, name: contact.display_name ?? contact.email })}
-            >
-              <Trans id="share_links.handed.show">Show a link</Trans>
-            </Button>
-          ) : null}
+        {/* One cell, so the buttons go under the contact where both do not fit and the address is not cut short. */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 max-w-80 break-words">
+            {off ? (
+              <div className="text-text-muted">
+                <Trans id="share_links.contact.disabled">Disabled</Trans>
+              </div>
+            ) : null}
+            {contact.display_name ? (
+              <div>
+                <DirText>{contact.display_name}</DirText>
+              </div>
+            ) : null}
+            <DirText dir="ltr">{contact.email}</DirText>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            {ways.mail && !off ? (
+              <Button
+                busy={issue.pending}
+                aria-disabled={issue.pending || !issue.online}
+                onPress={() => void issue.run()}
+              >
+                {t({ id: "share_links.send", message: "Send a link" })}
+              </Button>
+            ) : null}
+            {show && !off ? (
+              <Button
+                data-testid="contact-show-link"
+                onPress={() => show({ id: contact.id, name: contact.display_name ?? contact.email })}
+              >
+                <Trans id="share_links.handed.show">Show a link</Trans>
+              </Button>
+            ) : null}
+            <ContactStatus workspaceId={workspace.id} contact={contact} onChanged={onSent} />
+          </div>
         </div>
         {issue.failure ? (
           <ErrorPanel focusOnMount error={issue.failure} {...linkCopy(issue.failure)} />
@@ -336,18 +342,20 @@ function GrantRow({
   const live = !["revoked", "expired"].includes(statusOf(grant));
   return (
     <tr data-testid="grant-row">
-      <td className="py-2 pe-5 wrap-anywhere">
-        <DirText dir="ltr">{grant.contact_email}</DirText>
+      <td className="py-2 pe-5">
+        <div className="min-w-40 max-w-80 break-words">
+          <DirText dir="ltr">{grant.contact_email}</DirText>
+        </div>
       </td>
       <td className="py-2 pe-5">
         <GrantStatus grant={grant} />
       </td>
-      <td className="py-2 pe-5">
+      <td className="py-2 pe-5 whitespace-nowrap">
         <LocalizedDateTime value={new Date(grant.expires_at)} timeZone={readZone()} />
       </td>
       <td className="py-2">
         {live ? (
-          <div className="flex flex-wrap gap-3">
+          <div className="flex gap-3 [&_button]:whitespace-nowrap">
             {grant.scope === REVIEW_SCOPE && ways.mail ? (
               <SendButton
                 label={t({ id: "share_links.resend", message: "Resend" })}

@@ -1,3 +1,5 @@
+import { TEXTS as ARABIC } from "@shoutory/core/reasons/ar";
+import { TEXTS as ENGLISH } from "@shoutory/core/reasons/en";
 import { describe, expect, it } from "vitest";
 import { MAGIC_LINK_SECONDS } from "../auth/magic-link.js";
 import { digestLines, mailLocale, requestLocale, TEMPLATE_NAMES, TEMPLATES } from "./templates.js";
@@ -13,6 +15,61 @@ describe("verify_email copy", () => {
     const { text } = TEMPLATES.verify_email.render("en", LINK, {});
     expect(text).toContain("An account was created with this email address");
     expect(text).toContain("do not open the link");
+  });
+});
+
+// A name a user may choose: markup, a line break and both directions of writing.
+const WORKSPACE = "Copy <Room>\n& غرفة";
+const SHOWN = `${FSI}Copy <Room> & غرفة${PDI}`;
+const POST_MAILS = [
+  "post_published",
+  "needs_human",
+  "unverified",
+  "held_media",
+  "operation_failed",
+  "operation_late_evidence",
+  "operation_missed",
+  "approval_approved",
+  "approval_rejected",
+  "approval_changes_requested",
+  "approval_undone",
+  "approval_blocked",
+  "client_hold",
+  "approval_grant_revoked",
+  "approval_invalidated",
+  "approval_manifest_changed",
+  "approval_withdrawn",
+] as const;
+const REQUEST_MAILS = [
+  "approval_requested",
+  "agent_budget_request",
+  "approval_progress",
+  "approval_reminder",
+] as const;
+const noticeOf = { level: "7d", workspace_name: WORKSPACE };
+
+describe("a notice mail", () => {
+  it.each([...POST_MAILS, ...REQUEST_MAILS])("%s names the workspace and carries the link", (name) => {
+    for (const locale of ["en", "ar"] as const) {
+      const { subject, text } = TEMPLATES[name].render(locale, LINK, noticeOf);
+      expect(`${subject}\n${text}`).toContain(SHOWN);
+      expect(text).toContain(`\n${LINK}\n`);
+    }
+  });
+
+  it.each([
+    ["en", /try again/i],
+    ["ar", /حاول من جديد/],
+  ] as const)("of a failed send in %s offers no retry the app does not have", (locale, retry) => {
+    // Without a workspace name, as a row queued before it was added.
+    const { text } = TEMPLATES.operation_failed.render(locale, LINK, { level: "failed" });
+    expect(text).not.toMatch(retry);
+  });
+
+  it.each(["en", "ar"] as const)("to a client for review names the workspace in %s", (locale) => {
+    const { subject, text } = TEMPLATES.portal_review.render(locale, LINK, { workspaceName: WORKSPACE });
+    expect(`${subject}\n${text}`).toContain(SHOWN);
+    expect(text).toContain(`\n${LINK}\n`);
   });
 });
 
@@ -32,7 +89,7 @@ describe("the digest mail", () => {
 
   it.each([
     ["en", ["Approval requests: 3", "Posts that failed: 2"]],
-    ["ar", ["طلبات الاعتماد: 3", "منشورات فشل نشرها: 2"]],
+    ["ar", ["طلبات الموافقة: 3", "منشورات فشل نشرها: 2"]],
   ] as const)("lists the groups that have notifications in the screen's order in %s", (locale, lines) => {
     expect(digestLines(locale, vars)).toEqual(lines);
   });
@@ -126,10 +183,10 @@ describe("the notice mail copy", () => {
   });
 
   it.each([
-    ["token_expiry", 14, "14 days", "14 يوماً"],
+    ["token_expiry", 14, "14 days", "14 يومًا"],
     ["token_expiry", 1, "1 day", "يوم واحد"],
     ["reconnect_deadline", 7, "7 days", "7 أيام"],
-    ["reconnect_deadline", 30, "30 days", "30 يوماً"],
+    ["reconnect_deadline", 30, "30 days", "30 يومًا"],
   ] as const)("%s with %i days says the number in both languages", (name, days, en, ar) => {
     const vars = { name: "Shop Page 1", days, level: `${days}d` };
     expect(TEMPLATES[name].render("en", "", vars).text).toContain(en);
@@ -163,6 +220,33 @@ describe("the mail about a published post", () => {
   });
 });
 
+describe("a mail that explains a reason", () => {
+  it.each([
+    ["held_media", "held_media", "held"],
+    ["approval_no_approver", "approval_nobody_can_decide", "s0"],
+  ] as const)("%s says the catalogue's words for %s in both languages", (name, code, level) => {
+    for (const [locale, texts] of [
+      ["en", ENGLISH],
+      ["ar", ARABIC],
+    ] as const) {
+      const { text } = TEMPLATES[name].render(locale, "", { level, name: "Shop" });
+      expect(text).toContain(texts[code].message);
+      expect(text).toContain(texts[code].next_step);
+    }
+  });
+});
+
+describe("the mail about a post nobody can approve", () => {
+  it.each([
+    ["en", ENGLISH],
+    ["ar", ARABIC],
+  ] as const)("is the entry's two texts and nothing before them (%s)", (locale, texts) => {
+    const { message, next_step } = texts.approval_nobody_can_decide;
+    const { text } = TEMPLATES.approval_no_approver.render(locale, "", { level: "s0" });
+    expect(text).toBe(`${message} ${next_step}\n`);
+  });
+});
+
 describe("the mail that reminds an approver", () => {
   it("is its own text in both languages and has no link", () => {
     const vars = { level: "due", post_id: "p9", step: 1 };
@@ -171,6 +255,23 @@ describe("the mail that reminds an approver", () => {
     expect(en.text).toContain("still waiting for your approval");
     expect(ar.text).toContain("ينتظر موافقتك");
     for (const part of [en.subject, en.text, ar.subject, ar.text]) expect(part).not.toMatch(/https?:/);
+  });
+});
+
+describe("the mail about a failed or late operation", () => {
+  it.each([
+    ["operation_failed", undefined, "could not be published"],
+    ["operation_failed", "edit", "so the post is there as it was"],
+    ["operation_failed", "delete", "could not be deleted, so it is still there"],
+    ["operation_missed", undefined, "was not published in time"],
+    ["operation_missed", "edit", "was not tried in time, so the post is there as it was"],
+    ["operation_missed", "delete", "was not tried in time, so it is still there"],
+  ] as const)("%s of kind %s says what is still there", (name, kind, words) => {
+    const vars = { level: "failed", name: "Shop Page 1", ...(kind ? { operation_kind: kind } : {}) };
+    expect(TEMPLATES[name].render("en", "", vars).text).toContain(words);
+    expect(TEMPLATES[name].render("ar", "", vars).text).not.toBe(
+      TEMPLATES[name].render("ar", "", { level: "failed", name: "other" }).text,
+    );
   });
 });
 

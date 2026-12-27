@@ -137,7 +137,7 @@ describe("saving a policy", () => {
 
   it.each([
     ["a portal step that names no contacts", [{ kind: "portal", min_approvals: 1 }], "22023"],
-    ["an unknown role key", [{ kind: "role", min_approvals: 1, role_key: "viewer" }], "22023"],
+    ["an unknown role key", [{ kind: "role", min_approvals: 1, role_key: "viewer" }], "SH422"],
     ["an unknown step kind", [{ kind: "anyone", min_approvals: 1 }], "22023"],
     ["a role step needing 26 approvals", [{ kind: "role", min_approvals: 26, role_key: "admin" }], "22023"],
     [
@@ -145,9 +145,9 @@ describe("saving a policy", () => {
       [{ kind: "role", min_approvals: 99999999999, role_key: "admin" }],
       "22023",
     ],
-    ["a member of another workspace", [members([U.bOwner])], "22023"],
-    ["a user who is no member", [members([U.outsider])], "22023"],
-    ["a viewer", [members([U.viewer])], "22023"],
+    ["a member of another workspace", [members([U.bOwner])], "SH422"],
+    ["a user who is no member", [members([U.outsider])], "SH422"],
+    ["a viewer", [members([U.viewer])], "SH422"],
     ["min approvals above the member count", [members([U.approver], 2)], "22023"],
     ["min approvals below 1", [members([U.approver], 0)], "22023"],
     ["no steps", [], "22023"],
@@ -161,7 +161,7 @@ describe("saving a policy", () => {
 
   it("refuses a suspended member and an empty origin set", async () => {
     await rows("UPDATE app.workspace_members SET status = 'suspended' WHERE user_id = $1", [U.approver]);
-    expect((await save([members([U.approver])])).error?.code).toBe("22023");
+    expect((await save([members([U.approver])])).error?.code).toBe("SH422");
     await rows("UPDATE app.workspace_members SET status = 'active'");
     expect((await save([members([U.approver])], null, [])).error?.code).toBe("22023");
     expect((await save([members([U.approver])], null, ["kanban"])).error?.code).toBe("22023");
@@ -179,7 +179,7 @@ describe("what a saved policy keeps", () => {
     );
     expect(kept.error).toBeUndefined();
     expect(await stepRows()).toMatchObject([{ approvers: [U.approver] }, { step_no: 2 }]);
-    expect((await save([members([U.approver, U.viewer])], 2)).error?.code).toBe("22023");
+    expect((await save([members([U.approver, U.viewer])], 2)).error?.code).toBe("SH422");
   });
 
   it("stores a member set, a role step and a repeated origin once", async () => {

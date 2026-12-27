@@ -11,6 +11,7 @@ import type { AdapterContext } from "@shoutory/provider-sdk/adapter";
 import type { Manifest } from "@shoutory/provider-sdk/manifest";
 import type { Context, ErrorHandler, MiddlewareHandler } from "hono";
 import { secureHeaders } from "hono/secure-headers";
+import type { z } from "zod";
 import type { AuthService } from "./auth/auth.js";
 import { registerAuthRoutes } from "./auth/mount.js";
 import { mountOAuthMetadata } from "./auth/oauth-provider/endpoints.js";
@@ -22,9 +23,12 @@ import { errorResponse, Refusal, toRefusal } from "./errors/refusal.js";
 import type { FeedFetch } from "./feeds/read.js";
 import { appSeesJobTables, registerHealth } from "./health/health.js";
 import { registerStatus } from "./health/status-route.js";
+import { type App, type AppEnv, initRoutes, type RouteRegister, registerFor } from "./http/define-route.js";
+import { faultOf } from "./http/input-fault.js";
 import type { ShortenerFetch } from "./links/shortener.js";
 import { type Logger, logRequest } from "./logging/logger.js";
 import { registerMcp } from "./mcp/server.js";
+import type { ImportFetch } from "./media/fetch.js";
 import type { TargetFetchFor } from "./notify/targets/send.js";
 import { registerDiscovery } from "./public/discovery.js";
 import { createCursorCodec } from "./public/v1/pagination.js";
@@ -51,7 +55,6 @@ import { type ChannelCheck, registerChannels } from "./routes/channels/channels.
 import { registerComments } from "./routes/comments/comments.js";
 import { registerConnect } from "./routes/connect/connect.js";
 import { registerWorkspaceContext } from "./routes/context/context.js";
-import { type App, type AppEnv, initRoutes, type RouteRegister, registerFor } from "./routes/define-route.js";
 import { registerRequestLog } from "./routes/developers/request-log.js";
 import { registerEvergreen } from "./routes/evergreen/evergreen.js";
 import { registerHelpers } from "./routes/helpers/helpers.js";
@@ -65,7 +68,6 @@ import { registerUtmPresets } from "./routes/links/utm-presets.js";
 import { registerUserAvatar } from "./routes/me/avatar.js";
 import { registerMeData } from "./routes/me/data.js";
 import { registerPrincipal } from "./routes/me/principal.js";
-import type { ImportFetch } from "./routes/media/import.js";
 import { registerMedia, sandboxDownloads } from "./routes/media/media.js";
 import { registerUploadLinkRead } from "./routes/media/upload-link.js";
 import { registerMembers } from "./routes/members/members.js";
@@ -87,6 +89,7 @@ import { registerPortalOpen } from "./routes/portal/open.js";
 import { registerPortalReview } from "./routes/portal/review.js";
 import { registerBoard } from "./routes/posts/board.js";
 import { registerPosts } from "./routes/posts/posts.js";
+import { registerPostsCsv } from "./routes/posts/posts-csv.js";
 import { registerProviderMetadata } from "./routes/provider-metadata/provider-metadata.js";
 import { registerProviders } from "./routes/providers/providers.js";
 import { registerQueuePost } from "./routes/queues/queue-post.js";
@@ -276,10 +279,11 @@ function countRequest(c: Context<AppEnv>, requests: RequestMinutes, startedAt: n
   requests.count(c.res.status, stream ? undefined : performance.now() - startedAt);
 }
 
-function requestContext(logger: Logger, requests?: RequestMinutes): MiddlewareHandler<AppEnv> {
+function requestContext({ logger, requests, publicOrigin }: AppOptions): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const requestId = crypto.randomUUID();
     c.set("requestId", requestId);
+    c.set("publicOrigin", publicOrigin);
     const startedAt = performance.now();
     await next();
     if (requests) countRequest(c, requests, startedAt);
@@ -329,8 +333,9 @@ function registerAdminRoutes(
   registerAdminMe(app);
   registerNotice(app, options.auth);
   const { storage, compose = false } = options;
-  registerMonitoring(app, { pool, ledger, logger, clock, providers, storage, compose });
-  registerCopies(app, options.auth);
+  const mailSetUp = options.auth.mailConfigured;
+  registerMonitoring(app, { pool, ledger, logger, clock, providers, storage, compose, mailSetUp });
+  registerCopies(app, options.auth, { pool, logger });
   registerPlatformNumbers(app);
   registerSystem(app, options.pool, options.releaseChannel ?? "stable");
   registerMailChecks(app, options.auth, options.mail ?? { from: undefined, dkimSelector: undefined });
@@ -348,6 +353,7 @@ function registerPlanningRoutes(
     ? { fetch: options.shortenerFetch, keys: options.keys, logger: options.logger }
     : undefined;
   registerPosts(app, providers, { ...options, links });
+  registerPostsCsv(app);
   registerMcp(app, {
     providers,
     mediaCap: options.mediaWorkspaceMaxBytes ?? null,
@@ -453,22 +459,25 @@ function initRouteState(app: App, options: AppOptions): OriginPolicy {
   return originPolicy;
 }
 
+// The part, the field and the rule are named: neither the Zod error nor any key or value the client sent. The
+// validator hands what was sent to this hook beside a failed result.
+function refuseInput(
+  result: { success: boolean; target: string; data?: unknown; error?: z.ZodError },
+  _c: unknown,
+): void {
+  if (result.success || !result.error) return;
+  throw new Refusal("validation_failed", "input failed validation", {
+    details: { target: result.target, ...faultOf(result.error, result.data) },
+  });
+}
+
 export function createApp(options: AppOptions): App {
   // Read once, first: a shell that cannot be hashed refuses the start, and the copy hashed here is the one served.
   const shell = options.webRoot ? readShell(options.webRoot) : undefined;
   const scriptSources = shell === undefined ? SELF : [...SELF, inlineScriptSource(shell)];
-  const app = new OpenAPIHono<AppEnv>({
-    defaultHook: (result) => {
-      if (!result.success) {
-        // Only the failing part is named: neither the Zod error nor any key or value the client sent.
-        throw new Refusal("validation_failed", "input failed validation", {
-          details: { target: result.target },
-        });
-      }
-    },
-  });
+  const app = new OpenAPIHono<AppEnv>({ defaultHook: refuseInput });
   const originPolicy = initRouteState(app, options);
-  app.use("*", requestContext(options.logger, options.requests));
+  app.use("*", requestContext(options));
   sandboxDownloads(app); // before secureHeaders: it sets the page policy after the handler, this must come after it
   const contentSecurityPolicy = cspFor(scriptSources, options.presigner?.origins ?? []);
   app.use("*", secureHeaders({ contentSecurityPolicy, xFrameOptions: "DENY" }));
@@ -488,7 +497,7 @@ export function createApp(options: AppOptions): App {
   registerBoard(app, providers, options);
   if (channelRoutes) registerConnect(app, options.auth, channelRoutes);
   if (channelRoutes) registerMentions(app, channelRoutes.check);
-  registerProviders(app, providers, options.publicOrigin);
+  registerProviders(app, providers, options.publicOrigin, options.now ?? Date.now);
   registerProviderMetadata(app, providers, options.publicOrigin, {
     ...options,
     now: options.now ?? Date.now,

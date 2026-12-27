@@ -331,7 +331,7 @@ const REASONS: Record<string, string[]> = {
     "no_remote_id",
     "credential_unavailable",
   ],
-  cancelled: ["policy", "workspace_deleted"],
+  cancelled: ["policy", "workspace_deleted", "already_published"],
   failed: ["media_rejected", "worker_stopped"],
 };
 const EVERY_REASON = Object.values(REASONS).flat();
@@ -694,6 +694,8 @@ const POLICIES = [
   "operation_event_select on operations",
   "operation_insert_insert on operations",
   "operation_insert_select on post_variants",
+  "operation_line_place_select on operations",
+  "operation_line_place_update on operations",
   "operation_transition_select on ledger_transitions",
   "operation_transition_select on operations",
   "operation_transition_update on operations",

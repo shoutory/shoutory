@@ -46,6 +46,17 @@ describe("the HTML part of every template in both languages", () => {
   );
 });
 
+describe("the HTML part of a notice mail", () => {
+  it.each(MAIL_LOCALES)("shows a workspace name with markup as text and links the post in %s", (locale) => {
+    const vars = { level: "published", workspace_name: "Copy <img src=x>\n& غرفة" };
+    const { subject, text } = TEMPLATES.post_published.render(locale, LINK, vars);
+    const html = mailHtml("post_published", locale, subject, text, LINK) ?? "";
+    expect(html).toContain("&lt;img src=x&gt; &amp; غرفة");
+    expect(html).not.toContain("<img src=x");
+    expect(html).toContain(`href="${LINK.replace("&", "&amp;")}"`);
+  });
+});
+
 describe("the look of a client mail", () => {
   const TEXT = `You have been sent posts to review.\n\n${LINK}\n\nIgnore this if it is not for you.`;
   const render = (

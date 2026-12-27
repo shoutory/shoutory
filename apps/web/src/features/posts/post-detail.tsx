@@ -1,18 +1,19 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import type { OperationState } from "@shoutory/core/ledger/states";
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { readZone } from "../../account/prefs";
 import { ApiError, request } from "../../http/client";
 import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
+import { useSignIn } from "../../session/use-sign-in";
 import { isUnknownWorkspace, useCan, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
-import { LocalizedDateTime } from "../../ui/localized";
+import { LocalizedDateTime, LocalizedNumber } from "../../ui/localized";
 import { useSettingWords } from "../../ui/setting-words";
 import { dateOf } from "../channels/channel-facts";
-import { useSignIn } from "../channels/channels-hub";
 import { SelectionComment } from "../comments/comment-compose";
 import { CommentsPanel } from "../comments/comments-panel";
 import { PostFiling } from "../labels/post-filing";
@@ -205,7 +206,7 @@ function Attempts({ attempts, ended }: { attempts: NonNullable<Target["attempts"
   const wordsOf = useAttemptWords();
   return (
     <details data-testid="target-attempts" className="text-sm">
-      <summary>
+      <summary className="pointer-coarse:min-h-11">
         <Trans id="posts.attempts.title">Attempts</Trans>
       </summary>
       <ul className="flex flex-col gap-1 pt-2">
@@ -410,6 +411,7 @@ function TargetSummary({ target, named, unapprovable, readAt }: SummaryProps) {
         />
       </p>
       <HoldNote reason={target.hold_reason} channel={named.channel} />
+      <ThreadParts parts={target.parts} />
       {target.copy_failed ? <CopyFailedNote channel={named.channel} /> : null}
       <p className="text-sm text-text-muted">
         <TargetTimes target={target} />
@@ -422,6 +424,67 @@ function TargetSummary({ target, named, unapprovable, readAt }: SummaryProps) {
       {address === null ? null : <PostLink address={address} provider={named.provider} />}
     </>
   );
+}
+
+// How far a thread got: the count, then each part and whether it went.
+function ThreadParts({ parts }: { parts: Target["parts"] }) {
+  if (parts === undefined) return null;
+  const sent = parts.filter((part) => part.state === "published").length;
+  return (
+    <div data-testid="target-parts" className="text-sm">
+      <p>
+        <Trans id="posts.detail.parts">
+          <LocalizedNumber value={sent} /> of <LocalizedNumber value={parts.length} /> parts sent
+        </Trans>
+      </p>
+      <ul>
+        {parts.map((part) => (
+          <li key={part.part_index}>
+            <PartWords number={part.part_index + 1} state={part.state} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+type PartStanding = "sent" | "not_sent" | "sending" | "unconfirmed" | "waiting";
+
+// A person told a part is still to go may post it by hand, so only a part that surely has not left is waiting.
+const PART_STANDING: Readonly<Record<OperationState, PartStanding>> = {
+  pending: "waiting",
+  claimed: "waiting",
+  processing: "waiting",
+  retry_wait: "waiting",
+  paused: "waiting",
+  blocked_reconnect: "waiting",
+  dispatching: "sending",
+  provider_accepted: "sending",
+  unknown_external_state: "unconfirmed",
+  reconciling: "unconfirmed",
+  needs_human: "unconfirmed",
+  unverified: "unconfirmed",
+  superseded_after_unknown_outcome: "unconfirmed",
+  published: "sent",
+  failed: "not_sent",
+  cancelled: "not_sent",
+  missed: "not_sent",
+};
+
+function PartWords({ number, state }: { number: number; state: OperationState }) {
+  const shown = <LocalizedNumber value={number} />;
+  switch (PART_STANDING[state]) {
+    case "sent":
+      return <Trans id="posts.detail.part_sent">Part {shown}: sent</Trans>;
+    case "not_sent":
+      return <Trans id="posts.detail.part_not_sent">Part {shown}: not sent</Trans>;
+    case "sending":
+      return <Trans id="posts.detail.part_sending">Part {shown}: being sent</Trans>;
+    case "unconfirmed":
+      return <Trans id="posts.detail.part_unconfirmed">Part {shown}: we could not confirm it was sent</Trans>;
+    case "waiting":
+      return <Trans id="posts.detail.part_waiting">Part {shown}: still to go</Trans>;
+  }
 }
 
 function CopyFailedNote({ channel }: { channel: string }) {
@@ -441,8 +504,36 @@ interface ReviewNoteProps {
   readonly shown: HeadlineKey;
 }
 
+function RequestLink({ ws, request }: { ws: string; request: string }) {
+  return (
+    <Link
+      to={`/w/${ws}/approvals/${request}`}
+      className="min-h-6 pointer-coarse:min-h-11 self-start text-link underline"
+    >
+      <Trans id="notices.open_request">Open the request</Trans>
+    </Link>
+  );
+}
+
+// A request nobody may decide, on a post whose headline says something else: a change to what is already out.
+function StuckNote({ ws, request }: { ws: string; request: string }) {
+  return (
+    <section data-testid="post-note" className="flex flex-col gap-1">
+      <p className="font-medium">
+        <Trans id="posts.note.no_approver">
+          Nobody can approve the last request for this post. Ask the Owner or an Admin to check the approval
+          policy.
+        </Trans>
+      </p>
+      <RequestLink ws={ws} request={request} />
+    </section>
+  );
+}
+
 // Who sent the post back or rejected it, what they wrote, and the request it was written on.
 function ReviewNote({ ws, notice, shown }: ReviewNoteProps) {
+  if (notice?.kind === "no_approver" && shown !== "no_approver")
+    return <StuckNote ws={ws} request={notice.request_id} />;
   if (!notice || (shown !== "changes_requested" && shown !== "rejected")) return null;
   const note = notice.note;
   const who = !note ? null : note.former_member ? (
@@ -468,12 +559,7 @@ function ReviewNote({ ws, notice, shown }: ReviewNoteProps) {
           {note.comment}
         </p>
       ) : null}
-      <Link
-        to={`/w/${ws}/approvals/${notice.request_id}`}
-        className="min-h-6 pointer-coarse:min-h-11 self-start text-link underline"
-      >
-        <Trans id="notices.open_request">Open the request</Trans>
-      </Link>
+      <RequestLink ws={ws} request={notice.request_id} />
     </section>
   );
 }
@@ -585,7 +671,7 @@ function Loaded({ ws, ready, refresh }: { ws: string; ready: Ready; refresh: () 
             key={target.variant_id}
             target={target}
             variant={detail.variants.find((one) => one.id === target.variant_id)}
-            named={names(target.channel_id)}
+            named={names(target.channel_id, target.channel_name)}
             place={place}
             covered={detail.approval_covers === true}
             onCommentSent={sentComment}
@@ -617,7 +703,6 @@ function Failed({ error, retry }: { error: ApiError; retry: () => void }) {
     <div className="flex flex-col items-start gap-3">
       <ErrorPanel
         what={<Trans id="posts.detail.failed.what">We could not load this post</Trans>}
-        meaning={<Trans id="posts.detail.failed.meaning">Nothing was changed. Try again.</Trans>}
         error={error}
       />
       <Button data-testid="post-retry" onPress={retry}>

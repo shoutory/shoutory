@@ -10,6 +10,7 @@ import { ErrorPanel } from "../ui/error-panel";
 import { TextField } from "../ui/text-field";
 import { authCopy } from "./auth-copy";
 import { AuthFrame, SubmitButton, useAction, useActions } from "./auth-frame";
+import { useInstanceMode } from "./instance-mode";
 import { EmailLinkForm } from "./link";
 import { SocialButtons } from "./social";
 import { SsoEntry } from "./sso";
@@ -98,6 +99,28 @@ function CredentialFields({ email, onEmail, password, onPassword }: Credentials)
   );
 }
 
+// The sign-up link waits for the answer: an instance that is closed must not show one for a moment. Without mail a
+// sign-up could never be finished, so no link leads to it.
+function WaysOff({ resetNeeded }: { resetNeeded: boolean }) {
+  const { open, mail, waiting } = useInstanceMode();
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <Link to="/forgot" className="text-link underline">
+        {resetNeeded ? (
+          <Trans id="auth.sign_in.reset">Reset your password</Trans>
+        ) : (
+          <Trans id="auth.sign_in.forgot">Forgot your password?</Trans>
+        )}
+      </Link>
+      {open && mail && !waiting ? (
+        <Link to="/sign-up" className="text-link underline">
+          <Trans id="auth.sign_in.sign_up">Create an account</Trans>
+        </Link>
+      ) : null}
+    </div>
+  );
+}
+
 export function SignInPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -159,11 +182,7 @@ export function SignInPage() {
       <SsoEntry email={email} returnTo={returnTo} actions={company} otherBusy={signIn.pending} />
       <SocialButtons returnTo={returnTo} />
       {failure?.code === "email_not_verified" ? <ResendLink email={email} password={password} /> : null}
-      {failure?.code === "password_reset_required" ? (
-        <Link to="/forgot" className="text-link underline">
-          <Trans id="auth.sign_in.reset">Reset your password</Trans>
-        </Link>
-      ) : null}
+      <WaysOff resetNeeded={failure?.code === "password_reset_required"} />
     </AuthFrame>
   );
 }

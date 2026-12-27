@@ -1,6 +1,113 @@
 // Only type imports, so the repository's invariant can load this file with Node and check it against the app's routes.
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
+import type { linked } from "../../apps/web/src/account/linked-accounts.js";
+import type { monitoringSchema } from "../../apps/web/src/admin/monitoring-answer.js";
+import type { platformNumbersSchema } from "../../apps/web/src/admin/platform-numbers-answer.js";
+import type { listed as socialCredentials } from "../../apps/web/src/admin/social-credentials.js";
+import type { usersSchema } from "../../apps/web/src/admin/users.js";
+import type { workspacesSchema } from "../../apps/web/src/admin/workspaces.js";
+import type { mode as signupMode } from "../../apps/web/src/auth/instance-mode.js";
+import type { link as invitationLink } from "../../apps/web/src/auth/invitation-link.js";
+import type { providers as socialProviders } from "../../apps/web/src/auth/social.js";
+import type {
+  calendarAnswer as allClientsCalendar,
+  channelRow as allClientsChannel,
+  approvalRow,
+  clientRow,
+} from "../../apps/web/src/features/all-clients/all-clients-data.js";
+import type {
+  pageSchema as auditPage,
+  exportPageSchema,
+  retentionSchema,
+} from "../../apps/web/src/features/audit/audit-data.js";
+import type { pageSchema as boardPage } from "../../apps/web/src/features/board/board-data.js";
+import type { answerSchema as calendarAnswer } from "../../apps/web/src/features/calendar/calendar-data.js";
+import type { impactSchema as disconnectImpact } from "../../apps/web/src/features/channels/channel-disconnect.js";
+import type { channelSchema, providersSchema } from "../../apps/web/src/features/channels/channel-facts.js";
+import type { detailSchema as channelDetail } from "../../apps/web/src/features/channels/channel-health.js";
+import type { pageSchema as channelPage } from "../../apps/web/src/features/channels/channels-hub.js";
+import type { platformSchema } from "../../apps/web/src/features/channels/connect-wizard.js";
+import type { commentList } from "../../apps/web/src/features/comments/comment-data.js";
+import type { detailOrNone, providerList } from "../../apps/web/src/features/composer/composer.js";
+import type { snippetList } from "../../apps/web/src/features/composer/helpers/helpers-data.js";
+import type { listSchema as apiKeyList } from "../../apps/web/src/features/developers/api-keys/api-keys-page.js";
+import type { listSchema as connectedList } from "../../apps/web/src/features/developers/connected-apps/connected-apps-page.js";
+import type { displaySchema } from "../../apps/web/src/features/developers/consent/consent-data.js";
+import type { requestSchema as deviceRequest } from "../../apps/web/src/features/developers/device/device-data.js";
+import type { listSchema as oauthAppList } from "../../apps/web/src/features/developers/oauth-apps/oauth-apps-page.js";
+import type { pageSchema as requestLogPage } from "../../apps/web/src/features/developers/request-log/request-log-data.js";
+import type { linkSchema as uploadLink } from "../../apps/web/src/features/developers/upload/upload-data.js";
+import type { pageSchema as deliveryPage } from "../../apps/web/src/features/developers/webhook-log/log-data.js";
+import type { listSchema as endpointList } from "../../apps/web/src/features/developers/webhooks/webhooks-page.js";
+import type { poolList } from "../../apps/web/src/features/evergreen/evergreen-data.js";
+import type { ideaList } from "../../apps/web/src/features/ideas/ideas-data.js";
+import type {
+  jobSchema,
+  rowsPageSchema,
+  stagedSchema,
+  startedSchema,
+} from "../../apps/web/src/features/import/import-data.js";
+import type { filingSchema } from "../../apps/web/src/features/labels/label-data.js";
+import type { campaignList, labelList } from "../../apps/web/src/features/labels/post-filing.js";
+import type { presetList } from "../../apps/web/src/features/links/links-data.js";
+import type {
+  fitSchema,
+  mediaSchema,
+  detailSchema as mediumDetail,
+} from "../../apps/web/src/features/media/media.js";
+import type { channelsSchema as mediumChannels } from "../../apps/web/src/features/media/media-detail.js";
+import type { pageSchema as mediaPage } from "../../apps/web/src/features/media/media-library.js";
+import type { noticePageSchema } from "../../apps/web/src/features/notifications/notice-items.js";
+import type { countSchema } from "../../apps/web/src/features/notifications/use-notices.js";
+import type { commentPage } from "../../apps/web/src/features/portal/portal-data.js";
+import type { answerSchema as reviewOpened } from "../../apps/web/src/features/portal/review-page.js";
+import type { detailSchema as postDetail } from "../../apps/web/src/features/posts/post-facts.js";
+import type { pageSchema as postPage } from "../../apps/web/src/features/posts/posts-list.js";
+import type { pageSchema as restorePage } from "../../apps/web/src/features/posts/restore-hold.js";
+import type { queuedSchema } from "../../apps/web/src/features/queues/arrange.js";
+import type { freeSlotsSchema } from "../../apps/web/src/features/queues/queue-data.js";
+import type { queueList } from "../../apps/web/src/features/queues/queues-page.js";
+import type { ruleList } from "../../apps/web/src/features/recurrence/recurrence-page.js";
+import type { feedList } from "../../apps/web/src/features/rss/rss-data.js";
+import type { pageSchema as connectPage } from "../../apps/web/src/features/share/share-connect.js";
+import type {
+  answerSchema as gateAnswer,
+  pageSchema as gatePage,
+} from "../../apps/web/src/features/share/use-share-open.js";
+import type { linkPage } from "../../apps/web/src/features/share-links/client-links.js";
+import type { handedLink, handedSchema } from "../../apps/web/src/features/share-links/handed-links.js";
+import type { contactsSchema, grantPage } from "../../apps/web/src/features/share-links/share-links-page.js";
+import type { list as myInvitations } from "../../apps/web/src/onboarding/my-invitations.js";
+import type { invitationsSchema } from "../../apps/web/src/org/members.js";
+import type { listSchema as policyList } from "../../apps/web/src/settings/agents/agents-page.js";
+import type { brand } from "../../apps/web/src/settings/branding.js";
+import type { membersSchema } from "../../apps/web/src/settings/members.js";
+import type { listSchema as targetList } from "../../apps/web/src/settings/notification-targets.js";
+import type { approvalPolicyAnswer } from "../../packages/core/src/approval/policy.js";
+import type { inboxAnswer, RequestAnswer } from "../../packages/core/src/approval/view-model.js";
+import type { shareCalendar, sharePreview } from "../../packages/core/src/portal/share-view.js";
+import type {
+  portalListItem,
+  portalRequest,
+  portalShell,
+} from "../../packages/core/src/portal/view-model.js";
+
+// What a planted answer has to be: what the schema its page reads it with accepts, so that a page whose schema changes
+// fails the typecheck here and not only as a picture of its error panel.
+type Sent<S extends { _zod: { input: unknown } }> = S["_zod"]["input"];
+type Monitoring = Sent<typeof monitoringSchema>;
+type Card = Sent<typeof boardPage>["data"][number];
+type CalendarItem = Sent<typeof calendarAnswer>["items"][number];
+type InboxRow = Sent<typeof inboxAnswer>["items"][number];
+type ListedPost = Sent<typeof postPage>["data"][number];
+type PostTarget = Sent<typeof postDetail>["targets"][number];
+type Operation = NonNullable<PostTarget["operation"]>;
+// What a route answers of a post beside what the page reads.
+type ServerPost = Record<
+  "status" | "author_kind" | "author_id" | "current_version_id" | "created_at" | "updated_at",
+  string
+>;
 
 export interface Context {
   readonly workspace: string;
@@ -14,6 +121,8 @@ export interface Screen {
   readonly audience: "signed-out" | "founder";
   readonly open: (page: Page, context: Context) => Promise<void>;
   readonly scrollRegions?: readonly string[];
+  /** The screen is a failure's own page; on any other, an error panel fails its picture. */
+  readonly asksForErrorPanel?: true;
 }
 
 export interface Dialog {
@@ -44,7 +153,10 @@ export const EXEMPT: Readonly<Record<string, string>> = {
 const SOCIAL = [
   { id: "google", name: "Google" },
   { id: "github", name: "GitHub" },
-];
+] satisfies Sent<typeof socialProviders>;
+
+const signup = (part: { admin: boolean; mail: boolean }) =>
+  ({ open: false, ...part }) satisfies Sent<typeof signupMode>;
 
 const LINK_PART = "e2e-quality-link-0123456789-ABCDEFGHIJKLMNO";
 
@@ -69,6 +181,10 @@ const signedOut = (id: string, pattern: string, path = pattern): Screen => ({
   audience: "signed-out",
   open: visit(() => path),
 });
+const failurePage = (id: string, pattern: string, path: string): Screen => ({
+  ...signedOut(id, pattern, path),
+  asksForErrorPanel: true,
+});
 // The invitation page asks what its link leads to before it shows anything, and a made-up token leads nowhere.
 const INVITED = {
   invite: { name: "Sample workspace", role: "editor" },
@@ -77,7 +193,13 @@ const INVITED = {
 const fulfilPeek = (page: Page, path: keyof typeof INVITED) =>
   page.route("**/api/auth/invite/peek", (route) =>
     route.fulfill({
-      json: { data: { state: "live", email: "new.member@example.test", ...INVITED[path] } },
+      json: {
+        data: {
+          state: "live",
+          email: "new.member@example.test",
+          ...INVITED[path],
+        } satisfies Sent<typeof invitationLink>,
+      },
     }),
   );
 const invitationScreen = (path: keyof typeof INVITED): Screen => ({
@@ -86,6 +208,55 @@ const invitationScreen = (path: keyof typeof INVITED): Screen => ({
     await fulfilPeek(page, path);
     await visit(() => `/${path}#${LINK_PART}`)(page, context);
     await page.locator('a[href^="/sign-in"]').waitFor();
+  },
+});
+
+// The start page of a person with no workspace and two open invitations: the founder has workspaces, so the lists the
+// page reads are fixed here. With `ended`, the first one is accepted after it stopped standing.
+const NOTHING = { data: [], meta: { next_cursor: null } };
+// A date far ahead, so that the row never turns into "Expired" in a later run's picture.
+const PENDING_INVITATION = {
+  id: "0190a000-0000-7000-8000-00000000f0a1",
+  email: "person.invited.to.the.organization@example.test",
+  org_role: "admin",
+  expires_at: "2099-01-15T09:00:00Z",
+} satisfies Sent<typeof invitationsSchema>[number];
+const OPEN_INVITATIONS = [
+  { kind: "workspace" as const, name: "Sample workspace", role: "editor" },
+  { kind: "organization" as const, name: "Sample agency", role: "admin" },
+].map((row, at) => ({
+  ...row,
+  id: `0190a000-0000-7000-8000-00000000a00${at}`,
+  inviter: "Person Sample",
+  expires_at: "2027-01-15T10:00:00.000Z",
+})) satisfies Sent<typeof myInvitations>;
+const invitedStart = (id: string, ended: boolean): Screen => ({
+  id,
+  pattern: "/",
+  audience: "founder",
+  open: async (page, context) => {
+    for (const list of ["workspaces", "organizations"]) {
+      await page.route(
+        (url) => url.pathname === `/api/v1/${list}`,
+        (route) => route.fulfill({ json: NOTHING }),
+      );
+    }
+    await page.route(
+      (url) => url.pathname === "/api/v1/invitations",
+      (route) => route.fulfill({ json: { data: OPEN_INVITATIONS } }),
+    );
+    await page.route("**/api/v1/invitations/*/accept", (route) =>
+      route.fulfill({
+        status: 410,
+        json: { error: { code: "invitation_unusable", message: "-", requestId: "req-1" } },
+      }),
+    );
+    await visit(() => "/")(page, context);
+    const accept = page.getByTestId("my-invitation-accept");
+    await accept.first().waitFor();
+    if (!ended) return;
+    await accept.first().click();
+    await page.getByRole("status").filter({ hasText: /./ }).first().waitFor();
   },
 });
 
@@ -119,7 +290,7 @@ const AUDIT_ROWS = [
     metadata: {},
     workspace_id: null,
   },
-];
+] satisfies Sent<typeof auditPage>["data"];
 const fulfilAudit = (page: Page, path: string) =>
   page.route(
     (url) => url.pathname === path,
@@ -142,7 +313,9 @@ const fulfilExports = (page: Page, path: string) => {
     (url) => url.pathname === path,
     (route) =>
       route.request().method() === "GET"
-        ? route.fulfill({ json: { data: [ready], meta: { next_cursor: null } } })
+        ? route.fulfill({
+            json: { data: [ready], meta: { next_cursor: null } } satisfies Sent<typeof exportPageSchema>,
+          })
         : route.fallback(),
   );
 };
@@ -169,35 +342,36 @@ const fixedAdminList = (
   },
 });
 
-const ADMIN_USERS = (hoursAgo: (hours: number) => string) => [
-  {
-    id: "0190a000-0000-7000-8000-0000000000a1",
-    name: "Person Sample",
-    email: "person.sample@example.test",
-    created_at: hoursAgo(900),
-    last_sign_in_at: hoursAgo(2),
-    suspended_at: null,
-  },
-  {
-    id: "0190a000-0000-7000-8000-0000000000a2",
-    name: "Second Sample",
-    email: "second.sample@example.test",
-    created_at: hoursAgo(600),
-    last_sign_in_at: null,
-    suspended_at: null,
-  },
-  {
-    id: "0190a000-0000-7000-8000-0000000000a3",
-    name: "Third Sample",
-    email: "third.sample@example.test",
-    created_at: hoursAgo(300),
-    last_sign_in_at: hoursAgo(50),
-    suspended_at: hoursAgo(10),
-  },
-];
+const ADMIN_USERS = (hoursAgo: (hours: number) => string) =>
+  [
+    {
+      id: "0190a000-0000-7000-8000-0000000000a1",
+      name: "Person Sample",
+      email: "person.sample@example.test",
+      created_at: hoursAgo(900),
+      last_sign_in_at: hoursAgo(2),
+      suspended_at: null,
+    },
+    {
+      id: "0190a000-0000-7000-8000-0000000000a2",
+      name: "Second Sample",
+      email: "second.sample@example.test",
+      created_at: hoursAgo(600),
+      last_sign_in_at: null,
+      suspended_at: null,
+    },
+    {
+      id: "0190a000-0000-7000-8000-0000000000a3",
+      name: "Third Sample",
+      email: "third.sample@example.test",
+      created_at: hoursAgo(300),
+      last_sign_in_at: hoursAgo(50),
+      suspended_at: hoursAgo(10),
+    },
+  ] satisfies Sent<typeof usersSchema>;
 
-const ADMIN_WORKSPACES = () => [
-  ...["Client One", "Client Two"].map((name, index) => ({
+const ADMIN_WORKSPACES = () =>
+  ["Client One", "Client Two"].map((name, index) => ({
     workspace_id: `0190a000-0000-7000-8000-0000000000e${index + 1}`,
     organization_id: "0190a000-0000-7000-8000-0000000000f1",
     name,
@@ -211,14 +385,13 @@ const ADMIN_WORKSPACES = () => [
     stored_bytes: 5_242_880 * (index + 1),
     published_30d: 12 * index,
     last_published_at: index === 0 ? null : "2026-11-14T09:00:00.000Z",
-  })),
-];
+  })) satisfies Sent<typeof workspacesSchema>;
 
 // The monitoring page from a fixed answer, so that no figure of the stack that runs the tests is in a picture: one
 // cause, a server that vanished beside one that runs, a table in every part and a database without the statistics grant.
 const monitoringAnswer = (now: string) => {
   const block = { as_of: now, age_seconds: 0 };
-  const server = {
+  const server: NonNullable<Monitoring["copies"]["list"]>[number] = {
     id: "0190a000-0000-7000-8000-00000000ab12",
     name: "shoutory-app-1",
     role: "all",
@@ -268,18 +441,18 @@ const monitoringAnswer = (now: string) => {
     ...monitoringPublishing(block),
     ...monitoringWork(block),
     ...monitoringGrow(),
-  };
+  } satisfies Monitoring;
 };
 
 // What the database above can say: without the statistics grant the room for a worker is not known.
 const monitoringGrow = () => {
-  const step = (name: string, stops: boolean, now: number | null, blocked: string | null = null) => ({
-    step: name,
-    stops,
-    now,
-    env: null as string[] | null,
-    blocked,
-  });
+  type Step = Monitoring["grow"]["steps"][number];
+  const step = (
+    name: Step["step"],
+    stops: boolean,
+    now: number | null,
+    blocked: Step["blocked"] = null,
+  ): Step => ({ step: name, stops, now, env: null, blocked });
   return {
     grow: {
       tight: "none",
@@ -294,7 +467,7 @@ const monitoringGrow = () => {
         step("s3", true, null),
       ],
     },
-  };
+  } satisfies Pick<Monitoring, "grow">;
 };
 
 const monitoringPublishing = (block: { as_of: string; age_seconds: number }) => {
@@ -315,51 +488,53 @@ const monitoringPublishing = (block: { as_of: string; age_seconds: number }) => 
         { provider_id: "mastodon", expires_on: null },
       ],
     },
-  };
+  } satisfies Pick<Monitoring, "publishing">;
 };
 
-const monitoringWork = (block: { as_of: string; age_seconds: number }) => ({
-  queue: {
-    ...block,
-    worker: { running: true, seen_at: block.as_of },
-    jobs_installed: true,
-    job_lag_seconds: 3,
-    outbox_lag_seconds: 2,
-    jobs_waiting: 4,
-    overdue_oldest_seconds: 0,
-    open_states: [
-      { state: "pending", total: 18 },
-      { state: "paused", total: 1 },
-    ],
-    stuck: 0,
-    reconcile_backlog: 0,
-    reconcile_overdue: 0,
-  },
-  work: {
-    ...block,
-    mail: { waiting: 0, failed: 0 },
-    webhooks: { waiting: 2, failed: 0 },
-    media: { waiting: 1, failed: 0 },
-    channels_to_reconnect: [{ provider_id: "mastodon", total: 1 }],
-  },
-  databases: {
-    ...block,
-    list: [
-      {
-        name: "shoutory",
-        version: "18.1",
-        size_bytes: 524_288_000,
-        connections_used: 14,
-        connections_own: null,
-        connections_other: null,
-        connections_about: true,
-        connections_max: 97,
-        longest_transaction_seconds: null,
-        standbys: [{ caught_up: true, delay_seconds: null }],
-      },
-    ],
-  },
-});
+const monitoringWork = (block: { as_of: string; age_seconds: number }) =>
+  ({
+    queue: {
+      ...block,
+      worker: { running: true, seen_at: block.as_of },
+      jobs_installed: true,
+      job_lag_seconds: 3,
+      outbox_lag_seconds: 2,
+      jobs_waiting: 4,
+      overdue_oldest_seconds: 0,
+      open_states: [
+        { state: "pending", total: 18 },
+        { state: "paused", total: 1 },
+      ],
+      stuck: 0,
+      reconcile_backlog: 0,
+      reconcile_overdue: 0,
+    },
+    work: {
+      ...block,
+      mail_set_up: true,
+      mail: { waiting: 0, failed: 0 },
+      webhooks: { waiting: 2, failed: 0 },
+      media: { waiting: 1, failed: 0 },
+      channels_to_reconnect: [{ provider_id: "mastodon", total: 1 }],
+    },
+    databases: {
+      ...block,
+      list: [
+        {
+          name: "shoutory",
+          version: "18.1",
+          size_bytes: 524_288_000,
+          connections_used: 14,
+          connections_own: null,
+          connections_other: null,
+          connections_about: true,
+          connections_max: 97,
+          longest_transaction_seconds: null,
+          standbys: [{ caught_up: true, delay_seconds: null }],
+        },
+      ],
+    },
+  }) satisfies Pick<Monitoring, "queue" | "work" | "databases">;
 
 const monitoringScreen = (): Screen => ({
   id: "monitoring",
@@ -420,7 +595,7 @@ const platformNumbersAnswer = (now: string) => {
     files: 45_310,
     stored_bytes: 53_687_091_200,
     first_post: { organizations: 96, median_seconds: 93_600 },
-  };
+  } satisfies Sent<typeof platformNumbersSchema>;
 };
 
 const platformNumbersScreen = (): Screen => ({
@@ -463,7 +638,7 @@ const portalCard = {
   decided_at: null,
   open_comments: 0,
   held: false,
-};
+} satisfies Sent<typeof portalListItem>;
 const portalView = {
   request_id: PORTAL_REQUEST,
   post_id: PORTAL_POST,
@@ -494,7 +669,7 @@ const portalView = {
   ],
   can_hold: false,
   held: false,
-};
+} satisfies Sent<typeof portalRequest>;
 // The same request after the client approved it, where the only thing left is to put it on hold.
 const portalApproved = {
   ...portalView,
@@ -503,20 +678,26 @@ const portalApproved = {
   decide_reason: "already_decided",
   variants: portalView.variants.map((variant) => ({ ...variant, send: "waiting" })),
   can_hold: true,
-};
+} satisfies Sent<typeof portalRequest>;
 const PORTAL_SHELL = {
   contact_name: "Client One",
   workspace_name: "Acme One",
   expires_at: "2099-12-01T10:00:00.000Z",
   branding: { product_name: null, colours: null, has_logo: false },
-};
-const portalBody = (pathname: string, decided: boolean, locale: string) => {
+} satisfies Omit<Sent<typeof portalShell>, "locale">;
+const portalBody = (pathname: string, decided: boolean, locale: "en" | "ar") => {
   if (pathname === "/api/portal/shell") return { data: { ...PORTAL_SHELL, locale } };
   if (pathname === "/api/portal/review") {
-    const done = decided ? { decision: "approve", decided_at: "2099-05-01T10:00:00.000Z" } : {};
-    return { data: [{ ...portalCard, ...done }], meta: { next_cursor: null } };
+    const done = decided
+      ? { decision: "approve" as const, decided_at: "2099-05-01T10:00:00.000Z" }
+      : undefined;
+    const row: Sent<typeof portalListItem> = { ...portalCard, ...done };
+    return { data: [row], meta: { next_cursor: null } };
   }
-  return { data: pathname.endsWith("/comments") ? [] : portalView };
+  if (pathname.endsWith("/comments")) {
+    return { data: [], meta: { next_cursor: null } } satisfies Sent<typeof commentPage>;
+  }
+  return { data: portalView };
 };
 const portalScreen = (id: string, pattern: string, path: string): Screen => ({
   id,
@@ -537,7 +718,8 @@ const portalScreen = (id: string, pattern: string, path: string): Screen => ({
 });
 
 // A share link is read with no seat and spends a link, so its pages are shown from fixed answers too.
-const shareItem = (ref: number, day: number, status: string, excerpt: string) => ({
+type ShareStatus = Sent<typeof shareCalendar>["items"][number]["status"];
+const shareItem = (ref: number, day: number, status: ShareStatus, excerpt: string) => ({
   ref,
   local_due: `2099-06-0${day}T09:00`,
   due_tz: "UTC",
@@ -552,7 +734,7 @@ const SHARE_CALENDAR = {
   ],
   truncated: false,
   window: { from: "2099-05-31T00:00:00.000Z", to: "2099-06-08T00:00:00.000Z" },
-};
+} satisfies Sent<typeof shareCalendar>;
 const SHARE_PREVIEW = {
   variants: [
     {
@@ -564,16 +746,17 @@ const SHARE_PREVIEW = {
       parts: [],
       media: [],
       schedule: { local_due: "2099-06-01T09:00:00", due_tz: "UTC", due_at: "2099-06-01T09:00:00.000Z" },
+      published_at: null,
     },
   ],
   can_comment: true,
   expires_at: "2099-06-15T09:00:00.000Z",
-};
+} satisfies Sent<typeof sharePreview>;
 const SHARE_CONNECT = {
   provider: { id: "fixture_oauth", name: "Acme Network" },
   instance_host: null,
   expires_at: "2099-06-15T09:00:00.000Z",
-};
+} satisfies Sent<typeof connectPage>;
 const shareScreen = (
   id: string,
   pattern: string,
@@ -603,10 +786,10 @@ export async function openShareGate(
   kind: "calendar" | "preview" | "connect",
   state: (typeof SHARE_GATE_STATES)[number],
 ): Promise<void> {
-  await page.route("**/api/share/page", (route) => route.fulfill({ json: { data: { nonce: "e2e-nonce" } } }));
-  await page.route("**/api/share/open", (route) =>
-    route.fulfill({ json: { data: { state: OPEN_ENDS[state] } } }),
-  );
+  const gate = { nonce: "e2e-nonce" } satisfies Sent<typeof gatePage>;
+  const ended = { state: OPEN_ENDS[state] } satisfies Sent<typeof gateAnswer>;
+  await page.route("**/api/share/page", (route) => route.fulfill({ json: { data: gate } }));
+  await page.route("**/api/share/open", (route) => route.fulfill({ json: { data: ended } }));
   await page.goto(`/share/${kind}#token=${LINK_PART}`);
   await page.getByTestId("share-open").waitFor();
   if (state === "ready") return;
@@ -645,7 +828,7 @@ const CONNECTED_APPS = [
       },
     ],
   },
-];
+] satisfies Sent<typeof connectedList>;
 const CONSENT_DISPLAY = {
   client_id: "e2e-app",
   name: "Claude Desktop",
@@ -654,7 +837,7 @@ const CONSENT_DISPLAY = {
   redirect_local: false,
   verified: false,
   scopes: ["posts:read", "posts:create", "offline_access"],
-};
+} satisfies Sent<typeof displaySchema>;
 const DEVICE_REQUEST = {
   app_name: "Shoutory CLI",
   requested_at: "2026-12-20T10:00:00.000Z",
@@ -668,7 +851,7 @@ const DEVICE_REQUEST = {
       daily_post_cap: 7,
     },
   ],
-};
+} satisfies Sent<typeof deviceRequest>;
 const OAUTH_APPS = [
   {
     client_id: "k08-fixture-billing-bridge",
@@ -686,7 +869,7 @@ const OAUTH_APPS = [
     created_at: "2026-12-02T10:00:00.000Z",
     connections: 0,
   },
-];
+] satisfies Sent<typeof oauthAppList>;
 // One endpoint in a rotation overlap and one turned off after its failures, so both lines and the banner are shown.
 const WEBHOOK_ENDPOINTS = [
   {
@@ -709,7 +892,7 @@ const WEBHOOK_ENDPOINTS = [
     overlap_until: null,
     last_response: { class: "server_error", status: 503, at: "2026-12-02T10:00:00.000Z" },
   },
-];
+] satisfies Sent<typeof endpointList>;
 // One waiting attempt and one the receiver refused, with the answer it gave.
 const WEBHOOK_DELIVERIES = [
   {
@@ -740,14 +923,14 @@ const WEBHOOK_DELIVERIES = [
     next_attempt_at: null,
     duration_ms: 212,
   },
-];
+] satisfies Sent<typeof deliveryPage>["data"];
 const UPLOAD_LINK = {
   state: "ready",
   file_name: "cover.png",
   content_type: "image/png",
   size_bytes: 204800,
   expires_at: "2099-12-01T10:00:00.000Z",
-};
+} satisfies Sent<typeof uploadLink>;
 // A call that ran a tool, one that was refused on a route that is to be removed, and one of a key that is gone.
 const CALLS = [
   {
@@ -781,7 +964,7 @@ const CALLS = [
     tool: null,
     principal: { kind: "removed", id: "0190a000-0000-7000-8000-0000000000f9", name: null },
   },
-];
+] satisfies Sent<typeof requestLogPage>["data"];
 const AGENT_POLICIES = [
   {
     id: "0190a000-0000-7000-8000-0000000000e1",
@@ -803,7 +986,7 @@ const AGENT_POLICIES = [
     version: 2,
     posts_used_today: 3,
   },
-];
+] satisfies Sent<typeof policyList>;
 const API_KEYS = [
   {
     ...API_KEY_ROW,
@@ -834,7 +1017,7 @@ const API_KEYS = [
     expires_at: "2099-12-01T10:00:00.000Z",
     revoked_at: "2026-03-02T10:00:00.000Z",
   },
-];
+] satisfies Sent<typeof apiKeyList>;
 
 // The links list of the share links page, from fixed answers: a live calendar link, a post link that was opened, and
 // one that was revoked.
@@ -869,7 +1052,7 @@ const CLIENT_LINKS = {
     },
   ],
   meta: { next_cursor: null },
-};
+} satisfies Sent<typeof linkPage>;
 
 // The image registers no channel routes (the app is built with no provider), so the channels hub is shown from fixed
 // answers. The columns of a channel are read from the route that writes them, so a column added there is a field here.
@@ -898,7 +1081,9 @@ const CHANNEL_CARDS = [
     connection_state: "disconnected",
     actions: ["reconnect"],
   },
-];
+  // Only the fields set here: the other columns of a row are named by the server's source.
+] satisfies Partial<Sent<typeof channelSchema>>[] & Partial<Sent<typeof channelPage>["data"][number]>[];
+const FIRST_CHANNEL = CHANNEL_CARDS[0]?.id ?? "";
 
 function channelColumns(): string[] {
   const source = readFileSync(
@@ -937,7 +1122,8 @@ async function fulfilProviders(page: Page, workspace: string): Promise<void> {
             needs_instance_host: false,
             capabilities: ["text", "image", "thread"],
           },
-        ],
+          // Two pages read this address, each by its own schema.
+        ] satisfies (Sent<typeof providersSchema>[number] & Sent<typeof platformSchema>)[],
       }),
     ),
   );
@@ -960,14 +1146,17 @@ const PRESET_ID = "0190a000-0000-7000-8000-0000000001b2";
 
 async function fulfilDefaults(page: Page, workspace: string): Promise<void> {
   const base = `**/api/v1/workspaces/${workspace}`;
-  const signature = { id: SIGNATURE_ID, kind: "signature", name: "Events team", body_preview: "Acme" };
+  const kind = "signature" as const;
+  const signature = { id: SIGNATURE_ID, kind, name: "Events team", body_preview: "Acme" };
+  const snippets = [{ ...signature, version: 1 }] satisfies Sent<typeof snippetList>;
   await page.route(`${base}/snippets?*`, (route) =>
-    route.fulfill(reply({ data: [{ ...signature, version: 1 }], meta: { next_cursor: null } })),
+    route.fulfill(reply({ data: snippets, meta: { next_cursor: null } })),
   );
   const preset = { id: PRESET_ID, name: "Spring launch", source: "social", medium: "post" };
-  await page.route(`${base}/utm-presets`, (route) =>
-    route.fulfill(reply({ data: { items: [{ ...preset, campaign: "spring", content: null, term: null }] } })),
-  );
+  const presets = {
+    items: [{ ...preset, campaign: "spring", content: null, term: null }],
+  } satisfies Sent<typeof presetList>;
+  await page.route(`${base}/utm-presets`, (route) => route.fulfill(reply({ data: presets })));
 }
 
 async function fulfilDetail(page: Page, workspace: string): Promise<void> {
@@ -1002,7 +1191,8 @@ async function fulfilDetail(page: Page, workspace: string): Promise<void> {
             { id: "op2", kind: "publish", state: "failed", updated_at: "2026-12-05T12:00:00.000Z" },
           ],
           quotas: [{ name: "posts", capacity: 300, window_seconds: 3600, used: 12 }],
-        },
+          link_renewed_at: "2026-12-04T08:30:00.000Z",
+        } satisfies Sent<typeof channelDetail>,
       }),
     ),
   );
@@ -1027,13 +1217,18 @@ async function fulfilNotices(page: Page, workspace: string): Promise<void> {
     notice(4, "post_published", "d1798000000", { name: "Autumn sale", published: 2, channels: 3 }),
     notice(5, "approval_reminder", "due", {}),
   ];
+  const listed = {
+    data: notices,
+    meta: { next_cursor: null, snapshot: "1:1:" },
+  } satisfies Sent<typeof noticePageSchema>;
+  const count = { unread: notices.length } satisfies Sent<typeof countSchema>;
   await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
   await page.route(`**/api/v1/workspaces/${workspace}/notifications*`, (route) =>
-    route.fulfill(reply({ data: notices, meta: { next_cursor: null, snapshot: "1:1:" } })),
+    route.fulfill(reply(listed)),
   );
   // The bell asks for its count on a path of its own, which the pattern above does not cover: it says what the list shows.
   await page.route(`**/api/v1/workspaces/${workspace}/notifications/count`, (route) =>
-    route.fulfill(reply({ data: { unread: notices.filter((one) => one.read_at === null).length } })),
+    route.fulfill(reply({ data: count })),
   );
 }
 
@@ -1046,7 +1241,7 @@ export const QUEUE_ANSWER = {
   version: 1,
   slots: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, local_time: "02:30" })),
   channel_ids: [],
-};
+} satisfies Sent<typeof queueList>[number];
 
 export async function fulfilQueues(page: Page, workspace: string): Promise<void> {
   await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
@@ -1065,12 +1260,10 @@ async function fulfilQueued(page: Page, workspace: string): Promise<void> {
     fixed,
   });
   const posts = [post(1, "Launch day is here", null), post(2, "Next week we open the shop", "held")];
-  await page.route(`${base}/posts`, (route) =>
-    route.fulfill(reply({ data: { version: 1, posts, more: false } })),
-  );
-  await page.route(`${base}/free-slots*`, (route) =>
-    route.fulfill(reply({ data: { slots: ["2031-06-03T00:30:00Z"], horizon_days: 60 } })),
-  );
+  const queued = { version: 1, posts, more: false } satisfies Sent<typeof queuedSchema>;
+  const free = { slots: ["2031-06-03T00:30:00Z"], horizon_days: 60 } satisfies Sent<typeof freeSlotsSchema>;
+  await page.route(`${base}/posts`, (route) => route.fulfill(reply({ data: queued })));
+  await page.route(`${base}/free-slots*`, (route) => route.fulfill(reply({ data: free })));
 }
 
 // The import wizard at each of its steps, from fixed answers: one valid row, one with a wrong date form and one with an
@@ -1078,7 +1271,7 @@ async function fulfilQueued(page: Page, workspace: string): Promise<void> {
 const IMPORT_JOB = "0190a000-0000-7000-8000-0000000009a1";
 const IMPORT_RAW = { channels: "", time_zone: "", fold: "", media_ids: "", labels: "", campaign: "" };
 const IMPORT_ROWS = [
-  { row_no: 1, local_date: "2031-06-01", text: "Launch day", errors: [] as object[] },
+  { row_no: 1, local_date: "2031-06-01", text: "Launch day", errors: [] },
   {
     row_no: 2,
     local_date: "2031-6-1",
@@ -1113,16 +1306,17 @@ export async function fulfilImport(page: Page, workspace: string): Promise<void>
   const checked = { id: IMPORT_JOB, total: 3, valid: 1, schedulable: 1, invalid: 2, imported: 0, failed: 0 };
   let committed = false;
   const answers: Record<string, () => unknown> = {
-    "PUT ": () => ({ id: IMPORT_JOB, state: "staged", total: 3 }),
-    [`POST ${IMPORT_JOB}/validate`]: () => ({ id: IMPORT_JOB, state: "fetching", total: 3 }),
+    "PUT ": () => ({ id: IMPORT_JOB, state: "staged", total: 3 }) satisfies Sent<typeof stagedSchema>,
+    [`POST ${IMPORT_JOB}/validate`]: () => ({ state: "fetching" }) satisfies Sent<typeof startedSchema>,
     [`GET ${IMPORT_JOB}`]: () =>
-      committed
+      (committed
         ? { ...checked, state: "done", imported: 1, mode: "schedule" }
-        : { ...checked, state: "validated" },
-    [`GET ${IMPORT_JOB}/rows`]: () => ({ items: IMPORT_ROWS, next_cursor: null }),
+        : { ...checked, state: "validated" }) satisfies Sent<typeof jobSchema>,
+    [`GET ${IMPORT_JOB}/rows`]: () =>
+      ({ items: IMPORT_ROWS, next_cursor: null }) satisfies Sent<typeof rowsPageSchema>,
     [`POST ${IMPORT_JOB}/commit`]: () => {
       committed = true;
-      return { id: IMPORT_JOB, state: "committing", mode: "schedule" };
+      return { state: "committing" } satisfies Sent<typeof startedSchema>;
     },
   };
   await page.route(new RegExp(`/api/v1/workspaces/${workspace}/imports`), (route) => {
@@ -1154,10 +1348,10 @@ export const CALENDAR_DATE = "2026-12-02";
 // The browser's "now" for the screens that list dates counted from today (the calendar week, the queue's next slots, the
 // recurring posts' next dates), so their pictures do not change with the day they are taken.
 export const FIXED_NOW = new Date(`${CALENDAR_DATE}T08:00:00Z`);
-const calendarItem = (n: number, due: string, excerpt: string, change: object = {}) => ({
+const calendarItem = (n: number, due: string, excerpt: string, change: Partial<CalendarItem> = {}) => ({
   variant_id: `0190a000-0000-7000-8000-0000000008a${n}`,
   post_id: `0190a000-0000-7000-8000-0000000008b${n}`,
-  channel_id: CHANNEL_CARDS[0]?.id,
+  channel_id: FIRST_CHANNEL,
   due_at: due,
   local_due: due.slice(0, 19),
   due_tz: "UTC",
@@ -1180,7 +1374,7 @@ export const CALENDAR_ITEMS = [
   calendarItem(4, "2026-12-03T11:00:00.000Z", "Second of three in one cell"),
   calendarItem(5, "2026-12-03T11:00:00.000Z", "Third of three in one cell"),
   calendarItem(6, "2026-12-03T14:00:00.000Z", "Short timed post"),
-];
+] satisfies Sent<typeof calendarAnswer>["items"];
 
 export async function fulfilCalendar(page: Page, workspace: string): Promise<void> {
   await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
@@ -1194,7 +1388,7 @@ export async function fulfilCalendar(page: Page, workspace: string): Promise<voi
 // The board with a card in each column that shows one, in a workspace that has an approval policy: a post to schedule from
 // the composer, one in review that changed since it was sent, one the server lets move to Draft, one that cannot move, and
 // an excerpt that mixes directions.
-const boardCard = (n: number, status: string, excerpt: string, change: object = {}) => ({
+const boardCard = (n: number, status: Card["status"], excerpt: string, change: Partial<Card> = {}) => ({
   id: `0190a000-0000-7000-8000-0000000009a${n}`,
   status,
   author_kind: "user",
@@ -1206,7 +1400,7 @@ const boardCard = (n: number, status: string, excerpt: string, change: object = 
   targets: [
     {
       variant_id: `0190a000-0000-7000-8000-0000000009b${n}`,
-      channel_id: CHANNEL_CARDS[0]?.id,
+      channel_id: FIRST_CHANNEL,
       locale: null,
       schedule_state: "draft",
       due_at: null,
@@ -1223,7 +1417,7 @@ const boardCard = (n: number, status: string, excerpt: string, change: object = 
   move_reason: null,
   ...change,
 });
-const BOARD_COLUMN_CARDS: Readonly<Record<string, readonly object[]>> = {
+const BOARD_COLUMN_CARDS: Readonly<Record<string, Card[]>> = {
   draft: [boardCard(1, "draft", "A draft to schedule from the composer")],
   in_review: [
     boardCard(2, "in_review", "عرض Promo for the launch", {
@@ -1255,7 +1449,7 @@ export async function fulfilBoard(page: Page, workspace: string): Promise<void> 
       reply({
         data: BOARD_COLUMN_CARDS[column] ?? [],
         meta: { next_cursor: null, approval_policy: true },
-      }),
+      } satisfies Sent<typeof boardPage>),
     );
   });
   await fulfilHub(page, workspace);
@@ -1278,7 +1472,7 @@ export const LABEL_ANSWERS = [
     version: 1,
     post_count: 1,
   },
-];
+] satisfies Sent<typeof labelList>;
 export const CAMPAIGN_ANSWERS = [
   {
     id: "0190a000-0000-7000-8000-0000000007b1",
@@ -1288,7 +1482,7 @@ export const CAMPAIGN_ANSWERS = [
     post_count: 2,
     archived_at: null,
   },
-];
+] satisfies Sent<typeof campaignList>;
 
 export async function fulfilLabelling(page: Page, workspace: string): Promise<void> {
   await page.route(`**/api/v1/workspaces/${workspace}/labels`, (route) =>
@@ -1314,7 +1508,7 @@ export const RULE_ANSWER = {
   version: 1,
   last_expanded_local: null,
   replaceable_count: 0,
-};
+} satisfies Sent<typeof ruleList>[number];
 
 export async function fulfilRecurring(page: Page, workspace: string): Promise<void> {
   await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
@@ -1327,6 +1521,7 @@ export async function fulfilRecurring(page: Page, workspace: string): Promise<vo
   await fulfilHub(page, workspace);
 }
 
+type Feed = Sent<typeof feedList>["items"][number];
 const FEED_ANSWER = {
   id: "0190a000-0000-7000-8000-0000000007f1",
   url: "https://news.example.test/feeds/all-items-with-a-long-address.xml",
@@ -1342,7 +1537,7 @@ const FEED_ANSWER = {
   channels: [{ id: "0190a000-0000-7000-8000-0000000007c1", name: "Shop page" }],
   queue_id: null,
   daily_cap: 10,
-};
+} satisfies Feed;
 
 const QUEUED_FEED_ANSWER = {
   ...FEED_ANSWER,
@@ -1351,12 +1546,16 @@ const QUEUED_FEED_ANSWER = {
   queue_id: QUEUE_ANSWER.id,
   daily_cap: 3,
   last_counts: { created: 5, failed: 0, listed: 12, queued: 3, drafts: { daily_cap: 1, too_long: 1 } },
-};
+} satisfies Feed;
 
 export async function fulfilFeeds(page: Page, workspace: string): Promise<void> {
   await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+  const feeds = {
+    items: [QUEUED_FEED_ANSWER, FEED_ANSWER],
+    approval_policy: true,
+  } satisfies Sent<typeof feedList>;
   await page.route(`**/api/v1/workspaces/${workspace}/rss-feeds`, (route) =>
-    route.fulfill(reply({ data: { items: [QUEUED_FEED_ANSWER, FEED_ANSWER], approval_policy: true } })),
+    route.fulfill(reply({ data: feeds })),
   );
   await page.route(`**/api/v1/workspaces/${workspace}/queues`, (route) =>
     route.fulfill(reply({ data: [QUEUE_ANSWER] })),
@@ -1383,7 +1582,7 @@ const POOL_ANSWER = {
   ],
   next_picks: [{ slot: "2026-12-01T09:00:00Z", item_id: "0190a000-0000-7000-8000-0000000008c1" }],
   held_back: [{ slot: "2026-12-02T09:00:00Z", reason: "within_gap" }],
-};
+} satisfies Sent<typeof poolList>[number];
 
 export async function fulfilEvergreen(page: Page, workspace: string): Promise<void> {
   await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
@@ -1399,6 +1598,8 @@ const APPROVERS = [
     user_id: "0190a000-0000-7000-8000-0000000ac001",
     name: "Rana Haddad",
     role: "editor",
+    role_name: "Editor",
+    permissions: [],
     status: "active",
     needs_approval: false,
     switchable: false,
@@ -1407,11 +1608,13 @@ const APPROVERS = [
     user_id: "0190a000-0000-7000-8000-0000000ac002",
     name: "Omar Khalil",
     role: "approver",
+    role_name: "Approver",
+    permissions: [],
     status: "active",
     needs_approval: false,
     switchable: false,
   },
-];
+] satisfies Sent<typeof membersSchema>;
 const POLICY_ANSWER = {
   policy: {
     id: "0190a000-0000-7000-8000-0000000ac0a1",
@@ -1432,7 +1635,7 @@ const POLICY_ANSWER = {
     ],
   },
   approval_required: true,
-};
+} satisfies Sent<typeof approvalPolicyAnswer>;
 
 export async function fulfilApproval(page: Page, workspace: string): Promise<void> {
   const base = `/api/v1/workspaces/${workspace}`;
@@ -1458,10 +1661,10 @@ const PIXEL = Buffer.from(
 
 // Five waiting requests: one that can be approved, one with a mixed-direction text, one that is stale, one to delete
 // (decided on its own screen) and one at the second step.
-const inboxRow = (n: number, change: object = {}) => ({
+const inboxRow = (n: number, change: Partial<InboxRow> = {}) => ({
   request_id: ARQ(n),
   post_id: APPROVAL_POST,
-  kind: "publish",
+  kind: "publish" as InboxRow["kind"],
   version_no: 2,
   current_step: 1,
   step_count: 2,
@@ -1482,7 +1685,7 @@ const INBOX_ANSWER = {
     inboxRow(5, { current_step: 2, due_at: null, preview: "Waiting at the second step" }),
   ],
   next_cursor: null,
-};
+} satisfies Sent<typeof inboxAnswer>;
 
 const REQUEST_ANSWER = {
   request_id: ARQ(1),
@@ -1510,6 +1713,8 @@ const REQUEST_ANSWER = {
         { name: "Rana Haddad", former_member: false },
         { name: null, former_member: true },
       ],
+      contacts: [],
+      live_grant: null,
     },
     {
       step_no: 2,
@@ -1519,8 +1724,22 @@ const REQUEST_ANSWER = {
       min_approvals: 1,
       approvals: 0,
       approvers: [],
+      contacts: [],
+      live_grant: null,
+    },
+    {
+      step_no: 3,
+      kind: "portal",
+      role_key: null,
+      role_label: null,
+      min_approvals: 1,
+      approvals: 0,
+      approvers: [],
+      contacts: [{ name: "Client Dana" }],
+      live_grant: null,
     },
   ],
+  lateness_tolerance_minutes: 120,
   decisions: [],
   can_decide: true,
   decide_reason: null,
@@ -1546,7 +1765,7 @@ const REQUEST_ANSWER = {
       },
     },
   ],
-};
+} satisfies Omit<RequestAnswer, "undo_until">;
 
 // The share links page once copying is on: one contact, a link handed over and one whose maker may no longer make
 // one. From fixed answers, since turning the switch on would change the workspace other specs read.
@@ -1564,17 +1783,31 @@ const handedGrant = (n: number, stopped: boolean) => ({
   stopped,
 });
 const HANDED_ANSWERS: Record<string, unknown> = {
-  "handed-links": { data: { enabled: true } },
-  contacts: {
-    data: [
-      { id: HANDED_CONTACT, email: "client@example.test", display_name: "Client One", status: "active" },
-    ],
+  "handed-links": { data: { enabled: true } satisfies Sent<typeof handedSchema> },
+  grants: {
+    data: [handedGrant(1, false), handedGrant(2, true)],
     meta: { next_cursor: null },
+  } satisfies Sent<typeof grantPage>,
+  "grants/handed": {
+    data: { url: `https://app.example.test/review#token=${LINK_PART}` } satisfies Sent<typeof handedLink>,
   },
-  grants: { data: [handedGrant(1, false), handedGrant(2, true)], meta: { next_cursor: null } },
-  "grants/handed": { data: { url: `https://app.example.test/review#token=${LINK_PART}` } },
 };
-async function openHandedLinks(page: Page, context: Context): Promise<void> {
+async function openHandedLinks(page: Page, context: Context, status = "active"): Promise<void> {
+  // Alone in the second step, so the dialog that turns the contact off names it.
+  const contact = {
+    id: HANDED_CONTACT,
+    email: "client@example.test",
+    display_name: "Client One",
+    status,
+    needed_in_steps: [2],
+  };
+  const answers: Record<string, unknown> = {
+    ...HANDED_ANSWERS,
+    contacts: {
+      data: [contact] satisfies Sent<typeof contactsSchema>,
+      meta: { next_cursor: null },
+    },
+  };
   await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
   const base = `/api/v1/workspaces/${context.workspace}`;
   await page.route(
@@ -1585,7 +1818,7 @@ async function openHandedLinks(page: Page, context: Context): Promise<void> {
     (url) => url.pathname.startsWith(`${base}/portal/`),
     (route) => {
       const read = new URL(route.request().url()).pathname.split("/portal/")[1] ?? "";
-      return route.fulfill(reply(HANDED_ANSWERS[read]));
+      return route.fulfill(reply(answers[read]));
     },
   );
   await visit((c) => `/w/${c.workspace}/settings/share-links`)(page, context);
@@ -1601,6 +1834,27 @@ const HANDED_DECISION = {
   client: true,
   handed_by: { name: "Rana Haddad", former_member: false },
 };
+
+const portalStep = (stepNo: number, contact: string, approvals: number, liveGrant: boolean | null) => ({
+  step_no: stepNo,
+  kind: "portal" as const,
+  role_key: null,
+  role_label: null,
+  min_approvals: 1,
+  approvals,
+  approvers: [],
+  contacts: [{ name: contact }],
+  live_grant: liveGrant,
+});
+
+// One client has decided through a link a member handed over, and no working link reaches the next.
+const HANDED_REQUEST = {
+  current_step: 2,
+  steps: [portalStep(1, "Client One", 1, null), portalStep(2, "Client Dana", 0, false)],
+  decisions: [{ ...HANDED_DECISION, decision: "approve" as const }],
+  can_decide: false,
+  decide_reason: "not_in_step",
+} satisfies Partial<RequestAnswer>;
 
 // The consent screen lists every workspace of the founder, and other specs seed those with random names. The list is
 // answered with two fixed ones built on the first real row, so the picture is the same every run.
@@ -1656,19 +1910,21 @@ async function fulfilRestored(page: Page, workspace: string): Promise<void> {
     excerpt,
     ...change,
   });
-  const data = [
-    coming(1, "Launch day is here", { held: true }),
-    coming(2, "Next week we open the shop", { missed: true }),
-    coming(3, "عرض Promo for the launch"),
-  ];
-  const meta = {
-    next_cursor: null,
-    series: [{ id: "0190a000-0000-7000-8000-0000000007f1", name: "Weekly tips" }],
-    pools: [{ id: "0190a000-0000-7000-8000-0000000007f2", name: "Mornings" }],
-    feeds: [{ id: "0190a000-0000-7000-8000-0000000007f3", name: "https://example.com/feed.xml" }],
-  };
+  const waiting = {
+    data: [
+      coming(1, "Launch day is here", { held: true }),
+      coming(2, "Next week we open the shop", { missed: true }),
+      coming(3, "عرض Promo for the launch"),
+    ],
+    meta: {
+      next_cursor: null,
+      series: [{ id: "0190a000-0000-7000-8000-0000000007f1", name: "Weekly tips" }],
+      pools: [{ id: "0190a000-0000-7000-8000-0000000007f2", name: "Mornings" }],
+      feeds: [{ id: "0190a000-0000-7000-8000-0000000007f3", name: "https://example.com/feed.xml" }],
+    },
+  } satisfies Sent<typeof restorePage>;
   await page.route(`**/api/v1/workspaces/${workspace}/restore-hold?*`, (route) =>
-    route.fulfill(reply({ data, meta })),
+    route.fulfill(reply(waiting)),
   );
 }
 
@@ -1714,10 +1970,12 @@ const ALL_CLIENTS_ROWS = [
     channel_health: null,
     urgency: 0,
   },
-];
+  // The route also sends the number it orders the rows by, which the page does not read.
+] satisfies (Sent<typeof clientRow> & { urgency: number })[];
+const [CLIENT_ONE, CLIENT_TWO] = ALL_CLIENTS_ROWS.map((row) => row.workspace_id) as [string, string];
 const ALL_CLIENTS_APPROVALS = [
   {
-    workspace_id: ALL_CLIENTS_ROWS[0]?.workspace_id,
+    workspace_id: CLIENT_ONE,
     workspace_name: "عميل Acme الأول",
     workspace_colour: "#3366cc",
     request_id: "0190a000-0000-7000-8000-0000000011b1",
@@ -1731,7 +1989,7 @@ const ALL_CLIENTS_APPROVALS = [
     channels: ["Acme Page"],
   },
   {
-    workspace_id: ALL_CLIENTS_ROWS[1]?.workspace_id,
+    workspace_id: CLIENT_TWO,
     workspace_name: "Beta Studio",
     workspace_colour: null,
     request_id: "0190a000-0000-7000-8000-0000000011b2",
@@ -1744,10 +2002,10 @@ const ALL_CLIENTS_APPROVALS = [
     preview: "A correction to the opening hours",
     channels: ["Beta Page"],
   },
-];
+] satisfies (Sent<typeof approvalRow> & { post_id: string })[];
 const ALL_CLIENTS_CHANNELS = [
   {
-    workspace_id: ALL_CLIENTS_ROWS[0]?.workspace_id,
+    workspace_id: CLIENT_ONE,
     channel_id: "0190a000-0000-7000-8000-0000000011d1",
     workspace_name: "عميل Acme الأول",
     workspace_colour: "#3366cc",
@@ -1762,7 +2020,7 @@ const ALL_CLIENTS_CHANNELS = [
     can_reconnect: true,
   },
   {
-    workspace_id: ALL_CLIENTS_ROWS[1]?.workspace_id,
+    workspace_id: CLIENT_TWO,
     channel_id: "0190a000-0000-7000-8000-0000000011d2",
     workspace_name: "Beta Studio",
     workspace_colour: null,
@@ -1776,12 +2034,12 @@ const ALL_CLIENTS_CHANNELS = [
     token_expires_at: "2099-05-01T09:00:00.000Z",
     can_reconnect: false,
   },
-];
+] satisfies Sent<typeof allClientsChannel>[];
 const ALL_CLIENTS_CALENDAR = {
   truncated: false,
   items: [
     {
-      workspace_id: ALL_CLIENTS_ROWS[0]?.workspace_id,
+      workspace_id: CLIENT_ONE,
       workspace_name: "عميل Acme الأول",
       workspace_colour: "#3366cc",
       variant_id: "0190a000-0000-7000-8000-0000000011e1",
@@ -1793,7 +2051,7 @@ const ALL_CLIENTS_CALENDAR = {
       excerpt: "Launch day is here",
     },
   ],
-};
+} satisfies Sent<typeof allClientsCalendar>;
 
 export async function fulfilAllClients(page: Page, organization: string): Promise<void> {
   const base = `/api/v1/organizations/${organization}/all-clients`;
@@ -1816,7 +2074,7 @@ export async function fulfilAllClients(page: Page, organization: string): Promis
 export async function fulfilApprovalRequest(
   page: Page,
   workspace: string,
-  decisions: readonly object[] = [],
+  change: Partial<RequestAnswer> = {},
 ): Promise<void> {
   const base = `/api/v1/workspaces/${workspace}`;
   await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
@@ -1826,7 +2084,7 @@ export async function fulfilApprovalRequest(
     (url) => url.pathname === `${base}/approval-requests/${ARQ(1)}`,
     (route) => {
       const until = new Date(Date.now() + 8 * 60_000).toISOString();
-      return route.fulfill(reply({ data: { ...REQUEST_ANSWER, decisions, undo_until: until } }));
+      return route.fulfill(reply({ data: { ...REQUEST_ANSWER, ...change, undo_until: until } }));
     },
   );
   await page.route(`**${base}/posts/${APPROVAL_POST}/comments*`, (route) =>
@@ -1853,7 +2111,7 @@ const IDEAS_ANSWER = [
     status: "converted",
     version: 1,
   },
-];
+] satisfies Sent<typeof ideaList>;
 
 export async function fulfilIdeas(page: Page, workspace: string): Promise<void> {
   await page.route(`**/api/v1/workspaces/${workspace}/ideas?*`, (route) =>
@@ -1865,9 +2123,9 @@ export async function fulfilIdeas(page: Page, workspace: string): Promise<void> 
 // The image has no posts, so a list of three in different states is shown from fixed answers.
 const POST_ID = (n: number) => `0190a000-0000-7000-8000-0000000005a${n}`;
 const VARIANT_ID = (n: number) => `0190a000-0000-7000-8000-0000000005e${n}`;
-const listTarget = (n: number, change: object) => ({
+const listTarget = (n: number, change: Partial<ListedPost["targets"][number]>) => ({
   variant_id: VARIANT_ID(n),
-  channel_id: CHANNEL_CARDS[0]?.id,
+  channel_id: FIRST_CHANNEL,
   schedule_state: "settled",
   due_at: null,
   due_tz: null,
@@ -1877,18 +2135,20 @@ const listTarget = (n: number, change: object) => ({
   operation_state: "published",
   ...change,
 });
-const listPost = (n: number, status: string, excerpt: string, targets: object[]) => ({
-  id: POST_ID(n),
-  status,
-  author_kind: "user",
-  author_id: "0190a000-0000-7000-8000-0000000005f1",
-  updated_at: "2026-11-27T10:00:00.000Z",
-  current_version_id: "0190a000-0000-7000-8000-0000000005d1",
-  excerpt,
-  targets,
-  published_count: targets.length,
-  target_count: targets.length,
-});
+const listPost = (n: number, status: ListedPost["status"], excerpt: string, targets: ListedPost["targets"]) =>
+  ({
+    id: POST_ID(n),
+    status,
+    author_kind: "user",
+    author_id: "0190a000-0000-7000-8000-0000000005f1",
+    updated_at: "2026-11-27T10:00:00.000Z",
+    current_version_id: "0190a000-0000-7000-8000-0000000005d1",
+    excerpt,
+    targets,
+    published_count: targets.length,
+    target_count: targets.length,
+  }) satisfies ListedPost &
+    Pick<ServerPost, "author_id" | "current_version_id"> & { published_count: number; target_count: number };
 
 async function fulfilPosts(page: Page, workspace: string): Promise<void> {
   // Not FIXED_NOW, which is past the scheduled post's time: that post must still be ahead.
@@ -1927,7 +2187,7 @@ async function fulfilPosts(page: Page, workspace: string): Promise<void> {
 
 // One post with a published, a scheduled, a needs-human and a media-held target, each with the actions the server lists.
 const DETAIL_POST = POST_ID(5);
-const operationOf = (state: string, change: object = {}) => ({
+const operationOf = (state: Operation["state"], change: Partial<Operation> = {}) => ({
   id: "0190a000-0000-7000-8000-0000000006b1",
   kind: "publish",
   state,
@@ -1937,9 +2197,9 @@ const operationOf = (state: string, change: object = {}) => ({
   resolutions: [],
   ...change,
 });
-const detailTarget = (n: number, channel: number, change: object) => ({
+const detailTarget = (n: number, channel: number, change: Partial<PostTarget>) => ({
   variant_id: VARIANT_ID(n),
-  channel_id: CHANNEL_CARDS[channel]?.id,
+  channel_id: CHANNEL_CARDS[channel]?.id ?? "",
   schedule_state: "settled",
   presence: "present",
   published_at: null,
@@ -2014,7 +2274,7 @@ async function fulfilPostDetail(page: Page, workspace: string): Promise<void> {
             media: [],
           })),
           targets: DETAIL_TARGETS,
-        },
+        } satisfies Sent<typeof postDetail> & ServerPost,
       }),
     }),
   );
@@ -2058,30 +2318,31 @@ async function fulfilMedium(page: Page, workspace: string): Promise<void> {
     const method = route.request().method();
     if (method === "DELETE") return route.fulfill({ status: 204 });
     const change = method === "PATCH" ? (route.request().postDataJSON() as object) : {};
-    return route.fulfill(
-      reply({ data: { ...medium(MEDIUM_ID, "launch-banner.png"), post_count: 0, ...change } }),
-    );
+    const detail = {
+      ...medium(MEDIUM_ID, "launch-banner.png"),
+      post_count: 0,
+    } satisfies Sent<typeof mediumDetail>;
+    return route.fulfill(reply({ data: { ...detail, ...change } }));
   });
-  await page.route(`${base}/media/${MEDIUM_ID}/fit*`, (route) =>
-    route.fulfill(
-      reply({
-        data: [
-          { channel_id: fits?.id, ok: true },
-          { channel_id: misfit?.id, ok: false, reason: "too_large" },
-        ],
-        meta: { next_cursor: null },
-      }),
-    ),
-  );
-  await page.route(`${base}/channels?*`, (route) =>
-    route.fulfill(reply({ data: CHANNEL_CARDS, meta: { next_cursor: null, actions: [] } })),
-  );
+  const fit = {
+    data: [
+      { channel_id: fits?.id ?? "", ok: true },
+      { channel_id: misfit?.id ?? "", ok: false, reason: "too_large" },
+    ],
+    meta: { next_cursor: null },
+  } satisfies Sent<typeof fitSchema>;
+  await page.route(`${base}/media/${MEDIUM_ID}/fit*`, (route) => route.fulfill(reply(fit)));
+  const channels = {
+    data: CHANNEL_CARDS,
+    meta: { next_cursor: null, actions: [] },
+  } satisfies Sent<typeof mediumChannels> & { meta: object };
+  await page.route(`${base}/channels?*`, (route) => route.fulfill(reply(channels)));
 }
 
 // Three files the founder may change, so the selection boxes and the bulk dialogs can be shown.
 const LIBRARY = ["launch-banner.png", "team-photo.png", "price-sheet.png"].map((name, n) =>
   medium(`0190a000-0000-7000-8000-0000000002c${n + 1}`, name),
-);
+) satisfies Sent<typeof mediaSchema>[] & Sent<typeof mediaPage>["data"];
 
 async function fulfilLibrary(page: Page, workspace: string): Promise<void> {
   await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
@@ -2106,13 +2367,14 @@ const LOGO_ID = "0190a000-0000-7000-8000-0000000002d1";
 
 async function fulfilLogo(page: Page, workspace: string): Promise<void> {
   const base = `**/api/v1/workspaces/${workspace}`;
-  await page.route(`${base}/branding`, (route) =>
-    route.fulfill(reply({ data: { colours: null, logo_media_id: LOGO_ID } })),
-  );
-  const logo = { ...medium(LOGO_ID, "logo.png"), derivatives: { thumb: "ready", stripped: "ready" } };
-  await page.route(`${base}/media/${LOGO_ID}`, (route) =>
-    route.fulfill(reply({ data: { ...logo, post_count: 0 } })),
-  );
+  const branding = { colours: null, logo_media_id: LOGO_ID } satisfies Sent<typeof brand>;
+  await page.route(`${base}/branding`, (route) => route.fulfill(reply({ data: branding })));
+  const logo = {
+    ...medium(LOGO_ID, "logo.png"),
+    derivatives: { thumb: "ready", stripped: "ready" },
+    post_count: 0,
+  } satisfies Sent<typeof mediumDetail>;
+  await page.route(`${base}/media/${LOGO_ID}`, (route) => route.fulfill(reply({ data: logo })));
   await page.route(`${base}/media/${LOGO_ID}/derivatives/thumb`, (route) =>
     route.fulfill({ contentType: "image/png", body: PIXEL }),
   );
@@ -2122,7 +2384,7 @@ async function fulfilLogo(page: Page, workspace: string): Promise<void> {
 export const DRAFT_ID = "0190a000-0000-7000-8000-0000000003a1";
 export const DRAFT_VERSION = "0190a000-0000-7000-8000-0000000003b1";
 /** The one connected channel of the mocked composer, to pick when an idea becomes a draft. */
-export const CONNECTED_CHANNEL = CHANNEL_CARDS[0]?.id ?? "";
+export const CONNECTED_CHANNEL = FIRST_CHANNEL;
 
 export async function fulfilComposer(
   page: Page,
@@ -2151,7 +2413,7 @@ export async function fulfilComposer(
             limits: { text_length: 280, media_max_count: 4 },
             follow_up_roles: ["thread_reply", "first_comment"],
           },
-        ],
+        ] satisfies (Sent<typeof providerList>[number] & Sent<typeof platformSchema>)[],
       }),
     ),
   );
@@ -2169,6 +2431,11 @@ const ASKED_DRAFT = {
 };
 
 const DRAFT_TEXT = "Doors open on Saturday at nine.";
+const draftCampaign = () => {
+  const [campaign] = CAMPAIGN_ANSWERS;
+  if (!campaign) throw new Error("there is no campaign to plant");
+  return { ...campaign, archived: false };
+};
 
 // A saved draft of a channel with a signature, so the channel's tab shows the switch turned on.
 async function fulfilSigned(page: Page, workspace: string): Promise<void> {
@@ -2197,7 +2464,7 @@ async function fulfilDraft(
           current_version_id: DRAFT_VERSION,
           variants: [
             {
-              channel_id: CHANNEL_CARDS[0]?.id,
+              channel_id: FIRST_CHANNEL,
               locale: null,
               post_type: "text",
               text,
@@ -2209,7 +2476,7 @@ async function fulfilDraft(
           targets: [
             {
               variant_id: "0190a000-0000-7000-8000-0000000003c1",
-              channel_id: CHANNEL_CARDS[0]?.id,
+              channel_id: FIRST_CHANNEL,
               schedule_state: "draft",
               published_at: null,
               due_at: null,
@@ -2220,9 +2487,9 @@ async function fulfilDraft(
           ],
           // The composer reads these two from the same address, for the labels and campaign of the post.
           labels: LABEL_ANSWERS.slice(0, 2),
-          campaign: { ...CAMPAIGN_ANSWERS[0], archived: false },
+          campaign: draftCampaign(),
           ...approval,
-        },
+        } satisfies Sent<typeof detailOrNone> & Sent<typeof filingSchema> & Pick<ServerPost, "status">,
       }),
     ),
   );
@@ -2249,7 +2516,7 @@ async function fulfilCard(page: Page, workspace: string): Promise<void> {
             follow_up_roles: [],
             settings: [{ key: "spoiler_text", type: "string", default: "", allowed: null }],
           },
-        ],
+        ] satisfies (Sent<typeof providerList>[number] & Sent<typeof platformSchema>)[],
       }),
     ),
   );
@@ -2262,7 +2529,7 @@ async function fulfilCard(page: Page, workspace: string): Promise<void> {
           current_version_id: DRAFT_VERSION,
           variants: [
             {
-              channel_id: CHANNEL_CARDS[0]?.id,
+              channel_id: FIRST_CHANNEL,
               locale: null,
               post_type: "text",
               text: "The programme is at https://example.com/programme",
@@ -2278,8 +2545,8 @@ async function fulfilCard(page: Page, workspace: string): Promise<void> {
           ],
           targets: [],
           labels: LABEL_ANSWERS.slice(0, 2),
-          campaign: { ...CAMPAIGN_ANSWERS[0], archived: false },
-        },
+          campaign: draftCampaign(),
+        } satisfies Sent<typeof detailOrNone> & Sent<typeof filingSchema> & Pick<ServerPost, "status">,
       }),
     ),
   );
@@ -2334,7 +2601,7 @@ export const SCREENS: readonly Screen[] = [
     open: async (page, context) => {
       await page.route(
         (url) => url.pathname === "/api/v1/instance/signup",
-        (route) => route.fulfill({ json: { data: { open: false, admin: false, mail: true } } }),
+        (route) => route.fulfill({ json: { data: signup({ admin: false, mail: true }) } }),
       );
       await visit(() => "/sign-up")(page, context);
     },
@@ -2372,7 +2639,8 @@ export const SCREENS: readonly Screen[] = [
     audience: "signed-out",
     open: async (page, context) => {
       // The answer is fixed so that opening the screen in every cell never spends the server's guess buckets.
-      await page.route("**/api/portal/open", (route) => route.fulfill({ json: { data: { state: "dead" } } }));
+      const dead = { state: "dead" } satisfies Sent<typeof reviewOpened>;
+      await page.route("**/api/portal/open", (route) => route.fulfill({ json: { data: dead } }));
       await visit(() => `/review#token=${LINK_PART}`)(page, context);
       await page.getByTestId("review-open").click();
       await page.getByTestId("review-new-link").waitFor();
@@ -2423,8 +2691,16 @@ export const SCREENS: readonly Screen[] = [
       await page.getByTestId("social-google").waitFor();
     },
   },
-  signedOut("social-error", "/auth/social/error", "/auth/social/error?reason=not_linked"),
-  signedOut("sso-error", "/sso/error", "/sso/error?reason=no_access"),
+  failurePage("social-error", "/auth/social/error", "/auth/social/error?reason=not_linked"),
+  failurePage("sso-error", "/sso/error", "/sso/error?reason=no_access"),
+  failurePage("social-error-suspended", "/auth/social/error", "/auth/social/error?reason=account_suspended"),
+  // A workspace that never existed reads as one the person was removed from.
+  {
+    id: "no-access",
+    pattern: "/w/:ws",
+    audience: "founder",
+    open: visit(() => "/w/0190a000-0000-7000-8000-0000000000ff"),
+  },
   invitationScreen("invite"),
   invitationScreen("org-invite"),
   // The stack sends mail, so the answer of a server that sends none is planted: the form that makes the account.
@@ -2435,7 +2711,7 @@ export const SCREENS: readonly Screen[] = [
     open: async (page, context) => {
       await page.route(
         (url) => url.pathname === "/api/v1/instance/signup",
-        (route) => route.fulfill({ json: { data: { open: false, admin: true, mail: false } } }),
+        (route) => route.fulfill({ json: { data: signup({ admin: true, mail: false }) } }),
       );
       await fulfilPeek(page, "invite");
       await visit(() => `/invite#${LINK_PART}`)(page, context);
@@ -2449,6 +2725,8 @@ export const SCREENS: readonly Screen[] = [
   signedOut("not-found", "*", "/no-such-screen"),
   // The start page opens All clients for a person who reaches several clients: its table scrolls inside its own region.
   founder("start", "/", () => "/", ["all-clients-scroll"]),
+  invitedStart("start-invitations", false),
+  invitedStart("start-invitation-ended", true),
   founder("profile", "/account/profile", () => "/account/profile"),
   founder("security", "/account/security", () => "/account/security", ["sessions-scroll"]),
   {
@@ -2469,7 +2747,7 @@ export const SCREENS: readonly Screen[] = [
               },
             ],
             can_unlink: true,
-          },
+          } satisfies Sent<typeof linked>,
         }),
       );
       await visit(() => "/account/security")(page, context);
@@ -2564,8 +2842,22 @@ export const SCREENS: readonly Screen[] = [
     "invitations-scroll",
   ]),
   founder("roles", "/w/:ws/settings/roles", (c) => `/w/${c.workspace}/settings/roles`, ["roles-scroll"]),
-  // The invitations table is only there when an invitation is pending, and none is on this screen.
+  // The invitations table is only there when an invitation is pending: none is on this screen, one is on the next.
   founder("org-members", "/o/:org/members", (c) => `/o/${c.organization}/members`, ["org-members-scroll"]),
+  {
+    id: "org-members-invited",
+    pattern: "/o/:org/members",
+    audience: "founder",
+    scrollRegions: ["org-members-scroll", "org-invitations-scroll"],
+    open: async (page, context) => {
+      await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+      await page.route(
+        (url) => url.pathname === `/api/v1/organizations/${context.organization}/invitations`,
+        (route) => route.fulfill({ json: { data: [PENDING_INVITATION], meta: { next_cursor: null } } }),
+      );
+      await visit((c) => `/o/${c.organization}/members`)(page, context);
+    },
+  },
   {
     id: "share-links",
     pattern: "/w/:ws/settings/share-links",
@@ -2586,14 +2878,21 @@ export const SCREENS: readonly Screen[] = [
     pattern: "/w/:ws/settings/share-links",
     audience: "founder",
     scrollRegions: ["client-links-scroll", "review-links-scroll"],
-    open: openHandedLinks,
+    open: (page, context) => openHandedLinks(page, context),
+  },
+  {
+    id: "share-links-contact-disabled",
+    pattern: "/w/:ws/settings/share-links",
+    audience: "founder",
+    scrollRegions: ["client-links-scroll", "review-links-scroll"],
+    open: (page, context) => openHandedLinks(page, context, "disabled"),
   },
   {
     id: "approval-request-handed",
     pattern: "/w/:ws/approvals/:request",
     audience: "founder",
     open: async (page, context) => {
-      await fulfilApprovalRequest(page, context.workspace, [HANDED_DECISION]);
+      await fulfilApprovalRequest(page, context.workspace, HANDED_REQUEST);
       await visit((c) => `/w/${c.workspace}/approvals/${ARQ(1)}`)(page, context);
     },
   },
@@ -2712,7 +3011,14 @@ export const SCREENS: readonly Screen[] = [
       await fulfilExports(page, `/api/v1/workspaces/${context.workspace}/audit-exports`);
       await page.route(
         (url) => url.pathname === `/api/v1/workspaces/${context.workspace}/audit-retention`,
-        (route) => route.fulfill({ json: { data: { months: 24, floor_months: 12, effective_months: 24 } } }),
+        (route) =>
+          route.fulfill({
+            json: {
+              data: { months: 24, floor_months: 12, effective_months: 24 } satisfies Sent<
+                typeof retentionSchema
+              >,
+            },
+          }),
       );
       await visit((c) => `/w/${c.workspace}/settings/audit`)(page, context);
     },
@@ -3041,8 +3347,12 @@ export const SCREENS: readonly Screen[] = [
       await visit((c) => `/w/${c.workspace}/settings/branding`)(page, context);
     },
   },
-  // The outcome that needs no channel read, so the screen is the same on every run.
-  founder("connect-result", "/connect/result", () => "/connect/result?reason=rate_limited"),
+  // The outcome that needs no channel read, so the screen is the same on every run. It is a refusal, so the panel is
+  // what the screen is for.
+  {
+    ...founder("connect-result", "/connect/result", () => "/connect/result?reason=connect_rate_limited"),
+    asksForErrorPanel: true,
+  },
   founder("clients", "/o/:org/clients", (c) => `/o/${c.organization}/clients`, ["clients-scroll"]),
   ...allClientsScreens(),
   founder("org-sso", "/o/:org/sso", (c) => `/o/${c.organization}/sso`),
@@ -3057,7 +3367,7 @@ export const SCREENS: readonly Screen[] = [
     open: async (page, context) => {
       await page.route(
         (url) => url.pathname === "/api/v1/instance/signup",
-        (route) => route.fulfill({ json: { data: { open: false, admin: true, mail: false } } }),
+        (route) => route.fulfill({ json: { data: signup({ admin: true, mail: false }) } }),
       );
       await fixedAdminList("admin-users", "users-scroll", ADMIN_USERS).open(page, context);
     },
@@ -3068,29 +3378,20 @@ export const SCREENS: readonly Screen[] = [
   platformNumbersScreen(),
   founder("system", "/admin/system", () => "/admin/system"),
   founder("releases", "/admin/releases", () => "/admin/releases"),
-  founder("providers", "/admin/providers", () => "/admin/providers"),
+  founder("providers", "/admin/providers", () => "/admin/providers", ["providers-scroll"]),
   {
     id: "providers-configured",
     pattern: "/admin/providers",
     audience: "founder",
+    scrollRegions: ["providers-scroll"],
     open: async (page, context) => {
+      const configured = ["google", "github"].map((id) => ({
+        id,
+        configured: id === "google",
+        redirect_uri: `https://app.example.test/api/auth/callback/${id}`,
+      })) satisfies Sent<typeof socialCredentials>;
       await page.route("**/api/v1/admin/social-providers", (route) =>
-        route.fulfill({
-          json: {
-            data: [
-              {
-                id: "google",
-                configured: true,
-                redirect_uri: "https://app.example.test/api/auth/callback/google",
-              },
-              {
-                id: "github",
-                configured: false,
-                redirect_uri: "https://app.example.test/api/auth/callback/github",
-              },
-            ],
-          },
-        }),
+        route.fulfill({ json: { data: configured } }),
       );
       await visit(() => "/admin/providers")(page, context);
       await page.getByTestId("social-state-google").waitFor();
@@ -3143,7 +3444,7 @@ const ownComment = {
   applied_version_id: null,
   resolved_at: null,
   created_at: "2026-11-27T10:00:00.000Z",
-};
+} satisfies Sent<typeof commentList>[number];
 
 const selectAllFiles = async (page: Page) => {
   await page.getByTestId("tile-select").first().click();
@@ -3203,7 +3504,7 @@ export const DIALOGS: readonly Dialog[] = [
                     failing_since: null,
                     last_error_code: null,
                   },
-                ],
+                ] satisfies Sent<typeof targetList>,
               }),
             )
           : route.fallback(),
@@ -3483,10 +3784,12 @@ export const DIALOGS: readonly Dialog[] = [
                   },
                 ],
                 blocking: [],
+                queues: [],
+                recurrences: [],
                 truncated: false,
                 revokeSupported: true,
                 canDisconnect: true,
-              },
+              } satisfies Sent<typeof disconnectImpact>,
             }),
           ),
       );
@@ -3495,6 +3798,15 @@ export const DIALOGS: readonly Dialog[] = [
     },
   },
   // What is said before a link is made and shown.
+  {
+    id: "share-links-contact-disable",
+    screen: "share-links-handed",
+    titleId: "share_links.contact.disable_title",
+    open: async (page) => {
+      await page.getByTestId("contact-disable").click();
+      await dialog(page);
+    },
+  },
   {
     id: "share-links-handed-before",
     screen: "share-links-handed",
@@ -3522,6 +3834,12 @@ export const DIALOGS: readonly Dialog[] = [
     screen: "flags",
     titleId: "auth.step_up.title",
     open: (page, context) => openStepUp(page, context, "password"),
+  },
+  {
+    id: "step-up-code",
+    screen: "flags",
+    titleId: "auth.step_up.title_code",
+    open: (page, context) => openStepUp(page, context, "code"),
   },
 ];
 

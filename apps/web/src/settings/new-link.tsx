@@ -1,15 +1,14 @@
 import { Trans } from "@lingui/react/macro";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
+import type { ShellWords } from "../auth/auth-copy";
 import { useInstanceMode } from "../auth/instance-mode";
 import type { ApiError } from "../http/client";
 import { Button } from "../ui/button";
+import { changeCopy, useChange } from "../ui/change-actions";
 import { Dialog } from "../ui/dialog";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { LinkOnce } from "./link-once";
-import { changeCopy, useChange } from "./member-actions";
-
-type Words = { what: ReactNode; meaning: ReactNode };
 
 /** A new link for a pending invitation: it asks first, because the old one stops, then shows the new one once. */
 export function NewLink({
@@ -25,7 +24,7 @@ export function NewLink({
   name: string;
   run: () => Promise<string>;
   onClose: () => void;
-  copyFor?: (error: ApiError) => Words | undefined;
+  copyFor?: (error: ApiError) => ShellWords | undefined;
 }) {
   const mode = useInstanceMode();
   const [link, setLink] = useState<string | null>(null);

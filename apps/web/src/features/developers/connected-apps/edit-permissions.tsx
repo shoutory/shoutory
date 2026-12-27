@@ -1,11 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { SCOPES, type Scope } from "@shoutory/core/authz/scopes";
+import { APP_SCOPES, SCOPES, type Scope } from "@shoutory/core/authz/scopes";
 import { type ReactNode, useState } from "react";
 import { Checkbox, CheckboxGroup, Label } from "react-aria-components";
 import { z } from "zod";
 import { type ApiError, outcomeUnknown, request } from "../../../http/client";
-import { ConfirmChange } from "../../../settings/member-actions";
 import { Box } from "../../../ui/box";
+import { ConfirmChange } from "../../../ui/change-actions";
 import { DirText } from "../../../ui/dir-text";
 import { SCOPE_GROUPS, SCOPE_NAMES } from "../api-keys/api-keys-data";
 import { type AppGrant, revokeGrantPath } from "./connected-apps-data";
@@ -20,30 +20,15 @@ export interface Editing {
 const savedSchema = z.object({ scopes: z.array(z.string()) });
 const OFFLINE = "offline_access";
 
-const REFUSALS: Record<string, { what: ReactNode; meaning: ReactNode }> = {
+const REFUSALS: Record<string, { what: ReactNode }> = {
   version_changed: {
     what: <Trans id="connected_apps.edit.changed.what">These permissions changed meanwhile</Trans>,
-    meaning: (
-      <Trans id="connected_apps.edit.changed.meaning">
-        Nothing was saved. Reload the page and try again.
-      </Trans>
-    ),
   },
   decide_needs_approver: {
     what: <Trans id="connected_apps.edit.decide.what">This person cannot approve posts here</Trans>,
-    meaning: (
-      <Trans id="connected_apps.edit.decide.meaning">
-        An app cannot do more than the person who connected it. Nothing was saved.
-      </Trans>
-    ),
   },
   delete_needs_admin: {
     what: <Trans id="connected_apps.edit.delete.what">Only an Owner or Admin can let an app delete</Trans>,
-    meaning: (
-      <Trans id="connected_apps.edit.delete.meaning">
-        The person who connected the app is not an Owner or Admin of this workspace. Nothing was saved.
-      </Trans>
-    ),
   },
   raise_needs_holder: {
     what: (
@@ -51,15 +36,9 @@ const REFUSALS: Record<string, { what: ReactNode; meaning: ReactNode }> = {
         Only the person who connected the app can add permissions
       </Trans>
     ),
-    meaning: <Trans id="connected_apps.edit.holder.meaning">Nothing was saved.</Trans>,
   },
   workspace_archived: {
     what: <Trans id="connected_apps.edit.archived.what">This workspace is archived</Trans>,
-    meaning: (
-      <Trans id="connected_apps.edit.archived.meaning">
-        Permissions can be removed but not added. Nothing was saved.
-      </Trans>
-    ),
   },
 };
 
@@ -177,7 +156,7 @@ function EditBody({ editing, chosen, onChange }: EditProps) {
       )}
       <ScopeChoices
         value={chosen}
-        offered={editing.own ? SCOPES : editing.grant.scopes.filter(isScope)}
+        offered={editing.own ? APP_SCOPES : editing.grant.scopes.filter(isScope)}
         onChange={onChange}
       />
       <Effects editing={editing} chosen={chosen} />

@@ -136,7 +136,16 @@ export const AUTH_PATHS: readonly AuthPath[] = [
     path: `${AUTH_BASE}/sign-up/email`,
     policy: "public",
     ours: false,
-    body: z.strictObject({ name: personName, email: emailAddress, password: passwordPolicy }),
+    body: z.strictObject({
+      name: personName,
+      email: emailAddress,
+      password: passwordPolicy,
+      invitation_token: z
+        .string()
+        .regex(/^[A-Za-z0-9_-]+$/)
+        .max(128)
+        .optional(),
+    }),
     answer: z.object({ user: userOut }),
   },
   {

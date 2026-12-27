@@ -175,6 +175,36 @@ describe("the personal workspace in an erasure", () => {
   });
 });
 
+describe("a personal workspace somebody else is in", () => {
+  const personal = () => {
+    const change = { organization_type: "personal", role: "owner", name: "Mine" };
+    return json({ data: [{ ...WORKSPACES[0], ...change }], meta: { next_cursor: null } });
+  };
+  const member = (id: string) => ({ user_id: id, name: id, email: `${id}@example.test`, role_key: "owner" });
+
+  it.each([
+    ["is not named, since the account cannot take it", ["u1", "u2"], false],
+    ["is named while its owner is alone in it", ["u1"], true],
+  ])("%s", async (_title, ids, named) => {
+    stubApi({
+      workspaces: personal,
+      members: () => json({ data: ids.map(member), meta: { next_cursor: null } }),
+    });
+    await openApp(PATH);
+    await settle();
+    expect((document.body.textContent ?? "").includes("is deleted with it")).toBe(named);
+  });
+
+  // The account can be erased before the list arrives, so what may go with it is said from the start.
+  it("is named while its members are still being read", async () => {
+    stubApi({ workspaces: personal, members: () => new Promise<Response>(() => undefined) });
+    await openApp(PATH);
+    await settle();
+    await press("erasure-open");
+    expect((document.body.textContent ?? "").split("is deleted with it")).toHaveLength(3);
+  });
+});
+
 describe("asking to be erased", () => {
   it("asks for the address to be typed, then for the password, then says it was asked for", async () => {
     const { host, stub } = await open(

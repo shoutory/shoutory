@@ -180,11 +180,16 @@ const markUploaded = (ws: string, asset: string, size: number): [string, unknown
   [ws, asset, digestOf(`mark-${asset}`), size],
 ];
 
-describe("an upload cannot be larger than the size it was registered with (security floor)", () => {
+describe("an upload is exactly the size it was registered with (security floor)", () => {
   it.each([
     ["one byte more than declared", 1000, 1001, { code: "SH422", message: "media_mark_uploaded: too_large" }],
     ["exactly the declared size", 1000, 1000, "passed"],
-    ["less than declared", 1000, 10, "passed"],
+    [
+      "one byte fewer than declared",
+      1000,
+      999,
+      { code: "SH422", message: "media_mark_uploaded: size_mismatch" },
+    ],
     ["any size for an upload that declared none", null, 5000, "passed"],
   ] as const)("marking %s", async (_what, declared, size, expected) => {
     const ws = await workspace();

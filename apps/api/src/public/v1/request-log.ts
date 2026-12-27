@@ -3,8 +3,8 @@ import type { AppPool } from "@shoutory/db/pool";
 import type { MiddlewareHandler } from "hono";
 import { z } from "zod";
 import type { AuthSession } from "../../auth/session-check.js";
+import type { AppEnv } from "../../http/define-route.js";
 import type { Logger } from "../../logging/logger.js";
-import type { AppEnv } from "../../routes/define-route.js";
 
 // The log is a record, not part of the answer: a slow or failing write never reaches the caller, and a database that is
 // struggling is not given an unbounded queue of log writes on top. A slot is freed only when its query settles; the

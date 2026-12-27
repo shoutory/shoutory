@@ -1,5 +1,5 @@
 import { oauthProvider } from "@better-auth/oauth-provider";
-import { SCOPES } from "@shoutory/core/authz/scopes";
+import { APP_SCOPES } from "@shoutory/core/authz/scopes";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ISSUER, type OAuthWorld, raw, startOAuthWorld } from "../../support/oauth-world.js";
 
@@ -50,11 +50,11 @@ describe("the plugin tables of the authentication schema", () => {
     expect(missingFrom(found)).toEqual([]);
   });
 
-  it("the scope list matches SCOPES plus offline_access", async () => {
+  it("the scope list matches APP_SCOPES plus offline_access", async () => {
     const answer = await raw(w, "/.well-known/oauth-authorization-server/api/auth");
     expect(answer.status).toBe(200);
     const metadata = (await answer.json()) as { issuer: string; scopes_supported: string[] };
     expect(metadata.issuer).toBe(ISSUER);
-    expect([...metadata.scopes_supported].sort()).toEqual([...SCOPES, "offline_access"].sort());
+    expect([...metadata.scopes_supported].sort()).toEqual([...APP_SCOPES, "offline_access"].sort());
   });
 });

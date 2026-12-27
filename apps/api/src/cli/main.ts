@@ -9,6 +9,7 @@ import { migrateCommand } from "./migrate.js";
 import { restoreCommand } from "./restore.js";
 import { checkCommand } from "./secrets/check.js";
 import { resealCommand } from "./secrets/reseal.js";
+import { type OwnedKind, setOwnerCommand } from "./set-owner.js";
 import { storageCheckCommand } from "./storage-check.js";
 
 export interface CliIo {
@@ -17,7 +18,7 @@ export interface CliIo {
 }
 
 const USAGE =
-  "usage: shoutory <command>; commands: init <origin>, admin link [--email <address>], migrate, restore, mail check, storage check, secrets check, secrets reseal, audit verify [YYYY-MM-DD]";
+  "usage: shoutory <command>; commands: init <origin>, admin link [--email <address>], migrate, restore, mail check, storage check, secrets check, secrets reseal, audit verify [YYYY-MM-DD], workspace|organization set-owner <id> --email <address>";
 
 type Command = (
   env: NodeJS.ProcessEnv,
@@ -50,6 +51,13 @@ function adminLink(args: readonly string[]): Command | undefined {
     : undefined;
 }
 
+function setOwner(kind: OwnedKind, args: readonly string[]): Command | undefined {
+  const [id = "", flag = "", address = ""] = args;
+  return args.length === 3 && flag === "--email"
+    ? (env, io) => setOwnerCommand(env, io, kind, { id, address })
+    : undefined;
+}
+
 // The commands with an argument of their own; each checks it itself. `init` writes under the folder it runs in.
 function withArgument(argv: readonly string[]): Command | undefined {
   const [first = "", second = ""] = argv;
@@ -57,6 +65,8 @@ function withArgument(argv: readonly string[]): Command | undefined {
     return (env, io) => auditVerifyCommand(env, io, argv.slice(2));
   if (first === "init" && argv.length === 2) return (_env, io) => initCommand(second, process.cwd(), io);
   if (first === "admin" && second === "link") return adminLink(argv.slice(2));
+  if ((first === "workspace" || first === "organization") && second === "set-owner")
+    return setOwner(first, argv.slice(2));
   return undefined;
 }
 

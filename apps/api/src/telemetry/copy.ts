@@ -115,7 +115,7 @@ function storageReader(logger: Logger, sources: Sources) {
 }
 
 function createMeasure(logger: Logger) {
-  const container = createContainerSampler();
+  const container = createContainerSampler({ logger });
   const sources: Sources = {};
   const space = storageReader(logger, sources);
 

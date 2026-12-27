@@ -4,7 +4,7 @@ import { z } from "zod";
 import { useDigits } from "../account/prefs";
 import { useLoad } from "../account/use-load";
 import { formatNumber, type Locale } from "../i18n/i18n";
-import { Listed } from "../settings/member-actions";
+import { Listed } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
 
 const systemSchema = z.object({

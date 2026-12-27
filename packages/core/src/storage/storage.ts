@@ -3,13 +3,7 @@ export const MAX_KEY_SEGMENTS = 8;
 const SEGMENT = /^[A-Za-z0-9._-]+$/;
 
 export type StorageErrorKind =
-  | "invalid_key"
-  | "outside_root"
-  | "too_large"
-  | "exists"
-  | "unsupported"
-  | "denied"
-  | "failed";
+  "invalid_key" | "outside_root" | "too_large" | "exists" | "unsupported" | "denied" | "failed";
 
 // One word, as `ENOSPC` or `NoSuchBucket`: a text, a path or a host never passes.
 const CODE = /^[A-Za-z][A-Za-z0-9_]{1,63}$/;

@@ -178,6 +178,28 @@ const upload = async (setup: Setup = {}) => {
   return stub;
 };
 
+describe("what the import says about waiting and repeated posts", () => {
+  it("counts the scheduled posts and the ones waiting for approval apart", async () => {
+    const done = { ...VALIDATED, state: "done", imported: 3, scheduled: 2, waiting: 1, failed: 0 };
+    await upload({ job: () => json({ data: done }) });
+    expect(byId("import-imported")?.textContent).toBe("2 posts were scheduled");
+    expect(byId("import-waiting")?.textContent).toContain("1 post waits for approval");
+  });
+
+  it("marks a row that repeats another one, and still offers the import", async () => {
+    const [first] = ROWS;
+    const items = [first, { ...first, row_no: 2, repeats_row: 1 }];
+    await upload({
+      answer: (call) =>
+        call.method === "GET" && call.path.endsWith("/rows")
+          ? json({ data: { items, next_cursor: null } })
+          : undefined,
+    });
+    expect(byId("import-repeat")?.textContent).toContain("row 1");
+    expect(byId("import-commit")?.getAttribute("aria-disabled")).not.toBe("true");
+  });
+});
+
 describe("the first step", () => {
   it("offers the template, the file chooser, the help with every column and the channel ids", async () => {
     await open();
@@ -328,7 +350,7 @@ const CASES: [string, () => Answer, string][] = [
   ["not a CSV", () => failure(422, "unprocessable_content", { reason: "malformed_csv" }), "not a valid CSV"],
   [
     "too many rows",
-    () => failure(422, "unprocessable_content", { reason: "too_many_rows" }),
+    () => failure(422, "unprocessable_content", { reason: "file_too_many_rows" }),
     "too many rows",
   ],
   ["no rows", () => failure(422, "unprocessable_content", { reason: "no_rows" }), "This file has no rows"],
@@ -655,11 +677,11 @@ describe("a stale edit of a row", () => {
   const patch = (answer: () => Answer) => (call: Call) => (call.method === "PATCH" ? answer() : undefined);
 
   it("says a stale row was changed somewhere else and keeps the editor open", async () => {
-    await open({ answer: patch(() => failure(409, "conflict", {})) });
+    await open({ answer: patch(() => failure(409, "conflict", { reason: "version_conflict" })) });
     await pick(csv());
     await press("import-row-edit-open");
     await press("import-edit-save");
-    expect(text()).toContain("changed somewhere else");
+    expect(text()).toContain("This row changed since you opened it");
     expect(byId("import-row-edit")).not.toBeNull();
   });
 });

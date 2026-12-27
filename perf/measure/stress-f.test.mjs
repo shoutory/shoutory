@@ -6,6 +6,7 @@ import { judge } from "./stress.mjs";
 
 await import("../baseline/api-latency.mjs");
 const {
+  claimedAt,
   endedFailed,
   events,
   leftRefused,
@@ -14,11 +15,14 @@ const {
   outOfOrder,
   overRate,
   plantLines,
+  rateOfLine,
   rateSeconds,
+  standingFirst,
   refusalsByChannel,
   refusalWaitOver,
   signedBy,
   sinceOwnRefusal,
+  worstSinceRefusal,
   standingInLine,
   timesRefused,
   unpublished,
@@ -124,6 +128,30 @@ test("each published post is timed from the later of its due time and its channe
   for (const [name, found, refusals, seconds] of JUDGED) {
     assert.equal(sinceOwnRefusal(found, refusals, () => 1.2).secondsAfterRefusals, seconds, name);
   }
+});
+
+// The record of a failed limit names the post the judge timed, with the refusal it was timed from.
+test("the worst post is named with its operation, its channel and the refusal it is timed from", () => {
+  const found = [
+    { operation: "op-1", ...post("c-1", "published", 364) },
+    { operation: "op-2", ...post("c-2", "published", 365) },
+    { operation: "op-3", ...post("c-2", "pending", 900) },
+  ];
+  const refusals = [refusal("c-1", 10), refusal("c-2", 20), refusal("c-2", 500)];
+  assert.deepEqual(
+    worstSinceRefusal(found, refusals, () => 1.2),
+    {
+      operation: "op-1",
+      channel: "c-1",
+      due: found[0].due,
+      at: found[0].at,
+      refusedAt: refusals[0].at,
+    },
+  );
+  assert.equal(
+    worstSinceRefusal([found[2]], refusals, () => 1.2),
+    null,
+  );
 });
 
 test("the post judged is the one furthest past its own channel's rate", () => {
@@ -246,6 +274,7 @@ const line = (name, asked, limitSeconds) => ({
   seenWaiting: 25,
   outOfOrder: 0,
   overRate: 0,
+  unclaimed: 0,
   lastSeconds: limitSeconds,
   limitSeconds,
 });
@@ -264,6 +293,7 @@ const HEALTHY = {
     ...underLoad("F2"),
     posts: { asked: 60, published: 60, failed: 0, left: 0, secondsAfterRefusals: 362, rateSeconds: 1.2 },
     overRate: 0,
+    unclaimed: 0,
     plantedRefusedAgain: 10,
     mostRefusals: 4,
   }),
@@ -318,6 +348,7 @@ const BROKEN = [
   ["F2", PUBLISHED_IN_TIME, (r) => (r.posts.secondsAfterRefusals = 363)],
   ["F2", PUBLISHED_IN_TIME, (r) => delete r.posts.rateSeconds],
   ["F2", "the network was never sent more than its rate", (r) => (r.overRate = 1)],
+  ["F2", "the network was never sent more than its rate", (r) => (r.unclaimed = 1)],
   ["F2", "a post with four refusals was refused once more", (r) => (r.plantedRefusedAgain = 0)],
   ["F2", "one post was refused three times", (r) => (r.mostRefusals = 2)],
   ["F3", "the worker started anew after each held upload", (r) => (r.startsAfterUpload = 2)],
@@ -347,6 +378,7 @@ const BROKEN = [
   ["F6", "twenty posts were seen waiting in each line", (r) => (r.lines[1].seenWaiting = 19)],
   ["F6", "each line went out in the order it fell due", (r) => (r.lines[0].outOfOrder = 1)],
   ["F6", "no line went above the network's rate", (r) => (r.lines[0].overRate = 1)],
+  ["F6", "no line went above the network's rate", (r) => (r.lines[1].unclaimed = 1)],
   ["F6", "each line's last post was in time", (r) => (r.lines[0].lastSeconds = 85)],
   ["F6", "each line's last post was in time", (r) => (r.lines[1].missed = 1)],
   ["F6", "the posts of other channels were not held up", (r) => (r.others.latestSeconds = 61)],
@@ -460,22 +492,103 @@ test("a line tells the most times a post was put back and the longest a passed o
   assert.deepEqual(lineDelays(posts.slice(1)), { mostPutBacks: 1, longestPassedSeconds: 0 });
 });
 
+// A send whose sender took its place as the send started, unless told otherwise.
+const sends = (times) => times.map((at) => ({ at, claimed: at }));
+
 test("a rate is broken by a send that no burst and refill since an earlier one allows", () => {
   const limits = [{ max: 2, windowSeconds: 1 }];
-  assert.equal(overRate([0, 500, 1000, 1500], limits), 0);
-  assert.equal(overRate([0, 100, 200], limits), 1);
+  assert.equal(overRate(sends([0, 500, 1000, 1500]), limits), 0);
+  assert.equal(overRate(sends([0, 100, 200]), limits), 1);
+});
+
+const writes = (...list) => list.map(([at, state]) => ({ at, state }));
+
+test("a try's claim is the first claimed write since the post last had another state", () => {
+  for (const [why, list, claimed] of [
+    ["two claimed rows in one try", writes([100, "pending"], [423, "claimed"], [504, "claimed"]), 423],
+    ["an earlier try is not this one's", writes([100, "claimed"], [200, "pending"], [504, "claimed"]), 504],
+    [
+      "the state moved on before the send",
+      writes([423, "claimed"], [504, "claimed"], [510, "dispatching"]),
+      423,
+    ],
+    ["no claim recorded", writes([100, "pending"]), null],
+    ["nothing recorded", null, null],
+  ])
+    assert.equal(claimedAt(list), claimed, why);
+});
+
+test("a span starts at the earliest claim among its sends, which may start out of claim order", () => {
+  const limits = [{ max: 1, windowSeconds: 1 }];
+  const first = { at: 600, claimed: 500 };
+  assert.equal(overRate([first, { at: 1000, claimed: 0 }], limits), 0);
+  assert.equal(overRate([first, { at: 1000, claimed: 900 }], limits), 1);
+});
+
+// The bucket counts from when a sender takes its place, the row from when the send starts.
+test("the refill is counted from the first send's claim to the later send's start", () => {
+  const limits = [{ max: 1, windowSeconds: 1 }];
+  const later = { at: 1200, claimed: 1200 };
+  assert.equal(overRate([{ at: 700, claimed: 100 }, later], limits), 0);
+  assert.equal(overRate([{ at: 700, claimed: 650 }, later], limits), 1);
+  assert.equal(overRate([{ at: 700, claimed: null }, later], limits), 0, "nothing is guessed for it");
+});
+
+test("a publish-now post that left before the late one is in its line, and no other post due later", () => {
+  const row = (operation, due, at, priority = false) => ({
+    operation,
+    channel: "c-1",
+    state: "published",
+    due,
+    at,
+    priority,
+  });
+  const own = [row("own", 60_000, 400_000)];
+  const line = [
+    ...own,
+    row("now, out before", 90_000, 100_000, true),
+    row("now, out after", 90_000, 500_000, true),
+    row("due later, out before", 90_000, 100_000),
+  ];
+  const rateOf = rateOfLine(line, own, [{ max: 1, windowSeconds: 2 }]);
+  assert.equal(rateOf("c-1", own[0]), 4);
+  assert.equal(rateOf("c-1"), 6, "for the wait, one not yet out has every publish-now post before it");
+  const limit = 361 + rateOf("c-1", own[0]);
+  const late = sinceOwnRefusal([{ ...own[0], at: 60_000 + (limit + 1) * 1000 }], [], rateOf);
+  assert.ok(late.secondsAfterRefusals > 361 + late.rateSeconds);
+});
+
+test("the four refusals go to the post that stands first on each channel, in the claim's order", () => {
+  const waiting = (operation, channel, next, priority = false, due = next) => ({
+    operation,
+    channel,
+    priority,
+    next,
+    due,
+  });
+  assert.deepEqual(
+    standingFirst([
+      waiting("case", "c-1", 50),
+      waiting("load, publish now", "c-1", 90, true),
+      waiting("load, next earlier", "c-2", 10, false, 30),
+      waiting("case 2", "c-2", 20),
+      waiting("due later", "c-3", 5, false, 9),
+      waiting("due first", "c-3", 5, false, 8),
+    ]),
+    ["load, publish now", "due first", "load, next earlier"],
+  );
 });
 
 const BUCKET = [{ max: 5, windowSeconds: 2 }];
 
 test("a whole burst with its refill is within the rate", () => {
-  assert.equal(overRate([0, 0, 0, 0, 0, 400, 800, 1200], BUCKET), 0);
+  assert.equal(overRate(sends([0, 0, 0, 0, 0, 400, 800, 1200]), BUCKET), 0);
 });
 
 test("twice the rate held for ten windows is over it", () => {
   // Five a second for twenty seconds against a bucket of five that refills two and a half a second.
   const times = Array.from({ length: 100 }, (_, at) => at * 200);
-  assert.equal(overRate(times, BUCKET), 91);
+  assert.equal(overRate(sends(times), BUCKET), 91);
 });
 
 test("every one of the network's limits is asked", () => {
@@ -483,8 +596,8 @@ test("every one of the network's limits is asked", () => {
     { max: 1, windowSeconds: 1 },
     { max: 3, windowSeconds: 60 },
   ];
-  assert.equal(overRate([0, 1000, 2000], limits), 0);
-  assert.equal(overRate([0, 1000, 2000, 3000], limits), 1);
+  assert.equal(overRate(sends([0, 1000, 2000]), limits), 0);
+  assert.equal(overRate(sends([0, 1000, 2000, 3000]), limits), 1);
 });
 
 test("a refused lock of the partition job is found by its queue and message", () => {

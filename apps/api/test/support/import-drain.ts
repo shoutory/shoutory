@@ -4,7 +4,7 @@ import { importCommitHandler } from "../../src/jobs/import/commit.js";
 import { importFetchHandler } from "../../src/jobs/import/fetch.js";
 import { importValidateHandler } from "../../src/jobs/import/validate.js";
 import { createLogger } from "../../src/logging/logger.js";
-import type { Providers } from "../../src/routes/posts/resolve.js";
+import type { Providers } from "../../src/posts/resolve.js";
 import type { Fixture } from "../integration/auth/harness.js";
 
 // The worker's outbox relay is not running in a route test, so the steps of a bulk import run here, one event at a time,

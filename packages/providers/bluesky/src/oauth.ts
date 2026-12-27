@@ -99,11 +99,26 @@ interface DpopCall {
   readonly accessToken?: string;
 }
 
+/** The newest nonce each server origin named. A server keeps one for minutes, so sending it saves the refused request. */
+export type NonceBook = Map<string, string>;
+export type DpopContext = AdapterContext & { readonly dpopNonces?: NonceBook };
+
+const NONCE_ORIGINS = 100;
+
+function keepNonce(book: NonceBook, origin: string, nonce: string): void {
+  // Written again at the end, so the one dropped is the one heard from longest ago.
+  book.delete(origin);
+  book.set(origin, nonce);
+  const [oldest] = book.keys();
+  if (book.size > NONCE_ORIGINS && oldest !== undefined) book.delete(oldest);
+}
+
 /** Sends one request bound to the key, retrying once with the nonce the server names. */
-export async function dpopFetch(context: AdapterContext, request: DpopCall): Promise<Response> {
+export async function dpopFetch(context: DpopContext, request: DpopCall): Promise<Response> {
   const { key, url, init, accessToken } = request;
-  const attempt = (nonce?: string) =>
-    context.fetch(url, {
+  const { origin } = new URL(url);
+  const attempt = async (nonce: string | undefined) => {
+    const response = await context.fetch(url, {
       ...init,
       headers: {
         ...init.headers,
@@ -117,7 +132,11 @@ export async function dpopFetch(context: AdapterContext, request: DpopCall): Pro
         ...(accessToken === undefined ? {} : { authorization: `DPoP ${accessToken}` }),
       },
     });
-  const first = await attempt();
+    const named = response.headers.get("dpop-nonce");
+    if (named !== null && context.dpopNonces !== undefined) keepNonce(context.dpopNonces, origin, named);
+    return response;
+  };
+  const first = await attempt(context.dpopNonces?.get(origin));
   const nonce = await wantsNonce(first);
   return nonce === undefined ? first : attempt(nonce);
 }

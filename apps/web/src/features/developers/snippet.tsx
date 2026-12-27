@@ -21,7 +21,7 @@ export function Snippet({ name, code, testId }: { name: string; code: string; te
         aria-label={name}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region has to take the keyboard to be scrolled
         tabIndex={0}
-        className="max-w-full overflow-x-auto rounded-md bg-surface-muted p-3 outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"
+        className="max-w-full overflow-x-auto rounded-md bg-surface-2 p-3 outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"
       >
         {/* Long addresses wrap, so nothing sticks out on a phone; the button still copies the text as written. */}
         <pre dir="ltr" data-testid={testId} className="text-sm whitespace-pre-wrap wrap-anywhere">

@@ -10,7 +10,9 @@ export function formatBytes(bytes: number, prefs: FormatPrefs): string {
     step += 1;
   }
   const unit = BYTE_UNITS[step] ?? "byte";
-  return formatNumber(size, prefs, { style: "unit", unit, unitDisplay: "short", maximumFractionDigits: 1 });
+  // The short word for a byte has no plural ("255 byte"); the larger units read well short.
+  const unitDisplay = unit === "byte" ? "long" : "short";
+  return formatNumber(size, prefs, { style: "unit", unit, unitDisplay, maximumFractionDigits: 1 });
 }
 
 // The largest unit in which the time is still at least two, so that 90 seconds is not rounded to 2 minutes.

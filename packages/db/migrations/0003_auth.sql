@@ -178,6 +178,10 @@ CREATE FUNCTION app.step_up_record(session_id uuid, user_id uuid, method text) R
 DECLARE
   prior text := current_setting('app.job_purpose', true);
 BEGIN
+  IF NOT EXISTS (SELECT 1 FROM auth.session AS s
+      WHERE s.id = step_up_record.session_id AND s.user_id = step_up_record.user_id) THEN
+    RAISE EXCEPTION 'step_up_record: refused' USING ERRCODE = '42501';
+  END IF;
   PERFORM set_config('app.job_purpose', 'step_up_record', true);
   INSERT INTO app.session_step_ups (session_id, user_id, method)
     VALUES (step_up_record.session_id, step_up_record.user_id, step_up_record.method);
@@ -186,6 +190,25 @@ END
 $$;
 
 ALTER FUNCTION app.step_up_record(session_id uuid, user_id uuid, method text) OWNER TO shoutory_definer;
+
+-- The worker ends sessions through these two: the auth schema is closed to its role.
+CREATE FUNCTION app.sessions_end_user(p_user uuid) RETURNS void
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+  DELETE FROM auth.session AS s WHERE s.user_id = p_user
+$$;
+
+ALTER FUNCTION app.sessions_end_user(p_user uuid) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.session_end(p_session uuid) RETURNS void
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+  DELETE FROM auth.session AS s WHERE s.id = p_session
+$$;
+
+ALTER FUNCTION app.session_end(p_session uuid) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.user_avatar_set(at timestamp with time zone) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
@@ -675,6 +698,12 @@ GRANT ALL ON FUNCTION app.step_up_read(session_id uuid, user_id uuid) TO shoutor
 
 REVOKE ALL ON FUNCTION app.step_up_record(session_id uuid, user_id uuid, method text) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.step_up_record(session_id uuid, user_id uuid, method text) TO shoutory_auth;
+
+REVOKE ALL ON FUNCTION app.sessions_end_user(p_user uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.sessions_end_user(p_user uuid) TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.session_end(p_session uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.session_end(p_session uuid) TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.user_avatar_set(at timestamp with time zone) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.user_avatar_set(at timestamp with time zone) TO shoutory_app;

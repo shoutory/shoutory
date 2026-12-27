@@ -1,7 +1,7 @@
 import type { AppPool } from "@shoutory/db/pool";
 import { causesBlock, type MonitoringDeps, monitoringPage } from "../../health/monitoring.js";
 import { databaseNow } from "../../health/status.js";
-import { type App, defineRoute } from "../define-route.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import { asAdmin } from "./admin.js";
 
 export interface MonitoringOptions extends Omit<MonitoringDeps, "now" | "pool"> {

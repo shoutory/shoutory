@@ -211,6 +211,8 @@ def _refusal(request: _Request, answer: _Answer, lost: bool) -> ShoutoryError:
         details=details or None,
         idempotency_key=request.key,
         outcome=_outcome(request, unknown),
+        next_step=_text(error.get("next_step")),
+        fix_url=_text(error.get("fix_url")),
     )
 
 

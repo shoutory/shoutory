@@ -40,6 +40,9 @@ dig +short TXT <selector>._domainkey.example.test
 The answer holds `p=` followed by a long key. Some providers publish this as a CNAME to a name of their own; `dig` follows
 it and prints the key at the end.
 
+Use a key of 2048 bits where your provider lets you choose. Gmail takes nothing under 1024 bits
+([Google's sender guidelines](https://support.google.com/a/answer/81126)).
+
 ## DMARC
 
 A TXT record on `_dmarc.<domain>` that starts with `v=DMARC1` and says what a receiver does with mail that fails SPF
@@ -51,6 +54,21 @@ dig +short TXT _dmarc.example.test
 
 Start with the policy `p=none` and an address for reports (`rua=mailto:...`), read the reports until every legitimate
 sender passes, and only then move to `quarantine` or `reject`.
+
+## Bounces, complaints and new senders
+
+The three records prove who sent a message. Whether it is accepted also depends on how your mail has been received.
+Watch these two figures at your mail provider:
+
+| Figure | Keep it | Source |
+|---|---|---|
+| Bounce rate: mail that could not be delivered. | Below 2 %. | [Amazon SES sending review](https://docs.aws.amazon.com/ses/latest/dg/faqs-enforcement.html) |
+| Complaint or spam rate: mail marked as spam. | Below 0.1 %. Gmail: below 0.10 %, and never 0.30 % or higher. | The same, and [Google's sender guidelines](https://support.google.com/a/answer/81126) |
+
+From a new domain or address, start with a low volume to people who expect the mail, raise it slowly and avoid sudden
+bursts ([Google's sender guidelines](https://support.google.com/a/answer/81126)). For a dedicated IP address at Amazon
+SES, its guide says that warming it up takes around two weeks with some mail providers and up to six with others
+([warming up dedicated IPs](https://docs.aws.amazon.com/ses/latest/dg/dedicated-ip-warming.html)).
 
 ## Organizations that send from their own address
 

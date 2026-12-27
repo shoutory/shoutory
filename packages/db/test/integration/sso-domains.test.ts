@@ -24,7 +24,7 @@ describe("verified domains: one organization, the first to verify", () => {
     const refused = await t.exec(ownerCtx(s.otherOwner), VERIFY, [s.otherOrg, second, requestId(), IP]);
     expect(first).toBeTruthy();
     expect(refused.error?.code).toBe("SH409");
-    expect(refused.error?.message).toBe("sso_domain_mark_verified: refused");
+    expect(refused.error?.message).toBe("sso_domain_mark_verified: domain_taken");
     expect(JSON.stringify(refused.error)).not.toContain(s.org);
   });
 

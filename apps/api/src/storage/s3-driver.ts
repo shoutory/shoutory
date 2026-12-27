@@ -28,6 +28,7 @@ import {
   type StorageWarning,
   storageKeySegments,
 } from "@shoutory/core/storage";
+import type { Logger } from "../logging/logger.js";
 
 // Bounds of every request the client makes. `throwOnRequestTimeout` is needed: without it a request that outlasts
 // `requestTimeout` only logs a warning.
@@ -87,6 +88,7 @@ interface PutTarget {
   readonly Bucket: string;
   readonly Key: string;
   readonly ifAbsent: boolean;
+  readonly logger: Pick<Logger, "warn"> | undefined;
 }
 
 // The sequence is the driver's own, not the browser multipart: every part carries its sha256, and the complete is sent
@@ -114,7 +116,9 @@ async function putInParts(target: PutTarget, first: Buffer[], rest: AsyncGenerat
   } catch (error) {
     // The first failure is the one reported. An abort that fails too leaves parts the bucket's abort rule removes,
     // the rule the check advises.
-    await client.send(new AbortMultipartUploadCommand({ Bucket, Key, UploadId })).catch(() => undefined);
+    await client.send(new AbortMultipartUploadCommand({ Bucket, Key, UploadId })).catch((failed: unknown) => {
+      target.logger?.warn({ err: failed }, "the parts of a failed upload were not removed");
+    });
     throw mapped(error);
   }
 }
@@ -461,20 +465,15 @@ function lifecycleWarnings(rules: readonly LifecycleRule[]): StorageWarning[] {
   return Math.min(...days) <= MAX_ABORT_DAYS ? [] : ["abort_rule_too_long"];
 }
 
-const UNREADABLE_NAMES = new Set(["AccessDenied", "NotImplemented"]);
-
-// Never writes a configuration. A server that refuses the read or has no such API is "unreadable".
+// Never writes a configuration. This is advice: whether storage works is proved by writing to it, so a read of the
+// rules that fails for any reason only leaves them "unreadable".
 async function lifecycleAdvice(client: S3Client, Bucket: string): Promise<StorageWarning[]> {
   try {
     const answer = await client.send(new GetBucketLifecycleConfigurationCommand({ Bucket }));
     return lifecycleWarnings(answer.Rules ?? []);
   } catch (error) {
-    const { name, $metadata } = (error ?? {}) as { name?: string; $metadata?: { httpStatusCode?: number } };
-    if (name === "NoSuchLifecycleConfiguration") return ["no_abort_rule"];
-    const status = $metadata?.httpStatusCode;
-    if (UNREADABLE_NAMES.has(name ?? "") || status === 403 || status === 501)
-      return ["abort_rule_unreadable"];
-    throw mapped(error);
+    const missing = (error as { name?: string } | undefined)?.name === "NoSuchLifecycleConfiguration";
+    return [missing ? "no_abort_rule" : "abort_rule_unreadable"];
   }
 }
 
@@ -520,7 +519,10 @@ async function listObjects(
 
 // The bucket must exist: the driver never creates one. The credentials are read from their sealed form only when the
 // SDK asks for them.
-export function createS3Driver(config: S3Config, options: { bodyDeadlineMs?: number } = {}): StorageDriver {
+export function createS3Driver(
+  config: S3Config,
+  options: { bodyDeadlineMs?: number; logger?: Pick<Logger, "warn"> | undefined } = {},
+): StorageDriver {
   const deadline = options.bodyDeadlineMs ?? DEFAULT_BODY_DEADLINE_MS;
   if (!Number.isInteger(deadline) || deadline < 1 || deadline > MAX_BODY_DEADLINE_MS)
     throw new RangeError("bodyDeadlineMs must be a whole number of milliseconds from 1 to 3600000");
@@ -534,7 +536,8 @@ export function createS3Driver(config: S3Config, options: { bodyDeadlineMs?: num
     async put(key, body, maxBytes, putOptions) {
       storageKeySegments(key);
       const ifAbsent = putOptions?.ifAbsent === true;
-      await putBounded({ client, onceClient, Bucket, Key: key, ifAbsent }, body, maxBytes);
+      const target = { client, onceClient, Bucket, Key: key, ifAbsent, logger: options.logger };
+      await putBounded(target, body, maxBytes);
     },
     async get(key, range) {
       storageKeySegments(key);

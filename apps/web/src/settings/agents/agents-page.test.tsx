@@ -119,6 +119,12 @@ describe("the list of agents", () => {
     expect((byId("agent-cap") as HTMLInputElement).readOnly).toBe(true);
   });
 
+  it("says nothing of publishing for an agent whose kinds let it write drafts alone", async () => {
+    stubAgents({ rows: () => [policy({ allowed_kinds: ["create_draft"] })] });
+    await open();
+    expect(byId("agent-mode").textContent).not.toContain("publishes directly");
+  });
+
   it("offers no control that approves everything automatically", async () => {
     stubAgents({ rows: () => [policy()] });
     const { host } = await open();

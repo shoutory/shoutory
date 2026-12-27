@@ -28,6 +28,13 @@ const PATH = "/w/w1/settings/general";
 const input = (host: ParentNode, name: string) =>
   host.querySelector<HTMLInputElement>(`input[name="${name}"]`);
 const save = (host: ParentNode) => byText<HTMLButtonElement>(host, "button", "Save");
+// The banner's code is asked for only in an archived workspace, so it follows the page.
+async function openArchived() {
+  const opened = await openApp(PATH);
+  const banner = () => opened.host.querySelector('[data-testid="archived-banner"]');
+  await vi.waitFor(() => expect(banner()).not.toBeNull());
+  return opened;
+}
 const patches = (stub: ReturnType<typeof stubApi>) =>
   stub.mock.calls.filter(([url, init]) => url === "/api/v1/workspaces/w1" && init?.method === "PATCH");
 async function change(api: Parameters<typeof stubApi>[0], edits: Record<string, string>) {
@@ -113,7 +120,7 @@ const withW1 = (change: Partial<Workspace>) =>
 describe("archive on the workspace General page", () => {
   it("an archived workspace reads as read-only: banner with Restore, fields locked, no Archive or picture choice", async () => {
     const stub = stubApi({ workspaces: withW1({ archived_at: GONE }) });
-    const { host } = await openApp(PATH);
+    const { host } = await openArchived();
     expect(host.querySelector('[data-testid="archived-banner"]')?.textContent).toMatch(
       /acme one is archived/i,
     );
@@ -142,7 +149,7 @@ describe("archive on the workspace General page", () => {
       workspaces: withW1({ archived_at: GONE }),
       archive: () => refusal("conflict", 409, { reason: "deletion_requested" }),
     });
-    const { host } = await openApp(PATH);
+    const { host } = await openArchived();
     click(host.querySelector('[data-testid="workspace-restore"]') as HTMLElement);
     await settle();
     expect(host.querySelector('[role="alert"]')?.textContent).toMatch(/being deleted/i);

@@ -1,8 +1,9 @@
 import type { AuthorizedScope } from "@shoutory/core/authz/scope";
+import type { ReasonCode } from "@shoutory/core/reasons/catalog";
 import type { TenantTx } from "@shoutory/db/context";
+import { definerRefusal } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
 import type { Logger } from "../../logging/logger.js";
-import { definerRefusal } from "../../routes/definer-refusal.js";
 
 export type Mode = "store" | "no_answer";
 
@@ -50,7 +51,7 @@ const REPLAY_HEADERS = ["etag", "location", "content-type"] as const;
 const RETRY_AFTER_SECONDS = 2;
 const CHECK_VIOLATION = "23514";
 
-const conflict = (reason: string): Refusal =>
+const conflict = (reason: ReasonCode): Refusal =>
   new Refusal("conflict", `idempotency key: ${reason}`, {
     details: { reason },
     ...(reason === "idempotency_key_in_flight" ? { retryAfterSeconds: RETRY_AFTER_SECONDS } : {}),

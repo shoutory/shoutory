@@ -123,7 +123,7 @@ export function DeliveryItem({ row, onSend }: { row: Delivery; onSend?: (() => v
           <code
             dir="ltr"
             data-testid="delivery-excerpt"
-            className="max-w-full self-start break-all rounded-md bg-surface-muted p-3"
+            className="max-w-full self-start wrap-anywhere rounded-md bg-surface-2 p-3"
           >
             {row.excerpt}
           </code>

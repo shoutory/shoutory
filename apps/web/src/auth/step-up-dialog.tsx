@@ -4,7 +4,7 @@ import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { ErrorPanel } from "../ui/error-panel";
 import { TextField } from "../ui/text-field";
-import { authCopy } from "./auth-copy";
+import { shellCopy } from "./auth-copy";
 import { SubmitButton, type useAction } from "./auth-frame";
 
 export type Method = "password" | "totp";
@@ -111,7 +111,7 @@ function StepUpForm({ method, recovery, value, onValue, onToggleRecovery, check,
         </div>
       ) : null}
       {failure ? (
-        <ErrorPanel focusOnMount error={failure} {...authCopy(code ? "step-up-code" : "step-up", failure)} />
+        <ErrorPanel focusOnMount error={failure} {...shellCopy(code ? "step-up-code" : "step-up", failure)} />
       ) : null}
       <div className="flex flex-wrap gap-3">
         <SubmitButton testId="stepup-submit" pending={check.pending} online={check.online}>

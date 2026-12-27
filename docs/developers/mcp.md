@@ -14,6 +14,11 @@ is `https://social.example.com/mcp`; use yours.
 
 The app can never do more than you can. A permission you change holds from the app's next call, with no reconnect.
 
+The four webhook tools (`list_webhooks`, `save_webhook`, `delete_webhook`, `test_webhook`) work with an API key that
+has the `webhooks:manage` scope, and not with an app connected through OAuth: no app is offered or given that right.
+An app that asks for it together with other permissions gets the others, and the token answer names them; an app that
+asks for nothing else is answered `invalid_scope`.
+
 ## Setup by client
 
 | Client | What to do |

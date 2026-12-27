@@ -223,7 +223,7 @@ describe("the company sign-in panel domains", () => {
     expect(callsTo(stub, "PUT", "/organizations/o1/sso/domains/d1/enforcement")).toHaveLength(1);
   });
 
-  it("says a break-glass Owner is needed when the server refuses to require the sign-in", async () => {
+  it("says an emergency Owner is needed when the server refuses to require the sign-in", async () => {
     const { host } = await openPanel("owner", {
       ssoConfig: configWith({ domains: [VERIFIED] }),
       ssoWrite: () => refusal("conflict", 409, { reason: "no_break_glass" }),
@@ -232,7 +232,7 @@ describe("the company sign-in panel domains", () => {
     await settle();
     click(byText(document.body, '[role="dialog"] button', "Confirm"));
     await settle();
-    expect(dialog().textContent).toMatch(/break-glass owner is needed first/i);
+    expect(dialog().textContent).toMatch(/emergency owner is needed first/i);
   });
 
   it("says a provider is needed first when the server refuses for want of one", async () => {
@@ -285,7 +285,7 @@ describe("the company sign-in panel impact text", () => {
     [1, "شخص واحد"],
     [2, "شخصان"],
     [3, "3 أشخاص"],
-    [11, "11 شخصاً"],
+    [11, "11 شخصًا"],
   ])("states the impact in Arabic for %i people with its own plural form", async (people, said) => {
     const { host } = await openPanel(
       "owner",

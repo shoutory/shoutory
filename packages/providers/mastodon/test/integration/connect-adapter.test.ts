@@ -112,6 +112,64 @@ describe("authorize asks for the scopes that publishing, read-back and delete ne
   });
 });
 
+// A server older than 4.3 deletes an app that holds no token after a day; a token of the app's own keeps it
+// (https://docs.joinmastodon.org/methods/apps/).
+describe("authorize asks first whether the instance still knows the app", () => {
+  const authorizeWith = async (prepare: () => void = () => undefined) => {
+    sim.reset();
+    const app = (await register(recorder().context)).app;
+    const connect = createMastodonAdapter().connect;
+    if (!connect?.authorize || !app) throw new Error("the adapter has no authorize or no app");
+    prepare();
+    const answer = await connect.authorize(recorder().context, {
+      instanceHost: HOST,
+      app,
+      redirectUri: REDIRECT,
+      state: "state-1",
+      codeChallenge: "challenge-1",
+    });
+    return { answer, app };
+  };
+  const failNext = (status: number) => () =>
+    sim.faults.failNext("POST /oauth/token", { kind: "respond", status, body: { error: "Server error" } });
+
+  it("takes a token for the app itself and keeps it nowhere in its answer", async () => {
+    const { answer } = await authorizeWith();
+    expect(answer).toHaveProperty("url");
+    expect(sim.appTokens).toHaveLength(1);
+    expect(sim.tokens).toEqual([]);
+    expect(inspect(answer, { depth: 6 })).not.toContain(sim.appTokens[0]);
+  });
+
+  it("gives no address for an app the instance forgot, and says invalid_client", async () => {
+    const { answer } = await authorizeWith(() => sim.revokeApps());
+    expect(answer).toMatchObject({ ok: false, providerCode: "invalid_client" });
+    expect(answer).not.toHaveProperty("url");
+  });
+
+  it.each([500, 429, 400])("gives the address when the check is answered %i", async (status) => {
+    const { answer } = await authorizeWith(failNext(status));
+    expect(answer).toHaveProperty("url");
+    expect(sim.faults.pending()).toBe(0);
+  });
+
+  it("the instance shows its own error page to a person sent there with an app it does not know", async () => {
+    const { app } = await authorizeWith();
+    sim.revokeApps();
+    const query = new URLSearchParams({
+      response_type: "code",
+      client_id: app.clientId,
+      redirect_uri: REDIRECT,
+      code_challenge: "challenge-1",
+      code_challenge_method: "S256",
+    });
+    const page = await fetch(new URL(`/oauth/authorize?${query}`, sim.url), { redirect: "manual" });
+    expect(page.status).toBe(401);
+    expect(page.headers.get("content-type")).toContain("text/html");
+    expect(page.headers.get("location")).toBeNull();
+  });
+});
+
 describe("identity: the account a connect stores", () => {
   const identityWith = async (limits: { maxCharacters?: number | null } = {}) => {
     sim.reset({ limits });

@@ -234,15 +234,6 @@ function TestOutcome({ test }: { test: ReturnType<typeof useTest> }) {
         <ErrorPanel
           error={test.failure}
           what={<Trans id="links.shortener.test_error.what">We could not run the test</Trans>}
-          meaning={
-            test.failure.code === "too_many_requests" ? (
-              <Trans id="links.shortener.test_error.slow">
-                Too many tests. Wait a few minutes and try again.
-              </Trans>
-            ) : (
-              <Trans id="links.shortener.test_error.meaning">Nothing was changed. Try again.</Trans>
-            )
-          }
         />
       )}
     </div>
@@ -327,9 +318,11 @@ export function ShortenerForm({
           error={save.failure}
           what={<Trans id="links.shortener.save_failed.what">We could not save the shortener</Trans>}
           meaning={
-            <Trans id="links.shortener.save_failed.meaning">
-              Nothing was changed. Check the address, which must be https with no query, and try again.
-            </Trans>
+            save.failure.code === "validation_failed" && !save.failure.details?.reason ? (
+              <Trans id="links.shortener.save_failed.meaning">
+                Check the address, which must be https with no query, and try again.
+              </Trans>
+            ) : undefined
           }
         />
       )}

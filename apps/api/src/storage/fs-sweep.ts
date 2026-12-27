@@ -1,5 +1,6 @@
 import { lstat, readdir, rmdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
+import { beforeDeadline, removalDeadline } from "./deadline.js";
 
 // Nothing else removes the part files of an upload never completed (`ws/<workspace>/<media>/parts/<n>`) or the
 // temporary file of a write that died (`.<name>.<uuid>.tmp`). Entries are read with `lstat` so a link or junction is
@@ -39,19 +40,28 @@ async function look(path: string) {
   }
 }
 
-// One that a completing upload or another sweep removed first is no error.
-async function removeOne(path: string, remove: (path: string) => Promise<void>): Promise<number> {
+interface Walk {
+  cutoff: number;
+  deadline: AbortSignal;
+  /** Set when a removal was still not done at the deadline. */
+  gaveUp: boolean;
+}
+
+// One that a completing upload or another sweep removed first is no error. After the deadline none is started: on a
+// hung disk each would hold a thread of the file pool.
+async function removeOne(path: string, remove: (path: string) => Promise<void>, walk: Walk): Promise<number> {
+  if (walk.deadline.aborted) {
+    walk.gaveUp = true;
+    return 0;
+  }
   try {
-    await remove(path);
-    return 1;
+    if (await beforeDeadline(remove(path), walk.deadline)) return 1;
+    walk.gaveUp = true;
+    return 0;
   } catch (error) {
     if (gone(error)) return 0;
     throw error;
   }
-}
-
-interface Walk {
-  cutoff: number;
 }
 
 async function sweepFolder(dir: string, inParts: boolean, walk: Walk, depth: number): Promise<number> {
@@ -61,17 +71,17 @@ async function sweepFolder(dir: string, inParts: boolean, walk: Walk, depth: num
     const entry = await look(path);
     if (entry === null) continue;
     if (entry.file && (inParts || TEMP.test(name)) && entry.mtimeMs < walk.cutoff)
-      removed += await removeOne(path, unlink);
+      removed += await removeOne(path, unlink, walk);
     else if (entry.folder && depth < MAX_DEPTH)
       removed += await sweepFolder(path, name === "parts" && depth === 0, walk, depth + 1);
     if (entry.folder && name === "parts" && depth === 0 && entry.mtimeMs < walk.cutoff)
-      removed += await removeEmpty(path);
+      removed += await removeEmpty(path, walk);
   }
   return removed;
 }
 
-async function removeEmpty(dir: string): Promise<number> {
-  return (await namesIn(dir)).length === 0 ? removeOne(dir, rmdir) : 0;
+async function removeEmpty(dir: string, walk: Walk): Promise<number> {
+  return (await namesIn(dir)).length === 0 ? removeOne(dir, rmdir, walk) : 0;
 }
 
 // Starts at the folder the day number selects, so a walk cut at its deadline begins somewhere else the next day and
@@ -95,7 +105,7 @@ export async function sweepStaleFiles(
 ): Promise<SweepResult> {
   const started = Date.now();
   const timeUp = () => Date.now() - started >= deadlineMs;
-  const walk = { cutoff: now.getTime() - WEEK_MS };
+  const walk = { cutoff: now.getTime() - WEEK_MS, deadline: removalDeadline(deadlineMs), gaveUp: false };
   const result: SweepResult = { removed: 0, visited: 0, cut: false };
   const top = join(root, "ws");
   // A `ws/` that is a link is never followed: the walk would leave the data folder.
@@ -111,5 +121,5 @@ export async function sweepStaleFiles(
       result.visited++;
     }
   }
-  return result;
+  return { ...result, cut: walk.gaveUp };
 }

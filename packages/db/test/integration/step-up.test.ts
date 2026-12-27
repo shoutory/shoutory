@@ -10,19 +10,30 @@ import {
 
 const env = readTestEnv();
 
+async function seed(auth: Pool, id: string, name: string, sessions: string[]): Promise<void> {
+  await auth.query(`INSERT INTO auth."user" (id, name, email) VALUES ($1, $2, $2 || '@example.test')`, [
+    id,
+    name,
+  ]);
+  await auth.query(
+    `INSERT INTO auth.session (id, user_id, token, expires_at)
+     SELECT s, $1, 'step-up-session-' || s, now() + interval '1 day' FROM unnest($2::uuid[]) AS s`,
+    [id, sessions],
+  );
+}
+
 // Time moves by editing `at` as the superuser: nothing sleeps.
 describe("step_up_record and step_up_read", () => {
   let db: TestDatabase;
   let auth: Pool;
   const user = randomUUID();
   const [sessionA, sessionB, sessionC] = [randomUUID(), randomUUID(), randomUUID()];
+  const other = { user: randomUUID(), session: randomUUID() };
   beforeAll(async () => {
     db = await cloneTemplate(env, inject("shoutoryTemplate"));
     auth = db.pool("auth");
-    await auth.query(
-      `INSERT INTO auth."user" (id, name, email) VALUES ($1, 'step-up-1', 'step-up-1@example.test')`,
-      [user],
-    );
+    await seed(auth, user, "step-up-1", [sessionA, sessionB, sessionC]);
+    await seed(auth, other.user, "step-up-2", [other.session]);
   });
   afterAll(() => db.drop());
 
@@ -49,10 +60,14 @@ describe("step_up_record and step_up_read", () => {
   });
 
   it("returns nothing for another user's id with the right session id", async () => {
-    const session = randomUUID();
-    await record(session, "password");
-    expect(await read(session)).toEqual([{ method: "password" }]);
-    expect(await read(session, randomUUID())).toEqual([]);
+    await record(sessionB, "password");
+    expect(await read(sessionB)).toEqual([{ method: "password" }]);
+    expect(await read(sessionB, randomUUID())).toEqual([]);
+  });
+
+  it("refuses to record a session of another person", async () => {
+    await expect(record(other.session, "password")).rejects.toMatchObject({ code: "42501" });
+    expect(await read(other.session)).toEqual([]);
   });
 
   it("returns nothing once the newest record is older than 10 minutes", async () => {

@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { loadFounder } from "../support/journey";
+import { answerStepUpIfAsked } from "../support/step-up";
 
 // Journey: a person opens the notification settings, turns one route off and back on, sets the time of their digest, then
 // adds a team chat target (the address is checked and sealed by the real API), sends a test message and removes the
@@ -7,15 +8,6 @@ import { loadFounder } from "../support/journey";
 // network to a chat service, and the journey must show that "Sent" appears only after the chat answered.
 const ADDRESS = "https://hooks.slack.com/services/T0000TEST/B0000TEST/e2e-journey-hook";
 const NAME = "E2E team room";
-
-// A save and a replacement ask for a recent step-up; when the dialog shows, the founder proves who they are again.
-async function confirmIdentity(page: Page, password: string): Promise<void> {
-  const field = page.getByTestId("stepup-password");
-  if (await field.isVisible({ timeout: 5000 }).catch(() => false)) {
-    await field.fill(password);
-    await page.getByTestId("stepup-submit").click();
-  }
-}
 
 // The input of a switch is visually hidden, so it is read for its state and its label is pressed.
 const switchOf = (page: Page, group: string, column: number) =>
@@ -41,14 +33,15 @@ async function setPreferences(page: Page): Promise<void> {
 }
 
 // Step 4: an address of the kind is saved, and the list shows the target with no address in it.
-async function addTarget(page: Page, password: string): Promise<void> {
+async function addTarget(page: Page, secret: string): Promise<void> {
   await page.getByTestId("target-add").click();
   await page.getByTestId("target-name").fill(NAME);
   await page.getByTestId("target-url").fill(ADDRESS);
   await page.getByTestId("target-group-post_failed").click();
   await page.getByTestId("target-save").click();
-  await confirmIdentity(page, password);
   const row = page.getByTestId("target-row");
+  // A save asks for a recent step-up.
+  await answerStepUpIfAsked(page, secret, async () => (await row.count()) === 1);
   await expect(row).toHaveCount(1);
   await expect(row).toContainText(NAME);
   await expect(row).not.toContainText("e2e-journey-hook");
@@ -92,11 +85,11 @@ async function removeTarget(page: Page): Promise<void> {
 test("a member sets what reaches them and their digest, and an admin adds, tests and removes a chat target", async ({
   page,
 }) => {
-  const { workspace, account } = await loadFounder();
+  const { workspace, secret } = await loadFounder();
   await page.goto(`/w/${workspace.id}/settings/notifications`);
   await expect(page.getByTestId("notification-matrix")).toBeVisible();
   await setPreferences(page);
-  await addTarget(page, account.password);
+  await addTarget(page, secret);
   await sendTest(page);
   await removeTarget(page);
 });

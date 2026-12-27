@@ -246,10 +246,39 @@ test("in every shard each project after the first journey runs after the founder
   }
 });
 
-test("a shard stops after ten failed tests on CI, and a local run has no limit", () => {
+test("a shard stops after ten failed tests on CI, a picture shard and a local run have no limit", () => {
   assert.equal(listed("founder", true).report.config.maxFailures, 10);
   assert.equal(listed("founder", false).report.config.maxFailures, 0);
+  assert.equal(listed("visual-ar-390", true).report.config.maxFailures, 0);
 });
+
+// The weekly run in the two other engines: the main journeys and what they need first, no pictures and no scans.
+test("a run in another browser lists the main journeys only, and needs a shard and a served browser", () => {
+  const other = { SHOUTORY_E2E_BROWSER: "firefox", SHOUTORY_E2E_BROWSER_WS: "ws://127.0.0.1:3123/" };
+  for (const shard of ["journeys-a", "journeys-b"]) {
+    const { report } = listedWith(shard, other);
+    const names = report.config.filteredProjects.map((project) => project.name);
+    assert.deepEqual(names.sort(), [shard, "journey", "seed"].sort());
+  }
+  for (const [shard, env, said] of [
+    [undefined, other, /SHOUTORY_E2E_SHARD/],
+    ["journeys-a", { SHOUTORY_E2E_BROWSER: "firefox" }, /SHOUTORY_E2E_BROWSER_WS/],
+    ["journeys-a", { ...other, SHOUTORY_E2E_BROWSER: "opera" }, /firefox or webkit/],
+  ]) {
+    const { run } = listedWith(shard, env);
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, said);
+  }
+});
+
+function listedWith(shard, extra) {
+  Object.assign(process.env, extra);
+  try {
+    return listed(shard);
+  } finally {
+    for (const name of Object.keys(extra)) delete process.env[name];
+  }
+}
 
 test("an unknown shard name stops the run instead of running nothing", () => {
   const { run } = listed("no-such-shard");

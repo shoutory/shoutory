@@ -1,6 +1,7 @@
 import type { AuthorizedScope } from "@shoutory/core/authz/scope";
 import type { TenantTx } from "@shoutory/db/context";
 import type { HealthProvider } from "../../channels/health.js";
+import { HOLD_REASON, SENT_BODY, speaks } from "../../posts/page.js";
 import {
   type ActionFacts,
   mayResolve,
@@ -15,50 +16,12 @@ import {
 // the caller may see the evidence line and $4 the attempts: a field the caller may not see is left out, never null.
 // A provider's words (the code and the excerpt of an attempt) are never selected.
 
-// What a channel sends, asked for only where it can differ from the post's present version: each call costs a read of
-// the saved versions. A published channel sends what its last confirmed publish or edit carried. `s` is the variant row,
-// `p` its post.
-export const SENT_BODY = `CASE WHEN CASE WHEN s.published_at IS NULL THEN s.frozen_version_id <> p.current_version_id
-      ELSE s.frozen_version_id IS DISTINCT FROM p.current_version_id OR EXISTS (SELECT 1 FROM app.operations AS so
-        WHERE so.workspace_id = s.workspace_id AND so.variant_id = s.id AND so.kind IN ('publish', 'edit')
-          AND so.state = 'published' AND so.frozen_version_id <> p.current_version_id) END
-    THEN app.variant_sent_body(s.workspace_id, s.id) END`;
-
-// Whether the frozen version names a file, so that a post of text is spared the reading of its media. It looks where
-// media_held and variant_held look, resolved.media and each fit: a version naming neither can be held by neither.
-const NAMES_FILE = `(SELECT jsonb_path_exists(n.snapshot,
-        '$.resolved ? (exists(@.media.keyvalue()) || exists(@.variants[*].fit.keyvalue()))')
-      FROM app.post_versions AS n WHERE n.workspace_id = s.workspace_id AND n.id = s.frozen_version_id)`;
-
-// The one reading of why a target waits: a restore's hold or a client's, which a draft can carry too, or what stops a
-// scheduled one. `s` is the variant row.
-export const HOLD_REASON = `CASE WHEN s.restore_held_at IS NOT NULL THEN 'held_restore'
-          WHEN s.held_at IS NOT NULL THEN 'held_client'
-          WHEN s.schedule_state = 'scheduled' AND ${NAMES_FILE}
-              AND app.variant_held(s.workspace_id, s.id, s.frozen_version_id)
-            THEN 'held_media'
-          WHEN s.schedule_state = 'scheduled' AND EXISTS (SELECT 1 FROM app.posts AS hp
-              JOIN app.queues AS hq ON hq.workspace_id = hp.workspace_id AND hq.id = hp.queue_id
-            WHERE hp.workspace_id = s.workspace_id AND hp.id = s.post_id AND hq.paused_at IS NOT NULL)
-            THEN 'held_queue_paused'
-          WHEN s.schedule_state = 'needs_approval' AND EXISTS (SELECT 1 FROM app.approval_requests AS bx
-            WHERE bx.workspace_id = s.workspace_id AND bx.post_id = s.post_id AND bx.kind = 'budget'
-              AND bx.state = 'open')
-            THEN 'over_budget' END`;
-
-// Why a post's newest request to publish ended without publishing it: sent back or rejected, or nobody left who may
-// decide. `p` is the post row.
-export const APPROVAL_NOTICE = `(SELECT CASE
-        WHEN r.state = 'changes_requested' AND p.status = 'changes_requested' THEN jsonb_build_object(
-          'kind', CASE WHEN r.closed_reason = 'rejected' THEN 'rejected' ELSE 'changes_requested' END,
-          'request_id', r.id)
-        WHEN r.state = 'no_eligible_approver' AND EXISTS (SELECT 1 FROM app.post_variants AS nv
-            WHERE nv.workspace_id = p.workspace_id AND nv.post_id = p.id AND nv.schedule_state = 'needs_approval')
-          THEN jsonb_build_object('kind', 'no_approver', 'request_id', r.id)
-      END
-      FROM app.approval_requests AS r
-      WHERE r.workspace_id = p.workspace_id AND r.post_id = p.id AND r.kind IN ('publish', 'budget')
-      ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS approval_notice`;
+// Another publish of the part that `mine` sends holds proof of its post, so sending it again would make nothing.
+export const partOutElsewhere = (mine: string) => `EXISTS (SELECT 1 FROM app.operations AS o2
+    JOIN app.operation_evidence AS e2 ON e2.workspace_id = o2.workspace_id AND e2.operation_id = o2.id
+    WHERE o2.workspace_id = ${mine}.workspace_id AND o2.variant_id = ${mine}.variant_id
+      AND o2.part_index = ${mine}.part_index AND o2.kind = 'publish' AND o2.id <> ${mine}.id
+      AND e2.kind IN ('accepted', 'verified', 'observed') AND e2.outcome_kind IN ('post', 'draft_delivered'))`;
 
 // Who asked for each approval request of the post that is open or waits for changes (`p` is the post row).
 export const REQUESTERS_COLUMN = `coalesce((SELECT array_agg(x.requested_by) FROM app.approval_requests AS x
@@ -74,10 +37,27 @@ const COPY_FAILED = `s.schedule_state = 'scheduled' AND EXISTS (SELECT 1 FROM ap
     WHERE pv.workspace_id = s.workspace_id AND pv.id = s.frozen_version_id
       AND lower(r.item ->> 'channel_id') = s.channel_id::text AND r.item ->> 'locale' IS NOT DISTINCT FROM s.locale)`;
 
+// A thread's parts with how each stands, the first text being part 0. A send of one text has no list. A part with no
+// send is still to come unless the target has ended; one that a client or a restore holds has not.
+const THREAD_PARTS = `SELECT jsonb_build_object('parts', jsonb_agg(jsonb_build_object('part_index', n.i, 'state',
+      coalesce((SELECT o.state FROM app.operations AS o WHERE o.workspace_id = s.workspace_id AND o.variant_id = s.id
+        AND o.kind = 'publish' AND o.part_index = n.i AND ${speaks("o")} ORDER BY o.created_at DESC, o.id DESC LIMIT 1),
+      CASE WHEN s.schedule_state IN ('settled', 'draft') AND s.held_at IS NULL AND s.restore_held_at IS NULL
+        THEN 'cancelled' ELSE 'pending' END))
+      ORDER BY n.i)) AS obj
+  FROM app.post_versions AS pv
+    CROSS JOIN LATERAL jsonb_array_elements(pv.snapshot -> 'draft' -> 'variants') AS e (element)
+    CROSS JOIN LATERAL generate_series(0, jsonb_array_length(e.element -> 'parts')) AS n (i)
+  WHERE pv.workspace_id = s.workspace_id AND pv.id = s.frozen_version_id
+    AND lower(e.element ->> 'channel_id') = s.channel_id::text AND e.element ->> 'locale' IS NOT DISTINCT FROM s.locale
+    AND jsonb_array_length(e.element -> 'parts') > 0
+  HAVING count(*) > 0`;
+
 export const TARGETS_COLUMN = `
     coalesce((SELECT jsonb_agg(t.obj ORDER BY t.id) FROM (
       SELECT s.id, jsonb_build_object(
           'variant_id', s.id, 'channel_id', s.channel_id, 'locale', s.locale, 'provider_id', c.provider_id,
+          'channel_name', coalesce(c.nickname, c.display_name),
           'schedule_state', s.schedule_state, 'presence', s.presence, 'published_at', s.published_at,
           'due_at', s.due_at, 'due_tz', s.due_tz, 'settings', s.settings,
           'local_due', to_char(s.local_due, 'YYYY-MM-DD"T"HH24:MI'), 'due_disambiguation', s.due_disambiguation,
@@ -86,10 +66,12 @@ export const TARGETS_COLUMN = `
           'sent', CASE WHEN b.body IS NOT NULL
             THEN jsonb_build_object('text', b.body -> 'text', 'settings', b.body -> 'settings') END,
           'operation', (SELECT jsonb_build_object('id', o.id, 'kind', o.kind, 'state', o.state, 'effect', o.effect,
-              'reason_code', o.reason_code, 'part_index', o.part_index)
-            FROM app.operations AS o WHERE o.workspace_id = s.workspace_id AND o.variant_id = s.id
+              'reason_code', o.reason_code, 'part_index', o.part_index,
+              'already_published', ${partOutElsewhere("o")})
+            FROM app.operations AS o WHERE o.workspace_id = s.workspace_id AND o.variant_id = s.id AND ${speaks("o")}
             ORDER BY o.created_at DESC, o.id DESC LIMIT 1))
         || CASE WHEN ${COPY_FAILED} THEN jsonb_build_object('copy_failed', true) ELSE '{}'::jsonb END
+        || coalesce((${THREAD_PARTS}), '{}'::jsonb)
         -- A client's hold under a restore's, which the reason above hides; it never leaves the server.
         || CASE WHEN s.restore_held_at IS NOT NULL AND s.held_at IS NOT NULL
           THEN jsonb_build_object('client_held', true) ELSE '{}'::jsonb END
@@ -98,7 +80,8 @@ export const TARGETS_COLUMN = `
                 'permalink', e.permalink, 'observed_at', e.observed_at) ORDER BY e.observed_at DESC)
             FROM (SELECT x.* FROM app.operation_evidence AS x WHERE x.workspace_id = s.workspace_id AND x.operation_id = (
                 SELECT o.id FROM app.operations AS o WHERE o.workspace_id = s.workspace_id AND o.variant_id = s.id
-                ORDER BY o.created_at DESC, o.id DESC LIMIT 1) ORDER BY x.observed_at DESC LIMIT 5) AS e), '[]'::jsonb))
+                  AND ${speaks("o")} ORDER BY o.created_at DESC, o.id DESC LIMIT 1)
+              ORDER BY x.observed_at DESC LIMIT 5) AS e), '[]'::jsonb))
           ELSE '{}'::jsonb END
         || CASE WHEN $4::boolean THEN jsonb_build_object('attempts', coalesce((
             SELECT jsonb_agg(jsonb_build_object('attempt_no', a.attempt_no, 'step', a.step, 'effect', a.effect,
@@ -106,7 +89,8 @@ export const TARGETS_COLUMN = `
                 'finished_at', a.finished_at) ORDER BY a.attempt_no DESC)
             FROM (SELECT y.* FROM app.operation_attempts AS y WHERE y.workspace_id = s.workspace_id AND y.operation_id = (
                 SELECT o.id FROM app.operations AS o WHERE o.workspace_id = s.workspace_id AND o.variant_id = s.id
-                ORDER BY o.created_at DESC, o.id DESC LIMIT 1) ORDER BY y.attempt_no DESC LIMIT 10) AS a), '[]'::jsonb))
+                  AND ${speaks("o")} ORDER BY o.created_at DESC, o.id DESC LIMIT 1)
+              ORDER BY y.attempt_no DESC LIMIT 10) AS a), '[]'::jsonb))
           ELSE '{}'::jsonb END AS obj
       FROM app.post_variants AS s JOIN app.channels AS c ON c.workspace_id = s.workspace_id AND c.id = s.channel_id
         CROSS JOIN LATERAL (SELECT ${SENT_BODY} AS body OFFSET 0) AS b

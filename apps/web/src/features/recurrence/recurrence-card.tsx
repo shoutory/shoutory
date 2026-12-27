@@ -172,7 +172,6 @@ function PauseBody({
           focusOnMount
           error={refused}
           what={<Trans id="recurring.pause.refused.what">We could not pause this recurring post</Trans>}
-          meaning={<Trans id="recurring.pause.refused.meaning">Nothing was changed. Try again.</Trans>}
         />
       )}
       <div className="flex flex-wrap justify-end gap-3">
@@ -296,16 +295,6 @@ function DeleteBody({
           focusOnMount
           error={refused}
           what={<Trans id="recurring.delete.refused.what">We could not delete this recurring post</Trans>}
-          meaning={
-            stale ? (
-              <Trans id="recurring.delete.refused.stale">
-                Nothing was deleted. This recurring post changed since you opened it. Reload to see the
-                change.
-              </Trans>
-            ) : (
-              <Trans id="recurring.delete.refused.meaning">Nothing was deleted. Try again.</Trans>
-            )
-          }
         />
       )}
       <div className="flex flex-wrap justify-end gap-3">
@@ -527,7 +516,6 @@ export function RecurrenceCard({
           focusOnMount
           error={failure}
           what={<Trans id="recurring.resume.failed.what">We could not resume this recurring post</Trans>}
-          meaning={<Trans id="recurring.resume.failed.meaning">Nothing was changed. Try again.</Trans>}
         />
       )}
       <Actions

@@ -11,6 +11,7 @@ import { request } from "../http/client";
 import { NotFoundPage } from "../pages/system-pages";
 import { useCan, useSharesWithClients } from "../shell/shell-data";
 import { Button } from "../ui/button";
+import { changeCopy, Listed, useChange } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import {
@@ -26,9 +27,8 @@ import {
   useColourLabels,
 } from "./brand-colours";
 import { LogoField, LogoPicture, useLogo, useLogoLimits } from "./brand-logo";
-import { changeCopy, Listed, useChange } from "./member-actions";
 
-const brand = z.object({ colours: brandColours, logo_media_id: z.string().nullable() });
+export const brand = z.object({ colours: brandColours, logo_media_id: z.string().nullable() });
 type Brand = z.infer<typeof brand>;
 const done = z.unknown();
 const path = (workspace: string) => `/api/v1/workspaces/${workspace}/branding`;
@@ -116,7 +116,7 @@ function Incomplete({ draft }: { draft: ColourDraft }) {
 
 type Save = ReturnType<typeof useChange>;
 
-// The colours are checked before they are sent, so an input the server refuses with a logo chosen is the logo.
+// The server names a logo it cannot use, and the words for it go once another file is chosen.
 function SaveFailure({
   failure,
   logo,
@@ -128,7 +128,7 @@ function SaveFailure({
 }) {
   const { size, side } = useLogoLimits();
   if (contrastPairs(failure).length > 0) return <ContrastFailure error={failure} />;
-  if (failure.code === "validation_failed" && sent !== null)
+  if (failure.details?.reason === "logo_unsuitable" && sent !== null)
     return logo === sent ? (
       <p data-testid="brand-logo-refused" role="alert" className="text-danger">
         <Trans id="settings.brand.logo_refused">

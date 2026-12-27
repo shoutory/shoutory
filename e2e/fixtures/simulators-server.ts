@@ -15,7 +15,9 @@ import { startMastodonSimulator } from "../../packages/providers/mastodon/src/si
 import { startTelegramSimulator } from "../../packages/providers/telegram/src/simulator";
 import { startOidcSimulator } from "./oidc-simulator";
 import { controlHandler, createGate, type Gate } from "./simulators-control";
-import { APP_HOST, APP_TARGET, SIMULATOR_HOSTS } from "./simulators-plan";
+import { noteBrokenConnections } from "./simulators-front";
+import { AGENT_CALLBACK, AGENT_CLIENT_ID, APP_HOST, APP_TARGET, SIMULATOR_HOSTS } from "./simulators-plan";
+import { startReceiver } from "./webhook-receiver";
 
 // A step the control adds moves the clock the Mastodon and Bluesky simulators read; the app's own clock stays real.
 let skewMs = 0;
@@ -90,6 +92,25 @@ function startFeedServer(): Promise<{ url: string }> {
   );
 }
 
+const AGENT_DOCUMENT = JSON.stringify({
+  client_id: AGENT_CLIENT_ID,
+  client_name: "Journey assistant",
+  redirect_uris: [AGENT_CALLBACK],
+  token_endpoint_auth_method: "none",
+});
+
+function startAgentDocument(): Promise<{ url: string }> {
+  const server = createPlain((_request, response) => {
+    response.writeHead(200, { "content-type": "application/json" }).end(AGENT_DOCUMENT);
+  });
+  return new Promise((resolve) =>
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      resolve({ url: `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}` });
+    }),
+  );
+}
+
 async function main(): Promise<void> {
   const token = process.env.SHOUTORY_E2E_CONTROL_TOKEN;
   if (!token) throw new Error("the control token is not set");
@@ -101,7 +122,14 @@ async function main(): Promise<void> {
   const bluesky = await startBlueskySimulator({ now, maxBodyBytes });
   const targets = new Map<string, URL>([[APP_HOST, new URL(APP_TARGET)]]);
   const behind = { telegram, discord, mastodon, bluesky };
-  const upstreams = { ...behind, feeds: await startFeedServer(), oidc: await startOidcSimulator() };
+  const receiver = await startReceiver();
+  const served = { receiver, agent: await startAgentDocument() };
+  const upstreams = {
+    ...behind,
+    ...served,
+    feeds: await startFeedServer(),
+    oidc: await startOidcSimulator(),
+  };
   for (const [name, hosts] of Object.entries(SIMULATOR_HOSTS)) {
     for (const host of hosts) targets.set(host, new URL(upstreams[name as keyof typeof upstreams].url));
   }
@@ -110,6 +138,7 @@ async function main(): Promise<void> {
     { key: readFileSync("/sim/server.key"), cert: readFileSync("/sim/server.pem") },
     forwarder(targets, gate),
   );
+  noteBrokenConnections(server, (line) => process.stdout.write(line));
   const handler = controlHandler(token, {
     providers: behind,
     say: (chat, text) => telegram.say(chat as Parameters<typeof telegram.say>[0], text),
@@ -117,6 +146,7 @@ async function main(): Promise<void> {
       skewMs += ms;
     },
     gate,
+    receiver,
     hosts: SIMULATOR_HOSTS,
   });
   const control = createPlain((request, response) => {

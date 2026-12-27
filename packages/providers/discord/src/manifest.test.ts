@@ -7,15 +7,41 @@ describe("the Discord manifest declares what the docs state, each with its page 
     ["textLength", 2000],
     ["imageMaxBytes", 20 * 1024 ** 2],
     ["requestMaxBytes", 25 * 1024 ** 2],
-    ["embedMaxCount", 10],
-    ["embedTextMax", 6000],
   ])("%s is %d", (name, value) => {
     const limit = discordManifest.limits[name];
     expect(limit?.value).toBe(value);
     expect(limit?.source).toMatch(/^https:\/\/docs\.discord\.com\/developers\//);
     expect(limit?.checked).toBe("2026-11-27");
   });
+});
 
+describe("the embed the Discord manifest declares", () => {
+  it.each([
+    ["embedTitleMax", 256],
+    ["embedDescriptionMax", 4096],
+    ["embedTextMax", 6000],
+  ])("%s of an embed is %d", (name, value) => {
+    const limit = discordManifest.limits[name];
+    expect(limit?.value).toBe(value);
+    expect(limit?.source).toBe(
+      "https://docs.discord.com/developers/resources/message#embed-object-embed-limits",
+    );
+    expect(limit?.checked).toBe("2026-12-27");
+  });
+
+  it("declares one embed as three empty settings, and its parts fit the total Discord allows", () => {
+    expect(discordManifest.providerDefault).toEqual({ embed_title: "", embed_text: "", embed_link: "" });
+    expect(Object.entries(discordManifest.settingsText ?? {})).toEqual([
+      ["embed_title", { max: 256 }],
+      ["embed_text", { max: 4096 }],
+      // Our own bound: the page states none for a URL.
+      ["embed_link", { max: 2048, link: true }],
+    ]);
+    expect(256 + 4096).toBeLessThanOrEqual(discordManifest.limits.embedTextMax?.value ?? 0);
+  });
+});
+
+describe("what else the Discord manifest declares", () => {
   it("takes ten files in one message", () => {
     expect(discordManifest.limits.mediaMaxCount?.value).toBe(10);
   });

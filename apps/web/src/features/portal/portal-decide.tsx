@@ -31,7 +31,7 @@ function holdRefusal(reason: unknown): { what: ReactNode; meaning: ReactNode } |
         <Trans id="portal.refused.on_hold.meaning">Nothing was changed. Your note was not saved.</Trans>
       ),
     };
-  if (reason === "not_waiting")
+  if (reason === "hold_not_possible")
     return {
       what: <Trans id="portal.refused.not_waiting.what">This post is not waiting to be sent</Trans>,
       meaning: (

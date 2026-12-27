@@ -21,6 +21,8 @@ interface Rule {
   readonly host: string;
   readonly method: string;
   readonly path: string;
+  /** How many matching requests go through before one is held. */
+  readonly skip?: number;
 }
 
 export interface Gate {
@@ -35,6 +37,7 @@ export function createGate(): Gate {
   let rule: Rule | null = null;
   let waiting: Promise<void> = Promise.resolve();
   let release: () => void = () => undefined;
+  let passing = 0;
   const count = new Map<string, number>();
   const add = (host: string, by: number) => count.set(host, (count.get(host) ?? 0) + by);
   return {
@@ -42,6 +45,7 @@ export function createGate(): Gate {
     hold(next) {
       release();
       rule = next;
+      passing = next?.skip ?? 0;
       if (next) {
         waiting = new Promise<void>((resolve) => {
           release = resolve;
@@ -51,6 +55,10 @@ export function createGate(): Gate {
     pass(host, method, path) {
       const held = rule && host === rule.host && method === rule.method && path.startsWith(rule.path);
       if (!held) return Promise.resolve();
+      if (passing > 0) {
+        passing -= 1;
+        return Promise.resolve();
+      }
       add(host, 1);
       return waiting.then(() => {
         add(host, -1);
@@ -64,6 +72,8 @@ export interface World {
   say(chat: unknown, text: string): void;
   advance(ms: number): void;
   readonly gate: Gate;
+  /** The webhook receiver: the secrets it takes and the events it handled. */
+  readonly receiver?: { trust(secret: string): void; events(): readonly unknown[] };
   /** The host names each provider answers for. */
   readonly hosts?: Readonly<Record<string, readonly string[]>>;
 }
@@ -97,7 +107,8 @@ function ruleOf(value: unknown): Rule | null {
   if (typeof rule.host !== "string" || typeof rule.method !== "string" || typeof rule.path !== "string") {
     throw new Refused("a hold needs a host, a method and a path");
   }
-  return { host: rule.host, method: rule.method, path: rule.path };
+  const skip = typeof rule.skip === "number" ? rule.skip : undefined;
+  return { host: rule.host, method: rule.method, path: rule.path, ...(skip === undefined ? {} : { skip }) };
 }
 
 function stateOf(world: World): Record<string, unknown> {
@@ -137,6 +148,12 @@ function act(world: World, body: Body): unknown {
     case "hold":
       world.gate.hold(ruleOf(body.rule ?? null));
       return {};
+    case "trust":
+      if (typeof body.secret !== "string") throw new Refused("a secret is needed");
+      world.receiver?.trust(body.secret);
+      return {};
+    case "events":
+      return { events: world.receiver?.events() ?? [] };
     case "state":
       return stateOf(world);
     default:

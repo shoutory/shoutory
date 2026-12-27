@@ -31,6 +31,7 @@ CREATE FUNCTION app.bucket_limits(scope text) RETURNS TABLE(capacity integer, re
     ('login_known', 10, 8640),
     ('login_ip', 60, 900),
     ('verification_resend', 5, 3600),
+    ('signup_invited', 5, 3600),
     ('two_factor', 10, 900),
     ('password_reset', 5, 3600),
     ('email_change', 5, 3600),
@@ -463,7 +464,7 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM app.feature_flags AS f
     WHERE f.key = feature_flag_override_set.flag_key AND f.remove_by >= (now() AT TIME ZONE 'UTC')::date) THEN
-    RAISE EXCEPTION 'feature_flag_override_set refuses an unknown or retired flag' USING ERRCODE = '22023';
+    RAISE EXCEPTION 'feature_flag_override_set: flag_unknown' USING ERRCODE = 'SH422';
   END IF;
   IF feature_flag_override_set.enabled IS NULL THEN
     DELETE FROM app.feature_flag_overrides AS o
@@ -963,13 +964,15 @@ ALTER FUNCTION app.instance_user_suspend(p_user uuid, p_suspended boolean, p_req
 
 -- Where no mail is set, an admin copies a person who lost the password a link that sets a new one. It gives no right
 -- and confirms nothing. One per person: a newer one replaces it.
-CREATE FUNCTION app.password_link_create(p_user uuid, p_digest text, p_request_id text, p_ip_hmac bytea) RETURNS void
+CREATE FUNCTION app.password_link_create(p_user uuid, p_digest text, p_request_id text, p_ip_hmac bytea) RETURNS integer
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
 DECLARE
   prior text := current_setting('app.job_purpose', true);
   caller constant uuid := app.instance_admin_enter('password_link_create');
+  -- Answered to the page, which tells the admin how long the link works.
+  lifetime constant interval := '1 hour';
   person record;
 BEGIN
   PERFORM set_config('app.job_purpose', 'password_link_create', true);
@@ -990,13 +993,14 @@ BEGIN
     RAISE EXCEPTION 'password_link_create: sso' USING ERRCODE = 'SH409';
   END IF;
   INSERT INTO app.admin_links (token_digest, user_id, expires_at, kind, made_by)
-    VALUES (p_digest, p_user, clock_timestamp() + interval '1 hour', 'password', caller)
+    VALUES (p_digest, p_user, clock_timestamp() + lifetime, 'password', caller)
     ON CONFLICT (user_id) WHERE kind = 'password'
     DO UPDATE SET token_digest = EXCLUDED.token_digest, expires_at = EXCLUDED.expires_at,
       made_by = EXCLUDED.made_by, claimed_until = NULL;
   PERFORM app.audit_append(NULL, NULL, 'user', caller::text, 'user.password_link_created', 'user', p_user::text,
     p_request_id, p_ip_hmac, '{}'::jsonb);
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN extract(epoch FROM lifetime)::integer;
 END
 $$;
 
@@ -1330,21 +1334,38 @@ BEGIN
     RAISE EXCEPTION 'outbox_claim refuses this limit' USING ERRCODE = '22023';
   END IF;
   PERFORM set_config('app.job_purpose', 'outbox_claim', true);
+  -- Each type is read by itself, so that the events of one lane are never looked through to find those of another. A lane
+  -- with no list of its own walks the types that wait, one step a type. A read locks every row it returns, those the
+  -- batch does not keep too: they are free again when the claim commits.
   RETURN QUERY
-    WITH picked AS (
-      SELECT o.created_at, o.id, o.xid
-      FROM app.outbox AS o
-      WHERE o.dispatched_at IS NULL AND o.dead_at IS NULL
-        AND (o.claimed_until IS NULL OR o.claimed_until < clock_timestamp())
-        AND o.xid < pg_snapshot_xmin(pg_current_snapshot())
-        AND (outbox_claim.only_types IS NULL OR o.type = ANY (outbox_claim.only_types))
-        AND (outbox_claim.skip_types IS NULL OR o.type <> ALL (outbox_claim.skip_types))
-        AND (o.type <> 'import.fetch' OR (SELECT count(*) FROM app.outbox AS f
-          WHERE f.type = 'import.fetch' AND f.payload ->> 'job_id' = o.payload ->> 'job_id'
-            AND f.dispatched_at IS NULL AND f.dead_at IS NULL
-            AND (f.claimed_until >= clock_timestamp()
-              OR (f.claimed_until IS NULL OR f.claimed_until < clock_timestamp()) AND (f.xid, f.id) < (o.xid, o.id))) < 2)
-      ORDER BY o.xid, o.id LIMIT outbox_claim.lim FOR UPDATE OF o SKIP LOCKED),
+    WITH RECURSIVE waiting(name) AS (
+      (SELECT o.type FROM app.outbox AS o
+        WHERE outbox_claim.only_types IS NULL AND o.dispatched_at IS NULL AND o.dead_at IS NULL
+        ORDER BY o.type LIMIT 1)
+      UNION ALL
+      SELECT n.type FROM waiting AS w CROSS JOIN LATERAL (SELECT o.type FROM app.outbox AS o
+        WHERE o.dispatched_at IS NULL AND o.dead_at IS NULL AND o.type > w.name ORDER BY o.type LIMIT 1) AS n),
+    wanted AS (
+      SELECT w.name FROM waiting AS w
+      UNION ALL
+      SELECT DISTINCT listed.name FROM unnest(outbox_claim.only_types) AS listed(name)),
+    picked AS (
+      SELECT p.created_at, p.id, p.xid
+      FROM wanted AS t
+      CROSS JOIN LATERAL (
+        SELECT o.created_at, o.id, o.xid
+        FROM app.outbox AS o
+        WHERE o.type = t.name AND o.dispatched_at IS NULL AND o.dead_at IS NULL
+          AND (o.claimed_until IS NULL OR o.claimed_until < clock_timestamp())
+          AND o.xid < pg_snapshot_xmin(pg_current_snapshot())
+          AND (o.type <> 'import.fetch' OR (SELECT count(*) FROM app.outbox AS f
+            WHERE f.type = 'import.fetch' AND f.payload ->> 'job_id' = o.payload ->> 'job_id'
+              AND f.dispatched_at IS NULL AND f.dead_at IS NULL
+              AND (f.claimed_until >= clock_timestamp()
+                OR (f.claimed_until IS NULL OR f.claimed_until < clock_timestamp()) AND (f.xid, f.id) < (o.xid, o.id))) < 2)
+        ORDER BY o.xid, o.id LIMIT outbox_claim.lim FOR UPDATE OF o SKIP LOCKED) AS p
+      WHERE outbox_claim.skip_types IS NULL OR t.name <> ALL (outbox_claim.skip_types)
+      ORDER BY p.xid, p.id LIMIT outbox_claim.lim),
     moved AS (
       UPDATE app.outbox AS o SET
         attempts = CASE WHEN o.attempts >= cap THEN o.attempts ELSE o.attempts + 1 END,
@@ -1442,6 +1463,34 @@ END
 $$;
 
 ALTER FUNCTION app.outbox_mark(id uuid, created_at text, attempt integer) OWNER TO shoutory_definer;
+
+-- outbox_mark for the events of a round that had nothing to do, under the same claim check: the ids it marked.
+CREATE FUNCTION app.outbox_mark_set(ids uuid[], created_ats text[], attempts integer[]) RETURNS SETOF uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  one record;
+BEGIN
+  IF cardinality(ids) > 500 THEN
+    RAISE EXCEPTION 'outbox_mark_set refuses this many' USING ERRCODE = '22023';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'outbox_mark', true);
+  -- One event at a time by its key: a join over the arrays reads every waiting event when statistics are behind.
+  FOR one IN SELECT * FROM unnest(ids, created_ats, attempts) AS t (id, created_at, attempt) LOOP
+    UPDATE app.outbox AS o SET dispatched_at = clock_timestamp(), claimed_until = NULL
+      WHERE o.created_at = one.created_at::timestamptz AND o.id = one.id AND o.attempts = one.attempt
+        AND o.dispatched_at IS NULL;
+    IF FOUND THEN
+      RETURN NEXT one.id;
+    END IF;
+  END LOOP;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.outbox_mark_set(ids uuid[], created_ats text[], attempts integer[]) OWNER TO shoutory_definer;
 
 -- Gives back a row that was claimed and never begun: the try with it, the lease cleared. A row another claim holds, or
 -- held and gave back since (no lease), is left.
@@ -1823,7 +1872,7 @@ BEGIN
     RETURN false;
   END IF;
   IF held.stopped_at IS NULL AND held.seen_at >= clock_timestamp() - interval '90 seconds' THEN
-    RAISE EXCEPTION 'copy_dismiss: the copy is still reporting' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'copy_dismiss: copy_still_reporting' USING ERRCODE = 'SH409';
   END IF;
   IF held.dismissed_at IS NULL THEN
     UPDATE app.worker_heartbeats AS w SET dismissed_at = clock_timestamp() WHERE w.worker_id = p_copy;
@@ -1845,9 +1894,11 @@ DECLARE
   prior text := current_setting('app.job_purpose', true);
 BEGIN
   PERFORM set_config('app.job_purpose', 'worker_status', true);
+  -- A copy that signed off is listed too, for when it was last heard, and is stale: it is not running.
   RETURN QUERY
-    SELECT w.worker_id, w.role, w.started_at, w.seen_at, w.seen_at < clock_timestamp() - interval '90 seconds'
-    FROM app.worker_heartbeats AS w WHERE w.role <> 'api' AND w.stopped_at IS NULL ORDER BY w.worker_id;
+    SELECT w.worker_id, w.role, w.started_at, w.seen_at,
+      w.stopped_at IS NOT NULL OR w.seen_at < clock_timestamp() - interval '90 seconds'
+    FROM app.worker_heartbeats AS w WHERE w.role <> 'api' ORDER BY w.worker_id;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
@@ -2091,7 +2142,7 @@ CREATE TABLE app.rate_buckets (
     pause_reason text,
     CONSTRAINT rate_buckets_key_check CHECK ((key ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT rate_buckets_pause_reason_check CHECK (((pause_reason IS NULL) OR ((char_length(pause_reason) >= 1) AND (char_length(pause_reason) <= 64)))),
-    CONSTRAINT rate_buckets_scope_check CHECK ((scope = ANY (ARRAY['login_account'::text, 'login_known'::text,'login_ip'::text, 'verification_resend'::text, 'invite'::text, 'invite_accept'::text, 'invite_peek'::text, 'invite_join'::text, 'unsubscribe'::text,'two_factor'::text, 'password_reset'::text, 'email_change'::text, 'totp_code'::text, 'link_confirm'::text, 'tenant_create'::text, 'connect_start'::text, 'connect_callback'::text, 'post_autosave'::text, 'account'::text, 'chat'::text, 'webhook'::text, 'instance'::text, 'app'::text, 'mention_lookup'::text, 'link_card'::text, 'shortener_test'::text, 'magic_link_send_email'::text, 'magic_link_send_ip'::text, 'magic_link_guess_ip'::text, 'portal_ip'::text, 'portal_link'::text, 'portal_new_link'::text, 'portal_lock_notice'::text, 'portal_mail'::text, 'portal_read'::text, 'portal_decide'::text, 'portal_comment'::text, 'share_ip'::text, 'share_link'::text, 'share_comment'::text, 'connect_link_ip'::text, 'connect_link'::text, 'connect_link_callback'::text, 'target_test_message'::text, 'sso_discover_ip'::text, 'sso_start_ip'::text, 'branding_check'::text, 'api_key'::text, 'api_user'::text, 'session_user'::text, 'ip'::text,'api_validate'::text, 'cimd_fetch_ip'::text, 'cimd_fetch_host'::text, 'cimd_fetch_global'::text, 'oauth_register_ip'::text, 'oauth_register_global'::text, 'webhook_test'::text, 'webhook_workspace'::text,'oauth_token_ip'::text, 'device_code_ip'::text, 'device_guess_user'::text, 'device_guess_ip'::text, 'oauth_revoke_ip'::text, 'oauth_refused_ip'::text, 'oauth_refused_global'::text, 'oauth_authorize_user'::text, 'oauth_authorize_ip'::text])))
+    CONSTRAINT rate_buckets_scope_check CHECK ((scope = ANY (ARRAY['login_account'::text, 'login_known'::text,'login_ip'::text, 'verification_resend'::text, 'signup_invited'::text, 'invite'::text, 'invite_accept'::text, 'invite_peek'::text, 'invite_join'::text, 'unsubscribe'::text,'two_factor'::text, 'password_reset'::text, 'email_change'::text, 'totp_code'::text, 'link_confirm'::text, 'tenant_create'::text, 'connect_start'::text, 'connect_callback'::text, 'post_autosave'::text, 'account'::text, 'chat'::text, 'webhook'::text, 'instance'::text, 'app'::text, 'mention_lookup'::text, 'link_card'::text, 'shortener_test'::text, 'magic_link_send_email'::text, 'magic_link_send_ip'::text, 'magic_link_guess_ip'::text, 'portal_ip'::text, 'portal_link'::text, 'portal_new_link'::text, 'portal_lock_notice'::text, 'portal_mail'::text, 'portal_read'::text, 'portal_decide'::text, 'portal_comment'::text, 'share_ip'::text, 'share_link'::text, 'share_comment'::text, 'connect_link_ip'::text, 'connect_link'::text, 'connect_link_callback'::text, 'target_test_message'::text, 'sso_discover_ip'::text, 'sso_start_ip'::text, 'branding_check'::text, 'api_key'::text, 'api_user'::text, 'session_user'::text, 'ip'::text,'api_validate'::text, 'cimd_fetch_ip'::text, 'cimd_fetch_host'::text, 'cimd_fetch_global'::text, 'oauth_register_ip'::text, 'oauth_register_global'::text, 'webhook_test'::text, 'webhook_workspace'::text,'oauth_token_ip'::text, 'device_code_ip'::text, 'device_guess_user'::text, 'device_guess_ip'::text, 'oauth_revoke_ip'::text, 'oauth_refused_ip'::text, 'oauth_refused_global'::text, 'oauth_authorize_user'::text, 'oauth_authorize_ip'::text])))
 );
 
 ALTER TABLE ONLY app.rate_buckets FORCE ROW LEVEL SECURITY;
@@ -2468,6 +2519,8 @@ GRANT ALL ON FUNCTION app.outbox_lag() TO shoutory_app, shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.outbox_mark(id uuid, created_at text, attempt integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.outbox_mark(id uuid, created_at text, attempt integer) TO shoutory_worker;
+REVOKE ALL ON FUNCTION app.outbox_mark_set(ids uuid[], created_ats text[], attempts integer[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.outbox_mark_set(ids uuid[], created_ats text[], attempts integer[]) TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.outbox_release(id uuid, created_at text, attempt integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.outbox_release(id uuid, created_at text, attempt integer) TO shoutory_worker;

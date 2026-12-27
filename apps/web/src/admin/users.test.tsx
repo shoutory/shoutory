@@ -37,13 +37,16 @@ const keep = (api: ReturnType<typeof needsPasswordFor>) => ({
 });
 
 describe("the operator's users", () => {
-  it("lists each user with status and last sign-in in UTC, or Never", async () => {
+  it("lists each user with status and last sign-in in the reader's own zone, or Never", async () => {
+    localStorage.setItem("shoutory.zone", "Asia/Riyadh");
     const idle = user({ id: "u3", name: "Idle Person", last_sign_in_at: null, suspended_at: SUSPENDED });
     const { host } = await openAdmin("/admin/users", withUsers([user({}), idle]));
     const first = host.querySelector('[data-testid="user-u2"]') as HTMLElement;
     const second = host.querySelector('[data-testid="user-u3"]') as HTMLElement;
     expect(first.getAttribute("data-state")).toBe("active");
-    expect(first.querySelector('[data-testid="last-sign-in"]')?.textContent).toMatch(/December 2, 2026.*UTC/);
+    expect(first.querySelector('[data-testid="last-sign-in"]')?.textContent).toMatch(
+      /December 2, 2026.*11:30.*GMT\+3/,
+    );
     expect(second.getAttribute("data-state")).toBe("suspended");
     expect(second.querySelector('[data-testid="last-sign-in"]')?.textContent).toBe("Never");
   });
@@ -98,9 +101,16 @@ describe("a password link for a user", () => {
     expect(host.querySelector(`[data-testid="password-link-${id}"]`) !== null).toBe(offered);
   });
 
+  it("offers no suspension on the admin's own row, which the server refuses", async () => {
+    const { host } = await openAdmin("/admin/users", withUsers([user({ id: "u1" }), user({})]));
+    expect(host.querySelector('[data-testid="suspend-u1"]')).toBeNull();
+    expect(host.querySelector('[data-testid="suspend-u2"]')).not.toBeNull();
+  });
+
   it("makes a password link after a password check and shows it once, ready to send", async () => {
     const link = "https://app.example.test/auth/admin#p.password-link-1";
-    const stepped = needsPasswordFor("passwordLink", () => json({ data: { link } }, 201));
+    const answer = { link, expires_in_seconds: 3600 };
+    const stepped = needsPasswordFor("passwordLink", () => json({ data: answer }, 201));
     const { host, stub } = await openAdmin("/admin/users", { ...noMail(), ...stepped, ...keep(stepped) });
     click(host.querySelector('[data-testid="password-link-u2"]') as HTMLElement);
     await settle();
@@ -109,6 +119,7 @@ describe("a password link for a user", () => {
     const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
     expect(dialog.querySelector("input")?.value).toBe(link);
     expect(dialog.textContent).toMatch(/only once/i);
+    expect(dialog.textContent).toContain("It works for 60 minutes.");
     click(byText(document.body, '[role="dialog"] button', "Done"));
     await settle();
     expect(document.body.innerHTML).not.toContain("password-link-1");

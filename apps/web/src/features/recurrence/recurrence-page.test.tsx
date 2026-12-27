@@ -19,6 +19,7 @@ import {
   stubComposerApi,
   typeInto,
 } from "../../../test/support/composer-api";
+import { forgetZone, UNKNOWN } from "../../../test/support/unknown-zone";
 
 // The recurring posts of a workspace: the rules, the next five dates of each, what a pause or an edit removes, and the form.
 // States checked: loading, first use, failed, partial (the drafts did not load), offline and a viewer who only reads, each
@@ -82,6 +83,18 @@ const press = async (id: string) => {
   await settle();
 };
 const text = () => document.body.textContent ?? "";
+
+describe("a rule in a zone this browser does not know", () => {
+  it("opens with words in place of the dates, and its editor saves nothing in that zone", async () => {
+    forgetZone();
+    const stub = await open({ rules: () => json({ data: [rule({ tz: UNKNOWN })] }) });
+    expect(byId("recurring-card")?.textContent).toContain("Your browser does not know this time zone");
+    await press("recurring-edit");
+    expect(byId("recurring-editor")?.textContent).toContain("Your browser does not know this time zone");
+    await press("recurring-save");
+    expect(callsOf(stub, "PUT", "/recurrence-rules/rule-1")).toHaveLength(0);
+  });
+});
 
 describe("the states of the recurring posts screen", () => {
   it("shows the first-use state with the create action to a member who may change rules", async () => {
@@ -206,14 +219,15 @@ describe("pausing and resuming", () => {
     expect(byId("recurring-notice")?.textContent).toContain("3 scheduled posts were removed");
   });
 
-  it("a refused pause says nothing was changed and keeps the dialog open", async () => {
+  it("a refused pause says it did not happen and keeps the dialog open", async () => {
     await open({
       answer: (call) =>
         call.path === "recurrence-rules/rule-1/pause" ? refusal("forbidden", 403) : undefined,
     });
     await press("recurring-pause");
     await press("recurring-pause-confirm");
-    expect(byId("recurring-pause-dialog")?.textContent).toContain("Nothing was changed");
+    expect(byId("recurring-pause-dialog")?.textContent).toContain("We could not pause this recurring post");
+    expect(byId("recurring-pause-dialog")?.textContent).toContain("Ask a workspace Owner or Admin");
   });
 
   it("resume starts the rule again from now and says its first posts follow within a minute", async () => {
@@ -257,12 +271,13 @@ describe("deleting a rule says what it removes first", () => {
 
 describe("a rule delete that cannot finish", () => {
   it.each([
-    ["busy", "Nothing was deleted. Try again."],
-    ["version_changed", "changed since you opened it"],
-  ])("a refusal for %s says nothing was deleted and keeps the rule and the dialog", async (reason, words) => {
+    ["busy", "Something else is changing this right now"],
+    ["version_changed", "changed this since you opened it"],
+  ])("a refusal for %s says the delete did not happen and keeps the rule", async (reason, words) => {
     await open({ answer: removing(() => refusal("conflict", 409, { reason })) });
     await press("recurring-delete");
     await press("recurring-delete-confirm");
+    expect(byId("recurring-delete-dialog")?.textContent).toContain("We could not delete this recurring post");
     expect(byId("recurring-delete-dialog")?.textContent).toContain(words);
     expect(byId("recurring-card")).not.toBeNull();
   });
@@ -424,7 +439,7 @@ describe("editing a rule", () => {
     });
     await press("recurring-edit");
     await press("recurring-save");
-    expect(byId("recurring-editor")?.textContent).toContain("changed since you opened it");
+    expect(byId("recurring-editor")?.textContent).toContain("changed this since you opened it");
   });
 
   it("says each saved occurrence keeps its content until the rule is saved again", async () => {

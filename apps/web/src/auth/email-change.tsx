@@ -58,6 +58,7 @@ export function EmailChangePage() {
     return (
       <AuthFrame title={title} step="dead">
         <BadLink
+          reloaded={token === null}
           action={
             <Link to="/account/security" className="text-link underline">
               <Trans id="auth.email_change.again">Ask again from Account security</Trans>

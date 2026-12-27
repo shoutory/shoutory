@@ -1,5 +1,5 @@
 import type { Context } from "hono";
-import type { AppEnv, InUserTx } from "../routes/define-route.js";
+import type { AppEnv, InUserTx } from "../http/define-route.js";
 import { type AuditEntry, type AuthService, CLIENT_IP_HEADER } from "./auth.js";
 import { authCookies, liveSessionCookie, withoutForgedSession } from "./cookie.js";
 import { answerCode, refusalFromAnswer } from "./error-map.js";

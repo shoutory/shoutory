@@ -1,10 +1,10 @@
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
 import { appBody, vetApp } from "../../auth/oauth-provider/client-metadata.js";
+import { callDefiner, callDefinerRows } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, defineRoute } from "../define-route.js";
-import { callDefiner, callDefinerRows } from "../definer-refusal.js";
-import { createdAnswer, printable } from "../input.js";
+import { type App, defineRoute } from "../../http/define-route.js";
+import { createdAnswer, printable } from "../../http/input.js";
 
 const uuid = z.uuid().transform((id) => id.toLowerCase());
 const workspaceParams = z.strictObject({ workspace_id: uuid });

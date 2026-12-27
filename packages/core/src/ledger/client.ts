@@ -55,13 +55,15 @@ interface ProviderFacts {
   dispatchMarginSeconds: number;
   leaseSeconds: { prepare: number; commit: number; edit?: number | undefined; delete?: number | undefined };
   actionWindows?: { edit?: number | undefined; delete?: number | undefined } | undefined;
+  editSettings?: readonly string[] | undefined;
 }
 export function providersArgument(facts: readonly ProviderFacts[]): Record<string, unknown> {
   return Object.fromEntries(
-    facts.map(({ id, dispatchMarginSeconds, leaseSeconds: lease, actionWindows }) => [
+    facts.map(({ id, dispatchMarginSeconds, leaseSeconds: lease, actionWindows, editSettings }) => [
       id,
       {
         margin_seconds: dispatchMarginSeconds,
+        ...(editSettings === undefined ? {} : { edit_settings: editSettings }),
         ...(actionWindows?.edit === undefined ? {} : { edit_window_seconds: actionWindows.edit }),
         ...(actionWindows?.delete === undefined ? {} : { delete_window_seconds: actionWindows.delete }),
         lease_seconds: {

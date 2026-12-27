@@ -4,11 +4,12 @@ import { Form } from "react-aria-components";
 import { useNavigate, useRevalidator } from "react-router";
 import { z } from "zod";
 import { readZone } from "../account/prefs";
-import { authCopy } from "../auth/auth-copy";
+import { shellCopy } from "../auth/auth-copy";
 import { SubmitButton, useAction } from "../auth/auth-frame";
 import { ConnectWizard } from "../features/channels/connect-wizard";
 import { keyedPost } from "../http/client";
 import { formatNumber } from "../i18n/i18n";
+import { signInPath } from "../session/return-to";
 import type { Organization } from "../shell/shell-data";
 import { Button } from "../ui/button";
 import { Choice, Choices } from "../ui/choices";
@@ -61,7 +62,7 @@ function useOnboarding(resume: Organization | undefined) {
     await navigate(`/w/${ws}`);
   };
   const create = useAction(submit, (error) => {
-    if (error.state === "session_expired") void navigate("/sign-in?return-to=%2F");
+    if (error.state === "session_expired") void navigate(signInPath("/"));
   });
   const edited = typed !== null;
   return {
@@ -198,7 +199,7 @@ export function Onboarding({
         <Trans id="onboarding.create">Create</Trans>
       </SubmitButton>
       {s.create.failure ? (
-        <ErrorPanel focusOnMount error={s.create.failure} {...authCopy("link", s.create.failure)} />
+        <ErrorPanel focusOnMount error={s.create.failure} {...shellCopy("link", s.create.failure)} />
       ) : null}
     </Form>
   );

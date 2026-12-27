@@ -1,9 +1,9 @@
 import { PERMISSIONS } from "@shoutory/core/authz";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
-import { type App, defineRoute } from "../define-route.js";
-import { callDefiner } from "../definer-refusal.js";
-import { nameSchema } from "../input.js";
+import { callDefiner } from "../../errors/definer-refusal.js";
+import { type App, defineRoute } from "../../http/define-route.js";
+import { nameSchema } from "../../http/input.js";
 
 const uuid = z.uuid().transform((id) => id.toLowerCase());
 const workspaceParams = z.strictObject({ workspace_id: uuid });

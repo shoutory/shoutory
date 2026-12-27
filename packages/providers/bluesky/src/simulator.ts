@@ -80,6 +80,8 @@ export interface BlueskySimulator extends Simulator {
   /** How many createRecord requests reached the handler (a nonce refusal is not one). */
   created(): number;
   records(): ReadonlyMap<string, StoredRecord>;
+  /** The server puts another nonce in force, as it does every few minutes. */
+  rotateNonce(role: "auth" | "pds"): void;
   /** The tokens every grant of this simulator hands out, for a run that scans its own logs for them. */
   issuedTokens(): { readonly accessToken: string; readonly refreshToken: string };
 }
@@ -529,5 +531,9 @@ export async function startBlueskySimulator(options: BlueskySimulatorOptions): P
     stored: () => [...state.records.values()].map(storedPost),
     created: () => state.created,
     records: () => state.records,
+    rotateNonce(role): void {
+      const nonce = state.nonces[role];
+      nonce.value = `${role}-nonce-${++nonce.counter}`;
+    },
   };
 }

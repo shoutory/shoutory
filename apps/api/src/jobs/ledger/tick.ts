@@ -99,7 +99,7 @@ const stepper =
       const fields = {
         step: name,
         error: error instanceof Error ? error.name : "NonError",
-        ...(typeof code === "string" ? { code } : {}),
+        ...(typeof code === "string" ? { errorCode: code } : {}),
       };
       logger.error(fields, "ledger tick step failed");
     }
@@ -173,14 +173,17 @@ export function createLedgerTick({
 }: LedgerTickOptions): LedgerTick {
   const owner = `tick-${randomUUID()}`;
   const closing = new AbortController();
-  const step = stepper(logger);
-  const wake = () => wakePublish(step, boss, registry, adapters);
+  const failing = stepper(logger);
+  const wake = () => wakePublish(failing, boss, registry, adapters);
   const sweep = sweeper(pool, logger, wake);
   const admitBacklog = () => admission({ pool, boss, registry, logger }, closing.signal);
+  const ticking = timedSteps(failing);
+  const { step } = ticking;
   // Answers whether posts may still wait; an admission that failed answers no, so a broken database is not asked in a
   // hot loop.
   async function tick(): Promise<boolean> {
     let waiting = false;
+    ticking.restart();
     // One reading of the clock for the whole tick: both sweeps see the same live list.
     const sweeps = sweepsAt(registry, clock());
     await step("expired leases", sweep("SELECT app.sweep_expired_leases($1::jsonb) AS n", sweeps.leases));
@@ -195,40 +198,57 @@ export function createLedgerTick({
     });
     // A post is admitted before it is due, so the wake-up of admission can come early: waking the queues here in
     // every tick sends it when it falls due, and covers a wake-up that was lost.
-    await wake();
-    // Last: telling people never holds back sending.
-    await step("notices", () => sendDueNotices({ pool, logger }));
+    await step("wake", wake);
     return waiting;
   }
   // Read-backs and media polls run on a loop of their own: a provider that answers slowly never delays admission or
   // the sweeps.
   async function reconcile(): Promise<void> {
     const shared = { pool, logger, registry, adapters, fetchFor, resolveTxt, credentials, owner, clock };
-    await step("reconcile", () => reconcileStep({ ...shared, closing: closing.signal }));
-    await step("media poll", () =>
+    await failing("reconcile", () => reconcileStep({ ...shared, closing: closing.signal }));
+    await failing("media poll", () =>
       pollStep({ ...shared, boss, closing: closing.signal, ...(storage === undefined ? {} : { storage }) }),
     );
     // A resend must reach the publish queue at once.
     await wake();
   }
-  const loops = ledgerLoops(tick, reconcile, logger, intervalMs);
+  // While posts wait the next tick follows at once; the sweeps still run between the batches.
+  const admitting = async () => ((await tick()) ? AT_ONCE : undefined);
+  const loops = [
+    // The first tick runs at once: a post that fell due while the worker was down is admitted at the start, not one
+    // interval later. Later ticks follow the interval, and one loop never runs two ticks together.
+    intervalLoop("ledger tick", admitting, logger, intervalMs, STOP_WAIT_MS, 0, ticking.details),
+    intervalLoop("ledger reconcile", reconcile, logger, intervalMs, STOP_WAIT_MS),
+    noticesLoop(pool, logger, failing, intervalMs),
+  ];
   return { tick: async () => void (await tick()), reconcile, ...together(loops, closing) };
 }
 
-function ledgerLoops(
-  tick: () => Promise<boolean>,
-  reconcile: () => Promise<void>,
-  logger: Logger,
-  intervalMs: number,
-): readonly IntervalLoop[] {
-  // While posts wait the next tick follows at once; the sweeps and the notices still run between the batches.
-  const admitting = async () => ((await tick()) ? AT_ONCE : undefined);
-  return [
-    // The first tick runs at once: a post that fell due while the worker was down is admitted at the start, not one
-    // interval later. Later ticks follow the interval, and one loop never runs two ticks together.
-    intervalLoop("ledger tick", admitting, logger, intervalMs, STOP_WAIT_MS, 0),
-    intervalLoop("ledger reconcile", reconcile, logger, intervalMs, STOP_WAIT_MS),
-  ];
+// Telling people runs on a loop of its own: it never holds back the next admission.
+function noticesLoop(pool: AppPool, logger: Logger, failing: Step, intervalMs: number): IntervalLoop {
+  const telling = timedSteps(failing);
+  const run = async () => {
+    telling.restart();
+    await telling.step("notices", () => sendDueNotices({ pool, logger }));
+  };
+  return intervalLoop("ledger notices", run, logger, intervalMs, STOP_WAIT_MS, 0, telling.details);
+}
+
+// The steps of one loop, and how long each took in its latest run, for the line that names a slow run.
+function timedSteps(failing: Step) {
+  let durations: Record<string, number> = {};
+  const step: Step = async (name, run) => {
+    const startedAt = performance.now();
+    try {
+      await failing(name, run);
+    } finally {
+      durations[name] = Math.round(performance.now() - startedAt);
+    }
+  };
+  const restart = () => {
+    durations = {};
+  };
+  return { step, restart, details: () => ({ steps: durations }) };
 }
 
 function together(loops: readonly IntervalLoop[], closing: AbortController): IntervalLoop {

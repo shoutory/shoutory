@@ -102,6 +102,16 @@ describe("a bulk delete", () => {
     expect(await isDeleted(w)).toBe(false);
     expect((await operationsOf(t, post(w).variant)).map((op) => op.state)).toEqual(["claimed"]);
   });
+});
+
+describe("who a bulk delete is refused to", () => {
+  it("of another workspace's post is refused and nothing is deleted", async () => {
+    const w = await queueWorld(t, 1);
+    const other = await queueWorld(t, 1);
+    const answer = await t.exec(seat(U.editor, other.ws), DISCARD, [other.ws, post(w).post]);
+    expect(answer.error?.code).toBe("42501");
+    expect(await isDeleted(w)).toBe(false);
+  });
 
   it("by someone who may not edit is refused and nothing is deleted", async () => {
     const w = await queueWorld(t, 1);

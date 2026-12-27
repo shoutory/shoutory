@@ -67,29 +67,6 @@ function Initial({ name }: { name: string }) {
   );
 }
 
-// What the refusal means for the person: too many lookups, a channel that is not connected, or any other failure.
-function FailedMeaning({ error }: { error: ApiError }) {
-  if (error.code === "too_many_requests") {
-    return (
-      <Trans id="composer.helpers.mention.failed.limited">
-        Too many lookups on this channel just now. Nothing was inserted. Wait a little, then try again.
-      </Trans>
-    );
-  }
-  if (error.details?.reason === "channel_not_connected") {
-    return (
-      <Trans id="composer.helpers.mention.failed.disconnected">
-        This channel is not connected. Nothing was inserted. Reconnect it, then try again.
-      </Trans>
-    );
-  }
-  return (
-    <Trans id="composer.helpers.mention.failed.meaning">
-      The provider did not answer. Nothing was inserted. Try again in a moment.
-    </Trans>
-  );
-}
-
 function Results({ found, onPick }: { found: Found; onPick: (row: MentionRow) => void }) {
   const { t } = useLingui();
   if (found.kind === "failed") {
@@ -97,7 +74,6 @@ function Results({ found, onPick }: { found: Found; onPick: (row: MentionRow) =>
       <ErrorPanel
         error={found.error}
         what={<Trans id="composer.helpers.mention.failed.what">We could not look people up</Trans>}
-        meaning={<FailedMeaning error={found.error} />}
       />
     );
   }

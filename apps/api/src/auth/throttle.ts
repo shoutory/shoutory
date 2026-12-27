@@ -8,6 +8,7 @@ type Scope =
   | "login_known"
   | "login_ip"
   | "verification_resend"
+  | "signup_invited"
   | "link_confirm"
   | "two_factor"
   | "totp_code"

@@ -5,10 +5,11 @@ import { SubmitButton } from "../../auth/auth-frame";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
-import { wallClock } from "../composer/composer-data";
-import { problemOf, ScheduleField } from "../composer/publish-bar";
+import { browserKnowsZone } from "../../zones/known-zone";
+import { wallClock } from "../../zones/wall-clock";
 import { scheduledSchema } from "../composer/publish-calls";
 import { ResetPrompt } from "../composer/reset-prompt";
+import { problemOf, ScheduleField } from "../composer/schedule-field";
 import { type Place, Refusal, useEffectCall } from "./post-effects";
 import type { Target } from "./post-facts";
 
@@ -58,7 +59,7 @@ function useNewTime({ place, target, covered }: NewTimeProps, close: () => void)
     call.reset();
   };
   const submit = () => {
-    if (call.pending) return;
+    if (call.pending || !browserKnowsZone(time.zone)) return;
     if (time.local === "" || time.local <= wallClock(time.zone, new Date())) return setPassed(true);
     if (covered && !asked) return setAsked(true);
     void call.run();

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { HealthProvider } from "../../channels/health.js";
-import { type App, defineRoute } from "../define-route.js";
-import { boundSearch, foldedMatch, searchText } from "../input.js";
+import { type App, defineRoute } from "../../http/define-route.js";
+import { boundSearch, foldedMatch, searchText } from "../../http/input.js";
 import { registerApprovals } from "./approvals.js";
 import { registerCalendar } from "./calendar.js";
 import { registerChannelHealth } from "./channels.js";
@@ -38,14 +38,21 @@ const CLIENTS = `
   WITH scope AS (
     SELECT w.id, w.name, w.colour FROM app.workspaces AS w
     WHERE w.archived_at IS NULL AND w.deletion_requested_at IS NULL AND ${foldedMatch("$1", "app.search_fold(w.name)")}
-  ), post_counts AS (
-    SELECT p.workspace_id,
-      count(*) FILTER (WHERE p.status IN ('needs_attention', 'partially_published'))::integer AS needs_check,
-      count(*) FILTER (WHERE p.status IN ('failed', 'missed'))::integer AS failed
-    FROM app.posts AS p
+  ), flagged AS (
+    SELECT p.workspace_id, p.id, p.status FROM app.posts AS p
     WHERE p.workspace_id IN (SELECT id FROM scope) AND p.deleted_at IS NULL
       AND p.status IN ('needs_attention', 'partially_published', 'failed', 'missed')
-    GROUP BY p.workspace_id
+    UNION
+    -- A post held after a restore waits for a person whatever its status says.
+    SELECT p.workspace_id, p.id, p.status FROM app.post_variants AS h
+      JOIN app.posts AS p ON p.workspace_id = h.workspace_id AND p.id = h.post_id AND p.deleted_at IS NULL
+    WHERE h.workspace_id IN (SELECT id FROM scope) AND h.restore_held_at IS NOT NULL
+  ), post_counts AS (
+    SELECT f.workspace_id,
+      count(*) FILTER (WHERE f.status NOT IN ('failed', 'missed'))::integer AS needs_check,
+      count(*) FILTER (WHERE f.status IN ('failed', 'missed'))::integer AS failed
+    FROM flagged AS f
+    GROUP BY f.workspace_id
   ), channel_counts AS (
     SELECT c.workspace_id,
       count(*) FILTER (WHERE c.connection_state IN ('needs_reconnect', 'disconnected', 'revoked_by_provider'))::integer

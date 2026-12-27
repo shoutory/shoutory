@@ -99,7 +99,7 @@ describe("a bulk delete keeps what the server refuses (floor)", () => {
 
   it.each<[string, () => Response | Promise<Response>, string | null]>([
     ["a refused role", () => refusal("forbidden", 403), "forbidden"],
-    ["a file in use", () => refusal("conflict", 409, { reason: "in_use" }), "in_use"],
+    ["a file in use", () => refusal("conflict", 409, { reason: "media_in_use" }), "media_in_use"],
     [
       "a file whose state changed",
       () => refusal("conflict", 409, { reason: "not_deletable" }),

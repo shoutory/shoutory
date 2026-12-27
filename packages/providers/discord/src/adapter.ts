@@ -350,9 +350,30 @@ async function filesOf(media: MediaReader | undefined): Promise<Read> {
   return mediaRefused(read) ? { result: refusingFile(refusedInput()) } : { files };
 }
 
-function messageBody(text: string, files: readonly Attachment[]) {
+const embedSettings = z.object({
+  embed_title: z.string().optional().catch(undefined),
+  embed_text: z.string().optional().catch(undefined),
+  embed_link: z.string().optional().catch(undefined),
+});
+
+// The one embed of the post itself. A part that follows is a message of its own and carries the same settings, so it
+// takes none.
+// VERIFY: the docs do not say whether an embed with a link and no text is taken; a live check must show it.
+function embedsOf({ settings, replyToExternalId }: CommitInput) {
+  if (replyToExternalId !== undefined) return {};
+  const { embed_title, embed_text, embed_link } = embedSettings.parse(settings ?? {});
+  const embed = {
+    ...(embed_title ? { title: embed_title } : {}),
+    ...(embed_text ? { description: embed_text } : {}),
+    ...(embed_link ? { url: embed_link } : {}),
+  };
+  return Object.keys(embed).length === 0 ? {} : { embeds: [embed] };
+}
+
+function messageBody(input: CommitInput, files: readonly Attachment[]) {
+  const message = { content: input.text, allowed_mentions: ALLOWED_MENTIONS, ...embedsOf(input) };
   if (files.length === 0) {
-    const body = JSON.stringify({ content: text, allowed_mentions: ALLOWED_MENTIONS });
+    const body = JSON.stringify(message);
     return { headers: { "content-type": "application/json" }, body };
   }
   const attachments = files.map((file, index) => ({
@@ -360,7 +381,7 @@ function messageBody(text: string, files: readonly Attachment[]) {
     filename: fileNameOf(file.mime, index),
     ...(file.altText === null ? {} : { description: file.altText }),
   }));
-  const form = formOf({ content: text, allowed_mentions: ALLOWED_MENTIONS, attachments }, files);
+  const form = formOf({ ...message, attachments }, files);
   return { headers: { "content-type": form.contentType }, body: form.bytes };
 }
 
@@ -377,7 +398,7 @@ async function commit(context: AdapterContext, input: CommitInput): Promise<Prov
     context,
     hook,
     "?wait=true",
-    { method: "POST", ...messageBody(input.text, read.files) },
+    { method: "POST", ...messageBody(input, read.files) },
     true,
   );
   if (!answer.ok) {

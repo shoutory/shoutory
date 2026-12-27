@@ -90,11 +90,11 @@ describe("who may change an agent policy", () => {
   });
 
   it.each([
-    ["save_agent_policy", U.admin, true],
-    ["save_agent_policy", U.editor, false],
-    ["decide_budget_request", U.admin, true],
-    ["decide_budget_request", U.editor, false],
-  ])("%s answers %s with allowed=%s by the role alone", async (name, who, allowed) => {
+    ["save_agent_policy", "an admin", true, U.admin],
+    ["save_agent_policy", "an editor", false, U.editor],
+    ["decide_budget_request", "an admin", true, U.admin],
+    ["decide_budget_request", "an editor", false, U.editor],
+  ])("%s answers %s with allowed=%s by the role alone", async (name, _role, allowed, who) => {
     const s = await scene();
     const call = WRITES.find(([definer]) => definer === name)?.[1];
     if (!call) throw new Error(`no call for ${name}`);
@@ -151,7 +151,7 @@ describe("a policy save that changes nothing", () => {
 });
 
 // The write definers a service principal can reach under a key, each with the call that reaches it.
-async function keyScene(policy: boolean | string[]) {
+async function keyScene(policy: boolean | string[], scopes = ["posts:schedule", "drafts:create"]) {
   return t.admin(async (client) => {
     const ws = await freshWorkspace(client);
     const planted = await plantPost(client, ws, { state: "draft" });
@@ -159,7 +159,7 @@ async function keyScene(policy: boolean | string[]) {
     const { key } = await plantAgent(client, {
       ws,
       createdBy: U.owner,
-      scopes: ["posts:schedule", "drafts:create"],
+      scopes,
       policy:
         policy === false ? null : { mode: "bounded", ...(Array.isArray(policy) ? { kinds: policy } : {}) },
     });
@@ -215,7 +215,10 @@ describe("the agent gate", () => {
     const s = await keyScene(false);
     const [sql, params] = call(s);
     const answer = await t.exec(keySeat(s.key, s.ws), sql, params);
-    expect([answer.error?.code, answer.error?.message], name).toEqual(["SH403", "agent_policy_required"]);
+    expect([answer.error?.code, answer.error?.message], name).toEqual([
+      "SH403",
+      "agent_gate: agent_policy_required",
+    ]);
   });
 
   it.each(GATED)("%s lets a key with a policy row past the gate", async (name, call) => {
@@ -243,10 +246,43 @@ describe("the agent gate", () => {
 });
 
 const ALL_KINDS = ["create_draft", "schedule", "publish_now", "delete"];
+const KIND_DENIED = ["SH403", "agent_gate: agent_kind_not_allowed"];
 const UUID = "gen_random_uuid()";
 const BYTES = "'\\x01'::bytea";
+// The definers that change many posts, each with the scope a key needs for it.
+const BULK: [string, string, string, (s: KeyScene) => [string, unknown[]]][] = [
+  [
+    "post_bulk_discard",
+    "delete",
+    "posts:delete",
+    (s) => ["SELECT app.post_bulk_discard($1, $2)", [s.ws, s.post]],
+  ],
+  [
+    "post_shift",
+    "schedule",
+    "posts:schedule",
+    (s) => ["SELECT * FROM app.post_shift($1, $2, now(), '[]'::jsonb, false)", [s.ws, s.post]],
+  ],
+  [
+    "queue_arrange",
+    "schedule",
+    "posts:schedule",
+    (s) => [`SELECT * FROM app.queue_arrange($1, ${UUID}, 1, '[]'::jsonb, false)`, [s.ws]],
+  ],
+];
+
+describe("the scope of a key inside the bulk definers", () => {
+  it.each(BULK)("%s refuses a key without its scope (%s, %s)", async (name, _kind, _scope, call) => {
+    const s = await keyScene(ALL_KINDS, ["drafts:create"]);
+    const [sql, params] = call(s);
+    const answer = await t.exec(keySeat(s.key, s.ws), sql, params);
+    expect([answer.error?.code, answer.error?.message], name).toEqual(["SH403", "approval: scope_missing"]);
+  });
+});
+
 // Every other gated write, with the kind of what it does; `any` means the policy only has to hold one kind.
 const KINDED: [string, string, (s: KeyScene) => [string, unknown[]]][] = [
+  ...BULK.map(([name, kind, , call]): (typeof KINDED)[number] => [name, kind, call]),
   [
     "allocate_queue_slot",
     "schedule",
@@ -369,13 +405,16 @@ describe("the agent gate on webhook writes", () => {
   it.each(HOOK_WRITES)("%s refuses a key with no policy row", async (name, sql) => {
     const s = await hookKey(null);
     const answer = await t.exec(keySeat(s.key, s.ws), sql, [s.ws]);
-    expect([answer.error?.code, answer.error?.message], name).toEqual(["SH403", "agent_policy_required"]);
+    expect([answer.error?.code, answer.error?.message], name).toEqual([
+      "SH403",
+      "agent_gate: agent_policy_required",
+    ]);
   });
 
   it.each(HOOK_WRITES)("%s refuses a key whose policy allows nothing", async (name, sql) => {
     const s = await hookKey([]);
     const answer = await t.exec(keySeat(s.key, s.ws), sql, [s.ws]);
-    expect([answer.error?.code, answer.error?.message], name).toEqual(["SH403", "agent_kind_not_allowed"]);
+    expect([answer.error?.code, answer.error?.message], name).toEqual(KIND_DENIED);
   });
 
   it.each(HOOK_WRITES)("%s passes the gate when the policy holds one kind", async (name, sql) => {
@@ -391,7 +430,7 @@ describe("the agent gate by kind", () => {
     const s = await keyScene(kind === "any" ? [] : ALL_KINDS.filter((k) => !lacking.includes(k)));
     const [sql, params] = call(s);
     const answer = await t.exec(keySeat(s.key, s.ws), sql, params);
-    expect([answer.error?.code, answer.error?.message], name).toEqual(["SH403", "agent_kind_not_allowed"]);
+    expect([answer.error?.code, answer.error?.message], name).toEqual(KIND_DENIED);
   });
 
   it.each(KINDED)("%s passes the gate when the policy holds the kind (%s)", async (name, kind, call) => {
@@ -408,7 +447,7 @@ describe("the agent gate by kind", () => {
       "SELECT * FROM app.post_schedule($1, $2, NULL, '2099-07-01 10:00', 'UTC', '2099-07-01T10:00:00Z', true, $3, NULL)",
       [s.ws, s.post, s.version],
     );
-    expect([answer.error?.code, answer.error?.message]).toEqual(["SH403", "agent_kind_not_allowed"]);
+    expect([answer.error?.code, answer.error?.message]).toEqual(KIND_DENIED);
   });
 
   it.each(["create_draft", "publish_now", "delete"])(
@@ -422,7 +461,7 @@ describe("the agent gate by kind", () => {
       };
       const [sql, params] = call[kind] as [string, unknown[]];
       const answer = await t.exec(keySeat(s.key, s.ws), sql, params);
-      expect([answer.error?.code, answer.error?.message]).toEqual(["SH403", "agent_kind_not_allowed"]);
+      expect([answer.error?.code, answer.error?.message]).toEqual(KIND_DENIED);
     },
   );
 
@@ -432,6 +471,6 @@ describe("the agent gate by kind", () => {
       s.ws,
       s.post,
     ]);
-    expect([answer.error?.code, answer.error?.message]).toEqual(["SH403", "agent_kind_not_allowed"]);
+    expect([answer.error?.code, answer.error?.message]).toEqual(KIND_DENIED);
   });
 });

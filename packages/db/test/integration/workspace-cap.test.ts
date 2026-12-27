@@ -56,7 +56,7 @@ describe("the workspace cap of an organization", () => {
     const result = await attempt(db.pool("app"), asUser(OWNER), CREATE, [FULL, slug()]);
     expect(result.error).toMatchObject({
       code: "53400",
-      message: "workspace_create: at most 100 workspaces per organization",
+      message: "workspace_create: organization_workspace_cap",
     });
   });
 

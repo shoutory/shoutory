@@ -5,6 +5,7 @@ import type { AppPool } from "@shoutory/db/pool";
 import { z } from "zod";
 import type { Logger } from "../logging/logger.js";
 import { deletePrefix } from "../storage/prefix.js";
+import { tryLedger } from "./ledger-trial.js";
 import type { OutboxHandlers } from "./outbox-relay.js";
 import { type PurgeDeps, purgeSubjects } from "./purge.js";
 
@@ -12,11 +13,20 @@ import { type PurgeDeps, purgeSubjects } from "./purge.js";
 export interface ErasureDeps {
   readonly pool: AppPool;
   readonly storage: StorageDriver;
+  /** The ledger's own driver: it is tried before anything is removed. */
+  readonly ledger: StorageDriver;
   readonly now: Date;
   readonly logger?: Logger;
   readonly revoke?: NonNullable<PurgeDeps["revoke"]>;
   readonly closing?: PurgeDeps["closing"];
   readonly over?: PurgeDeps["over"];
+}
+
+/** What writes the ledger's objects: here `storage` is the ledger's driver. */
+interface ObjectDeps {
+  readonly pool: AppPool;
+  readonly storage: StorageDriver;
+  readonly logger?: Logger;
 }
 
 const BATCH = 50;
@@ -114,6 +124,7 @@ export function runErasures(deps: ErasureDeps): Promise<number> {
     page: (after) => queuedAfter(deps, after),
     id: (request) => request.request_id,
     run: async (request) => {
+      await tryLedger(deps.ledger);
       if (!(await eraseObjects(deps, request))) return false;
       await applyErasure(deps, request);
       return true;
@@ -125,7 +136,7 @@ const payloadSchema = z.object({ ledger_id: z.uuid() });
 const objectKey = (ledgerId: string) => `${LEDGER_FOLDER}${ledgerId}.json`;
 
 // The object holds no personal data: the kind, the keyed digest of the subject's id and the time.
-async function writeLedgerObject(deps: ErasureDeps, ledgerId: string): Promise<void> {
+async function writeLedgerObject(deps: ObjectDeps, ledgerId: string): Promise<void> {
   const row = await withSystem(deps.pool, "erasure", (tx) =>
     tx.query<{ kind: string; subject_hmac: Buffer; created_at: Date }>(
       "SELECT kind, subject_hmac, created_at FROM app.erasure_ledger_read($1)",
@@ -157,14 +168,16 @@ async function writeLedgerObject(deps: ErasureDeps, ledgerId: string): Promise<v
 }
 
 /** The relay's handler for a written ledger row: it retries until the object is written, and a rerun changes nothing. */
-export function ledgerHandler(deps: Omit<ErasureDeps, "now">): OutboxHandlers[string] {
+export function ledgerHandler(deps: ObjectDeps): OutboxHandlers[string] {
   return async (event) => {
     const { ledger_id: ledgerId } = payloadSchema.parse(event.payload);
-    await writeLedgerObject({ ...deps, now: new Date() }, ledgerId);
+    await writeLedgerObject(deps, ledgerId);
   };
 }
 
-const unwrittenAfter = (deps: ErasureDeps, after: string | null): Promise<string[]> =>
+type SweepDeps = ObjectDeps & { readonly now: Date };
+
+const unwrittenAfter = (deps: SweepDeps, after: string | null): Promise<string[]> =>
   withSystem(deps.pool, "erasure", async (tx) => {
     const found = await tx.query<{ ledger_id: string }>(
       "SELECT ledger_id FROM app.erasure_ledger_unwritten($1, $2, $3)",
@@ -174,7 +187,7 @@ const unwrittenAfter = (deps: ErasureDeps, after: string | null): Promise<string
   });
 
 /** Writes again every ledger row that still has no object, and reports it so an operator sees the lag. */
-export function sweepLedger(deps: ErasureDeps): Promise<number> {
+export function sweepLedger(deps: SweepDeps): Promise<number> {
   return drain(deps.logger, {
     name: "erasure ledger objects",
     page: (after) => unwrittenAfter(deps, after),

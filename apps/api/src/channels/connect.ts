@@ -11,6 +11,7 @@ import {
 import { normalizeInstanceHost } from "@shoutory/core/connect/host";
 import { type Aad, FORMAT_VERSION, open, SALT_BYTES, SealedSecret, seal } from "@shoutory/core/crypto";
 import type { KeyProvider } from "@shoutory/core/keys";
+import { isReasonCode, type ReasonCode } from "@shoutory/core/reasons/catalog";
 import { type TenantCtx, type TenantTx, withTenant } from "@shoutory/db/context";
 import type { AppPool } from "@shoutory/db/pool";
 import type {
@@ -29,14 +30,14 @@ import type {
 } from "@shoutory/provider-sdk/result";
 import { snapshotOf } from "@shoutory/provider-sdk/snapshot";
 import { z } from "zod";
+import { definerRefusal } from "../errors/definer-refusal.js";
 import { Refusal } from "../errors/refusal.js";
+import type { Scoped } from "../http/define-route.js";
 import type { Logger } from "../logging/logger.js";
 import { type PortalSession, withPortal } from "../portal/session.js";
-import type { Scoped } from "../routes/define-route.js";
-import { definerRefusal } from "../routes/definer-refusal.js";
 import { type CredentialService, deadlineFetch, ensureSalt, expiryOf, sealedParams } from "./credentials.js";
 import type { HealthChecker, HealthProvider } from "./health.js";
-import { type AppKey, readApp, writeApp } from "./instance-app.js";
+import { type AppKey, readApp, UnopenableApp, writeApp } from "./instance-app.js";
 import { ensureProviderApp, readProviderApp } from "./provider-app.js";
 import { storedLimits } from "./stored-limits.js";
 
@@ -103,8 +104,8 @@ export interface LinkFinishInput extends FinishBase {
 }
 
 type Outcome =
-  | { readonly kind: "connected"; readonly channelId: string }
-  | { readonly kind: "start_again" | "refused" | "failed" | "link_flow" }
+  | { readonly kind: "connected"; readonly channelId: string; readonly renewed?: boolean }
+  | { readonly kind: "start_again" | "not_accepted" | "refused" | "failed" | "link_flow" }
   | { readonly kind: "provider_error"; readonly message: string }
   | { readonly kind: "wrong_account"; readonly channelId?: string };
 
@@ -166,6 +167,11 @@ const isOAuth = (connect: ConnectAdapter | undefined): connect is OAuthConnect =
 
 type StartAnswer = { authorize_url: string };
 type InTx = <T>(write: boolean, run: (tx: TenantTx) => Promise<T>) => Promise<T>;
+// The app to use, or the client id a new one takes the place of.
+interface StoredApp {
+  readonly app?: AppCredentials;
+  readonly replaces?: string;
+}
 interface AppStep {
   readonly key: AppKey;
   readonly provider: HealthProvider;
@@ -177,7 +183,7 @@ const INSTANCE_REASONS: ReadonlySet<string> = new Set(["instance_unsupported", "
 
 // A provider's own refusal codes mapped to the fixed reasons the person is shown: a handle that names no account, a
 // server that cannot take part. The reason names nothing of what was typed.
-const CODE_REASONS: Readonly<Record<string, string>> = {
+const CODE_REASONS: Readonly<Record<string, ReasonCode>> = {
   login_invalid: "account_not_found",
   handle_unresolved: "account_not_found",
   handle_mismatch: "account_not_found",
@@ -186,13 +192,14 @@ const CODE_REASONS: Readonly<Record<string, string>> = {
   did_unsupported: "instance_unsupported",
 };
 
-const instanceRefused = (reason: string) =>
+const instanceRefused = (reason: ReasonCode) =>
   new Refusal("unprocessable_content", `instance refused: ${reason}`, { details: { reason } });
 
 // Each failure keeps its class, so the person is told whether to fix the host, wait, or try again later.
 function refusalOf(result: ProviderResult | undefined): Refusal {
   const reason = result?.providerCode;
-  if (reason !== undefined && INSTANCE_REASONS.has(reason)) return instanceRefused(reason);
+  // The provider's word is read by the catalogue: one it does not know is not passed on.
+  if (isReasonCode(reason) && INSTANCE_REASONS.has(reason)) return instanceRefused(reason);
   const mapped =
     reason !== undefined && Object.hasOwn(CODE_REASONS, reason) ? CODE_REASONS[reason] : undefined;
   if (mapped !== undefined) return instanceRefused(mapped);
@@ -318,21 +325,35 @@ export class ConnectService {
     };
   }
 
+  // A stored app the loaded keys cannot open is one to replace, like an app the instance forgot.
+  async #openStoredApp(inTx: InTx, key: AppKey): Promise<StoredApp> {
+    try {
+      const app = await inTx(false, (tx) => readApp(tx, this.#deps.keys, key));
+      return app ? { app } : {};
+    } catch (error) {
+      if (!(error instanceof UnopenableApp)) throw error;
+      const { providerId, workspaceId } = key;
+      this.#deps.logger.warn(
+        { event: "credential_unusable", providerId, workspace: workspaceId, kind: "provider_instance_app" },
+        "the stored app cannot be opened and is replaced",
+      );
+      return { replaces: error.clientId };
+    }
+  }
+
   // Registering is an outbound call, so no transaction is open. When another connect stored an app first, this one's
   // is dropped and the winner's read; `replaces` names the client id an instance no longer knows.
   async #appOf(inTx: InTx, step: AppStep, replaces?: string): Promise<AppCredentials> {
     const { key, provider, connect } = step;
     const { keys } = this.#deps;
-    if (replaces === undefined) {
-      const stored = await inTx(false, (tx) => readApp(tx, keys, key));
-      if (stored) return stored;
-    }
+    const found: StoredApp = replaces === undefined ? await this.#openStoredApp(inTx, key) : { replaces };
+    if (found.app) return found.app;
     const redirectUri = redirectUriOf(this.#deps.publicOrigin, key.providerId, key.instanceHost);
     const context = this.#contextOf(provider.manifest, key.instanceHost);
     const registered = await connect.registerApp?.(context, { instanceHost: key.instanceHost, redirectUri });
     if (!registered?.ok || !registered.app) throw refusalOf(registered);
     const mine = registered.app;
-    if (await inTx(true, (tx) => writeApp(tx, keys, key, mine, replaces ?? null))) return mine;
+    if (await inTx(true, (tx) => writeApp(tx, keys, key, mine, found.replaces ?? null))) return mine;
     const winner = await inTx(false, (tx) => readApp(tx, keys, key));
     if (!winner)
       throw new Refusal("conflict", "the stored app of the instance changed while it was registered");
@@ -381,14 +402,21 @@ export class ConnectService {
     const { state, digest } = newState();
     const { verifier, challenge } = pkcePair();
     const context = this.#contextOf(provider.manifest, input.instanceHost);
-    const answer = await connect.authorize(context, {
-      state,
-      codeChallenge: challenge,
-      redirectUri: redirectUriOf(this.#deps.publicOrigin, input.providerId, input.instanceHost),
-      ...(input.instanceHost === undefined ? {} : { instanceHost: input.instanceHost }),
-      ...(input.loginHint === undefined ? {} : { loginHint: input.loginHint }),
-      ...(app === undefined ? {} : { app }),
-    });
+    const ask = (using: AppCredentials | undefined) =>
+      connect.authorize(context, {
+        state,
+        codeChallenge: challenge,
+        redirectUri: redirectUriOf(this.#deps.publicOrigin, input.providerId, input.instanceHost),
+        ...(input.instanceHost === undefined ? {} : { instanceHost: input.instanceHost }),
+        ...(input.loginHint === undefined ? {} : { loginHint: input.loginHint }),
+        ...(using === undefined ? {} : { app: using }),
+      });
+    let answer = await ask(app);
+    // An instance that no longer knows the app says so here: a new one takes its place, once, in the same press.
+    if (!("url" in answer) && answer.providerCode === "invalid_client" && app) {
+      const renewed = await this.#renewedApp(inTx, { input, provider, connect }, app.clientId);
+      if (renewed) answer = await ask(renewed);
+    }
     if (!("url" in answer)) throw refusalOf(answer);
     const object: FlowObject = {
       code_verifier: verifier,
@@ -397,6 +425,19 @@ export class ConnectService {
       ...(input.loginHint === undefined ? {} : { login_hint: input.loginHint }),
     };
     return { url: answer.url, flow: { digest, object, requestUri: answer.requestUri } };
+  }
+
+  // Only an instance's own app is made anew; an app of a whole provider is not replaced.
+  async #renewedApp(
+    inTx: InTx,
+    step: { input: StartInput; provider: HealthProvider; connect: ConnectAdapter },
+    refused: string,
+  ): Promise<AppCredentials | undefined> {
+    const { input, provider, connect } = step;
+    if (connect.appKind === "provider" || input.instanceHost === undefined) return undefined;
+    const { workspaceId, providerId, instanceHost } = input;
+    const key = appKeyOf({ workspaceId, providerId, instanceHost }, provider.manifest);
+    return this.#appOf((write, run) => inTx(write, (tx) => run(tx)), { key, provider, connect }, refused);
   }
 
   // The flow and the answer of the request's key are stored in one transaction.
@@ -765,8 +806,8 @@ export class ConnectService {
     }
   }
 
-  // A grant a provider refused: an instance that no longer knows the app gets a new one in its place (compare-and-set on
-  // the client id it refused) and the person connects again; every other refusal is a failed connect.
+  // A grant a provider refused. An instance's server that does not accept the app or the code is said so, and an app it
+  // no longer knows is replaced (compare-and-set on the refused client id); every other refusal is a failed connect.
   async #grantFailed(
     principal: TenantCtx,
     flow: FlowRow,
@@ -774,13 +815,10 @@ export class ConnectService {
     failure: GrantFailure,
   ): Promise<Outcome> {
     const { input } = step;
-    if (
-      failure.providerCode !== "invalid_client" ||
-      failure.refusedApp === undefined ||
-      flow.instance_host === null
-    ) {
-      return this.#failed(input.providerId, failure.step, failure.errorClass);
-    }
+    const failed = this.#failed(input.providerId, failure.step, failure.errorClass);
+    const code = failure.providerCode;
+    if (flow.instance_host === null || (code !== "invalid_client" && code !== "invalid_grant")) return failed;
+    if (code === "invalid_grant" || failure.refusedApp === undefined) return { kind: "not_accepted" };
     const at = {
       workspaceId: flow.workspace_id,
       providerId: input.providerId,
@@ -797,7 +835,7 @@ export class ConnectService {
       if (!(error instanceof Refusal)) throw error;
       return this.#failed(input.providerId, "renew_app", error.code);
     }
-    return { kind: "start_again" };
+    return { kind: "not_accepted" };
   }
 
   async #store(
@@ -820,7 +858,7 @@ export class ConnectService {
           await this.#endGrant(flow, step);
           return { kind: "refused" };
         }
-        return { kind: "connected", channelId: linked.channelId };
+        return { kind: "connected", channelId: linked.channelId, renewed: linked.renewed };
       }
       const { channelId } = await this.#deps.credentials.connect({
         ...stored,

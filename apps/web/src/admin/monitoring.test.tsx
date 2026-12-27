@@ -279,6 +279,19 @@ describe("the time the figures were read", () => {
   });
 });
 
+describe("what a figure stands for", () => {
+  it("says that mail is not set up, not that none is waiting", async () => {
+    const { host } = await open({ work: { ...MONITORING.work, mail_set_up: false } });
+    const main = host.querySelector("main") as HTMLElement;
+    expect(byText(main, "dt", "Mail").nextElementSibling?.textContent).toBe("Mail is not set up");
+  });
+
+  it("says that the request figures count stopped servers too", async () => {
+    const { host } = await open();
+    expect(part(host, "requests")).toMatch(/every server that reported in this time, stopped ones too/i);
+  });
+});
+
 describe("a missing figure", () => {
   it("is not available, while a zero stays a zero", async () => {
     const bare = {

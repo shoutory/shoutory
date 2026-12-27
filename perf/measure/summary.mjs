@@ -62,6 +62,7 @@ export function readPrevious(file) {
 // A row that was not run is neither a pass nor a miss; a time bound that was not met is a finding, not a miss.
 const verdictOf = (one) => {
   if (one.notRun) return "not run";
+  if (one.info) return "measured";
   if (one.pass) return "pass";
   return one.finding ? "finding" : "miss";
 };
@@ -70,7 +71,7 @@ const verdictOf = (one) => {
  * `constrained` is the reason a run shared resources it should not have (the load generator on the app's cores), or
  * nothing; a row with a `notRun` reason was not run.
  * @param {{ rows: object[], phases: object[], breakpoints?: object, bottleneck?: string | null,
- *   statements?: object[], previous?: object | null, machine?: object, constrained?: string }} run
+ *   statements?: object[], audit?: object, previous?: object | null, machine?: object, constrained?: string }} run
  */
 export function buildSummary(run) {
   const { firstRun, deltas } = compare(run, run.previous);
@@ -93,5 +94,6 @@ export function buildSummary(run) {
     breakpoints: run.breakpoints ?? {},
     bottleneck: run.bottleneck ?? null,
     topStatements: run.statements ?? [],
+    audit: run.audit ?? { notMeasured: "not measured: the run ended before the database audit was taken" },
   };
 }

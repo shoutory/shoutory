@@ -1,4 +1,4 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Trans } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
 import { readZone } from "../../account/prefs";
 import type { ApiError } from "../../http/client";
@@ -37,7 +37,8 @@ export function SaveIndicator({
   }, [shown, trouble]);
   return (
     <>
-      <p data-testid="save-indicator" data-state={shown}>
+      {/* The line keeps its height while empty: words that arrive on blur would move the button under the press. */}
+      <p data-testid="save-indicator" data-state={shown} className="min-h-6">
         {shown === "offline" ? <Trans id="composer.save.offline">Not saved to the server</Trans> : null}
         {shown === "saving" ? <Trans id="composer.save.saving">Saving</Trans> : null}
         {shown === "unsaved" ? <Trans id="composer.save.unsaved">Unsaved changes</Trans> : null}
@@ -123,14 +124,6 @@ function otherRefusal({ error, onRetry, onActed }: Refused) {
   const own = savedRefusalWords(reason);
   const again = error.status >= 500 || RETRIED.has(reason ?? "");
   const what = <Trans id="composer.save.failed.what">We could not save your changes</Trans>;
-  const meaning = again ? (
-    <Trans id="composer.save.failed.meaning">Your changes are kept on this device. Try saving again.</Trans>
-  ) : (
-    <Trans id="composer.save.refused.general">
-      This post cannot be saved as it is. Change or remove what you added last. Your changes are kept on this
-      device.
-    </Trans>
-  );
   const retry = (
     <Button
       data-testid="save-retry"
@@ -142,18 +135,25 @@ function otherRefusal({ error, onRetry, onActed }: Refused) {
       <Trans id="composer.save.retry">Save again</Trans>
     </Button>
   );
-  return { what: own?.what ?? what, meaning: own?.meaning ?? meaning, action: again ? retry : null };
+  const action = (
+    <>
+      <p className="text-sm">
+        <Trans id="composer.save.kept">Your changes are kept on this device.</Trans>
+      </p>
+      {again ? retry : null}
+    </>
+  );
+  return { what: own?.what ?? what, meaning: undefined, action };
 }
 
 function RuleWords({ rule }: { rule: string | undefined }) {
-  const { i18n } = useLingui();
   if (rule === undefined) return null;
   return rule === "pixel_limit" ? (
     <Trans id="composer.save.refused.pixels">
       The picture's size or shape is outside this network's limits.
     </Trans>
   ) : (
-    i18n._(fitWords(rule))
+    fitWords(rule)
   );
 }
 
@@ -213,7 +213,7 @@ export function SaveFailure(refused: Refused) {
   const { what, meaning, action } = useRefused(refused);
   return (
     <div className="flex flex-col items-start gap-3" data-testid="save-failure">
-      <ErrorPanel error={refused.error} what={what} meaning={meaning} />
+      <ErrorPanel error={refused.error} what={what} {...(meaning ? { meaning } : {})} />
       {action}
     </div>
   );

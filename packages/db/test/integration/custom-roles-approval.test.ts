@@ -106,7 +106,7 @@ describe("editing a role a step names", () => {
     const h = await open(["posts.view", "approval.decide"]);
     expect(refusal(await edit(U.owner, h, ["posts.view", "library.view"]))).toEqual({
       code: "SH409",
-      message: "role_update: in_use",
+      message: "role_update: role_in_use",
     });
     expect((await edit(U.owner, h, ["posts.view", "posts.edit"])).error).toBeUndefined();
   });
@@ -133,7 +133,7 @@ describe("archiving a role", () => {
     // No member and no invitation now: the policy step and the open request still name it.
     expect(refusal(await archive(U.owner, named))).toEqual({
       code: "SH409",
-      message: "role_archive: in_use",
+      message: "role_archive: role_in_use",
     });
     await t.admin(async (client) => {
       await client.query("UPDATE app.approval_requests SET state = 'withdrawn' WHERE workspace_id = $1", [
@@ -163,7 +163,10 @@ describe("a role in use or archived", () => {
       }
       return { ws, role: holder.role, holder: holder.id, request: "", plan: [] } satisfies Home;
     });
-    expect(refusal(await archive(U.owner, h))).toEqual({ code: "SH409", message: "role_archive: in_use" });
+    expect(refusal(await archive(U.owner, h))).toEqual({
+      code: "SH409",
+      message: "role_archive: role_in_use",
+    });
   });
 
   it("an archived role is neither assigned, invited to, named by a policy nor accepted", async () => {
@@ -194,9 +197,9 @@ describe("a role in use or archived", () => {
     expect([assigned.error?.code, invited.error?.code, named.error?.code]).toEqual([
       "42501",
       "42501",
-      "22023",
+      "SH422",
     ]);
-    expect(named.error?.message).toBe("approval_policy: unknown role key");
+    expect(named.error?.message).toBe("approval_policy: approver_not_eligible");
   });
 });
 
@@ -211,7 +214,7 @@ describe("a policy step may name an eligible custom role of the workspace", () =
       h.ws,
       JSON.stringify([{ kind: "role", min_approvals: 1, role_key: h.role.key }]),
     ]);
-    expect(answer.error?.code).toBe(eligible ? undefined : "22023");
+    expect(answer.error?.code).toBe(eligible ? undefined : "SH422");
   });
 
   it("a custom role of another workspace and an unknown key are refused alike", async () => {
@@ -233,7 +236,7 @@ describe("a policy step may name an eligible custom role of the workspace", () =
       unknown.error?.code,
       unknown.error?.message,
     ]);
-    expect(foreign.error?.code).toBe("22023");
+    expect(foreign.error?.code).toBe("SH422");
   });
 });
 

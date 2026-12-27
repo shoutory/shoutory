@@ -73,12 +73,7 @@ export const draftOf = (policy: Policy): Draft => ({
 });
 
 export type StepProblem =
-  | "no_approvers"
-  | "no_contacts"
-  | "contact_inactive"
-  | "too_many"
-  | "min_above"
-  | "min_low";
+  "no_approvers" | "no_contacts" | "contact_inactive" | "too_many" | "min_above" | "min_low";
 
 const NONE: ReadonlySet<string> = new Set();
 

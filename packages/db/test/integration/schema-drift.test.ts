@@ -1,5 +1,5 @@
 import { is } from "drizzle-orm";
-import { getTableConfig, integer, PgTable, text } from "drizzle-orm/pg-core";
+import { getTableConfig, integer, PgTable, pgSchema, text } from "drizzle-orm/pg-core";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import * as schema from "../../src/schema.js";
@@ -50,96 +50,8 @@ async function primaryKeyDrift(pool: Pool, table: PgTable): Promise<string[]> {
     : [`primary key: catalog (${actual.join(",")}), declared (${declaredKey.join(",")})`];
 }
 
-const MIGRATED_TABLES = [
-  "app.admin_links",
-  "app.approval_decisions",
-  "app.approval_grants",
-  "app.approval_policies",
-  "app.approval_policy_steps",
-  "app.approval_requests",
-  "app.approval_step_approvers",
-  "app.approval_step_portal_contacts",
-  "app.audit_exports",
-  "app.audit_heads",
-  "app.audit_logs",
-  "app.bot_claims",
-  "app.campaigns",
-  "app.channel_capability_snapshots",
-  "app.channel_credentials",
-  "app.channels",
-  "app.client_review_items",
-  "app.connect_challenges",
-  "app.content_comments",
-  "app.copy_minutes",
-  "app.email_outbox",
-  "app.email_suppressions",
-  "app.evergreen_items",
-  "app.evergreen_pools",
-  "app.feature_flag_overrides",
-  "app.feature_flags",
-  "app.hashtag_groups",
-  "app.idea_posts",
-  "app.ideas",
-  "app.idempotency_keys",
-  "app.import_jobs",
-  "app.import_media",
-  "app.import_rows",
-  "app.instance_admins",
-  "app.instance_settings",
-  "app.invitations",
-  "app.labels",
-  "app.media_assets",
-  "app.media_derivatives",
-  "app.media_uploads",
-  "app.mention_cache",
-  "app.notifications",
-  "app.oauth_flows",
-  "app.organization_invitations",
-  "app.organization_members",
-  "app.organizations",
-  "app.outbox",
-  "app.portal_contact_identities",
-  "app.portal_contacts",
-  "app.portal_decision_ips",
-  "app.portal_grants",
-  "app.post_labels",
-  "app.post_media",
-  "app.post_undo",
-  "app.post_variants",
-  "app.post_versions",
-  "app.posts",
-  "app.provider_apps",
-  "app.provider_instance_apps",
-  "app.queue_channels",
-  "app.queue_slot_claims",
-  "app.queue_slots",
-  "app.queues",
-  "app.rate_buckets",
-  "app.recurrence_rules",
-  "app.removed_totals",
-  "app.restore_state",
-  "app.retention_classes",
-  "app.roles",
-  "app.rss_feed_channels",
-  "app.rss_feeds",
-  "app.rss_items",
-  "app.schema_migrations",
-  "app.session_step_ups",
-  "app.share_link_connect",
-  "app.share_link_devices",
-  "app.share_link_items",
-  "app.share_links",
-  "app.snippets",
-  "app.status_causes",
-  "app.sync_cursors",
-  "app.templates",
-  "app.user_profiles",
-  "app.worker_heartbeats",
-  "app.workspace_key_salts",
-  "app.workspace_members",
-  "app.workspace_notes",
-  "app.workspaces",
-  "app.zone_rule_state",
+// The tables the sign-in library is given; the application's own tables are reached by SQL and are not declared.
+const DECLARED_TABLES = [
   "auth.account",
   "auth.device_code",
   "auth.oauth_access_token",
@@ -161,8 +73,8 @@ describe("Drizzle metadata equals the migrated catalog", () => {
   });
   afterAll(() => db.drop());
 
-  it("declares every table of the migrations so far", () => {
-    expect(declared.map(nameOf).sort()).toEqual(MIGRATED_TABLES);
+  it("declares the sign-in library's tables and no other", () => {
+    expect(declared.map(nameOf).sort()).toEqual(DECLARED_TABLES);
   });
 
   it.each(declared.map((table) => [nameOf(table), table] as const))(
@@ -173,7 +85,7 @@ describe("Drizzle metadata equals the migrated catalog", () => {
   );
 
   it("a column with another type, another nullability or a missing declaration is reported", async () => {
-    const fixture = schema.app.table("schema_migrations", {
+    const fixture = pgSchema("app").table("schema_migrations", {
       name: integer("name"),
       checksum: text("checksum"),
     });

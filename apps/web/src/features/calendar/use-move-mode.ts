@@ -1,19 +1,25 @@
 import type { I18n } from "@lingui/core";
-import { useLingui as useRuntimeLingui } from "@lingui/react";
-import { useLingui } from "@lingui/react/macro";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { Temporal } from "temporal-polyfill";
 import { useMoveKey, useShortcuts } from "../../account/prefs";
 import { ApiError, keyedPost } from "../../http/client";
 import { type FormatPrefs, formatDate } from "../../i18n/i18n";
 import { useFormatPrefs } from "../../ui/localized";
+import { wallClock } from "../../zones/wall-clock";
 import { cityOf } from "../../zones/zone-picker";
-import { wallClock } from "../composer/composer-data";
 import type { CalendarItem } from "./calendar-data";
 import { keyDelta, shiftLocal } from "./move-mode";
 import { canMove, moveReasonWords } from "./move-reason";
-import { rescheduleCall } from "./schedule-call";
+import { ASKS_FIRST, rescheduleCall } from "./schedule-call";
 import { matchesShortcut } from "./shortcut-match";
+
+const PAST = msg({ id: "calendar.move.past", message: "That time has passed. Choose a later day." });
+const CANCELLED = msg({
+  id: "calendar.move.cancelled",
+  message: "Move cancelled. The post stays where it was.",
+});
 
 // The target of a move in progress: the item and the wall time in its own zone, the time of day kept.
 export interface Move {
@@ -33,7 +39,6 @@ interface Live {
 // What a key press can change: the state of the move and the words said about it.
 interface Ctx {
   live: RefObject<Live>;
-  t: ReturnType<typeof useLingui>["t"];
   // Messages that carry values are written to the catalog by hand, so they are read with their values here.
   i18n: I18n;
   post: ReturnType<typeof keyedPost>;
@@ -43,7 +48,7 @@ interface Ctx {
   say: (text: string) => void;
   setFailure: (error: ApiError | null) => void;
   setBlocked: (variant: string | null) => void;
-  onConfirm: (item: CalendarItem, when: { local: string; zone: string }) => void;
+  onConfirm: (item: CalendarItem, when: { local: string; zone: string; reason?: string }) => void;
 }
 
 // The item of the focused element: only an element inside the grid counts, so a key pressed elsewhere is not a move.
@@ -59,13 +64,16 @@ export function whenOf(move: Move, prefs: FormatPrefs): string {
   return `${formatDate(at, prefs, zone, { dateStyle: "full", timeStyle: "short" })}, ${cityOf(zone, prefs.locale)}`;
 }
 
+// The person confirms in the form, on the time that was chosen.
+function toForm(ctx: Ctx, target: Move, reason?: string) {
+  const when = { local: target.local, zone: target.item.due_tz, ...(reason ? { reason } : {}) };
+  ctx.onConfirm(target.item, when);
+  ctx.setMove(null);
+  ctx.say("");
+}
+
 async function save(ctx: Ctx, target: Move) {
-  if (target.item.approval_covers) {
-    ctx.onConfirm(target.item, { local: target.local, zone: target.item.due_tz });
-    ctx.setMove(null);
-    ctx.say("");
-    return;
-  }
+  if (target.item.approval_covers) return toForm(ctx, target);
   try {
     await rescheduleCall(ctx.post, ctx.workspace, target.item, {
       local: target.local,
@@ -76,6 +84,7 @@ async function save(ctx: Ctx, target: Move) {
     ctx.onMoved();
   } catch (error) {
     if (!(error instanceof ApiError)) throw error;
+    if (error.details?.reason === ASKS_FIRST) return toForm(ctx, target, ASKS_FIRST);
     ctx.setFailure(error);
     ctx.say("");
   }
@@ -85,7 +94,7 @@ async function save(ctx: Ctx, target: Move) {
 function step(ctx: Ctx, target: Move, days: number) {
   const local = shiftLocal(target.local, days);
   if (local <= wallClock(target.item.due_tz, new Date())) {
-    ctx.say(ctx.t({ id: "calendar.move.past", message: "That time has passed. Choose a later day." }));
+    ctx.say(ctx.i18n._(PAST));
     return;
   }
   const next = { item: target.item, local };
@@ -104,7 +113,7 @@ function begin(ctx: Ctx, found: CalendarItem) {
   ctx.setFailure(null);
   if (!canMove(found)) {
     ctx.setBlocked(found.variant_id);
-    ctx.say(moveReasonWords(found, ctx.t));
+    ctx.say(ctx.i18n._(moveReasonWords(found)));
     return;
   }
   ctx.setMove({ item: found, local: found.local_due.slice(0, 16) });
@@ -122,7 +131,7 @@ function begin(ctx: Ctx, found: CalendarItem) {
 
 function cancel(ctx: Ctx) {
   ctx.setMove(null);
-  ctx.say(ctx.t({ id: "calendar.move.cancelled", message: "Move cancelled. The post stays where it was." }));
+  ctx.say(ctx.i18n._(CANCELLED));
 }
 
 // While a move is in progress and focus is on the moving post, the arrows, Enter and Escape are its own; every other key
@@ -184,10 +193,9 @@ export function useMoveMode(props: {
   byId: ReadonlyMap<string, CalendarItem>;
   rtl: boolean;
   onMoved: () => void;
-  onConfirm: (item: CalendarItem, when: { local: string; zone: string }) => void;
+  onConfirm: (item: CalendarItem, when: { local: string; zone: string; reason?: string }) => void;
 }) {
-  const { t } = useLingui();
-  const { i18n } = useRuntimeLingui();
+  const { i18n } = useLingui();
   const prefs = useFormatPrefs();
   const [post] = useState(keyedPost);
   const [move, setMove] = useState<Move | null>(null);
@@ -209,7 +217,6 @@ export function useMoveMode(props: {
   useEffect(() => {
     const ctx: Ctx = {
       live,
-      t,
       i18n,
       post,
       workspace,
@@ -228,15 +235,15 @@ export function useMoveMode(props: {
       document.removeEventListener("keydown", handler, true);
       document.removeEventListener("focusin", left);
     };
-  }, [t, i18n, post, workspace, onMoved, onConfirm]);
+  }, [i18n, post, workspace, onMoved, onConfirm]);
   // A refetch that took the post away ends the move.
   const movingId = move?.item.variant_id ?? null;
   const present = movingId !== null && props.byId.has(movingId);
   useEffect(() => {
     if (movingId !== null && !present) {
       setMove(null);
-      say(t({ id: "calendar.move.cancelled", message: "Move cancelled. The post stays where it was." }));
+      say(i18n._(CANCELLED));
     }
-  }, [movingId, present, t]);
+  }, [movingId, present, i18n]);
   return { movingId: move?.item.variant_id ?? null, message, failure };
 }

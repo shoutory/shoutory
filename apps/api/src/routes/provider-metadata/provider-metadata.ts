@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { HealthProvider } from "../../channels/health.js";
 import { readProviderApp } from "../../channels/provider-app.js";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, defineRoute } from "../define-route.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 
 type Providers = Readonly<Record<string, HealthProvider>>;
 

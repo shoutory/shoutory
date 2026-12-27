@@ -30,6 +30,7 @@ import type { HealthProvider } from "./channels/health.js";
 import { providerEgress } from "./channels/provider-egress.js";
 import { type CliIo, run } from "./cli/main.js";
 import { openWorkerPort, type WorkerPort } from "./health/worker-port.js";
+import { requestLogSettled } from "./http/define-route.js";
 import { refuseEgress } from "./jobs/ledger/held.js";
 import { checkFfmpegPath, checkFfprobePath } from "./jobs/media/probe-run.js";
 import { createClamdScan } from "./jobs/media/scan.js";
@@ -42,7 +43,6 @@ import { TARGET_HOSTS } from "./notify/targets/kinds.js";
 import type { TargetFetchFor } from "./notify/targets/send.js";
 import { createEventHub, type EventHub } from "./realtime/hub.js";
 import { createRestoreGate, type Gated } from "./restore/gate.js";
-import { requestLogSettled } from "./routes/define-route.js";
 import {
   closeServer,
   closeTogether,
@@ -78,9 +78,7 @@ export interface RunningServer extends RunningWorker {
   readonly port: number;
 }
 export type Started =
-  | { readonly exitCode: number }
-  | { readonly server: RunningServer }
-  | { readonly worker: RunningWorker };
+  { readonly exitCode: number } | { readonly server: RunningServer } | { readonly worker: RunningWorker };
 
 /**
  * What a plug-in build adds to the server; the self-host start has none.
@@ -230,31 +228,30 @@ function appSettingsOf(config: Config) {
 }
 
 // The storage the api and the worker read, and the ledger kept beside it.
-function openStores(config: Config["storage"]) {
-  const storage = createStorageDriver(config);
-  const ledger = createLedgerDriver(config);
+function openStores(config: Config["storage"], logger: Logger) {
+  const storage = createStorageDriver(config, logger);
+  const ledger = createLedgerDriver(config, logger);
+  const multipart = config.driver === "s3" ? createS3Multipart(config) : undefined;
   const close = () => {
     storage.close?.();
     ledger.close?.();
+    multipart?.close();
   };
-  return { storage, ledger, close };
+  return { storage, ledger, multipart, close };
 }
 
-function storageOptions(storage: Config["storage"]): {
+function storageOptions(
+  storage: Config["storage"],
+  logger: Logger,
+): {
   storage: StorageDriver;
   ledger: StorageDriver;
   presigner?: S3Presigner;
   multipart?: S3Multipart;
 } {
-  const opened = openStores(storage);
-  if (storage.driver !== "s3")
-    return { storage: { ...opened.storage, close: opened.close }, ledger: opened.ledger };
-  const multipart = createS3Multipart(storage);
-  const close = () => {
-    opened.close();
-    multipart.close();
-  };
+  const { close, multipart, ...opened } = openStores(storage, logger);
   const stores = { storage: { ...opened.storage, close }, ledger: opened.ledger };
+  if (storage.driver !== "s3" || !multipart) return stores;
   return { ...stores, presigner: createS3Presigner(storage), multipart };
 }
 
@@ -317,6 +314,19 @@ const stoppingServer = (server: RunningServer, hub: EventHub) => ({
   drain: () => closeTogether([() => server.close(), () => hub.close()]),
 });
 
+const PERMISSION_DENIED = "42501";
+
+// A role that may not read the migration record is the wrong role for its variable.
+async function assertReadable(pool: Parameters<typeof assertMigrationsApplied>[0], variable: string) {
+  try {
+    await assertMigrationsApplied(pool);
+  } catch (error) {
+    if ((error as { code?: string }).code !== PERMISSION_DENIED) throw error;
+    const hint = `${variable} connects with a database role that cannot read the schema; check the role it names`;
+    throw new Error(hint, { cause: error });
+  }
+}
+
 async function startServer(
   config: Config,
   logger: Logger,
@@ -329,7 +339,7 @@ async function startServer(
   let opened: StorageDriver | undefined;
   let events: EventHub | undefined;
   try {
-    await assertMigrationsApplied(pool);
+    await assertReadable(pool, "SHOUTORY_DATABASE_URL_APP");
     assertKeyIdsLoaded(await sealedKeyIds(pool), config.keys);
     const publicOrigin = config.publicOrigin;
     if (publicOrigin === undefined) throw new Error("SHOUTORY_PUBLIC_ORIGIN is required");
@@ -337,7 +347,7 @@ async function startServer(
     // The library starts asynchronously; a bad configuration refuses the start here, not on the first request.
     await auth.library.$context;
     await upsertCliClient(authPool, publicOrigin);
-    const stores = { ...storageOptions(config.storage), ...apiEgress(config) };
+    const stores = { ...storageOptions(config.storage, logger), ...apiEgress(config) };
     opened = stores.storage;
     // The profile picture is decoded in this process, so its scratch folder is swept here as the worker sweeps its own.
     await sweepScratch(config.scratchDir);
@@ -390,8 +400,6 @@ async function checkVideoTools(config: Config, logger: Logger): Promise<string |
   return checkFfmpegPath(config.videoTools.ffmpeg);
 }
 
-// The sessions of a member removed from an organization live in the auth role's schema, so the worker that ends them
-// holds that role's pool as well.
 function workerPools(config: Config, logger: Logger, onConnect: (client: AppConnection) => Promise<void>) {
   const url = databaseUrlOf(config, "worker").expose();
   const label = labelPepper(config.hmacPepper);
@@ -405,23 +413,18 @@ function workerPools(config: Config, logger: Logger, onConnect: (client: AppConn
       await onConnect(client);
     },
   );
-  const authPool = createAppPool(
-    databaseUrlOf(config, "auth").expose(),
-    (error) => logger.error({ err: error }, "worker auth database pool error"),
-    undefined,
-    "shoutory-worker",
-    label,
-  );
-  return { url, pool, authPool };
+  return { url, pool };
 }
 
 // What the worker is given besides its connections: the settings of this process and the storage it opened.
 function workerSettings(
   config: Config,
   env: NodeJS.ProcessEnv,
-  { storage, ledger }: ReturnType<typeof openStores>,
+  { storage, ledger, multipart }: ReturnType<typeof openStores>,
+  originPolicy: Composition["originPolicy"],
 ) {
   const mail = {
+    originPolicy,
     keys: config.keys,
     pepper: config.hmacPepper,
     previousPeppers: config.previousPeppers,
@@ -438,6 +441,7 @@ function workerSettings(
       storage,
       scratchDir: config.scratchDir,
       ...(config.storage.driver === "fs" ? { partsRoot: config.storage.dataDir } : {}),
+      ...(multipart ? { multipart } : {}),
       ...(config.mediaScan.mode === "warn" ? { scan: createClamdScan(config.mediaScan) } : {}),
       ...(config.videoTools === undefined ? {} : { video: config.videoTools }),
     },
@@ -457,6 +461,8 @@ interface WorkerCopy {
   readonly identity: CopyIdentity;
   /** The server's reporter, where this process serves the API too: a process reports as one copy. */
   readonly shared?: CopyReporter;
+  /** Builds the links the worker's mails carry, where a composition gives its own. */
+  readonly originPolicy?: OriginPolicy | undefined;
 }
 
 interface WorkerRoleRunning extends Stoppable {
@@ -468,21 +474,21 @@ async function startWorkerRole(
   config: Config,
   logger: Logger,
   env: NodeJS.ProcessEnv,
-  { role, identity, shared }: WorkerCopy,
+  { role, identity, shared, originPolicy }: WorkerCopy,
 ): Promise<WorkerRoleRunning> {
   const gate = createRestoreGate(logger);
-  const { url, pool, authPool } = workerPools(config, logger, gate.onConnect);
+  const { url, pool } = workerPools(config, logger, gate.onConnect);
   const copy = shared ?? createCopyReporter({ ...identity, pool, logger });
   let stores: ReturnType<typeof openStores> | undefined;
   let health: WorkerPort | undefined;
   try {
-    stores = openStores(config.storage);
-    const settings = workerSettings(config, env, stores);
-    await assertMigrationsApplied(pool);
+    stores = openStores(config.storage, logger);
+    const settings = workerSettings(config, env, stores, originPolicy);
+    await assertReadable(pool, "SHOUTORY_DATABASE_URL_WORKER");
     const storage = config.storage.driver === "fs" ? stores.storage : undefined;
     copy.measures({ storage, ffmpeg: await checkVideoTools(config, logger) });
     const start = async () => {
-      const connections = { connectionString: url, pool, authPool, logger, workerId: identity.id };
+      const connections = { connectionString: url, pool, logger, workerId: identity.id };
       const started = await startWorker({ ...connections, ...settings });
       // Only a copy whose worker runs says it has one; one that cannot say so fails its start.
       await copy.report(role).catch(async (error: unknown) => {
@@ -502,15 +508,15 @@ async function startWorkerRole(
       end: async () => {
         await health?.close();
         stores?.close();
-        await Promise.all([pool.end(), authPool.end()]);
+        await pool.end();
       },
     };
   } catch (error) {
     // A shared copy is the server's, which signs it off.
     if (!shared) await copy.signOff();
     stores?.close();
-    await Promise.all([health?.close(), pool.end(), authPool.end()]).catch((endError: unknown) =>
-      logger.error({ err: endError }, "the health port or a worker database pool did not close"),
+    await Promise.all([health?.close(), pool.end()]).catch((endError: unknown) =>
+      logger.error({ err: endError }, "the health port or the worker database pool did not close"),
     );
     throw error;
   }
@@ -534,7 +540,8 @@ async function startRole(
 ): Promise<Started> {
   const identity = copyIdentity(config.instanceName);
   if (config.role === "worker") {
-    const worker = await startWorkerRole(config, logger, env, { role: "worker", identity });
+    const copy = { role: "worker", identity, originPolicy: composition?.originPolicy } as const;
+    const worker = await startWorkerRole(config, logger, env, copy);
     return { worker: { lost: worker.lost, close: () => stopInOrder([worker], worker.copy) } };
   }
   const server = await startServer(config, logger, composition, identity);
@@ -542,7 +549,9 @@ async function startRole(
   const closeServerOnly = () => stopInOrder([server], copy);
   if (config.role === "api") return { server: { port, close: closeServerOnly } };
   try {
-    const worker = await startWorkerRole(config, logger, env, { role: "all", identity, shared: copy });
+    const originPolicy = composition?.originPolicy;
+    const running = { role: "all", identity, shared: copy, originPolicy } as const;
+    const worker = await startWorkerRole(config, logger, env, running);
     return {
       server: {
         port,

@@ -171,8 +171,8 @@ describe("feature_flag_override_set", () => {
       "42501",
     ],
     ["no principal at all", {}, LIVE, "42501"],
-    ["an unknown flag key", { principalKind: "user", principalId: ADMIN }, "flag-unknown-1", "22023"],
-    ["a flag whose remove_by is past", { principalKind: "user", principalId: ADMIN }, EXPIRED, "22023"],
+    ["an unknown flag key", { principalKind: "user", principalId: ADMIN }, "flag-unknown-1", "SH422"],
+    ["a flag whose remove_by is past", { principalKind: "user", principalId: ADMIN }, EXPIRED, "SH422"],
   ] as const)("refuses %s", async (_title, ctx, key, code) => {
     expect(t.seeded()).toBeUndefined();
     const result = await attempt(pool(), ctx, OVERRIDE_SQL, [key, true, REQUEST, ADDRESS]);

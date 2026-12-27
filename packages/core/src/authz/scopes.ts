@@ -20,6 +20,10 @@ export const SCOPES = [
 ] as const;
 export type Scope = (typeof SCOPES)[number];
 
+/** A key holds these; an app a person connects is never offered or given them. */
+export const KEY_ONLY_SCOPES: ReadonlySet<string> = new Set<Scope>(["webhooks:manage"]);
+export const APP_SCOPES: readonly Scope[] = SCOPES.filter((scope) => !KEY_ONLY_SCOPES.has(scope));
+
 const CODES: Readonly<Record<Scope, readonly Permission[]>> = {
   "posts:read": ["posts.view"],
   "posts:create": ["posts.edit"],
@@ -37,8 +41,9 @@ const CODES: Readonly<Record<Scope, readonly Permission[]>> = {
   "approvals:decide": ["approval.decide"],
 };
 
-// A poster can always see the channels it posts to; reading posts never covers channels. A key that may create and
-// schedule may also make a draft. Both scopes ask for the same permission code, so the database list needs no row.
+// A poster can always see the channels it posts to. Reading posts gives each post's channel name and nothing more: the
+// channel list and a channel's details still need channels:read. A key that may create and schedule may also make a
+// draft. Both scopes ask for the same permission code, so the database list needs no row.
 const IMPLIED: Readonly<Partial<Record<Scope, readonly Scope[]>>> = {
   "posts:create": ["channels:read", "drafts:create"],
   "posts:schedule": ["channels:read"],

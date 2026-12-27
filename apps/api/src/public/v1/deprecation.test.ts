@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { offlineApp } from "../../../test/support/offline-app.js";
-import { defineRoute, registeredRoutes } from "../../routes/define-route.js";
+import { defineRoute, registeredRoutes } from "../../http/define-route.js";
 import { type Deprecation, loggedDeprecation } from "./deprecation.js";
 import { openApiDocument } from "./openapi.js";
 

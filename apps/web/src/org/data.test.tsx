@@ -74,10 +74,11 @@ describe("the organization data screen", () => {
     expect(new Headers(posts[0]?.[1]?.headers).get("Idempotency-Key")).toBeTruthy();
   });
 
-  it("in its grace states the day in UTC and restores with a keyed request, hiding the delete button", async () => {
+  it("in its grace states the day in the reader's own zone and restores with a keyed request, hiding the delete button", async () => {
+    localStorage.setItem("shoutory.zone", "Asia/Riyadh");
     const { host, stub } = await open({ lifecycle: { orgGrace: () => json(IN_GRACE) } });
     expect(host.querySelector('[data-testid="org-deletion-state"]')?.textContent).toMatch(
-      /December 31, 2026.*UTC/,
+      /December 31, 2026.*12:00.*GMT\+3/,
     );
     expect(host.querySelector('[data-testid="org-deletion-open"]')).toBeNull();
     click(host.querySelector('[data-testid="org-deletion-restore"]') as HTMLElement);

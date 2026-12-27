@@ -34,7 +34,7 @@ describe("ending every session of a removed user", () => {
     const bystander = `${unique("bystander-by-row")}@example.test`;
     expect(await sessionsOf(removed)).toBe(2);
     await fx.signedIn(bystander);
-    const handle = sessionsRevokeHandler(fx.db.pool("auth"))["auth.sessions_revoke"];
+    const handle = sessionsRevokeHandler(fx.db.pool("worker"))["auth.sessions_revoke"];
 
     await handle?.(
       {
@@ -53,7 +53,7 @@ describe("ending every session of a removed user", () => {
   });
 
   it("refuses a payload that names anything but a user id", async () => {
-    const handle = sessionsRevokeHandler(fx.db.pool("auth"))["auth.sessions_revoke"];
+    const handle = sessionsRevokeHandler(fx.db.pool("worker"))["auth.sessions_revoke"];
     const refused = handle?.(
       {
         id: crypto.randomUUID(),

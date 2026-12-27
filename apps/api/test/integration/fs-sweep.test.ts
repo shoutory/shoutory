@@ -1,9 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { lstat, lutimes, mkdir, mkdtemp, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { lstat, lutimes, mkdir, mkdtemp, rm, symlink, unlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sweepStaleFiles } from "../../src/storage/fs-sweep.js";
+
+// The real calls, and one of them a test can make hang.
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const original = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...original, unlink: vi.fn(original.unlink) };
+});
 
 const DAY = 86_400_000;
 const NOW = new Date("2026-11-24T03:23:00Z");
@@ -80,11 +86,31 @@ describe("what the sweeper removes after 7 days", () => {
   });
 });
 
+describe("a sweeper on a disk that hangs", () => {
+  it("starts no removal after its deadline: the file behind one that hangs is never asked for", async () => {
+    await plant("ws/w1/m1/parts/1", 8);
+    await plant("ws/w1/m1/parts/2", 8);
+    vi.mocked(unlink).mockClear();
+    vi.mocked(unlink).mockImplementationOnce(() => new Promise<never>(() => undefined));
+    expect(await sweepStaleFiles(root, NOW, { deadlineMs: 500 })).toMatchObject({ removed: 0, cut: true });
+    expect(unlink).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("what bounds the sweeper", () => {
   it("stops at its deadline: a walk with no time left removes nothing and says it was cut", async () => {
     const old = await plant("ws/w1/m1/parts/1", 8);
     expect(await sweepStaleFiles(root, NOW, { deadlineMs: 0 })).toMatchObject({ removed: 0, cut: true });
     expect(await there(old)).toBe(true);
+  });
+
+  it("gives up a removal that never ends at its deadline, does not count it, and a later sweep removes the file", async () => {
+    const old = await plant("ws/w1/m1/parts/1", 8);
+    vi.mocked(unlink).mockImplementationOnce(() => new Promise<never>(() => undefined));
+    expect(await sweepStaleFiles(root, NOW, { deadlineMs: 500 })).toMatchObject({ removed: 0, cut: true });
+    expect(await there(old)).toBe(true);
+    expect(await sweepStaleFiles(root, NOW)).toMatchObject({ removed: 1, cut: false });
+    expect(await there(old)).toBe(false);
   });
 
   // The clock moves at every read, so a short deadline admits a few folders and cuts the walk.

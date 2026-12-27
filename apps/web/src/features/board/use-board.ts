@@ -1,7 +1,7 @@
 import { BOARD_COLUMNS, type BoardColumn } from "@shoutory/core/board";
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../../http/client";
-import { useSignIn } from "../channels/channels-hub";
+import { useSignIn } from "../../session/use-sign-in";
 import { type Card, type ColumnPage, readColumn } from "./board-data";
 
 export type ColumnState =

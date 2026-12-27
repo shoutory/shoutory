@@ -3,11 +3,12 @@ import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
-import { Refusal } from "../../errors/refusal.js";
-import { type App, type AppEnv, defineRoute } from "../define-route.js";
-import { callDefiner } from "../definer-refusal.js";
-import { requireIdempotencyKey } from "../idempotency-key.js";
-import { pageAnswer, pageQuery } from "../input.js";
+import { callDefiner } from "../../errors/definer-refusal.js";
+import { errorBody, Refusal } from "../../errors/refusal.js";
+import { attachmentNamed } from "../../http/content-disposition.js";
+import { type App, type AppEnv, defineRoute } from "../../http/define-route.js";
+import { requireIdempotencyKey } from "../../http/idempotency-key.js";
+import { pageAnswer, pageQuery } from "../../http/input.js";
 
 export interface LifecycleRouteDeps {
   readonly storage: StorageDriver;
@@ -52,18 +53,9 @@ const view = (row: ExportRow, now: Date) => ({
   expires_at: row.expires_at,
 });
 
-const gone = (c: Context<AppEnv>): Response =>
-  c.json(
-    {
-      error: {
-        code: "not_found",
-        message: "The export has expired.",
-        details: { reason: "expired" },
-        requestId: c.get("requestId"),
-      },
-    },
-    410,
-  );
+const expired = () =>
+  new Refusal("not_found", "the export has expired", { details: { reason: "export_expired" } });
+const gone = (c: Context<AppEnv>): Response => c.json(errorBody(c, expired()), 410);
 
 async function readyExport(
   tx: TenantTx,
@@ -77,10 +69,9 @@ async function readyExport(
   );
   const row = found.rows[0];
   if (!row) throw new Refusal("not_found", "no such export");
-  if (stateOf(row, now) === "expired")
-    throw new Refusal("not_found", "the export has expired", { details: { reason: "expired" } });
+  if (stateOf(row, now) === "expired") throw expired();
   if (row.state !== "ready" || row.object_key === null) {
-    throw new Refusal("conflict", "the export is not ready", { details: { reason: "not_ready" } });
+    throw new Refusal("conflict", "the export is not ready", { details: { reason: "export_not_ready" } });
   }
   return row;
 }
@@ -95,7 +86,7 @@ const fileResponse = (file: ReadableStream<Uint8Array>, name: string, type = tab
     headers: {
       "content-type": type,
       "cache-control": "no-store",
-      "content-disposition": `attachment; filename="${name}"`,
+      "content-disposition": attachmentNamed(name),
     },
   });
 
@@ -174,7 +165,7 @@ function registerExportDownload(app: App, deps: LifecycleRouteDeps): void {
     handler: async ({ c, scoped, params }) => {
       const row = await scoped(false, (tx, scope) =>
         readyExport(tx, scope.workspaceId, params.export_id, new Date(deps.now())).catch((error: unknown) => {
-          if (error instanceof Refusal && error.details?.reason === "expired") return undefined;
+          if (error instanceof Refusal && error.details?.reason === "export_expired") return undefined;
           throw error;
         }),
       );
@@ -196,11 +187,11 @@ function registerExportDownload(app: App, deps: LifecycleRouteDeps): void {
         try {
           await readyExport(tx, scope.workspaceId, params.export_id, new Date(deps.now()));
         } catch (error) {
-          if (error instanceof Refusal && error.details?.reason === "expired") return undefined;
+          if (error instanceof Refusal && error.details?.reason === "export_expired") return undefined;
           throw error;
         }
-        const found = await tx.query<{ object_key: string; mime: string | null }>(
-          "SELECT object_key, mime FROM app.media_assets WHERE workspace_id = $1 AND id = $2",
+        const found = await tx.query<{ object_key: string; mime: string | null; file_name: string }>(
+          "SELECT object_key, mime, file_name FROM app.media_assets WHERE workspace_id = $1 AND id = $2",
           [scope.workspaceId, params.asset_id],
         );
         if (!found.rows[0]) throw new Refusal("not_found", "no such medium");
@@ -209,7 +200,7 @@ function registerExportDownload(app: App, deps: LifecycleRouteDeps): void {
       if (stored === undefined) return gone(c);
       const file = await deps.storage.get(stored.object_key);
       if (file === null) throw new Refusal("not_found", "no such file");
-      return fileResponse(file, `${params.asset_id}`, stored.mime ?? "application/octet-stream");
+      return fileResponse(file, stored.file_name, stored.mime ?? "application/octet-stream");
     },
   });
 }

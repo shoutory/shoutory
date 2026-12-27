@@ -249,7 +249,7 @@ describe("an invitation that shows its link", () => {
     const answer = await newLink(made.id);
     expect([answer.status, await answer.json()]).toMatchObject([
       409,
-      { error: { details: { reason: "already_ended" } } },
+      { error: { details: { reason: "invitation_already_ended" } } },
     ]);
     const [count] = await sql("SELECT count(*)::int AS n FROM app.invitations WHERE email = $1", [email]);
     expect(count?.n).toBe(1);

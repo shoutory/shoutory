@@ -27,102 +27,49 @@ import {
 } from "./rss-data";
 import { QueueFields, type Queues, SignatureBox, useQueueRefusal } from "./rss-queue";
 
-// Why a save was refused, in the words of its reason: what happened and what to do. The server names no host.
-type Words = Record<string, [string, string]>;
-
-function useAddressWords(): Words {
+// The title of a refused save, by its reason. The server names no host.
+function useTitles(): Record<string, string> {
   const { t } = useLingui();
   return {
-    address_not_allowed: [
-      t({ id: "rss.refused.address", message: "This address is not allowed" }),
-      t({
-        id: "rss.refused.address.meaning",
-        message:
-          "Feeds can only be read from public https addresses. Nothing was saved. Check the address and try again.",
-      }),
-    ],
-    http_not_allowed: [
-      t({ id: "rss.refused.http", message: "This address does not use https" }),
-      t({
-        id: "rss.refused.http.meaning",
-        message: "Only secure addresses are read. Nothing was saved. Use the https address of the feed.",
-      }),
-    ],
+    address_not_allowed: t({ id: "rss.refused.address", message: "This address is not allowed" }),
+    http_not_allowed: t({ id: "rss.refused.http", message: "This address does not use https" }),
+    not_a_feed: t({ id: "rss.refused.not_a_feed", message: "This address is not a feed" }),
+    encoded_reply: t({
+      id: "rss.refused.encoded",
+      message: "The site sent the feed in a form we do not read",
+    }),
+    too_large: t({ id: "rss.refused.too_large", message: "The feed is too large" }),
+    error_status: t({ id: "rss.refused.error_status", message: "The site answered with an error" }),
+    duplicate_address: t({ id: "rss.refused.duplicate", message: "This feed is already added" }),
+    feed_cap: t({ id: "rss.refused.cap", message: "This workspace has 20 feeds" }),
   };
 }
 
-function useReadWords(): Words {
+// The catalogue says the rest, except for the size a feed may have, and for an address that could not be reached,
+// whose entry speaks of a file to import.
+function useOwnMeaning(reason: string): string | undefined {
   const { t } = useLingui();
-  return {
-    not_a_feed: [
-      t({ id: "rss.refused.not_a_feed", message: "This address is not a feed" }),
-      t({
-        id: "rss.refused.not_a_feed.meaning",
-        message:
-          "It answered, but not with an RSS or Atom feed. Nothing was saved. Open the page's feed link and use that address.",
-      }),
-    ],
-    encoded_reply: [
-      t({ id: "rss.refused.encoded", message: "The site sent the feed in a form we do not read" }),
-      t({
-        id: "rss.refused.encoded.meaning",
-        message:
-          "It compressed the answer although we asked for plain text. Nothing was saved. Try another address.",
-      }),
-    ],
-    too_large: [
-      t({ id: "rss.refused.too_large", message: "The feed is too large" }),
-      t({
-        id: "rss.refused.too_large.meaning",
-        message: "Feeds over 2 MiB are not read. Nothing was saved. Use a smaller feed.",
-      }),
-    ],
-    error_status: [
-      t({ id: "rss.refused.error_status", message: "The site answered with an error" }),
-      t({
-        id: "rss.refused.error_status.meaning",
-        message: "It did not give the feed. Nothing was saved. Try again later.",
-      }),
-    ],
-  };
-}
-
-function useCaseWords(): Words {
-  const { t } = useLingui();
-  return {
-    duplicate_address: [
-      t({ id: "rss.refused.duplicate", message: "This feed is already added" }),
-      t({
-        id: "rss.refused.duplicate.meaning",
-        message: "Another member added this address. Nothing was changed. Ask them or pick another feed.",
-      }),
-    ],
-    feed_cap: [
-      t({ id: "rss.refused.cap", message: "This workspace has 20 feeds" }),
-      t({
-        id: "rss.refused.cap.meaning",
-        message: "That is the most it can hold. Nothing was saved. Delete a feed you no longer use first.",
-      }),
-    ],
-  };
+  if (reason === "too_large")
+    return t({
+      id: "rss.refused.too_large.meaning",
+      message: "Feeds over 2 MiB are not read. Use a smaller feed.",
+    });
+  if (reason === "fetch_failed")
+    return t({
+      id: "rss.refused.failed.meaning",
+      message: "The site did not answer in time or the network failed. Try again.",
+    });
+  return undefined;
 }
 
 function Refusal({ error }: { error: ApiError }) {
   const { t } = useLingui();
-  const words: Words = {
-    ...useAddressWords(),
-    ...useReadWords(),
-    ...useCaseWords(),
-    channel_not_in_queue: useQueueRefusal(),
-  };
-  const [what, meaning] = words[error.details?.reason ?? ""] ?? [
-    t({ id: "rss.refused.failed", message: "We could not read this feed" }),
-    t({
-      id: "rss.refused.failed.meaning",
-      message: "The site did not answer in time or the network failed. Nothing was saved. Try again.",
-    }),
-  ];
-  return <ErrorPanel focusOnMount error={error} what={what} meaning={meaning} />;
+  const reason = String(error.details?.reason ?? "");
+  const titles = { ...useTitles(), channel_not_in_queue: useQueueRefusal() };
+  const what =
+    (titles as Record<string, string>)[reason] ??
+    t({ id: "rss.refused.failed", message: "We could not read this feed" });
+  return <ErrorPanel focusOnMount error={error} what={what} meaning={useOwnMeaning(reason)} />;
 }
 
 function ChannelBoxes({
@@ -149,7 +96,6 @@ function ChannelBoxes({
       <ErrorPanel
         error={channels.state.error}
         what={<Trans id="rss.add.channels_failed">We could not load your channels</Trans>}
-        meaning={<Trans id="rss.add.channels_failed.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={channels.reload}
       />
     );

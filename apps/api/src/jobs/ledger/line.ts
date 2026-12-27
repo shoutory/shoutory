@@ -80,6 +80,22 @@ export async function putBack(
   return true;
 }
 
+// How many waiting posts one held post places; the next one held places the rest.
+const LINE_BATCH = 500;
+
+// The posts waiting behind get their places too, so that none is claimed only to learn its own.
+async function placeLine(tx: TenantTx, boss: Pick<PgBoss, "send">, held: Held): Promise<void> {
+  const { rows } = await tx.query<{ wake_queue: string; wake_at: Date }>(
+    "SELECT wake_queue, wake_at FROM app.operation_line_place($1, $2, $3, $4)",
+    [held.claim.workspaceId, held.claim.id, lineInterval(held.manifest.rateLimits), LINE_BATCH],
+  );
+  await wake(
+    tx,
+    boss,
+    rows.map((row) => ({ queue: row.wake_queue, wake_at: row.wake_at })),
+  );
+}
+
 /**
  * A post our own limit holds back goes back to `pending` for its own second, with a wake-up for it: nothing was asked
  * of the network, so no attempt is counted.
@@ -91,8 +107,10 @@ export async function holdBack(
   queue: string,
   bucketWaitSeconds: number,
 ): Promise<TurnResult> {
-  const moved = await inJob(pool, held.claim.workspaceId, async (tx) =>
-    putBack(tx, boss, held, queue, "claimed", await placeOf(tx, held, bucketWaitSeconds)),
-  );
+  const moved = await inJob(pool, held.claim.workspaceId, async (tx) => {
+    const back = await putBack(tx, boss, held, queue, "claimed", await placeOf(tx, held, bucketWaitSeconds));
+    if (back && held.operation.lines_up) await placeLine(tx, boss, held);
+    return back;
+  });
   return movedOrLost(held, "pending", moved);
 }

@@ -2,9 +2,9 @@ import { permissionsOfScopes, SCOPES } from "@shoutory/core/authz/scopes";
 import { z } from "zod";
 import { generateApiKey } from "../../auth/api-key.js";
 import type { AuthService } from "../../auth/auth.js";
-import { type App, defineRoute } from "../define-route.js";
-import { callDefiner, callDefinerRows, holdSession } from "../definer-refusal.js";
-import { createdAnswer, pageAnswer, pageQuery, printable } from "../input.js";
+import { callDefiner, callDefinerRows, holdSession } from "../../errors/definer-refusal.js";
+import { type App, defineRoute } from "../../http/define-route.js";
+import { createdAnswer, pageAnswer, pageQuery, printable } from "../../http/input.js";
 
 const uuid = z.uuid().transform((id) => id.toLowerCase());
 const workspaceParams = z.strictObject({ workspace_id: uuid });

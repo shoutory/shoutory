@@ -4,7 +4,9 @@ import { manifestSchema } from "@shoutory/provider-sdk/manifest";
 import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type ContextPart, readWorkspaceContext } from "../../src/context/workspace-context.js";
+import { inJob, sqlOf } from "../../src/jobs/ledger/held.js";
 import { plantOperation, plantPost, startWorld, type World } from "../support/public-posts-world.js";
+import { sendAgainThenProve } from "../support/stopped-send.js";
 import { addWorkspaceMember, seedChannel, seedWorkspace } from "../support/tenancy.js";
 
 const NOW = new Date("2026-03-04T10:00:00Z");
@@ -48,6 +50,35 @@ async function read(workspace: string, parts: ReadonlySet<ContextPart> = ALL) {
   return answer.value;
 }
 
+// The post's one channel keeps the frozen words; a later version, the post's current one, says something else.
+const editAfterScheduling = (post: string, version: string) =>
+  w.fx.admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    const words = (id: string, text: string) =>
+      client.query(
+        "UPDATE app.post_versions SET snapshot = jsonb_set(snapshot, '{draft,variants,0,text}', to_jsonb($2::text)) WHERE id = $1",
+        [id, text],
+      );
+    await words(version, "the frozen words");
+    const later = await client.query(
+      `INSERT INTO app.post_versions (workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by)
+       SELECT workspace_id, post_id, version_no + 1, kind, snapshot, snapshot_hash, created_by
+       FROM app.post_versions WHERE id = $1 RETURNING id`,
+      [version],
+    );
+    await words(later.rows[0].id as string, "the words since");
+    await client.query(
+      "UPDATE app.posts SET current_version_id = $2, status = 'needs_attention' WHERE id = $1",
+      [post, later.rows[0].id],
+    );
+    await client.query(
+      "UPDATE app.post_variants SET schedule_state = 'scheduled', frozen_version_id = $2 WHERE post_id = $1",
+      [post, version],
+    );
+    await client.query("COMMIT");
+  });
+
 describe("posts that need a person: the post state and an operation are each enough", () => {
   it.each([
     ["a failed post", "failed", null, true],
@@ -68,6 +99,14 @@ describe("posts that need a person: the post state and an operation are each eno
     expect((context.attention ?? []).some((entry) => entry.subject.id === planted.post)).toBe(listed);
   });
 
+  it("titles an edited scheduled post by the text that goes out", async () => {
+    const { workspace, channel } = await fresh();
+    const planted = await plantPost(w, "draft", { workspace, channel, author: w.editor });
+    await editAfterScheduling(planted.post, planted.version);
+    const listed = (await read(workspace)).needs_a_person?.find((post) => post.post_id === planted.post);
+    expect(listed?.title).toBe("the frozen words");
+  });
+
   it("looks at the latest send of a target only: an older needs_human one does not count", async () => {
     const { workspace, channel } = await fresh();
     const planted = await plantPost(w, "draft", { workspace, channel, author: w.editor });
@@ -78,12 +117,42 @@ describe("posts that need a person: the post state and an operation are each eno
   });
 });
 
+describe("the send that speaks for a target", () => {
+  it("passes over a later send that was stopped because the post is already out", async () => {
+    const { workspace, channel } = await fresh();
+    const planted = await plantPost(w, "scheduled", { workspace, channel, author: w.editor });
+    const op = await plantOperation(w, planted, channel, "needs_human");
+    await w.fx.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query("UPDATE app.operations SET effect = 'possible' WHERE id = $1", [op]);
+      await client.query("UPDATE app.post_variants SET schedule_state = 'in_progress' WHERE id = $1", [
+        planted.variant,
+      ]);
+      await client.query("COMMIT");
+    });
+    await sendAgainThenProve(w.fx, w.owner.cookie, { workspace, op });
+    await inJob(w.fx.db.pool("worker"), workspace, (tx) =>
+      sqlOf(tx)("SELECT * FROM app.record_evidence($1, $2, 'verified', 'read_back', 'post', $3::jsonb)", [
+        workspace,
+        op,
+        JSON.stringify({ source: "fixture", external_id: "read-back-1" }),
+      ]),
+    );
+    const told = (await read(workspace)).outcomes?.find((post) => post.post_id === planted.post);
+    expect(told?.next_step).toContain("live and confirmed");
+  });
+});
+
 describe("a post nobody can approve", () => {
   it.each([
-    ["its newest request ended for that", "no_eligible_approver", "needs_approval", true],
-    ["its newest request is open", "open", "needs_approval", false],
-    ["no channel of it waits any more", "no_eligible_approver", "draft", false],
-  ])("is on the attention list while %s", async (_name, state, variant, listed) => {
+    ["its newest request ended for that", "publish", ["no_eligible_approver"], "needs_approval", true],
+    ["its newest request is open", "publish", ["open"], "needs_approval", false],
+    ["no channel of it waits any more", "publish", ["no_eligible_approver"], "draft", false],
+    ["its edit request ended for that", "edit", ["no_eligible_approver"], "settled", true],
+    ["its delete request ended for that", "delete", ["no_eligible_approver"], "settled", true],
+    ["a newer edit request took its place", "edit", ["no_eligible_approver", "open"], "settled", false],
+  ])("is on the attention list while %s", async (_name, kind, states, variant, listed) => {
     const { workspace, channel } = await fresh();
     const planted = await plantPost(w, "draft", { workspace, channel, author: w.editor });
     await w.fx.admin(async (client) => {
@@ -93,18 +162,42 @@ describe("a post nobody can approve", () => {
         planted.post,
         variant,
       ]);
-      await client.query(
-        `INSERT INTO app.approval_requests (workspace_id, post_id, version_id, kind, policy_id, policy_version, step_plan,
-           state, variant_fingerprints, requested_by)
-         SELECT p.workspace_id, p.id, p.current_version_id, 'publish', gen_random_uuid(), 1, '[]', $2, '{}', p.author_id
-         FROM app.posts AS p WHERE p.id = $1`,
-        [planted.post, state],
-      );
+      for (const state of states)
+        await client.query(
+          `INSERT INTO app.approval_requests (workspace_id, post_id, version_id, kind, policy_id, policy_version,
+             step_plan, state, variant_fingerprints, requested_by)
+           SELECT p.workspace_id, p.id, p.current_version_id, $3, gen_random_uuid(), 1, '[]', $2, '{}', p.author_id
+           FROM app.posts AS p WHERE p.id = $1`,
+          [planted.post, state, kind],
+        );
       await client.query("COMMIT");
     });
     const context = await read(workspace);
     const told = (context.attention ?? []).filter((item) => item.event === "approval.nobody_can_decide");
     expect(told.map((item) => item.subject.id)).toEqual(listed ? [planted.post] : []);
+  });
+
+  it.each(["edit", "delete"])("leaves the list once the %s goes through after all", async (kind) => {
+    const { workspace, channel } = await fresh();
+    const planted = await plantPost(w, "draft", { workspace, channel, author: w.editor });
+    await w.fx.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query(
+        `INSERT INTO app.approval_requests (workspace_id, post_id, version_id, kind, policy_id, policy_version,
+           step_plan, state, variant_fingerprints, requested_by)
+         SELECT p.workspace_id, p.id, p.current_version_id, $2, gen_random_uuid(), 1, '[]',
+           'no_eligible_approver', '{}', p.author_id FROM app.posts AS p WHERE p.id = $1`,
+        [planted.post, kind],
+      );
+      await client.query("COMMIT");
+    });
+    const sent = await plantOperation(w, planted, channel, "published");
+    await w.fx.admin((client) =>
+      client.query("UPDATE app.operations SET kind = $2 WHERE id = $1", [sent, kind]),
+    );
+    const context = await read(workspace);
+    expect((context.attention ?? []).map((item) => item.event)).not.toContain("approval.nobody_can_decide");
   });
 });
 

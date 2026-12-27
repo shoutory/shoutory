@@ -49,7 +49,7 @@ describe("ending the sessions of a member removed from an organization", () => {
     expect(await fx.sessionCount(email)).toBeGreaterThan(0);
     const relay = createOutboxRelay({
       pool: fx.db.pool("worker"),
-      handlers: sessionsRevokeHandler(fx.db.pool("auth")),
+      handlers: sessionsRevokeHandler(fx.db.pool("worker")),
       logger: createLogger({ secrets: [], stream: { write: () => undefined } }),
       batch: 10,
     });

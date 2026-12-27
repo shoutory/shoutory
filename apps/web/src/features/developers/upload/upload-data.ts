@@ -28,8 +28,9 @@ export const sendFile = (token: string, file: File) =>
  * What would make the server refuse this file. It is checked here because a refused send spends the link. A browser
  * that cannot name the type leaves the answer to the server.
  */
-export function refusedHere(link: UploadLink, file: File): "too_large" | "wrong_type" | null {
+export function refusedHere(link: UploadLink, file: File): "too_large" | "wrong_type" | "other_size" | null {
   if (file.size > Math.min(link.size_bytes ?? MAX_UPLOAD_BYTES, MAX_UPLOAD_BYTES)) return "too_large";
-  if (file.type === "" || link.content_type === null) return null;
-  return claimedType(file.type) === claimedType(link.content_type) ? null : "wrong_type";
+  if (file.type !== "" && link.content_type !== null)
+    if (claimedType(file.type) !== claimedType(link.content_type)) return "wrong_type";
+  return link.size_bytes !== null && file.size !== link.size_bytes ? "other_size" : null;
 }

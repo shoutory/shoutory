@@ -61,6 +61,19 @@ describe("organization invitations over the routes", () => {
     expect(await errorOf(again)).toEqual([410, "invitation_unusable", "used"]);
   });
 
+  it("the organization invitation mail names the person who invited", async () => {
+    const email = `${unique("org-mail")}@example.test`;
+    await fx.admin((client) =>
+      client.query('UPDATE auth."user" SET name = $2 WHERE id = $1', [admin.id, "Inviting Person"]),
+    );
+    await send(admin, "POST", `${base}/${org}/invitations`, { email, org_role: "member" });
+    const queued = await fx.admin(
+      async (client) =>
+        (await client.query("SELECT vars FROM app.email_outbox WHERE recipient = $1", [email])).rows,
+    );
+    expect(queued).toEqual([{ vars: expect.objectContaining({ inviterName: "Inviting Person" }) }]);
+  });
+
   it("refuses an Owner invitation and a plain member's list", async () => {
     const asOwner = await send(admin, "POST", `${base}/${org}/invitations`, {
       email: `${unique("nope")}@example.test`,
@@ -86,7 +99,7 @@ describe("removing a member from an organization over the route", () => {
     await fx.signedIn(email);
     expect(await fx.sessionCount(email)).toBeGreaterThanOrEqual(2);
     const ownerRemoved = await send(admin, "DELETE", `${base}/${org}/members/${owner.id}`);
-    expect(await errorOf(ownerRemoved)).toEqual([403, "forbidden", undefined]);
+    expect(await errorOf(ownerRemoved)).toEqual([403, "forbidden", "owner_not_removable"]);
     const removed = await send(admin, "DELETE", `${base}/${org}/members/${id}`);
     expect(removed.status).toBe(200);
     expect(await fx.sessionCount(email)).toBe(0);

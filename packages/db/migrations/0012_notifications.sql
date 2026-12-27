@@ -79,28 +79,42 @@ BEGIN
   END IF;
   PERFORM set_config('app.job_purpose', 'digest_due', true);
   UPDATE app.digest_runs AS r SET state = e.state, sent_at = CASE WHEN e.state = 'sent' THEN clock_timestamp() END
-    FROM app.email_outbox AS e WHERE r.state = 'queued' AND r.email_outbox_id = e.id AND e.state IN ('sent', 'failed');
+    FROM app.email_outbox AS e WHERE r.state = 'queued' AND r.email_outbox_id IS NOT NULL AND r.email_outbox_id = e.id
+      AND e.state IN ('sent', 'failed');
   -- A member whose last period ended too recently for the next one to have ended is left out, with two hours to
   -- spare for a change of the clock; the exact cut is the caller's. A member with no digest yet comes first.
+  -- A digest is off until someone turns it on, so the look starts from who has one on. Were a kind's default on,
+  -- every member could have one and all are asked. Each member is read by key, the fence keeping that order.
   RETURN QUERY
-    SELECT d.* FROM (
-      SELECT m.workspace_id, m.id AS member_id, coalesce(s.digest_frequency, 'daily') AS frequency,
+    WITH turned_on AS (
+      SELECT p.workspace_id, p.member_id FROM app.notification_preferences AS p
+        WHERE p.channel = 'digest' AND p.enabled AND p.event_type <> 'digest_schedule'
+      UNION
+      SELECT x.workspace_id, x.id FROM app.workspace_members AS x
+        WHERE EXISTS (SELECT 1 FROM app.notification_kind_groups AS k WHERE k.default_digest))
+    SELECT d.workspace_id, d.member_id, d.frequency, d.local_time, d.zone, d.last_period_start, d.next_due FROM (
+      SELECT m.workspace_id, m.id AS member_id, m.user_id, coalesce(s.digest_frequency, 'daily') AS frequency,
           to_char(coalesce(s.digest_local_time, time '08:00'), 'HH24:MI') AS local_time,
           coalesce(s.digest_tz, w.default_tz) AS zone, last.period_start AS last_period_start,
           coalesce(last.period_end + CASE WHEN s.digest_frequency = 'weekly' THEN interval '6 days 22 hours'
             ELSE interval '22 hours' END, '-infinity'::timestamptz) AS next_due
-        FROM app.workspace_members AS m
-        JOIN app.workspaces AS w ON w.id = m.workspace_id
+        FROM turned_on AS t
+        CROSS JOIN LATERAL (SELECT x.workspace_id, x.id, x.user_id, x.status FROM app.workspace_members AS x
+          WHERE x.workspace_id = t.workspace_id AND x.id = t.member_id OFFSET 0) AS m
+        JOIN app.workspaces AS w ON w.id = t.workspace_id
         LEFT JOIN app.notification_preferences AS s ON s.workspace_id = m.workspace_id AND s.member_id = m.id
           AND s.event_type = 'digest_schedule' AND s.channel = 'digest'
         CROSS JOIN LATERAL (SELECT max(r.period_start) AS period_start, max(r.period_end) AS period_end
           FROM app.digest_runs AS r WHERE r.workspace_id = m.workspace_id AND r.member_id = m.id) AS last
-        WHERE m.status = 'active' AND NOT app.user_suspended(m.user_id)
-          AND EXISTS (SELECT 1 FROM app.notification_kind_groups AS k
-          WHERE coalesce((SELECT p.enabled FROM app.notification_preferences AS p WHERE p.workspace_id = m.workspace_id
-            AND p.member_id = m.id AND p.event_type = k.event_group AND p.channel = 'digest'), k.default_digest))
+        WHERE m.status = 'active'
+        -- The fence keeps the two dearer questions below for those who are due.
+        OFFSET 0
       ) AS d
       WHERE d.next_due <= p_now AND (p_after_due IS NULL OR (d.next_due, d.member_id) > (p_after_due, p_after_member))
+        AND NOT app.user_suspended(d.user_id)
+        AND EXISTS (SELECT 1 FROM app.notification_kind_groups AS k
+          WHERE coalesce((SELECT p.enabled FROM app.notification_preferences AS p WHERE p.workspace_id = d.workspace_id
+            AND p.member_id = d.member_id AND p.event_type = k.event_group AND p.channel = 'digest'), k.default_digest))
       ORDER BY d.next_due, d.member_id
       LIMIT p_limit;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
@@ -139,88 +153,128 @@ $$;
 
 ALTER FUNCTION app.digest_state(p_ws uuid) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.notice_candidates(p_limit integer) RETURNS TABLE(kind text, workspace_id uuid, subject_id uuid, level text, step integer, vars jsonb)
+CREATE FUNCTION app.notice_candidates(p_kind text, p_limit integer) RETURNS TABLE(kind text, workspace_id uuid, subject_id uuid, level text, step integer, vars jsonb)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $_$
 DECLARE
   prior text := current_setting('app.job_purpose', true);
+  target record;
+  tolerance interval;
+  channel_name text;
+  listed integer := 0;
+  batch tid[];
 BEGIN
   PERFORM app.ledger_caller();
   IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 500 THEN
     RAISE EXCEPTION 'notice_candidates: the limit is 1 to 500' USING ERRCODE = '22023';
   END IF;
+  -- One kind at a time, so that a kind that fails does not take the others with it.
+  IF p_kind IS NULL OR p_kind NOT IN ('token_expiry', 'reconnect_deadline', 'channel_at_risk', 'post_published',
+      'approval_reminder', 'needs_human', 'unverified', 'held_media', 'drafts_day_30', 'feed_failing') THEN
+    RAISE EXCEPTION 'notice_candidates: unknown kind' USING ERRCODE = '22023';
+  END IF;
   PERFORM set_config('app.job_purpose', 'notice_candidates', true);
 
+  IF p_kind = 'token_expiry' THEN
   RETURN QUERY
     SELECT 'token_expiry'::text, c.workspace_id, k.id, 'g' || k.generation || ':' || w.days || 'd', 0,
-        jsonb_build_object('name', coalesce(c.nickname, c.display_name), 'days', w.days)
-      FROM app.channels AS c
-      JOIN app.channel_credentials AS k ON k.workspace_id = c.workspace_id AND k.channel_id = c.id
+        jsonb_build_object('name', coalesce(c.nickname, c.display_name), 'days', w.days, 'channel_id', c.id)
+      -- From the credentials that expire soon, by a clock the index can be asked with; then each one's channel.
+      FROM (SELECT x.* FROM app.channel_credentials AS x
+        WHERE x.kind = 'channel_token' AND x.state = 'active' AND x.refresh_token_digest IS NULL
+          AND x.access_expires_at > statement_timestamp()
+          AND x.access_expires_at <= statement_timestamp() + interval '14 days'
+        OFFSET 0) AS k
+      CROSS JOIN LATERAL (SELECT x.* FROM app.channels AS x
+        WHERE x.workspace_id = k.workspace_id AND x.id = k.channel_id OFFSET 0) AS c
       CROSS JOIN LATERAL (SELECT CASE WHEN k.access_expires_at <= clock_timestamp() + interval '1 day' THEN 1
         WHEN k.access_expires_at <= clock_timestamp() + interval '7 days' THEN 7 ELSE 14 END AS days) AS w
-      WHERE c.connection_state = 'connected' AND k.kind = 'channel_token' AND k.state = 'active'
-        AND k.refresh_token_digest IS NULL AND k.access_expires_at > clock_timestamp()
-        AND k.access_expires_at <= clock_timestamp() + interval '14 days'
+      WHERE c.connection_state = 'connected'
         AND NOT EXISTS (SELECT 1 FROM app.notifications AS n WHERE n.workspace_id = c.workspace_id
           AND n.kind = 'token_expiry' AND n.subject_id = k.id
           AND n.level = 'g' || k.generation || ':' || w.days || 'd')
       ORDER BY k.access_expires_at, c.id LIMIT p_limit;
 
   -- A connection nobody chose to end is told at once; that first step says the days really left.
+  ELSIF p_kind = 'reconnect_deadline' THEN
   RETURN QUERY
     SELECT 'reconnect_deadline'::text, c.workspace_id, k.id, 'g' || k.generation || ':' || w.step || 'd', 0,
         jsonb_build_object('name', coalesce(c.nickname, c.display_name), 'days', CASE WHEN w.step = 30
-          THEN ceil(extract(epoch FROM c.reconnect_deadline - clock_timestamp()) / 86400)::integer ELSE w.step END)
-      FROM app.channels AS c
+          THEN ceil(extract(epoch FROM c.reconnect_deadline - clock_timestamp()) / 86400)::integer ELSE w.step END,
+          'channel_id', c.id)
+      -- Deadlines that passed stay for good, so the index is asked for the ones still ahead.
+      FROM (SELECT x.* FROM app.channels AS x
+        WHERE x.connection_state IN ('needs_reconnect', 'disconnected', 'revoked_by_provider')
+          AND x.reconnect_deadline > statement_timestamp()
+        OFFSET 0) AS c
       CROSS JOIN LATERAL (SELECT x.id, x.generation FROM app.channel_credentials AS x
         WHERE x.workspace_id = c.workspace_id AND x.channel_id = c.id ORDER BY x.generation DESC LIMIT 1) AS k
       CROSS JOIN LATERAL (SELECT CASE WHEN c.reconnect_deadline <= clock_timestamp() + interval '1 day' THEN 1
         WHEN c.reconnect_deadline <= clock_timestamp() + interval '7 days' THEN 7
         WHEN c.reconnect_deadline <= clock_timestamp() + interval '14 days' THEN 14 ELSE 30 END AS step) AS w
-      WHERE c.connection_state IN ('needs_reconnect', 'disconnected', 'revoked_by_provider')
-        AND c.reconnect_deadline > clock_timestamp()
-        AND (w.step < 30 OR c.connection_state <> 'disconnected')
+      WHERE (w.step < 30 OR c.connection_state <> 'disconnected')
         AND NOT EXISTS (SELECT 1 FROM app.notifications AS n WHERE n.workspace_id = c.workspace_id
           AND n.kind = 'reconnect_deadline' AND n.subject_id = k.id
           AND n.level = 'g' || k.generation || ':' || w.step || 'd')
       ORDER BY c.reconnect_deadline, c.id LIMIT p_limit;
 
+  ELSIF p_kind = 'channel_at_risk' THEN
   RETURN QUERY
     SELECT 'channel_at_risk'::text, c.workspace_id, c.id, 'e' || c.health_episode, 0,
-        jsonb_build_object('name', coalesce(c.nickname, c.display_name))
-      FROM app.channels AS c
+        jsonb_build_object('name', coalesce(c.nickname, c.display_name), 'channel_id', c.id)
+      -- Fenced, so that the few refused ones are found by their own index also with no statistics.
+      FROM (SELECT x.* FROM app.channels AS x WHERE x.health_refused OFFSET 0) AS c
       JOIN app.workspaces AS w ON w.id = c.workspace_id
       WHERE w.archived_at IS NULL AND c.connection_state = 'connected' AND c.health = 'failing'
-        AND c.health_refused AND c.health_episode > 0
+        AND c.health_episode > 0
         AND NOT EXISTS (SELECT 1 FROM app.notifications AS n WHERE n.workspace_id = c.workspace_id
           AND n.kind = 'channel_at_risk' AND n.subject_id = c.id AND n.level = 'e' || c.health_episode)
       ORDER BY c.health_checked_at, c.id LIMIT p_limit;
 
   -- One notice for the variants of a post that share a time: once none but a held one is still to settle, or an hour
   -- after the last of them went out. Only what the ledger settled counts as published, and a thread whose later part
-  -- never went out does not. A post whose author cannot be told is not taken, so it never holds back a newer one.
-  -- The cheap questions come first: a told post leaves before anything else is read of it. Then who can be told is
-  -- asked once for each writer, not once for each post: for this kind notice_people reads of a post only its workspace
-  -- and its writer (the author, or the agent and so its person), so one post of a writer answers for all of them.
+  -- never went out does not.
+  -- A target holds the time it is next looked at. A look takes its batch of the earliest and moves each one it took,
+  -- with the other targets of its post at that time: for good where no notice can follow, else a minute on, so that a
+  -- notice that fails is tried again. Writing the notice marks them for good.
+  -- Who can be told is asked once for each writer, not once for each post: for this kind notice_people reads of a post
+  -- only its workspace and its writer (the author, or the agent and so its person).
+  ELSIF p_kind = 'post_published' THEN
+  -- Without statistics the planner expects one target and sorts all that wait; with no sort the index gives the order.
+  SET LOCAL enable_sort TO off;
+  -- A stable clock, so that the bounds are read from the index and not checked on every variant.
+  batch := ARRAY(SELECT x.ctid FROM app.post_variants AS x
+    WHERE x.schedule_state = 'settled' AND x.published_at IS NOT NULL
+      AND x.notice_next_at IS DISTINCT FROM 'infinity'
+      AND coalesce(x.notice_next_at, x.published_at) > statement_timestamp() - interval '24 hours'
+      AND coalesce(x.notice_next_at, x.published_at) <= statement_timestamp()
+    ORDER BY coalesce(x.notice_next_at, x.published_at), x.id LIMIT p_limit FOR UPDATE OF x SKIP LOCKED);
+  SET LOCAL enable_sort TO DEFAULT;
   RETURN QUERY
-    WITH recent AS MATERIALIZED (
-    SELECT DISTINCT x.workspace_id AS ws, x.post_id AS post, x.due_at AS due FROM app.post_variants AS x
-      -- A stable clock, so that the bound is read from the index and not checked on every variant.
-      WHERE x.schedule_state = 'settled' AND x.published_at > statement_timestamp() - interval '24 hours'
-        AND x.due_at IS NOT NULL),
-    untold AS MATERIALIZED (
-    SELECT r.ws, r.post, r.due FROM recent AS r
-      WHERE NOT EXISTS (SELECT 1 FROM app.notifications AS n WHERE n.workspace_id = r.ws
-        AND n.kind = 'post_published' AND n.subject_id = r.post
-        AND n.level = 'd' || extract(epoch FROM r.due)::bigint)),
+    WITH taken AS MATERIALIZED (
+    SELECT x.workspace_id AS ws, x.post_id AS post, x.due_at AS due,
+        coalesce(x.notice_next_at, x.published_at) AS place
+      FROM app.post_variants AS x WHERE x.ctid = ANY (batch)),
+    shared AS MATERIALIZED (
+    SELECT t.ws, t.post, t.due, min(t.place) AS place FROM taken AS t GROUP BY t.ws, t.post, t.due),
+    -- One that another look holds is left to that look.
+    held AS MATERIALIZED (
+    SELECT s.ws, s.post, s.due, v.ctid AS at FROM shared AS s
+      CROSS JOIN LATERAL (SELECT x.ctid FROM app.post_variants AS x
+        WHERE x.workspace_id = s.ws AND x.post_id = s.post AND x.due_at IS NOT DISTINCT FROM s.due
+          AND x.schedule_state = 'settled' AND x.published_at IS NOT NULL
+          AND x.notice_next_at IS DISTINCT FROM 'infinity' FOR UPDATE OF x SKIP LOCKED) AS v),
     written AS MATERIALIZED (
-    SELECT u.ws, u.post, u.due, p.author_kind, p.author_id, p.origin_principal,
-        row_number() OVER (PARTITION BY u.ws, p.author_kind, p.author_id, p.origin_principal) AS nth
-      FROM untold AS u
-      JOIN app.posts AS p ON p.workspace_id = u.ws AND p.id = u.post
-      JOIN app.workspaces AS w ON w.id = u.ws
-      WHERE w.archived_at IS NULL AND p.deleted_at IS NULL),
+    SELECT s.ws, s.post, s.due, p.author_kind, p.author_id, p.origin_principal,
+        row_number() OVER (PARTITION BY s.ws, p.author_kind, p.author_id, p.origin_principal) AS nth
+      FROM shared AS s
+      JOIN app.posts AS p ON p.workspace_id = s.ws AND p.id = s.post
+      JOIN app.workspaces AS w ON w.id = s.ws
+      WHERE s.due IS NOT NULL AND w.archived_at IS NULL AND p.deleted_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM app.notifications AS n WHERE n.workspace_id = s.ws
+          AND n.kind = 'post_published' AND n.subject_id = s.post
+          AND n.level = 'd' || extract(epoch FROM s.due)::bigint)),
     asked AS MATERIALIZED (
     SELECT a.*, CASE WHEN a.nth = 1
         THEN EXISTS (SELECT 1 FROM app.notice_people(a.ws, 'post_published', a.post)) END AS answer
@@ -228,11 +282,15 @@ BEGIN
     reachable AS MATERIALIZED (
     SELECT a.ws, a.post, a.due,
         bool_or(a.answer) OVER (PARTITION BY a.ws, a.author_kind, a.author_id, a.origin_principal) AS told
-      FROM asked AS a)
-    SELECT 'post_published'::text, r.ws, r.post, 'd' || extract(epoch FROM r.due)::bigint, 0,
-        jsonb_build_object('name', g.name, 'published', g.published, 'channels', g.channels, 'post_id', r.post)
-      FROM reachable AS r
-      CROSS JOIN LATERAL (SELECT count(*) AS channels,
+      FROM asked AS a),
+    judged AS MATERIALIZED (
+    SELECT s.ws, s.post, s.due, s.place, g.channels, g.published, g.name,
+        -- Nobody to tell, told already, archived or deleted, or gone out too long ago: nothing more to look for.
+        r.told IS NOT TRUE OR g.last <= clock_timestamp() - interval '24 hours' AS done,
+        g.published > 0 AND (g.settled OR g.last <= clock_timestamp() - interval '1 hour') AS ready
+      FROM shared AS s
+      LEFT JOIN reachable AS r ON r.ws = s.ws AND r.post = s.post AND r.due = s.due
+      LEFT JOIN LATERAL (SELECT count(*) AS channels,
           count(*) FILTER (WHERE v.schedule_state = 'settled' AND v.published_at IS NOT NULL AND NOT EXISTS (
             SELECT 1 FROM app.operations AS o WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id
               AND o.kind = 'publish' AND o.part_index > 0
@@ -240,22 +298,42 @@ BEGIN
               AND NOT EXISTS (SELECT 1 FROM app.operations AS d WHERE d.workspace_id = o.workspace_id
                 AND d.variant_id = o.variant_id AND d.kind = 'publish' AND d.part_index = o.part_index
                 AND d.state = 'published'))) AS published,
-          bool_and(v.schedule_state = 'settled' OR v.held_at IS NOT NULL OR v.restore_held_at IS NOT NULL) AS done,
+          bool_and(v.schedule_state = 'settled' OR v.held_at IS NOT NULL OR v.restore_held_at IS NOT NULL) AS settled,
           max(v.published_at) AS last,
           nullif(left(btrim(regexp_replace((array_agg(v.text ORDER BY v.id))[1], '\s+', ' ', 'g')), 128), '') AS name
         FROM app.post_variants AS v
-        WHERE v.workspace_id = r.ws AND v.post_id = r.post AND v.due_at = r.due) AS g
-      WHERE r.told AND g.published > 0 AND (g.done OR g.last <= clock_timestamp() - interval '1 hour')
-      ORDER BY g.last, r.post LIMIT p_limit;
+        WHERE r.told AND v.workspace_id = s.ws AND v.post_id = s.post AND v.due_at = s.due) AS g ON true),
+    moved AS (
+    UPDATE app.post_variants AS v
+      SET notice_next_at = CASE WHEN j.done THEN 'infinity'::timestamptz ELSE clock_timestamp() + interval '1 minute' END
+      FROM held AS h
+      JOIN judged AS j ON j.ws = h.ws AND j.post = h.post AND j.due IS NOT DISTINCT FROM h.due
+      WHERE v.ctid = h.at)
+    SELECT 'post_published'::text, j.ws, j.post, 'd' || extract(epoch FROM j.due)::bigint, 0,
+        jsonb_build_object('name', j.name, 'published', j.published, 'channels', j.channels, 'post_id', j.post)
+      FROM judged AS j
+      WHERE j.done IS NOT TRUE AND j.ready
+      ORDER BY j.place, j.post;
 
   -- A request that still waits is told once more, a day before the first of its targets is due, or at half the time
   -- it had where that is under a day. Whoever decides a later step is told when that step opens.
+  -- No reminder is due sooner than a day before the first target, and a target of an open request waits for approval
+  -- until the request ends, so the look starts from the waiting targets of the next day and reads the rest by key.
+  ELSIF p_kind = 'approval_reminder' THEN
   RETURN QUERY
-    WITH untold AS MATERIALIZED (
+    WITH soon AS MATERIALIZED (
+    SELECT DISTINCT v.workspace_id AS ws, v.post_id AS post FROM app.post_variants AS v
+      WHERE v.schedule_state = 'needs_approval' AND v.due_at > statement_timestamp()
+        AND v.due_at <= statement_timestamp() + interval '24 hours'),
+    untold AS MATERIALIZED (
     SELECT r.workspace_id AS ws, r.id AS request, r.post_id AS post, d.due
-      FROM app.approval_requests AS r
+      FROM soon AS s
+      -- The state is asked outside the fence: inside, an index of all open requests of the workspace can be taken.
+      CROSS JOIN LATERAL (SELECT x.* FROM app.approval_requests AS x
+        WHERE x.workspace_id = s.ws AND x.post_id = s.post OFFSET 0) AS r
       JOIN app.workspaces AS w ON w.id = r.workspace_id
-      JOIN app.posts AS p ON p.workspace_id = r.workspace_id AND p.id = r.post_id
+      CROSS JOIN LATERAL (SELECT x.deleted_at FROM app.posts AS x
+        WHERE x.workspace_id = s.ws AND x.id = s.post OFFSET 0) AS p
       CROSS JOIN LATERAL (SELECT min(v.due_at) AS due FROM app.post_variants AS v
         WHERE v.workspace_id = r.workspace_id AND v.post_id = r.post_id AND r.variant_fingerprints ? v.id::text
           AND v.published_at IS NULL) AS d
@@ -264,60 +342,78 @@ BEGIN
         AND clock_timestamp() >= d.due - least(interval '24 hours', (d.due - r.created_at) / 2)
         AND NOT EXISTS (SELECT 1 FROM app.notifications AS n WHERE n.workspace_id = r.workspace_id
           AND n.kind = 'approval_reminder' AND n.subject_id = r.id))
-    SELECT 'approval_reminder'::text, u.ws, u.request, 'due'::text, 0, jsonb_build_object('post_id', u.post)
+    SELECT 'approval_reminder'::text, u.ws, u.request, 'due'::text, 0, jsonb_build_object('post_id', u.post,
+        'request_id', u.request)
       FROM untold AS u
       WHERE EXISTS (SELECT 1 FROM app.notice_people(u.ws, 'approval_reminder', u.request))
       ORDER BY u.due, u.request LIMIT p_limit;
 
+  ELSIF p_kind IN ('needs_human', 'unverified') THEN
   RETURN QUERY
     SELECT o.state, o.workspace_id, o.id, 'escalation_' || s.next_step, s.next_step,
-        jsonb_build_object('name', coalesce(c.nickname, c.display_name))
+        jsonb_build_object('name', coalesce(c.nickname, c.display_name), 'post_id', (SELECT v.post_id
+          FROM app.post_variants AS v WHERE v.workspace_id = o.workspace_id AND v.id = o.variant_id))
       FROM app.operations AS o
       JOIN app.channels AS c ON c.workspace_id = o.workspace_id AND c.id = o.channel_id
       CROSS JOIN LATERAL (SELECT coalesce(max(substring(n.level FROM 12)::integer) + 1, 0) AS next_step
         FROM app.notifications AS n WHERE n.workspace_id = o.workspace_id AND n.kind = o.state
           AND n.subject_id = o.id AND n.level ~ '^escalation_[0-9]{1,6}$') AS s
-      WHERE o.state IN ('needs_human', 'unverified') AND o.next_escalation_at <= clock_timestamp()
+      -- Both states are named for the index, then the one asked for.
+      WHERE o.state IN ('needs_human', 'unverified') AND o.state = p_kind AND o.next_escalation_at <= statement_timestamp()
       ORDER BY o.next_escalation_at, o.id LIMIT p_limit;
 
-  -- The due variants are read first and on their own, and the two questions about each are asked last: left to
-  -- order the joins itself, the planner starts from every post and asks them again for every row beside it.
-  RETURN QUERY
-    WITH due AS MATERIALIZED (
-      -- A stable clock, so that the bound is read from the index and not checked on every variant.
-      SELECT v.workspace_id, v.id, v.post_id, v.channel_id, v.frozen_version_id, v.due_at, v.publish_now
-        FROM app.post_variants AS v
-        WHERE v.schedule_state = 'scheduled' AND v.due_at <= statement_timestamp() AND v.held_at IS NULL
-          AND v.restore_held_at IS NULL AND v.frozen_version_id IS NOT NULL),
-    untold AS MATERIALIZED (
-      SELECT v.*, w.lateness_tolerance, coalesce(c.nickname, c.display_name) AS name
-        FROM due AS v
-        JOIN app.workspaces AS w ON w.id = v.workspace_id
-        JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
-        JOIN app.channels AS c ON c.workspace_id = v.workspace_id AND c.id = v.channel_id
-        WHERE w.archived_at IS NULL AND p.deleted_at IS NULL AND p.status <> 'archived' AND p.author_kind = 'user'
-          AND EXISTS (SELECT 1 FROM app.workspace_members AS m WHERE m.workspace_id = p.workspace_id
-            AND m.user_id = p.author_id AND m.status = 'active')
-          AND NOT EXISTS (SELECT 1 FROM app.notifications AS n WHERE n.workspace_id = v.workspace_id
-            AND n.kind = 'held_media' AND n.subject_id = v.id AND n.level = 'held'))
-    SELECT 'held_media'::text, u.workspace_id, u.id, 'held'::text, 0, jsonb_build_object('name', u.name)
-      FROM untold AS u
-      WHERE clock_timestamp() <= app.ledger_window_start(u.workspace_id, u.id, u.due_at, u.publish_now)
-          + u.lateness_tolerance
-        AND app.variant_held(u.workspace_id, u.id, u.frozen_version_id)
-      ORDER BY u.due_at, u.id LIMIT p_limit;
+  -- The due variants are taken one at a time in the order they fall due, and the look ends at its batch: one
+  -- statement over all of them reads the whole of what waits before it picks the first.
+  ELSIF p_kind = 'held_media' THEN
+  -- Without statistics the planner expects one due row and sorts all of them; with no sort the index gives the order.
+  SET LOCAL enable_sort TO off;
+  FOR target IN
+    -- A stable clock, so that the bound is read from the index and not checked on every variant.
+    SELECT v.workspace_id, v.id, v.post_id, v.channel_id, v.frozen_version_id, v.due_at, v.publish_now
+      FROM app.post_variants AS v
+      WHERE v.schedule_state = 'scheduled' AND v.due_at <= statement_timestamp() AND v.held_at IS NULL
+        AND v.restore_held_at IS NULL AND v.frozen_version_id IS NOT NULL
+      ORDER BY v.due_at, v.id
+  LOOP
+    CONTINUE WHEN EXISTS (SELECT 1 FROM app.notifications AS n WHERE n.workspace_id = target.workspace_id
+      AND n.kind = 'held_media' AND n.subject_id = target.id AND n.level = 'held');
+    SELECT w.lateness_tolerance, coalesce(c.nickname, c.display_name) INTO tolerance, channel_name
+      FROM app.workspaces AS w
+      JOIN app.posts AS p ON p.workspace_id = w.id AND p.id = target.post_id
+      JOIN app.channels AS c ON c.workspace_id = w.id AND c.id = target.channel_id
+      WHERE w.id = target.workspace_id AND w.archived_at IS NULL AND p.deleted_at IS NULL
+        AND p.status <> 'archived' AND p.author_kind = 'user'
+        AND EXISTS (SELECT 1 FROM app.workspace_members AS m WHERE m.workspace_id = p.workspace_id
+          AND m.user_id = p.author_id AND m.status = 'active');
+    CONTINUE WHEN NOT FOUND;
+    -- Asked last: they cost the most.
+    CONTINUE WHEN clock_timestamp() > app.ledger_window_start(target.workspace_id, target.id, target.due_at,
+        target.publish_now) + tolerance
+      OR NOT app.variant_held(target.workspace_id, target.id, target.frozen_version_id);
+    RETURN QUERY SELECT 'held_media'::text, target.workspace_id, target.id, 'held'::text, 0,
+      jsonb_build_object('name', channel_name, 'post_id', target.post_id);
+    listed := listed + 1;
+    EXIT WHEN listed = p_limit;
+  END LOOP;
+  SET LOCAL enable_sort TO DEFAULT;
 
+  ELSIF p_kind = 'drafts_day_30' THEN
   RETURN QUERY
     SELECT 'drafts_day_30'::text, d.workspace_id, d.post_id, '30d'::text, 0,
-        jsonb_build_object('name', d.name, 'days', 30)
+        jsonb_build_object('name', d.name, 'days', 30, 'post_id', d.post_id)
       FROM (SELECT DISTINCT ON (v.workspace_id, v.post_id) v.workspace_id, v.post_id, o.settled_at,
           coalesce(c.nickname, c.display_name) AS name
-        FROM app.operations AS o
-        JOIN app.post_variants AS v ON v.workspace_id = o.workspace_id AND v.id = o.variant_id
-        JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
-        JOIN app.channels AS c ON c.workspace_id = o.workspace_id AND c.id = o.channel_id
-        WHERE o.state = 'cancelled' AND o.last_actor = 'S' AND o.settled_at > clock_timestamp() - interval '7 days'
-          AND c.connection_state <> 'connected' AND c.reconnect_deadline <= o.settled_at
+        FROM app.channels AS c
+        -- From the few channels that lost their connection to their own sends; each fence keeps that order.
+        CROSS JOIN LATERAL (SELECT s.workspace_id, s.variant_id, s.settled_at FROM app.operations AS s
+          WHERE s.workspace_id = c.workspace_id AND s.channel_id = c.id AND s.state = 'cancelled' AND s.last_actor = 'S'
+            AND s.settled_at >= greatest(c.reconnect_deadline, now() - interval '7 days')
+          OFFSET 0) AS o
+        CROSS JOIN LATERAL (SELECT x.workspace_id, x.post_id FROM app.post_variants AS x
+          WHERE x.workspace_id = o.workspace_id AND x.id = o.variant_id OFFSET 0) AS v
+        CROSS JOIN LATERAL (SELECT y.workspace_id, y.author_id, y.author_kind FROM app.posts AS y
+          WHERE y.workspace_id = v.workspace_id AND y.id = v.post_id OFFSET 0) AS p
+        WHERE c.connection_state <> 'connected' AND c.reconnect_deadline <= now()
           AND p.author_kind = 'user'
           AND EXISTS (SELECT 1 FROM app.workspace_members AS m WHERE m.workspace_id = p.workspace_id
             AND m.user_id = p.author_id AND m.status = 'active')
@@ -326,23 +422,27 @@ BEGIN
         ORDER BY v.workspace_id, v.post_id, o.settled_at) AS d
       ORDER BY d.settled_at, d.post_id LIMIT p_limit;
 
+  ELSE
   RETURN QUERY
     SELECT 'feed_failing'::text, f.workspace_id, f.id, 's' || f.notice_streak, 0,
         jsonb_build_object('name', substring(f.url FROM '^https://([^/:?#]+)'))
-      FROM app.rss_feeds AS f
+      -- Fenced, and in the words of the index of the failing feeds.
+      FROM (SELECT x.* FROM app.rss_feeds AS x
+        WHERE (x.active AND x.failures >= 5)
+          OR (NOT x.active AND x.pause_reason IN ('author_unavailable', 'channels_unavailable'))
+        OFFSET 0) AS f
       JOIN app.workspaces AS w ON w.id = f.workspace_id
       WHERE w.archived_at IS NULL
-        AND ((f.active AND f.failures >= 5)
-          OR (NOT f.active AND f.pause_reason IN ('author_unavailable', 'channels_unavailable')))
         AND NOT EXISTS (SELECT 1 FROM app.notifications AS n WHERE n.workspace_id = f.workspace_id
           AND n.kind = 'feed_failing' AND n.subject_id = f.id AND n.level = 's' || f.notice_streak)
       ORDER BY f.updated_at, f.id LIMIT p_limit;
+  END IF;
 
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $_$;
 
-ALTER FUNCTION app.notice_candidates(p_limit integer) OWNER TO shoutory_definer;
+ALTER FUNCTION app.notice_candidates(p_kind text, p_limit integer) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.notice_create(workspace_id uuid, user_id uuid, kind text, subject_id uuid, level text, vars jsonb) RETURNS boolean
     LANGUAGE plpgsql SECURITY DEFINER
@@ -377,7 +477,7 @@ BEGIN
   SELECT coalesce(jsonb_object_agg(e.key, CASE WHEN jsonb_typeof(e.value) = 'string'
       THEN to_jsonb(left(e.value #>> '{}', 128)) ELSE e.value END), '{}') INTO kept
     FROM jsonb_each(notice_create.vars) AS e
-    WHERE e.key IN ('name', 'days', 'post_id', 'published', 'channels', 'step')
+    WHERE e.key IN ('name', 'days', 'post_id', 'request_id', 'published', 'channels', 'step')
       AND jsonb_typeof(e.value) IN ('string', 'number');
   SELECT g.event_group, g.default_in_app, g.default_email INTO grouped FROM app.notification_kind_groups AS g
     WHERE g.kind = notice_create.kind;
@@ -410,7 +510,9 @@ BEGIN
       LEFT JOIN app.user_profiles AS p ON p.user_id = u.id WHERE u.id = notice_create.user_id;
     INSERT INTO app.email_outbox (id, workspace_id, recipient, template, locale, vars)
       VALUES (uuidv7(), notice_create.workspace_id, address, notice_create.kind, language,
-        kept || jsonb_build_object('level', notice_create.level));
+        -- The mail alone takes the channel's id, which the sender links; the notice itself does not need it.
+        kept || jsonb_strip_nulls(jsonb_build_object('level', notice_create.level,
+          'channel_id', notice_create.vars ->> 'channel_id')));
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN true;
@@ -486,15 +588,16 @@ BEGIN
   ELSIF notice_people.kind = 'approval_reminder' THEN
     -- Who approval.requested would tell for the step that waits now, less whoever has decided it.
     SELECT coalesce(array_agg(c), '{}') INTO approvers
-      FROM app.approval_requests AS r
+      -- The request is read by its id alone, behind a fence, and its state asked after.
+      FROM (SELECT x.* FROM app.approval_requests AS x
+        WHERE x.workspace_id = notice_people.workspace_id AND x.id = notice_people.subject_id OFFSET 0) AS r
       CROSS JOIN LATERAL (SELECT app.approval_barred(r.workspace_id, r.post_id, CASE WHEN r.kind IN ('edit', 'delete')
           THEN r.requested_by ELSE (SELECT f.created_by FROM app.post_versions AS f
             WHERE f.workspace_id = r.workspace_id AND f.id = r.version_id) END, false) AS ids) AS barred
       CROSS JOIN LATERAL (SELECT e AS step FROM jsonb_array_elements(r.step_plan) AS e
         WHERE (e ->> 'step_no')::integer = r.current_step) AS s
       CROSS JOIN LATERAL unnest(app.approval_step_candidates(r.workspace_id, s.step)) AS c
-      WHERE r.workspace_id = notice_people.workspace_id AND r.id = notice_people.subject_id
-        AND r.state = 'open' AND NOT c = ANY (barred.ids)
+      WHERE r.state = 'open' AND NOT c = ANY (barred.ids)
         AND NOT EXISTS (SELECT 1 FROM app.approval_decisions AS d WHERE d.workspace_id = r.workspace_id
           AND d.request_id = r.id AND d.step_no = r.current_step AND d.cycle = r.cycle
           AND d.decider_kind = 'member' AND d.decider_id = c
@@ -539,6 +642,29 @@ END
 $$;
 
 ALTER FUNCTION app.notice_people(workspace_id uuid, kind text, subject_id uuid) OWNER TO shoutory_definer;
+
+-- The targets a published notice is about, marked in the transaction that writes it: targets are locked before
+-- notices are written, and in one order.
+CREATE FUNCTION app.notice_published_done(p_workspace_id uuid, p_post_id uuid, p_level text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM app.ledger_caller();
+  PERFORM set_config('app.job_purpose', 'notice_published_done', true);
+  UPDATE app.post_variants AS v SET notice_next_at = 'infinity'
+    WHERE v.workspace_id = p_workspace_id AND v.id IN (SELECT x.id FROM app.post_variants AS x
+      WHERE x.workspace_id = p_workspace_id AND x.post_id = p_post_id AND x.schedule_state = 'settled'
+        AND x.published_at IS NOT NULL AND x.notice_next_at IS DISTINCT FROM 'infinity'
+        AND 'd' || extract(epoch FROM x.due_at)::bigint = p_level
+      ORDER BY x.id FOR UPDATE);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.notice_published_done(p_workspace_id uuid, p_post_id uuid, p_level text) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.notice_recipients(workspace_id uuid, kind text, subject_id uuid) RETURNS TABLE(user_id uuid, email text, locale text)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -694,8 +820,7 @@ BEGIN
   END IF;
   IF p_frequency IS NULL OR p_frequency NOT IN ('daily', 'weekly') OR p_local_time IS NULL
      OR (p_tz IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names AS z WHERE z.name = p_tz)) THEN
-    RAISE EXCEPTION 'notification_preference: the cadence, the time or the zone is not valid'
-      USING ERRCODE = '22023';
+    RAISE EXCEPTION 'notification_preference: unknown_zone' USING ERRCODE = 'SH422';
   END IF;
   PERFORM set_config('app.job_purpose', 'notification_preference_set', true);
   SELECT m.id INTO member FROM app.workspace_members AS m
@@ -795,6 +920,7 @@ DECLARE
   actor_id uuid := CASE WHEN p_payload ->> 'actor_id' ~ shape THEN (p_payload ->> 'actor_id')::uuid END;
   reason text := CASE WHEN p_payload ->> 'reason' ~ code THEN p_payload ->> 'reason' END;
   held_post uuid := CASE WHEN p_payload ->> 'post_id' ~ shape THEN (p_payload ->> 'post_id')::uuid END;
+  source uuid := p_outbox_id;
   req record;
   op record;
   post uuid;
@@ -843,7 +969,7 @@ BEGIN
       made_vars := jsonb_build_object('post_id', post);
     END IF;
   ELSIF p_type LIKE 'operation.%' OR p_type IN ('post.edit_failed', 'post.delete_failed') THEN
-    SELECT o.id, o.variant_id, v.post_id, left(o.reason_code, 64) AS reason_code, c.display_name INTO op
+    SELECT o.id, o.variant_id, v.post_id, o.kind, left(o.reason_code, 64) AS reason_code, c.display_name INTO op
       FROM app.operations AS o
       JOIN app.post_variants AS v ON v.workspace_id = o.workspace_id AND v.id = o.variant_id
       LEFT JOIN app.channels AS c ON c.workspace_id = o.workspace_id AND c.id = o.channel_id
@@ -862,6 +988,8 @@ BEGIN
       channel_name := left(op.display_name, 128);
       made_vars := jsonb_strip_nulls(jsonb_build_object('post_id', post, 'variant_id', op.variant_id,
         'name', channel_name, 'reason', CASE WHEN op.reason_code ~ code THEN op.reason_code END,
+        -- A failed edit or delete leaves the post on the channel, so it is told in other words than a send.
+        'operation_kind', nullif(op.kind, 'publish'),
         'replacement_stopped', CASE WHEN p_payload -> 'replacement_stopped' = 'true'::jsonb THEN true END));
     END IF;
   ELSIF p_type IN ('approval.admission_blocked', 'approval.grant_revoked') THEN
@@ -918,8 +1046,12 @@ BEGIN
   END IF;
   SELECT g.event_group, g.default_in_app, g.default_email INTO grouped FROM app.notification_kind_groups AS g
     WHERE g.kind = made_kind;
+  -- The events one change wrote for the channels of a post name one source, so the unique keys keep one notice.
+  IF p_type = 'approval.grant_revoked' AND p_payload ? 'changed_at' THEN
+    source := md5(p_ws::text || post::text || (p_payload ->> 'changed_at'))::uuid;
+  END IF;
   INSERT INTO app.notification_deliveries (workspace_id, target_id, source_outbox_id, kind, subject_id, level)
-    SELECT p_ws, t.id, p_outbox_id, made_kind, subject, made_level FROM app.notification_targets AS t
+    SELECT p_ws, t.id, source, made_kind, subject, made_level FROM app.notification_targets AS t
       WHERE t.workspace_id = p_ws AND grouped.event_group = ANY (t.event_groups) AND t.off_since IS NULL
     ON CONFLICT (workspace_id, target_id, source_outbox_id) WHERE source_outbox_id IS NOT NULL DO NOTHING;
   SELECT p.author_id INTO author FROM app.posts AS p
@@ -981,7 +1113,7 @@ BEGIN
   END IF;
   WITH made AS (
     INSERT INTO app.notifications (workspace_id, user_id, kind, subject_id, level, vars, source_outbox_id, xid, in_app)
-      SELECT p_ws, w.user_id, made_kind, subject, made_level, made_vars, p_outbox_id, pg_current_xact_id(),
+      SELECT p_ws, w.user_id, made_kind, subject, made_level, made_vars, source, pg_current_xact_id(),
           coalesce((SELECT q.enabled FROM app.notification_preferences AS q WHERE q.workspace_id = p_ws
             AND q.member_id = w.id AND q.event_type = grouped.event_group AND q.channel = 'in_app'),
             grouped.default_in_app)
@@ -995,7 +1127,9 @@ BEGIN
   INSERT INTO app.email_outbox (id, workspace_id, recipient, template, locale, vars)
     SELECT uuidv7(), p_ws, u.email, made_kind, coalesce(p.locale, 'en'),
         jsonb_strip_nulls(jsonb_build_object('level', made_level, 'name', channel_name,
-          'replacement_stopped', made_vars -> 'replacement_stopped'))
+          'operation_kind', made_vars -> 'operation_kind', 'replacement_stopped', made_vars -> 'replacement_stopped',
+          'post_id', made_vars -> 'post_id', 'request_id', made_vars -> 'request_id',
+          'endpoint_id', CASE WHEN made_kind = 'webhook_disabled' THEN subject END))
       FROM unnest(fresh) AS f
       JOIN auth."user" AS u ON u.id = f
       JOIN app.workspace_members AS w ON w.workspace_id = p_ws AND w.user_id = f
@@ -1208,7 +1342,7 @@ BEGIN
       RAISE EXCEPTION 'notification_target: version_changed' USING ERRCODE = 'SH409';
     END IF;
     IF (SELECT count(*) FROM app.notification_targets AS t WHERE t.workspace_id = p_ws) >= 10 THEN
-      RAISE EXCEPTION 'notification_target: this workspace holds the most targets it may' USING ERRCODE = '54000';
+      RAISE EXCEPTION 'notification_target: notification_target_cap' USING ERRCODE = '54000';
     END IF;
     INSERT INTO app.notification_targets (id, workspace_id, kind, name, event_groups, generation,
         secret_format_version, secret_key_id, secret_iv, secret_ciphertext, secret_auth_tag, secret_wrap_iv,
@@ -1217,7 +1351,7 @@ BEGIN
         p_auth_tag, p_wrap_iv, p_wrap_tag, p_wrapped_dek);
   ELSE
     IF held.kind <> p_kind THEN
-      RAISE EXCEPTION 'notification_target: wrong_state' USING ERRCODE = 'SH422';
+      RAISE EXCEPTION 'notification_target: target_wrong_state' USING ERRCODE = 'SH422';
     END IF;
     IF held.generation + 1 <> p_generation THEN
       RAISE EXCEPTION 'notification_target: version_changed' USING ERRCODE = 'SH409';
@@ -1570,8 +1704,8 @@ GRANT ALL ON FUNCTION app.digest_due(p_now timestamp with time zone, p_limit int
 REVOKE ALL ON FUNCTION app.digest_state(p_ws uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.digest_state(p_ws uuid) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.notice_candidates(p_limit integer) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.notice_candidates(p_limit integer) TO shoutory_worker;
+REVOKE ALL ON FUNCTION app.notice_candidates(p_kind text, p_limit integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.notice_candidates(p_kind text, p_limit integer) TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.notice_create(workspace_id uuid, user_id uuid, kind text, subject_id uuid, level text, vars jsonb) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.notice_create(workspace_id uuid, user_id uuid, kind text, subject_id uuid, level text, vars jsonb) TO shoutory_worker;
@@ -1580,6 +1714,9 @@ REVOKE ALL ON FUNCTION app.notice_escalation_advance(p_workspace_id uuid, p_oper
 GRANT ALL ON FUNCTION app.notice_escalation_advance(p_workspace_id uuid, p_operation_id uuid, p_step integer) TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.notice_people(workspace_id uuid, kind text, subject_id uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.notice_published_done(p_workspace_id uuid, p_post_id uuid, p_level text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.notice_published_done(p_workspace_id uuid, p_post_id uuid, p_level text) TO shoutory_worker;
+
 REVOKE ALL ON FUNCTION app.notice_recipients(workspace_id uuid, kind text, subject_id uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.notice_recipients(workspace_id uuid, kind text, subject_id uuid) TO shoutory_worker;
 

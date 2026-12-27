@@ -6,7 +6,7 @@ import { NotFoundPage } from "../../pages/system-pages";
 import { isUnknownOrganization, useShellData } from "../../shell/shell-data";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
-import { LocalizedDateTime } from "../../ui/localized";
+import { DATE_CELL, LocalizedDateTime } from "../../ui/localized";
 import { dateOf, RECONNECTABLE, useWords } from "../channels/channel-facts";
 import { Reconnect } from "../channels/connect-start";
 import { type ChannelRow, channelRow, pageOf, usePagedList } from "./all-clients-data";
@@ -64,22 +64,24 @@ function Row({ row, zone }: { row: ChannelRow; zone: string }) {
   const nameId = useId();
   return (
     <tr data-testid="all-channels-row" data-channel={row.channel_id} data-state={row.connection_state}>
-      <th scope="row" className="py-2 pe-5 text-start font-normal wrap-anywhere">
-        <span className="flex items-center gap-3">
+      <th scope="row" className="py-2 pe-5 text-start font-normal">
+        <span className="flex min-w-40 max-w-80 items-center gap-3 break-words *:min-w-0">
           <ClientDot colour={row.workspace_colour} />
           <DirText>{row.workspace_name}</DirText>
         </span>
       </th>
-      <td className="py-2 pe-5 wrap-anywhere">
-        <Link id={nameId} to={`/w/${row.workspace_id}/channels/${row.channel_id}`} className={ROW_LINK}>
-          <DirText>{row.nickname ?? row.display_name}</DirText>
-        </Link>
-        <span className="block text-sm text-text-muted">
-          <DirText>{row.provider_name}</DirText>
-        </span>
+      <td className="py-2 pe-5">
+        <div className="max-w-80 break-words">
+          <Link id={nameId} to={`/w/${row.workspace_id}/channels/${row.channel_id}`} className={ROW_LINK}>
+            <DirText>{row.nickname ?? row.display_name}</DirText>
+          </Link>
+          <span className="block text-sm text-text-muted">
+            <DirText>{row.provider_name}</DirText>
+          </span>
+        </div>
       </td>
       <td className="py-2 pe-5">{words.state.get(row.connection_state) ?? words.unknownState}</td>
-      <td className="py-2 pe-5">
+      <td className={`py-2 pe-5 ${DATE_CELL}`}>
         <Deadline row={row} zone={zone} />
       </td>
       <td className="py-2">
@@ -135,7 +137,6 @@ function Channels({ org }: { org: string }) {
       <ListBody
         state={list.state}
         what={<Trans id="all_clients.channels.load.what">We could not load the channels</Trans>}
-        meaning={<Trans id="all_clients.load.meaning">Nothing was changed. Try again.</Trans>}
         loading={<Trans id="all_clients.channels.loading">Loading the channels</Trans>}
         retry={list.retry}
         showMore={list.showMore}

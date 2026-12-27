@@ -40,8 +40,18 @@ const press = (host: ParentNode, id: string) =>
 const _field = (host: ParentNode, id: string) =>
   host.querySelector<HTMLInputElement>(`[data-testid="${id}"]`) as HTMLInputElement;
 
+describe("the audit log opened by its address without the permission", () => {
+  it("reads as a refusal, not as a load that failed", async () => {
+    const refused = () => refusal("forbidden", 403);
+    const { host } = await visit({ log: refused, retention: refused, exportList: refused });
+    expect(host.textContent).toContain("You do not have access to this page");
+    expect(host.textContent).not.toMatch(/could not|try again/i);
+  });
+});
+
 describe("the workspace audit log (T-08)", () => {
   it("shows who, what, target, when with its time zone and request id, and marks an erased person", async () => {
+    localStorage.setItem("shoutory.zone", "Asia/Riyadh");
     const { host } = await visit({
       log: () => auditPage([auditRow(1), auditRow(2, { actor_deleted: true, actor_name: null })]),
     });
@@ -49,7 +59,7 @@ describe("the workspace audit log (T-08)", () => {
     expect(rows(host)).toHaveLength(2);
     expect(rows(host)[0]?.textContent).toContain("Person Sample");
     expect(rows(host)[0]?.textContent).toContain("post.created");
-    expect(rows(host)[0]?.textContent).toContain("UTC");
+    expect(rows(host)[0]?.textContent).toContain("GMT+3");
     expect(rows(host)[0]?.textContent).toContain("req-1");
     expect(host.querySelector('[data-testid="audit-actor-deleted"]')?.textContent).toBe("Deleted user");
   });
@@ -90,10 +100,8 @@ describe("the workspace audit log (T-08)", () => {
 
   it("says why the log could not be read, with a way forward, when the role may not read it", async () => {
     const { host } = await visit({ log: () => refusal("forbidden", 403) });
-    expect(state(host)).toBe("failed");
-    expect(
-      host.querySelector('[data-testid="audit-log"] [role="alert"], [data-testid="audit-log"] h2'),
-    ).not.toBeNull();
+    expect(host.querySelector('[data-testid="forbidden"]')).not.toBeNull();
+    expect(host.querySelector("a")).not.toBeNull();
   });
 });
 
@@ -357,7 +365,30 @@ describe("export and retention", () => {
   });
 });
 
+describe("a refused run of a panel", () => {
+  it.each([
+    ["audit-export-run", "conflict", 409, "in_progress", "An export is already being made."],
+    ["audit-verify-run", "validation_failed", 422, "range_too_long", "Choose at most 31 days and try again."],
+  ] as const)("says at %s what the server's reason means", async (button, code, status, reason, words) => {
+    const answer = () => refusal(code, status, { reason });
+    const { host } = await visit({ exportRequest: answer, verify: answer });
+    await press(host, button);
+    await settle();
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(words);
+  });
+});
+
 describe("the retention panel shows the effect of a choice before it is saved", () => {
+  it.each([
+    ["en", ["1 year", "2 years", "3 years"]],
+    ["ar", ["سنة واحدة", "سنتان", "3 سنوات"]],
+  ] as const)("counts the years of each choice in %s", async (locale, words) => {
+    const { host } = await visit({}, locale);
+    const options = [...host.querySelectorAll('[data-testid="audit-retention"] option')];
+    // The first option is the empty one of the control itself.
+    expect(options.slice(1, 4).map((one) => one.textContent)).toEqual(words);
+  });
+
   it("says what a shorter or longer window hides or keeps, and nothing while the choice is the saved value", async () => {
     const { host } = await visit({
       retention: () => json({ data: { months: 36, floor_months: 12, effective_months: 36 } }),
@@ -392,6 +423,22 @@ describe("the organization audit log (O-09)", () => {
     const refused = await openApp("/o/o1/audit");
     await settle();
     expect(state(refused.host)).toBe("failed");
+  });
+});
+
+describe("a person refused in one organization", () => {
+  it("is not refused in another one they then open", async () => {
+    let reads = 0;
+    stubAuditApi({
+      workspaces: uuidWorkspaces(),
+      orgLog: () => (++reads === 1 ? refusal("forbidden", 403) : auditPage([auditRow(1)])),
+    });
+    const { host, router } = await openApp("/o/o1/audit");
+    await settle();
+    expect(rows(host)).toHaveLength(0);
+    await act(() => router.navigate("/o/o2/audit"));
+    await settle();
+    expect(rows(host)).toHaveLength(1);
   });
 });
 

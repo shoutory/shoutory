@@ -400,6 +400,20 @@ $$;
 ALTER FUNCTION app.approval_barred(p_ws uuid, p_post uuid, p_second uuid, p_agent boolean, p_asker boolean) OWNER TO shoutory_definer;
 
 -- A post over its agent's daily cap waits until the budget is decided and its grant used.
+CREATE FUNCTION app.approval_budget_waiting(p_ws uuid[], p_posts uuid[]) RETURNS TABLE(ws uuid, post uuid)
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT t.ws, t.post FROM unnest(p_ws, p_posts) AS t (ws, post)
+    WHERE EXISTS (SELECT 1 FROM app.approval_requests AS r
+      WHERE r.workspace_id = t.ws AND r.post_id = t.post AND r.kind = 'budget'
+        AND (r.state = 'open' OR (r.state = 'approved' AND EXISTS (SELECT 1 FROM app.approval_grants AS g
+          WHERE g.workspace_id = r.workspace_id AND g.request_id = r.id AND g.consumed_at IS NULL
+            AND g.revoked_at IS NULL))))
+$$;
+
+ALTER FUNCTION app.approval_budget_waiting(p_ws uuid[], p_posts uuid[]) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.approval_budget_held(p_ws uuid, p_post uuid) RETURNS boolean
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -409,11 +423,7 @@ DECLARE
   held boolean;
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
-  held := EXISTS (SELECT 1 FROM app.approval_requests AS r
-    WHERE r.workspace_id = p_ws AND r.post_id = p_post AND r.kind = 'budget'
-      AND (r.state = 'open' OR (r.state = 'approved' AND EXISTS (SELECT 1 FROM app.approval_grants AS g
-        WHERE g.workspace_id = r.workspace_id AND g.request_id = r.id AND g.consumed_at IS NULL
-          AND g.revoked_at IS NULL))));
+  held := EXISTS (SELECT 1 FROM app.approval_budget_waiting(ARRAY[p_ws], ARRAY[p_post]));
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN held;
 END
@@ -1145,6 +1155,49 @@ $$;
 
 ALTER FUNCTION app.approval_may_decide(p_ws uuid, p_request uuid, p_caller uuid) OWNER TO shoutory_definer;
 
+-- Which of these targets need a grant to publish: what approval_needs_grant says of one, for a whole batch.
+CREATE FUNCTION app.approval_needing_grant(p_variants uuid[]) RETURNS SETOF uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'approval_core', true);
+  RETURN QUERY
+    WITH asked AS MATERIALIZED (
+      SELECT v.id, v.workspace_id, v.post_id, p.origin, p.approval_asked_by, f.created_by AS saver,
+          CASE WHEN p.author_kind = 'service' THEN p.origin_principal ELSE p.author_id END AS author
+        FROM unnest(p_variants) AS u (id)
+          JOIN app.post_variants AS v ON v.id = u.id
+          JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
+          LEFT JOIN app.post_versions AS f ON f.workspace_id = v.workspace_id
+            AND f.id = coalesce(v.frozen_version_id, p.current_version_id)),
+    -- With no active policy and no supervised agent the rule answers 'none' for every post of a workspace.
+    ruled AS (
+      SELECT w.workspace_id FROM (SELECT DISTINCT a.workspace_id FROM asked AS a) AS w
+        WHERE EXISTS (SELECT 1 FROM app.approval_policies AS x
+            WHERE x.workspace_id = w.workspace_id AND x.active)
+          OR EXISTS (SELECT 1 FROM app.agent_policies AS s
+            WHERE s.workspace_id = w.workspace_id AND s.mode = 'supervised')),
+    -- Posts that agree in all the rule reads get one answer, so it is asked once for each such group.
+    alike AS (
+      SELECT a.workspace_id, array_agg(a.id) AS variants, (array_agg(a.post_id))[1] AS post, a.saver
+        FROM asked AS a WHERE a.workspace_id IN (SELECT r.workspace_id FROM ruled AS r)
+        GROUP BY a.workspace_id, a.origin, a.author, a.saver, a.approval_asked_by)
+    SELECT unnest(g.variants) FROM alike AS g
+      WHERE app.approval_coverage(g.workspace_id, g.post, 'publish', g.saver) <> 'none'
+    UNION
+    SELECT a.id FROM asked AS a
+      WHERE (a.workspace_id, a.post_id) IN (SELECT b.ws, b.post FROM app.approval_budget_waiting(
+        ARRAY(SELECT x.workspace_id FROM asked AS x ORDER BY x.id),
+        ARRAY(SELECT x.post_id FROM asked AS x ORDER BY x.id)) AS b);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.approval_needing_grant(p_variants uuid[]) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.approval_needs_grant(p_ws uuid, p_variant uuid, p_kind text, p_asker uuid DEFAULT NULL) RETURNS boolean
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -1292,6 +1345,8 @@ DECLARE
   targets jsonb;
   vno integer;
   may_resolve boolean;
+  may_portal boolean;
+  late_minutes integer;
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
   IF app.principal_kind() IS DISTINCT FROM 'user' OR caller IS NULL OR NOT (p_ws = ANY (app.ws_ids())) THEN
@@ -1306,6 +1361,9 @@ BEGIN
   SELECT ro.key INTO my_role FROM app.workspace_members AS wm JOIN app.roles AS ro ON ro.id = wm.role_id
     WHERE wm.workspace_id = p_ws AND wm.user_id = caller AND wm.status = 'active';
   may_resolve := app.has_permission(p_ws, caller, 'publish.resolve');
+  may_portal := app.has_permission(p_ws, caller, 'portal.manage');
+  SELECT (extract(epoch FROM w.lateness_tolerance) / 60)::integer INTO late_minutes
+    FROM app.workspaces AS w WHERE w.id = p_ws;
   is_stale := req.state = 'open'
     AND app.approval_is_stale(p_ws, req.kind, req.version_id, req.variant_fingerprints);
   followed := EXISTS (SELECT 1 FROM app.approval_requests AS n WHERE n.workspace_id = p_ws AND n.post_id = req.post_id
@@ -1356,7 +1414,27 @@ BEGIN
           'former_member', m.user_id IS NULL OR m.status <> 'active') ORDER BY a.ord)
         FROM jsonb_array_elements_text(e.value -> 'approvers') WITH ORDINALITY AS a (id, ord)
         LEFT JOIN app.workspace_members AS m ON m.workspace_id = p_ws AND m.user_id = a.id::uuid
-        LEFT JOIN auth."user" AS u ON u.id = m.user_id), '[]'::jsonb)) ORDER BY (e.value ->> 'step_no')::integer), '[]'::jsonb)
+        LEFT JOIN auth."user" AS u ON u.id = m.user_id), '[]'::jsonb),
+      -- The names are what the portal's own contact list shows, and to the same people; never an address.
+      -- The ids are cast before they are compared: under row security a comparison holding a cast is no index condition.
+      'contacts', coalesce((SELECT jsonb_agg(jsonb_build_object('name', nullif(c.display_name, '')) ORDER BY a.ord)
+        FROM (SELECT x.id::uuid AS id, x.ord
+          FROM jsonb_array_elements_text(e.value -> 'contacts') WITH ORDINALITY AS x (id, ord) OFFSET 0) AS a
+        CROSS JOIN LATERAL (SELECT k.display_name FROM app.portal_contacts AS k
+          WHERE k.workspace_id = p_ws AND k.id = a.id OFFSET 0) AS c
+        WHERE may_portal), '[]'::jsonb),
+      'live_grant', CASE WHEN e.value ->> 'kind' = 'portal' AND (e.value ->> 'step_no')::integer = req.current_step THEN
+        EXISTS (SELECT 1 FROM (SELECT x.id::uuid AS id
+            FROM jsonb_array_elements_text(e.value -> 'contacts') AS x (id) OFFSET 0) AS a
+          CROSS JOIN LATERAL (SELECT k.id FROM app.portal_contacts AS k
+            WHERE k.workspace_id = p_ws AND k.id = a.id AND k.status = 'active' OFFSET 0) AS c
+          CROSS JOIN LATERAL (SELECT g.id FROM app.portal_grants AS g
+            WHERE g.workspace_id = p_ws AND g.portal_contact_id = c.id AND g.revoked_at IS NULL
+              AND g.expires_at > clock_timestamp() OFFSET 0) AS live
+          JOIN app.client_review_items AS i ON i.workspace_id = p_ws AND i.grant_id = live.id
+            AND i.version_id = req.version_id AND i.post_id = req.post_id AND i.revoked_at IS NULL
+            AND i.expires_at > clock_timestamp()) END)
+      ORDER BY (e.value ->> 'step_no')::integer), '[]'::jsonb)
     INTO steps FROM jsonb_array_elements(req.step_plan) AS e;
 
   -- A client reads by the name their contact holds, never by the address, which every viewer of the post would see.
@@ -1390,6 +1468,7 @@ BEGIN
     'closed_reason', req.closed_reason, 'version_id', req.version_id, 'version_no', vno,
     'current_step', req.current_step, 'cycle', req.cycle, 'created_at', req.created_at,
     'stale', is_stale, 'successor_request_id', successor, 'steps', steps, 'decisions', decisions, 'targets', targets,
+    'lateness_tolerance_minutes', late_minutes,
     'can_decide', reason IS NULL, 'decide_reason', reason, 'undo_until', undo,
     'can_withdraw', req.state IN ('open', 'changes_requested')
       AND (caller IS NOT DISTINCT FROM req.requested_by OR may_resolve));
@@ -1542,10 +1621,12 @@ DECLARE
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
   IF p_step ->> 'kind' = 'portal' THEN
+    -- The ids are cast before they are compared: under row security a comparison holding a cast is no index condition.
     SELECT coalesce(array_agg(c.id ORDER BY c.id), '{}') INTO found
-      FROM app.portal_contacts AS c
-      WHERE c.workspace_id = p_ws AND c.status = 'active'
-        AND c.id::text IN (SELECT jsonb_array_elements_text(p_step -> 'contacts'));
+      FROM (SELECT DISTINCT x.id::uuid AS id
+        FROM jsonb_array_elements_text(p_step -> 'contacts') AS x (id) OFFSET 0) AS a
+      CROSS JOIN LATERAL (SELECT k.id FROM app.portal_contacts AS k
+        WHERE k.workspace_id = p_ws AND k.id = a.id AND k.status = 'active' OFFSET 0) AS c;
   ELSE
     SELECT coalesce(array_agg(m.user_id ORDER BY m.user_id), '{}') INTO found
       FROM app.workspace_members AS m JOIN app.roles AS r ON r.id = m.role_id
@@ -2231,7 +2312,7 @@ BEGIN
   END IF;
   IF (SELECT count(*) FROM app.share_links AS l
       WHERE l.workspace_id = p_ws AND l.revoked_at IS NULL AND l.expires_at > stamp) >= 200 THEN
-    RAISE EXCEPTION 'share: too many links' USING ERRCODE = '53400';
+    RAISE EXCEPTION 'share: share_link_cap' USING ERRCODE = '53400';
   END IF;
   BEGIN
     INSERT INTO app.share_links (id, workspace_id, kind, token_hash, expires_at, created_by)
@@ -2374,6 +2455,10 @@ BEGIN
         OR NOT coalesce(e ->> 'version_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', false))
   THEN
     RAISE EXCEPTION 'portal: invalid grant' USING ERRCODE = '22023';
+  END IF;
+  IF EXISTS (SELECT 1 FROM app.portal_contacts AS c
+      WHERE c.workspace_id = p_ws AND c.id = p_contact AND c.status = 'disabled') THEN
+    RAISE EXCEPTION 'portal: contact_disabled' USING ERRCODE = 'SH409';
   END IF;
   made := app.portal_swap_grant(p_ws, p_contact, p_scope, p_items, p_token_hash, p_expires, caller, NULL, p_handed);
   IF made IS NULL THEN
@@ -2683,7 +2768,7 @@ BEGIN
   PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = req.post_id AND p.deleted_at IS NULL
     FOR NO KEY UPDATE;
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'post: not_waiting' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'post: hold_not_possible' USING ERRCODE = 'SH409';
   END IF;
   SELECT coalesce(array_agg(l.id), '{}') INTO ids FROM (SELECT v.id FROM app.post_variants AS v
     WHERE v.workspace_id = p_ws AND v.post_id = req.post_id AND jsonb_exists(req.variant_fingerprints, v.id::text)
@@ -2697,7 +2782,7 @@ BEGIN
     FROM unnest(ids) AS a (id);
   IF NOT coalesce('held' = ANY (answers), false) THEN
     RAISE EXCEPTION 'post: %', CASE WHEN 'already_being_sent' = ANY (answers) THEN 'already_being_sent'
-      WHEN 'already_on_hold' = ANY (answers) THEN 'already_on_hold' ELSE 'not_waiting' END USING ERRCODE = 'SH409';
+      WHEN 'already_on_hold' = ANY (answers) THEN 'already_on_hold' ELSE 'hold_not_possible' END USING ERRCODE = 'SH409';
   END IF;
   held := ARRAY(SELECT u.id FROM unnest(ids, answers) AS u (id, said) WHERE u.said = 'held');
   INSERT INTO app.content_comments (workspace_id, post_id, version_id, visibility, author_kind, author_id, body)
@@ -3303,7 +3388,7 @@ BEGIN
   END IF;
   PERFORM app.tenancy_enter('portal_handed_links_set', p_ws, caller, 1);
   IF NOT app.has_permission(p_ws, caller, 'workspace.danger') THEN
-    RAISE EXCEPTION 'portal_handed_links_set: rank too low' USING ERRCODE = 'SH403';
+    RAISE EXCEPTION 'portal_handed_links_set: rank_too_low' USING ERRCODE = 'SH403';
   END IF;
   IF p_enabled IS NULL THEN
     RAISE EXCEPTION 'portal_handed_links_set: invalid' USING ERRCODE = '22023';
@@ -3383,6 +3468,136 @@ END
 $$;
 
 ALTER FUNCTION app.portal_undo(p_ws uuid, p_request uuid, p_request_id text, p_ip bytea) OWNER TO shoutory_definer;
+
+-- A disabled contact loses every review link, and a review that waited for nobody else ends. Share links name no
+-- contact, so they stay. Answers whether anything changed, and null when the workspace has no such contact.
+CREATE FUNCTION app.portal_contact_set(p_ws uuid, p_contact uuid, p_active boolean) RETURNS boolean
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  stamp constant timestamptz := clock_timestamp();
+  wanted constant text := CASE WHEN p_active THEN 'active' ELSE 'disabled' END;
+  held text;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'portal_grant_admin', true);
+  -- The order a decision takes its locks in: the policy, the contact, the grants, then the requests.
+  IF NOT p_active THEN
+    PERFORM 1 FROM app.approval_policies AS x WHERE x.workspace_id = p_ws AND x.active FOR UPDATE;
+  END IF;
+  SELECT c.status INTO held FROM app.portal_contacts AS c
+    WHERE c.workspace_id = p_ws AND c.id = p_contact FOR UPDATE;
+  IF held IS DISTINCT FROM wanted AND held IS NOT NULL THEN
+    IF NOT p_active THEN
+      PERFORM 1 FROM app.portal_grants AS g
+        WHERE g.workspace_id = p_ws AND g.portal_contact_id = p_contact AND g.revoked_at IS NULL ORDER BY g.id FOR UPDATE;
+    END IF;
+    UPDATE app.portal_contacts AS c SET status = wanted WHERE c.workspace_id = p_ws AND c.id = p_contact;
+    IF NOT p_active THEN
+      UPDATE app.client_review_items AS i SET revoked_at = stamp
+        WHERE i.workspace_id = p_ws AND i.revoked_at IS NULL AND i.grant_id IN (SELECT g.id FROM app.portal_grants AS g
+          WHERE g.workspace_id = p_ws AND g.portal_contact_id = p_contact);
+      UPDATE app.portal_grants AS g SET revoked_at = stamp
+        WHERE g.workspace_id = p_ws AND g.portal_contact_id = p_contact AND g.revoked_at IS NULL;
+      PERFORM app.approval_recheck_deciders(p_ws);
+    END IF;
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN held <> wanted;
+END
+$$;
+
+ALTER FUNCTION app.portal_contact_set(p_ws uuid, p_contact uuid, p_active boolean) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.portal_contact_disable(p_ws uuid, p_contact uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+  changed boolean;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'portal_grant_admin', true);
+  IF app.principal_kind() IS DISTINCT FROM 'user' OR caller IS NULL OR NOT (p_ws = ANY (app.ws_ids()))
+     OR NOT app.has_permission(p_ws, caller, 'portal.manage') THEN
+    RAISE EXCEPTION 'portal: refused' USING ERRCODE = '42501';
+  END IF;
+  changed := app.portal_contact_set(p_ws, p_contact, false);
+  IF changed IS NULL THEN
+    RAISE EXCEPTION 'portal: refused' USING ERRCODE = '42501';
+  END IF;
+  IF changed THEN
+    PERFORM app.audit_insert('portal.contact_disabled', 'portal_contact', p_contact::text, NULL, NULL, '{}');
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.portal_contact_disable(p_ws uuid, p_contact uuid) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.portal_contact_enable(p_ws uuid, p_contact uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+  changed boolean;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'portal_grant_admin', true);
+  IF app.principal_kind() IS DISTINCT FROM 'user' OR caller IS NULL OR NOT (p_ws = ANY (app.ws_ids()))
+     OR NOT app.has_permission(p_ws, caller, 'portal.manage') THEN
+    RAISE EXCEPTION 'portal: refused' USING ERRCODE = '42501';
+  END IF;
+  changed := app.portal_contact_set(p_ws, p_contact, true);
+  IF changed IS NULL THEN
+    RAISE EXCEPTION 'portal: refused' USING ERRCODE = '42501';
+  END IF;
+  IF changed THEN
+    PERFORM app.audit_insert('portal.contact_enabled', 'portal_contact', p_contact::text, NULL, NULL, '{}');
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.portal_contact_enable(p_ws uuid, p_contact uuid) OWNER TO shoutory_definer;
+
+-- The portal steps of the active policy that each contact holds up: without that contact, fewer people than the step
+-- needs could approve.
+CREATE FUNCTION app.portal_contact_needed_steps(p_ws uuid) RETURNS TABLE(portal_contact_id uuid, step_no integer)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+#variable_conflict use_column
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+  step record;
+  held uuid[];
+BEGIN
+  PERFORM set_config('app.job_purpose', 'portal_grant_admin', true);
+  IF app.principal_kind() IS DISTINCT FROM 'user' OR caller IS NULL OR NOT (p_ws = ANY (app.ws_ids()))
+     OR NOT app.has_permission(p_ws, caller, 'portal.manage') THEN
+    RAISE EXCEPTION 'portal: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'approval_core', true);
+  FOR step IN SELECT s.id, s.step_no, s.min_approvals FROM app.approval_policy_steps AS s
+    JOIN app.approval_policies AS x ON x.workspace_id = s.workspace_id AND x.id = s.policy_id AND x.active
+    WHERE s.workspace_id = p_ws AND s.kind = 'portal' ORDER BY s.step_no LOOP
+    held := app.approval_step_candidates(p_ws, jsonb_build_object('kind', 'portal', 'contacts',
+      (SELECT coalesce(jsonb_agg(c.portal_contact_id), '[]') FROM app.approval_step_portal_contacts AS c
+        WHERE c.workspace_id = p_ws AND c.step_id = step.id)));
+    IF cardinality(held) - 1 < step.min_approvals THEN
+      RETURN QUERY SELECT one.id, step.step_no::integer FROM unnest(held) AS one (id);
+    END IF;
+  END LOOP;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.portal_contact_needed_steps(p_ws uuid) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.revoke_portal_grant(p_ws uuid, p_grant uuid) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
@@ -3542,7 +3757,7 @@ BEGIN
     IF kind = 'role' THEN
       IF role_key IS NULL OR NOT EXISTS (SELECT 1 FROM app.role_by_key(save_approval_policy.workspace_id, role_key) AS w
           WHERE app.approval_eligible(w.permissions)) THEN
-        RAISE EXCEPTION 'approval_policy: unknown role key' USING ERRCODE = '22023';
+        RAISE EXCEPTION 'approval_policy: approver_not_eligible' USING ERRCODE = 'SH422';
       END IF;
     ELSIF kind = 'portal' THEN
       role_key := NULL;
@@ -3559,7 +3774,7 @@ BEGIN
       IF (SELECT count(*) FROM app.portal_contacts AS c
           WHERE c.workspace_id = save_approval_policy.workspace_id AND c.id = ANY (contacts)
             AND c.status = 'active') <> cardinality(contacts) THEN
-        RAISE EXCEPTION 'approval_policy: a contact is not active in this workspace' USING ERRCODE = '22023';
+        RAISE EXCEPTION 'approval_policy: contact_disabled' USING ERRCODE = 'SH422';
       END IF;
     ELSE
       role_key := NULL;
@@ -3578,7 +3793,7 @@ BEGIN
       IF (SELECT count(*) FROM app.workspace_members AS m JOIN app.roles AS r ON r.id = m.role_id
           WHERE m.workspace_id = save_approval_policy.workspace_id AND m.user_id = ANY (added) AND m.status = 'active'
             AND app.approval_eligible(r.permissions)) <> cardinality(added) THEN
-        RAISE EXCEPTION 'approval_policy: an approver is not an active member who can approve' USING ERRCODE = '22023';
+        RAISE EXCEPTION 'approval_policy: approver_not_eligible' USING ERRCODE = 'SH422';
       END IF;
     END IF;
     INSERT INTO app.approval_policy_steps AS t (workspace_id, policy_id, step_no, kind, role_key, min_approvals)
@@ -3695,6 +3910,10 @@ BEGIN
             WHERE o.workspace_id = s.workspace_id AND o.variant_id = s.id AND o.kind = 'publish'
               AND (o.state NOT IN ('published', 'failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome')
                 OR o.part_index = 0)
+              AND (o.state, o.reason_code) IS DISTINCT FROM ('cancelled', 'already_published')
+              AND NOT (o.state IN ('failed', 'missed', 'cancelled', 'superseded_after_unknown_outcome') AND EXISTS (
+                SELECT 1 FROM app.operations AS live WHERE live.workspace_id = s.workspace_id AND live.variant_id = s.id
+                  AND live.kind = 'publish' AND live.part_index = o.part_index AND live.state = 'published'))
             ORDER BY (o.state NOT IN ('published', 'failed', 'cancelled', 'missed',
               'superseded_after_unknown_outcome')) DESC, o.created_at DESC, o.id DESC LIMIT 1) AS f ON true
         WHERE s.workspace_id = p_ws AND s.due_at >= p_from AND s.due_at < p_to) AS x
@@ -3897,7 +4116,7 @@ BEGIN
     WHERE l.workspace_id = p_ws AND l.id = mine;
   SELECT coalesce(jsonb_agg(jsonb_build_object('channel_id', c.id, 'locale', t.e ->> 'locale',
       'post_type', t.e ->> 'post_type', 'local_due', to_char(s.local_due, 'YYYY-MM-DD"T"HH24:MI:SS'),
-      'due_tz', s.due_tz, 'due_at', s.due_at) ORDER BY t.pos), '[]'::jsonb) INTO targets
+      'due_tz', s.due_tz, 'due_at', s.due_at, 'published_at', s.published_at) ORDER BY t.pos), '[]'::jsonb) INTO targets
     FROM jsonb_array_elements(CASE WHEN jsonb_typeof(item.snapshot -> 'draft' -> 'variants') = 'array'
       THEN item.snapshot -> 'draft' -> 'variants' ELSE '[]'::jsonb END) WITH ORDINALITY AS t(e, pos)
       JOIN app.channels AS c ON c.workspace_id = p_ws AND c.id::text = lower(t.e ->> 'channel_id')
@@ -4867,6 +5086,8 @@ REVOKE ALL ON FUNCTION app.approval_marked(p_ws uuid, p_user uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.approval_coverage(p_ws uuid, p_post uuid, p_kind text, p_second uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.approval_budget_held(p_ws uuid, p_post uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.approval_budget_waiting(p_ws uuid[], p_posts uuid[]) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.approval_needing_grant(p_variants uuid[]) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.approval_may_cancel(p_ws uuid, p_asker uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.approval_ask_set(p_ws uuid, p_post uuid, p_needs_policy boolean) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.approval_ask_view(p_ws uuid, p_post uuid) FROM PUBLIC;
@@ -5013,6 +5234,14 @@ GRANT ALL ON FUNCTION app.portal_handed_links_set(p_ws uuid, p_enabled boolean, 
 
 REVOKE ALL ON FUNCTION app.portal_undo(p_ws uuid, p_request uuid, p_request_id text, p_ip bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.portal_undo(p_ws uuid, p_request uuid, p_request_id text, p_ip bytea) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.portal_contact_disable(p_ws uuid, p_contact uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.portal_contact_disable(p_ws uuid, p_contact uuid) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.portal_contact_enable(p_ws uuid, p_contact uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.portal_contact_enable(p_ws uuid, p_contact uuid) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.portal_contact_set(p_ws uuid, p_contact uuid, p_active boolean) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.portal_contact_needed_steps(p_ws uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.portal_contact_needed_steps(p_ws uuid) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.revoke_portal_grant(p_ws uuid, p_grant uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.revoke_portal_grant(p_ws uuid, p_grant uuid) TO shoutory_app;

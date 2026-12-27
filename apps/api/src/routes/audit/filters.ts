@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { pageQuery, searchText } from "../input.js";
+import { pageQuery, searchText } from "../../http/input.js";
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 

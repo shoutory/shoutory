@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { z } from "zod";
 import { useLoad } from "../../account/use-load";
 import { ApiError, request, requestPages } from "../../http/client";
@@ -77,30 +77,12 @@ function Standing({ comment }: { comment: Comment }) {
 }
 
 function Failure({ error }: { error: ApiError }) {
-  const reason = error.details?.reason;
-  let meaning: ReactNode = <Trans id="comments.act.failed.meaning">Nothing was changed. Try again.</Trans>;
-  if (error.state === "forbidden") {
-    meaning = <Trans id="comments.act.failed.forbidden">Only the author or an admin can do that.</Trans>;
-  } else if (reason === "anchor_moved") {
-    meaning = (
-      <Trans id="comments.act.failed.moved">The text changed, so this suggestion cannot be applied.</Trans>
-    );
-  } else if (reason === "not_open_suggestion") {
-    meaning = (
-      <Trans id="comments.act.failed.closed">Someone already applied or resolved this suggestion.</Trans>
-    );
-  } else if (error.code === "precondition_failed") {
-    meaning = (
-      <Trans id="comments.act.failed.stale">The post changed since you opened it. Reload the page.</Trans>
-    );
-  }
   return (
     <ErrorPanel
       focusOnMount
       error={error}
       {...(openRequestWords(error) ?? {
         what: <Trans id="comments.act.failed.what">We could not do that</Trans>,
-        meaning,
       })}
     />
   );
@@ -352,13 +334,6 @@ function List({
       <ErrorPanel
         error={load.state.error}
         what={<Trans id="comments.load.what">We could not load the comments</Trans>}
-        meaning={
-          load.state.error.state === "forbidden" ? (
-            <Trans id="comments.load.forbidden">You do not have access to the comments of this post.</Trans>
-          ) : (
-            <Trans id="comments.load.meaning">Nothing was changed. Try again.</Trans>
-          )
-        }
         onRetry={load.reload}
       />
     );

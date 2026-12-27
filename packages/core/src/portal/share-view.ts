@@ -38,6 +38,7 @@ const previewVariant = z.strictObject({
   media: z.array(shownFile),
   ...shownExtrasShape,
   schedule: z.strictObject({ local_due: z.string(), due_tz: z.string(), due_at: z.string() }).nullable(),
+  published_at: z.string().nullable(),
 });
 
 export const sharePreview = z.strictObject({
@@ -51,6 +52,7 @@ interface PreviewTarget extends Omit<ViewTarget, "variant_id" | "local_due" | "d
   local_due: string | null;
   due_tz: string | null;
   due_at: string | null;
+  published_at: string | null;
 }
 
 /** The definer's answer for a preview link, before the snapshot is turned into variants. */
@@ -97,6 +99,7 @@ export function sharePreviewAnswer(row: SharePreviewRow, providers: MarksByProvi
           target?.local_due && target.due_tz && target.due_at
             ? { local_due: target.local_due, due_tz: target.due_tz, due_at: target.due_at }
             : null,
+        published_at: target?.published_at ?? null,
       };
     }),
     can_comment: row.can_comment,

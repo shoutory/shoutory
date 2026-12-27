@@ -1,13 +1,13 @@
-import { draftSchema } from "@shoutory/core/content";
+import { type Draft, draftSchema } from "@shoutory/core/content";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
+import { callDefiner } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, defineRoute, EDIT } from "../define-route.js";
-import { callDefiner } from "../definer-refusal.js";
-import { requireIdempotencyKey } from "../idempotency-key.js";
-import { livePost } from "./preconditions.js";
+import { type App, defineRoute, EDIT } from "../../http/define-route.js";
+import { requireIdempotencyKey } from "../../http/idempotency-key.js";
+import { livePost } from "../../posts/preconditions.js";
+import { type Providers, recordedDraft, resolveDraft } from "../../posts/resolve.js";
 import { withoutUnreachable } from "./reachable.js";
-import { type Providers, recordedDraft, resolveDraft } from "./resolve.js";
 
 // A copy is a new draft of the source's current version, or of the body the composer sends when the source has unsaved
 // edits. No schedule, approval or operation is copied. The channels nobody can reach any more are left out and named. Every
@@ -17,6 +17,27 @@ const params = z.strictObject({
   post_id: z.uuid().transform((id) => id.toLowerCase()),
 });
 const body = z.strictObject({ draft: draftSchema.optional() });
+// Where some channels did not get the post and will not by themselves, while others have it, may have it or will get it,
+// only the first kind is copied, so that sending the copy repeats nothing. With no channel of the first kind it is a new
+// use of the post, and every channel is copied.
+async function unrepeated(tx: TenantTx, workspaceId: string, postId: string, draft: Draft) {
+  const found = await tx.query<{ channel_id: string; unsent: boolean }>(
+    `SELECT v.channel_id, bool_and(app.calendar_state(v.workspace_id, v.id, v.schedule_state)
+         = ANY ('{draft,failed,missed,cancelled}'::text[])) AS unsent
+       FROM app.post_variants AS v WHERE v.workspace_id = $1 AND v.post_id = $2 GROUP BY v.channel_id`,
+    [workspaceId, postId],
+  );
+  const others = new Set(found.rows.filter((row) => !row.unsent).map((row) => row.channel_id));
+  const split = others.size > 0 && others.size < found.rows.length;
+  const repeats = (variant: Draft["variants"][number]) =>
+    split && others.has(variant.channel_id.toLowerCase());
+  return {
+    split,
+    wanted: { variants: draft.variants.filter((variant) => !repeats(variant)) },
+    notRepeated: [...new Set(draft.variants.filter(repeats).map((v) => v.channel_id.toLowerCase()))],
+  };
+}
+
 // The labels, and the campaign while it is active, of the source go to the copy through the same definers as an attach.
 async function copyAttributes(tx: TenantTx, workspaceId: string, from: string, to: string): Promise<void> {
   try {
@@ -62,10 +83,11 @@ export function registerDuplicate(app: App, providers: Providers, now: () => Dat
       const source = await livePost(tx, scope, path.post_id);
       const draft =
         given.draft ?? (await recordedDraft(tx, scope.workspaceId, path.post_id, source.current_version_id));
-      const { kept, dropped } = await withoutUnreachable(tx, scope.workspaceId, draft);
+      const { split, wanted, notRepeated } = await unrepeated(tx, scope.workspaceId, path.post_id, draft);
+      const { kept, dropped } = await withoutUnreachable(tx, scope.workspaceId, wanted);
       if (kept.variants.length === 0) {
-        throw new Refusal("unprocessable_content", "every channel of the copy is unreachable", {
-          details: { reason: "no_channel_left" },
+        throw new Refusal("unprocessable_content", "no channel of the copy can be reached", {
+          details: { reason: split ? "unsent_unreachable" : "no_channel_left" },
         });
       }
       // The source's uses, so a text the body leaves out stays as the source has it.
@@ -78,9 +100,13 @@ export function registerDuplicate(app: App, providers: Providers, now: () => Dat
         [scope.workspaceId, JSON.stringify(snapshot), hash],
       );
       await copyAttributes(tx, scope.workspaceId, path.post_id, made.post_id);
-      return c.json({ data: { id: made.post_id, version_id: made.version_id, dropped } }, 201, {
-        ETag: `"${made.version_id}"`,
-      });
+      const data = {
+        id: made.post_id,
+        version_id: made.version_id,
+        dropped,
+        not_repeated: notRepeated,
+      };
+      return c.json({ data }, 201, { ETag: `"${made.version_id}"` });
     },
   });
 }

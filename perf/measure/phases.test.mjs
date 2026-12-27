@@ -40,6 +40,7 @@ const STEP_MINUTES = {
   "stress-d": stepLimits("stress-d"),
   "stress-e": stepLimits("stress-e"),
   "stress-f": stepLimits("stress-f"),
+  pages: stepLimits("pages"),
   soak: (() => {
     const found = /\(inputs\.scale == 'smoke' && (\d+) \|\| (\d+)\)/.exec(workflow);
     return found ? { smoke: Number(found[1]), full: Number(found[2]) } : undefined;
@@ -67,8 +68,12 @@ test("a run that names several compose files, with commas, takes each in the ord
 
 test("the capacity suite's phase minutes sum under the workflow's step timeout, counting only the scenarios that run", () => {
   const alone = RUNNABLE.length;
-  assert.equal(wholeRunMinutes(SUITE_MINUTES.capacity.full, alone), 280);
+  assert.equal(wholeRunMinutes(SUITE_MINUTES.capacity.full, alone), 270);
+  assert.deepEqual([SUITE_MINUTES.capacity.full.writes, SUITE_MINUTES.capacity.smoke.writes], [15, 5]);
+  assert.equal(SUITE_MINUTES.capacity.full.web, undefined, "the pages are a suite of their own");
   assert.ok(wholeRunMinutes(SUITE_MINUTES.capacity.full, alone) < FULL_STEP_MINUTES);
+  assert.ok(SUITE_MINUTES.capacity.smoke.writeBurst > 0, "the write burst has time at the smoke scale too");
+  assert.ok(wholeRunMinutes(SUITE_MINUTES.capacity.smoke, alone) < STEP_MINUTES.capacity.smoke);
   assert.equal(
     wholeRunMinutes(SUITE_MINUTES.capacity.full, alone + 1) -
       wholeRunMinutes(SUITE_MINUTES.capacity.full, alone),
@@ -76,10 +81,10 @@ test("the capacity suite's phase minutes sum under the workflow's step timeout, 
   );
 });
 
-test("a calibration candidate costs its hold plus 30 s for k6, six candidates at the worst", () => {
+test("a calibration candidate costs its hold plus 30 s for k6, eight candidates at the worst", () => {
   assert.equal(calibrationWorstMinutes(30), CALIBRATION_WORST_MINUTES);
-  assert.equal(calibrationWorstMinutes(30), 6);
-  assert.equal(calibrationWorstMinutes(180), 21);
+  assert.equal(calibrationWorstMinutes(30), 8);
+  assert.equal(calibrationWorstMinutes(180), 28);
   assert.equal(SUITE_MINUTES.guarantees.full.recovery, 25 + calibrationWorstMinutes(180));
   assert.equal(SUITE_MINUTES.guarantees.smoke.recovery, 8 + calibrationWorstMinutes(30));
 });
@@ -88,8 +93,8 @@ test("the soak suite's budgets are its run, its rate calibration at the worst an
   const { full, smoke } = SUITE_MINUTES.soak;
   assert.deepEqual(full, { setup: 25, calibrate: CALIBRATION_WORST_MINUTES, soak: 120 + 5 });
   assert.deepEqual(smoke, { setup: 15, calibrate: CALIBRATION_WORST_MINUTES, soak: 3 + 5 });
-  assert.equal(wholeMinutes("soak", full), 161);
-  assert.equal(wholeMinutes("soak", smoke), 34);
+  assert.equal(wholeMinutes("soak", full), 163);
+  assert.equal(wholeMinutes("soak", smoke), 36);
 });
 
 test("the scale suite's budgets are its four phases and the calibration at the worst, and sum to the whole run", () => {
@@ -108,8 +113,16 @@ test("the scale suite's budgets are its four phases and the calibration at the w
     streams: 10,
     neighbour: 8,
   });
-  assert.equal(wholeMinutes("scale", full), 116);
-  assert.equal(wholeMinutes("scale", smoke), 54);
+  assert.equal(wholeMinutes("scale", full), 118);
+  assert.equal(wholeMinutes("scale", smoke), 56);
+});
+
+test("the pages suite is one job's stack and its pages, one language at one width", () => {
+  const { full, smoke } = SUITE_MINUTES.pages;
+  assert.deepEqual(full, { setup: 25, web: 90 });
+  assert.deepEqual(smoke, { setup: 15, web: 10 });
+  assert.equal(wholeMinutes("pages", full), 120);
+  assert.equal(wholeMinutes("pages", smoke), 30);
 });
 
 test("the large-database suite's budgets leave room to plant its rows and purge them", () => {

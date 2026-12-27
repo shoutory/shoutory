@@ -24,6 +24,8 @@ const VOLATILE: Readonly<Record<string, readonly string[]>> = {
   // A custom role is named with a run's tag by the journeys, and its member and invitation counts follow them.
   roles: cells("roles-scroll", 1, 3, 4),
   "org-members": [...cells("org-members-scroll", 1), ...cells("org-invitations-scroll", 1, 3)],
+  // Its invitation is fixed, so only the members' names are masked.
+  "org-members-invited": cells("org-members-scroll", 1),
   clients: cells("clients-scroll", 1, 2),
   // Other specs name workspaces with a run's random tag.
   "org-data": ["main li a"],
@@ -215,9 +217,19 @@ export async function expectSameTwice(
   throw new Error(`${cell}: two draws of the same page state differ in ${differing} pixels`);
 }
 
-// At the narrow width nothing may push the page sideways and no word may be wider than the box its text sits in.
-// Masked areas and anything inside an element marked `data-clip` (meant to clip or scroll) are skipped.
-export async function expectNarrowLayoutFits(page: Page, cell: string, masks: Locator[]): Promise<void> {
+/** A picture of a failure nobody asked for would be taken, committed and compared as if it were the screen. */
+export async function expectNoErrorPanel(page: Page, cell: string): Promise<void> {
+  const panels = await page.locator("[data-error-panel]").allInnerTexts();
+  if (panels.length > 0) {
+    throw new Error(`${cell}: an error panel the screen does not ask for:\n  ${panels.join("\n  ")}`);
+  }
+}
+
+// At every width nothing may push the page sideways, no word may be wider than the box its text sits in, and a word of
+// at most 30 characters is drawn on one line: a column that shrinks to a few letters breaks names and still fits. A
+// longer word may break, and so may a piece that holds a digit. Masked areas and anything inside an element marked
+// `data-clip` (meant to clip or scroll) are skipped.
+export async function expectLayoutFits(page: Page, cell: string, masks: Locator[]): Promise<void> {
   for (const mask of masks) {
     await mask.evaluateAll((nodes) => {
       for (const node of nodes) node.setAttribute("data-clip", "");
@@ -238,23 +250,35 @@ export async function expectNarrowLayoutFits(page: Page, cell: string, masks: Lo
       const edges = ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"] as const;
       const content = edges.reduce((width, edge) => width - Number.parseFloat(style[edge]), rect.width);
       const texts = [...el.childNodes].filter((node): node is Text => node.nodeType === Node.TEXT_NODE);
+      // A line may break after a hyphen, so the pieces between hyphens are judged, each alone. A piece with a digit
+      // is an id or a number, which may break anywhere.
+      const wordsOf = (text: Text) =>
+        [...(text.textContent ?? "").matchAll(/[^\s‐-]+/g)].filter((one) => !/\p{Nd}/u.test(one[0]));
       return texts.flatMap((text) =>
-        [...(text.textContent ?? "").matchAll(/\S+/g)]
-          .filter((match) => {
-            const range = document.createRange();
-            range.setStart(text, match.index);
-            range.setEnd(text, match.index + match[0].length);
-            return range.getBoundingClientRect().width > content + 0.5;
-          })
-          .map((match) => `${el.getAttribute("data-testid") ?? el.tagName.toLowerCase()}: "${match[0]}"`),
+        wordsOf(text).flatMap((match) => {
+          const range = document.createRange();
+          range.setStart(text, match.index);
+          range.setEnd(text, match.index + match[0].length);
+          const found = `${el.getAttribute("data-testid") ?? el.tagName.toLowerCase()}: "${match[0]}"`;
+          if (range.getBoundingClientRect().width > content + 0.5) {
+            return [`a word wider than its box, ${found}`];
+          }
+          // One line may give several rectangles (mixed directions), so lines are told apart by their middles.
+          const parts = [...range.getClientRects()].filter((part) => part.width > 0.5);
+          const [first] = parts;
+          const broken =
+            first !== undefined &&
+            parts.some((part) => Math.abs(part.top + part.bottom - first.top - first.bottom) > first.height);
+          return broken && match[0].length <= 30 ? [`a word broken over two lines, ${found}`] : [];
+        }),
       );
     }),
   );
   const problems = [
     ...(wide > viewport ? [`the page is ${wide} px wide in a ${viewport} px viewport`] : []),
-    ...words.slice(0, 10).map((word) => `a word wider than its box, ${word}`),
+    ...words.slice(0, 10),
   ];
-  if (problems.length > 0) throw new Error(`${cell}: the narrow layout breaks:\n  ${problems.join("\n  ")}`);
+  if (problems.length > 0) throw new Error(`${cell}: the layout breaks:\n  ${problems.join("\n  ")}`);
 }
 
 export function masksFor(page: Page, screenId: string, signedIn: boolean): Locator[] {

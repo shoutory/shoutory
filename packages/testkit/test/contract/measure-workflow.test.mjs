@@ -3,7 +3,7 @@ import { globSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { parse } from "yaml";
+import { parse, parseDocument } from "yaml";
 import { STEPS } from "../../../../scripts/verify.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -28,11 +28,38 @@ test("measure.yml starts only by workflow_dispatch with a scale input of smoke o
   assert.deepEqual(scale.options, ["smoke", "full"]);
 });
 
+// GitHub reads the workflow as YAML 1.1, where an unquoted on, off, yes, no, true, false, y or n is a boolean, while this
+// repository's parser reads them as strings. A choice whose options or default are such a word is refused at dispatch
+// with HTTP 422, so each is written quoted.
+test("no choice input has an option or a default that YAML 1.1 reads as a boolean", () => {
+  const YAML_11_BOOLEAN = /^(y|n|yes|no|true|false|on|off)$/i;
+  const inputs = parseDocument(read(MEASURE)).getIn(["on", "workflow_dispatch", "inputs"]);
+  const unquoted = [];
+  for (const { key, value: input } of inputs.items) {
+    const scalars = [input.get("default", true), ...(input.get("options", true)?.items ?? [])];
+    for (const scalar of scalars)
+      if (scalar && scalar.type === "PLAIN" && YAML_11_BOOLEAN.test(String(scalar.value)))
+        unquoted.push(`${key.value}: ${scalar.value}`);
+  }
+  assert.deepEqual(unquoted, [], "quote each of these");
+});
+
+// auto_explain adds time to every statement, so it is off unless the dispatch asks for it, and a scheduled run, which has
+// no inputs, never has it.
+test("the explain input is off by default, reaches the run through the environment, and has a fallback", () => {
+  const input = workflow().on.workflow_dispatch.inputs.explain;
+  assert.equal(input.type, "choice");
+  assert.deepEqual(input.options, ["off", "on"]);
+  assert.equal(input.default, "off");
+  const measure = onlyJob().steps.find((one) => one.name === "Measure");
+  assert.equal(measure.env.EXPLAIN, "${{ inputs.explain || 'off' }}");
+});
+
 // A scheduled run has no inputs, so each one the run needs falls back to the soak at the full scale; a dispatched run's own
 // input wins. The first scheduled run is the proof that the fallback reads as intended.
 test("measure.yml reads every input with a fallback, so a scheduled run is the soak at the full scale", () => {
   const text = read(MEASURE);
-  const uses = [...text.matchAll(/inputs\.(scale|suite|recovery_rate)(?! \|\| | == )/g)];
+  const uses = [...text.matchAll(/inputs\.(scale|suite|recovery_rate|explain)(?! \|\| | == )/g)];
   assert.deepEqual(
     uses.map((one) => one[0]),
     [],
@@ -85,8 +112,9 @@ test("the measure step is cut after the minutes of its suite and scale", () => {
   const step = onlyJob().steps.find((one) => one.name === "Measure");
   const limits = String(step["timeout-minutes"]);
   for (const [suite, full, smoke] of [
-    ["capacity", 345, 120],
-    ["guarantees", 130, 60],
+    ["capacity", 325, 115],
+    ["pages", 130, 40],
+    ["guarantees", 137, 60],
     ["scale", 140, 75],
     ["stress-a", 160, 140],
     ["stress-b", 190, 180],
@@ -101,6 +129,21 @@ test("the measure step is cut after the minutes of its suite and scale", () => {
     );
   // No suite matches a scheduled run, which has no inputs: it takes the soak's limit at the full scale.
   assert.ok(limits.endsWith("|| (inputs.scale == 'smoke' && 60 || 190) }}"));
+});
+
+// Each language at each width is a machine of its own, so one cut or failed job leaves the other three their pages.
+test("the pages suite runs four jobs, one for each language and width, each with an artifact of its own", () => {
+  const job = onlyJob();
+  assert.equal(job.strategy["fail-fast"], false);
+  assert.equal(
+    job.strategy.matrix.shard,
+    `\${{ fromJSON(inputs.suite == 'pages' && '["en-390","en-1440","ar-390","ar-1440"]' || '["all"]') }}`,
+  );
+  const measure = job.steps.find((one) => one.name === "Measure");
+  assert.equal(measure.env.PAGES_SHARD, "${{ matrix.shard }}");
+  const [upload] = stepsUsing("actions/upload-artifact@");
+  for (const name of [job.name, upload.with.name]) assert.match(name, /matrix\.shard != 'all'/);
+  assert.ok(workflow().on.workflow_dispatch.inputs.suite.options.includes("pages"));
 });
 
 test("every checkout of measure.yml keeps no credentials", () => {

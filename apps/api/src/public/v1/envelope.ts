@@ -3,7 +3,8 @@ import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { Refusal } from "../../errors/refusal.js";
-import type { AppEnv } from "../../routes/define-route.js";
+import type { AppEnv } from "../../http/define-route.js";
+import { INPUT_RULES } from "../../http/input-fault.js";
 
 // What a refusal may carry: the value types of RefusalDetails, and nothing else.
 const settingIssue = z.strictObject({ variant: z.number().int(), key: z.string(), reason: z.string() });
@@ -27,7 +28,14 @@ export const errorEnvelope = z.object({
   error: z.object({
     code: errorCodeSchema,
     message: z.string(),
-    details: z.record(z.string(), detailValue).optional(),
+    next_step: z.string().describe("What to do about it, in English."),
+    fix_url: z.string().nullable().describe("The page of this installation that mends it, or null."),
+    details: z
+      .record(z.string(), detailValue)
+      .optional()
+      .describe(
+        `What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of ${INPUT_RULES.join(", ")}.`,
+      ),
     requestId: z.string(),
   }),
 });

@@ -12,7 +12,7 @@ import { CapabilityChips, dateOf, useWords } from "./channel-facts";
 // What the channel's own screen adds to the row: what the provider offered at the last check, how much of each quota is
 // used in its window, and the latest operations. Each part says "not available" when its source gave nothing, never a
 // zero.
-const detailSchema = z.object({
+export const detailSchema = z.object({
   snapshot: z
     .object({
       api_version: z.string(),
@@ -22,7 +22,13 @@ const detailSchema = z.object({
     })
     .nullable(),
   operations: z.array(
-    z.object({ id: z.string(), kind: z.string(), state: z.string(), updated_at: z.string() }),
+    z.object({
+      id: z.string(),
+      kind: z.string(),
+      state: z.string(),
+      updated_at: z.string(),
+      excerpt: z.string().nullish(),
+    }),
   ),
   quotas: z
     .array(
@@ -34,6 +40,7 @@ const detailSchema = z.object({
       }),
     )
     .nullable(),
+  link_renewed_at: z.string().nullable().default(null),
 });
 type Detail = z.infer<typeof detailSchema>;
 
@@ -61,11 +68,22 @@ function useOutcomeWords() {
     done: t({ id: "channels.detail.op.done", message: "Published" }),
     stopped: t({ id: "channels.detail.op.stopped", message: "Did not go out" }),
   };
-  return (state: string): string => {
+  const byKind: Record<string, Partial<typeof words>> = {
+    edit: {
+      done: t({ id: "channels.detail.op.changed", message: "Changed" }),
+      stopped: t({ id: "channels.detail.op.not_changed", message: "Not changed" }),
+    },
+    delete: {
+      done: t({ id: "channels.detail.op.deleted", message: "Deleted" }),
+      stopped: t({ id: "channels.detail.op.not_deleted", message: "Not deleted" }),
+    },
+  };
+  return (state: string, kind: string): string => {
     const found = (Object.keys(groups) as (keyof typeof groups)[]).find((name) =>
       groups[name].includes(state),
     );
-    return found === undefined ? t({ id: "channels.detail.op.unknown", message: "Unknown" }) : words[found];
+    if (found === undefined) return t({ id: "channels.detail.op.unknown", message: "Unknown" });
+    return byKind[kind]?.[found] ?? words[found];
   };
 }
 
@@ -149,7 +167,24 @@ function Quotas({ quotas }: { quotas: NonNullable<Detail["quotas"]> }) {
   );
 }
 
-function Operations({ operations, zone }: { operations: Detail["operations"]; zone: string }) {
+function Renewed({ at, zone }: { at: string; zone: string }) {
+  return (
+    <p data-testid="detail-renewed">
+      <Trans id="channels.detail.link_renewed">
+        A client's connect link renewed this connection on{" "}
+        <LocalizedDateTime value={new Date(at)} timeZone={zone} />.
+      </Trans>
+    </p>
+  );
+}
+
+interface ActivityProps {
+  operations: Detail["operations"];
+  renewedAt: string | null;
+  zone: string;
+}
+
+function Operations({ operations, renewedAt, zone }: ActivityProps) {
   const { t } = useLingui();
   const outcome = useOutcomeWords();
   const kind = useKindWord();
@@ -158,6 +193,7 @@ function Operations({ operations, zone }: { operations: Detail["operations"]; zo
       <h2 className="font-heading text-xl">
         <Trans id="channels.detail.operations">Recent activity</Trans>
       </h2>
+      {renewedAt === null ? null : <Renewed at={renewedAt} zone={zone} />}
       {operations.length === 0 ? (
         <p className="text-text-muted">
           <Trans id="channels.detail.operations.none">Nothing was sent through this channel yet.</Trans>
@@ -190,11 +226,16 @@ function Operations({ operations, zone }: { operations: Detail["operations"]; zo
             <tbody>
               {operations.map((one) => (
                 <tr key={one.id} data-testid="detail-operation" data-state={one.state}>
-                  <td className="py-2 pe-5">
+                  <td className="py-2 pe-5 whitespace-nowrap">
                     <LocalizedDateTime value={new Date(one.updated_at)} timeZone={zone} />
+                    {one.excerpt ? (
+                      <p dir="auto" className="line-clamp-2 max-w-80 break-words text-text-muted">
+                        {one.excerpt}
+                      </p>
+                    ) : null}
                   </td>
                   <td className="py-2 pe-5">{kind(one.kind)}</td>
-                  <td className="py-2">{outcome(one.state)}</td>
+                  <td className="py-2">{outcome(one.state, one.kind)}</td>
                 </tr>
               ))}
             </tbody>
@@ -228,12 +269,11 @@ export function ChannelHealth({ load }: { load: ReturnType<typeof useChannelHeal
         what={
           <Trans id="channels.detail.health.failed.what">We could not load this channel's activity</Trans>
         }
-        meaning={<Trans id="channels.detail.health.failed.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={load.reload}
       />
     );
   }
-  const { snapshot, quotas, operations } = state.data;
+  const { snapshot, quotas, operations, link_renewed_at: renewedAt } = state.data;
   return (
     <div data-testid="detail-health" className="flex flex-col gap-5">
       {snapshot === null ? (
@@ -254,7 +294,7 @@ export function ChannelHealth({ load }: { load: ReturnType<typeof useChannelHeal
       ) : (
         <Quotas quotas={quotas} />
       )}
-      <Operations operations={operations} zone={zone} />
+      <Operations operations={operations} renewedAt={renewedAt} zone={zone} />
     </div>
   );
 }

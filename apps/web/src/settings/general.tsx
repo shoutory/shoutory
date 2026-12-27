@@ -4,10 +4,11 @@ import { Form, Label, Radio, RadioGroup } from "react-aria-components";
 import { useNavigate, useParams, useRevalidator } from "react-router";
 import { z } from "zod";
 import { useLoad } from "../account/use-load";
-import { authCopy } from "../auth/auth-copy";
+import { shellCopy } from "../auth/auth-copy";
 import { SubmitButton, useAction } from "../auth/auth-frame";
 import { type ApiError, request } from "../http/client";
 import { NotFoundPage } from "../pages/system-pages";
+import { signInPath } from "../session/return-to";
 import { useShellData, type Workspace } from "../shell/shell-data";
 import { Button } from "../ui/button";
 import { ErrorPanel } from "../ui/error-panel";
@@ -99,7 +100,7 @@ function saveCopy(error: ApiError) {
       ),
       meaning: (
         <Trans id="settings.general.lateness_refused.meaning">
-          Enter a whole number of minutes from {min} to {max}. Nothing was changed.
+          Enter a whole number of minutes from {min} to {max}.
         </Trans>
       ),
     };
@@ -109,16 +110,15 @@ function saveCopy(error: ApiError) {
       what: <Trans id="settings.general.slug_taken.what">That address name is already used</Trans>,
       meaning: (
         <Trans id="settings.general.slug_taken.meaning">
-          Another client of this organization has it. Choose another. Nothing was changed.
+          Another client of this organization has it. Choose another.
         </Trans>
       ),
     };
   if (error.state === "forbidden")
     return {
       what: <Trans id="settings.general.forbidden.what">You can no longer change these settings</Trans>,
-      meaning: <Trans id="settings.general.forbidden.meaning">Your role changed. Nothing was saved.</Trans>,
     };
-  return authCopy("link", error);
+  return shellCopy("link", error);
 }
 
 function Colours({
@@ -187,8 +187,7 @@ function useGeneral(profile: Profile) {
       void revalidator.revalidate();
     },
     (error) => {
-      if (error.state === "session_expired")
-        void navigate(`/sign-in?return-to=${encodeURIComponent(`/w/${saved.id}/settings/general`)}`);
+      if (error.state === "session_expired") void navigate(signInPath(`/w/${saved.id}/settings/general`));
       if (error.state === "forbidden") void revalidator.revalidate();
     },
   );
@@ -389,7 +388,7 @@ function General({ workspace }: { workspace: Workspace }) {
         />
       ) : null}
       {state.status === "failed" ? (
-        <ErrorPanel focusOnMount error={state.error} onRetry={reload} {...authCopy("link", state.error)} />
+        <ErrorPanel focusOnMount error={state.error} onRetry={reload} {...shellCopy("link", state.error)} />
       ) : null}
       {state.status === "done" ? <GeneralForm profile={state.data} canEdit={canEdit} /> : null}
       {workspace.permissions.includes("posts.view") ? (

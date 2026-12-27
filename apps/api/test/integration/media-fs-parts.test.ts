@@ -5,7 +5,9 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { collectMedia } from "../../src/jobs/media/gc.js";
 import { processAsset } from "../../src/jobs/media/pipeline.js";
+import { createLogger } from "../../src/logging/logger.js";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
 import { addWorkspaceMember, seedOrganization, seedWorkspace, signedUser } from "../support/tenancy.js";
 import { type Fixture, startFixture, WEB } from "./auth/harness.js";
@@ -248,6 +250,41 @@ describe("who may put a part, and into which upload (floor)", () => {
       expect(await tree()).toEqual(before);
     },
   );
+});
+
+const remove = (id: string) =>
+  fx.request(`${base(ws)}/${id}`, { method: "DELETE", headers: { cookie: user("editor").cookie } });
+const collect = () =>
+  collectMedia({
+    pool: fx.db.pool("worker"),
+    storage: real,
+    logger: createLogger({ secrets: [], stream: { write: () => undefined } }),
+  });
+const registeredHoursAgo = (id: string, hours: number) =>
+  fx.admin((client) =>
+    client.query(
+      "UPDATE app.media_assets SET created_at = now() - make_interval(hours => $2::int) WHERE id = $1",
+      [id, hours],
+    ),
+  );
+
+describe("an upload in parts that is removed or left", () => {
+  it("after its removal a part is refused and nothing is stored", async () => {
+    const id = await startBig();
+    expect((await remove(id)).status).toBe(204);
+    expect((await putPart(id, 5, Buffer.alloc(1, "x"))).status).toBe(409);
+    expect(await real.head(partKey(ws, id, 5))).toBeNull();
+  });
+
+  it.each(["removed", "left"])("gives up the open parts of a %s upload when it is collected", async (how) => {
+    const id = await startBig();
+    expect((await putPart(id, 5, Buffer.alloc(1, "x"))).status).toBe(200);
+    if (how === "removed") expect((await remove(id)).status).toBe(204);
+    await registeredHoursAgo(id, 25);
+    await collect();
+    expect(await real.head(partKey(ws, id, 5))).toBeNull();
+    expect((await assetOf(id)).state).toBe("deleted");
+  });
 });
 
 describe("how long a part may be (floor)", () => {

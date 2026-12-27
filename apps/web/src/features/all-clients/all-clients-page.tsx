@@ -10,7 +10,7 @@ import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ListSearch } from "../../ui/list-search";
-import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
+import { DATE_CELL, LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
 import { Select } from "../../ui/select";
 import { useWords } from "../channels/channel-facts";
 import { type ClientRow, clientRow, pageOf, usePagedList } from "./all-clients-data";
@@ -42,8 +42,8 @@ function Row({ row, zone }: { row: ClientRow; zone: string }) {
   const words = useWords();
   return (
     <tr data-testid="all-clients-row" data-workspace={row.workspace_id}>
-      <th scope="row" className="py-2 pe-5 text-start font-normal wrap-anywhere">
-        <span className="flex items-center gap-3">
+      <th scope="row" className="py-2 pe-5 text-start font-normal">
+        <span className="flex min-w-40 max-w-80 items-center gap-3 break-words *:min-w-0">
           <ClientDot colour={row.colour} />
           <Link to={`/w/${row.workspace_id}`} className={ROW_LINK}>
             <DirText>{row.name}</DirText>
@@ -62,10 +62,10 @@ function Row({ row, zone }: { row: ClientRow; zone: string }) {
       <td className="py-2 pe-5">
         <Count value={row.approvals_waiting} />
       </td>
-      <td className="py-2 pe-5">
+      <td className={`py-2 pe-5 ${DATE_CELL}`}>
         <When value={row.next_post_at} zone={zone} />
       </td>
-      <td className="py-2 pe-5">
+      <td className={`py-2 pe-5 ${DATE_CELL}`}>
         <When value={row.last_result_at} zone={zone} />
       </td>
       <td className="py-2" data-health={row.channel_health ?? "unknown"}>
@@ -205,7 +205,6 @@ function Clients({ org }: { org: string }) {
         <ListBody
           state={list.state}
           what={<Trans id="all_clients.load.what">We could not load your clients</Trans>}
-          meaning={<Trans id="all_clients.load.meaning">Nothing was changed. Try again.</Trans>}
           loading={<Trans id="all_clients.loading">Loading your clients</Trans>}
           retry={list.retry}
           showMore={list.showMore}

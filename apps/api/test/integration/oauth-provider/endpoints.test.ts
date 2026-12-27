@@ -1,4 +1,4 @@
-import { SCOPES } from "@shoutory/core/authz/scopes";
+import { APP_SCOPES } from "@shoutory/core/authz/scopes";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   API,
@@ -31,7 +31,7 @@ describe("the metadata documents", () => {
     expect(await answer.json()).toEqual({
       resource,
       authorization_servers: [ISSUER],
-      scopes_supported: SCOPES.filter((scope) => scope !== "posts:delete"),
+      scopes_supported: APP_SCOPES.filter((scope) => scope !== "posts:delete"),
       bearer_methods_supported: ["header"],
     });
   });

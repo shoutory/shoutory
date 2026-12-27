@@ -3,10 +3,13 @@ import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
 import type { Logger } from "../logging/logger.js";
 import { deletePrefix } from "../storage/prefix.js";
+import { tryLedger } from "./ledger-trial.js";
 
 export interface PurgeDeps {
   readonly pool: AppPool;
   readonly storage: StorageDriver;
+  /** The ledger's own driver: it is tried before anything is revoked or removed. */
+  readonly ledger: StorageDriver;
   readonly now: Date;
   readonly logger?: Logger;
   /** Told of each subject whose purge threw, so a caller that must not go on can name it. */
@@ -25,13 +28,7 @@ export interface PurgeDeps {
 const stopping = (deps: PurgeDeps): boolean => deps.closing?.aborted === true || deps.over?.() === true;
 
 export type PurgeOutcome =
-  | "purged"
-  | "waiting"
-  | "objects_left"
-  | "revoke_pending"
-  | "not_due"
-  | "gone"
-  | "failed";
+  "purged" | "waiting" | "objects_left" | "revoke_pending" | "not_due" | "gone" | "failed";
 
 const BATCH = 50;
 
@@ -107,6 +104,7 @@ async function readyWorkspaces(deps: PurgeDeps, ids: string[]): Promise<PurgeOut
 }
 
 async function purgeOne(deps: PurgeDeps, due: Due): Promise<PurgeOutcome> {
+  await tryLedger(deps.ledger);
   const probed = await probe(deps, due);
   if (probed === undefined) return "waiting";
   // An organization with no workspace left has no row here: the call that removes it checks its date itself.

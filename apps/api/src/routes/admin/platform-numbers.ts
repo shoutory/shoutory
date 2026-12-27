@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type App, defineRoute } from "../define-route.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import { asAdmin } from "./admin.js";
 
 const count = z.number().int().nonnegative();

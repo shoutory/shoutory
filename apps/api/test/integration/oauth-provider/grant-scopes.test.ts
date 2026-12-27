@@ -128,6 +128,28 @@ describe("raising a permission", () => {
   });
 });
 
+describe("a grant made when an app could be given the webhooks right", () => {
+  it("is read without it everywhere, and a change of the grant drops it", async () => {
+    const app = await connect(w.owner, READ_ONLY, [w.wsA], MCP);
+    const grant = app.grant(w.wsA);
+    await w.fx.admin((a) =>
+      a.query(
+        "UPDATE app.oauth_workspace_grants SET scopes = scopes || 'webhooks:manage'::text WHERE id = $1",
+        [grant],
+      ),
+    );
+    const tool = await call(w, app.access, "list_webhooks", argsFor("list_webhooks", w.wsA, w.channel));
+    expect([tool.isError, tool.challenge]).toEqual([true, null]);
+    const answer = await raw(w, "/api/me/connected-apps", { headers: cookie(w.owner) });
+    const apps = ((await answer.json()) as { data: { grants: { id: string; scopes: string[] }[] }[] }).data;
+    const shown = apps.flatMap((one) => one.grants).find((one) => one.id === grant)?.scopes ?? [];
+    expect(sorted(shown)).toEqual(["offline_access", "posts:read"]);
+    const raised = ["offline_access", "posts:read", "posts:create"];
+    expect((await patch(grant, raised, shown, cookie(w.owner))).status).toBe(200);
+    expect(sorted(await stored(grant))).toEqual(sorted(raised));
+  });
+});
+
 describe("a raise that ends", () => {
   it.each(["lowering", "a new consent"])("is gone after %s", async (how) => {
     const app = await connect(w.owner, READ_ONLY);

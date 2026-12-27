@@ -3,10 +3,10 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { readZone } from "../../../account/prefs";
 import { request } from "../../../http/client";
-import { useChange, useSubmissionKey } from "../../../settings/member-actions";
 import { useNeedsServer } from "../../../shell/offline-banner";
 import { Banner } from "../../../ui/banner";
 import { Button } from "../../../ui/button";
+import { useChange, useSubmissionKey } from "../../../ui/change-actions";
 import { DirText, SrName } from "../../../ui/dir-text";
 import { ErrorPanel } from "../../../ui/error-panel";
 import { LocalizedDateTime, LocalizedNumber } from "../../../ui/localized";
@@ -66,11 +66,6 @@ function TestFailure({ failure }: { failure: ReturnType<typeof useTest>["failure
         focusOnMount
         error={failure}
         what={<Trans id="webhooks.test.limit.what">Too many test events</Trans>}
-        meaning={
-          <Trans id="webhooks.test.limit.meaning">
-            Nothing was sent. Wait a few minutes, then send it again.
-          </Trans>
-        }
       />
     );
   }

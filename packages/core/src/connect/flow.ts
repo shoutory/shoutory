@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
+import { cutByCodePoint } from "../names/clean-name.js";
 
 const STATE_BYTES = 32;
 const VERIFIER_BYTES = 32;
@@ -35,4 +36,4 @@ export const issuerAccepted = (expected: string | undefined, received: string | 
   expected === undefined || received === expected;
 
 export const providerErrorText = (raw: string | undefined): string =>
-  (raw ?? "").replace(/\p{Cc}/gu, "").slice(0, ERROR_TEXT_LENGTH);
+  cutByCodePoint((raw ?? "").replace(/\p{Cc}/gu, ""), ERROR_TEXT_LENGTH);

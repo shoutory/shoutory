@@ -172,6 +172,27 @@ describe("the expansion job creates what the rule says in its horizon", () => {
     await run();
     expect(await made(rule)).toHaveLength(2);
   });
+});
+
+describe("what the expansion job reads, and when", () => {
+  it("a rule not due is not read, and a run writes when it next has something to do", async () => {
+    const rule = await plantRule();
+    const dueIn = async () =>
+      (
+        await rows(
+          "SELECT extract(epoch FROM next_due - now())::float8 AS s FROM app.recurrence_rules WHERE id = $1",
+          [rule],
+        )
+      )[0]?.s as number;
+    await rows("UPDATE app.recurrence_rules SET next_due = now() + interval '1 day' WHERE id = $1", [rule]);
+    await run();
+    expect(await made(rule)).toEqual([]);
+    await rows("UPDATE app.recurrence_rules SET next_due = NULL WHERE id = $1", [rule]);
+    await run();
+    expect(await made(rule)).toHaveLength(14);
+    expect(await dueIn()).toBeGreaterThan(0);
+    expect(await dueIn()).toBeLessThanOrEqual(2 * 86_400);
+  });
 
   it("an edited template is read live, so the next occurrences carry its new text", async () => {
     const template = await plantTemplate("first text");

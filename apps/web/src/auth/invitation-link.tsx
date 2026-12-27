@@ -18,7 +18,7 @@ const live = z.object({
   role_name: z.string().optional(),
   company_domain: z.boolean().optional(),
 });
-const link = z.discriminatedUnion("state", [
+export const link = z.discriminatedUnion("state", [
   live,
   z.object({ state: z.enum(["expired", "used", "revoked", "unknown"]) }),
 ]);

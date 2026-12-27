@@ -209,6 +209,13 @@ describe("rename, disable and enable", () => {
     expect((await rowOf(id)).nickname).toBeNull();
   });
 
+  it("a rename is on the audit log", async () => {
+    const id = await seedChannel(fx, ws);
+    const renamed = await call(user("admin"), "PATCH", `${base(ws)}/${id}`, { nickname: "Audited" });
+    expect(renamed.status).toBe(200);
+    expect(await auditActions(id)).toEqual(["channel.renamed"]);
+  });
+
   it.each([
     ["an unknown field", { nickname: "x", connection_state: "connected" }],
     ["display_name", { display_name: "forged" }],

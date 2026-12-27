@@ -15,16 +15,18 @@ import {
   probeState,
 } from "../support/portal.js";
 import { recordStatements } from "../support/statements.js";
-import { seedOrganization, signedUser } from "../support/tenancy.js";
+import { addWorkspaceMember, seedOrganization, signedUser } from "../support/tenancy.js";
 import { type Fixture, freshPeer, startFixture, tokenOf } from "./auth/harness.js";
 
 let fx: Fixture;
 let org: string;
 let owner: string;
+let cookie: string;
 beforeAll(async () => {
   fx = await startFixture();
   const founder = await signedUser(fx, "portal-link");
   owner = founder.id;
+  cookie = founder.cookie;
   org = await seedOrganization(fx, founder.id);
 });
 afterAll(() => fx.close());
@@ -73,6 +75,27 @@ async function expectMailOnlyToContact(world: PortalWorld, mails: boolean): Prom
   expect(tokenOf(mail)).not.toBe(world.token);
   expect((await grantRow(fx, world.grant)).revoked_at).not.toBeNull();
 }
+
+describe("a contact who was turned off", () => {
+  it("holds a dead link, and asking for a new one answers as for anybody and writes nothing", async () => {
+    const world = await plant();
+    await addWorkspaceMember(fx, world.ws, owner, "owner");
+    const off = await fx.request(`/api/v1/workspaces/${world.ws}/portal/contacts/${world.contact}/disable`, {
+      method: "POST",
+      headers: { cookie },
+    });
+    expect(off.status).toBe(200);
+    expect((await postOpen(fx, world.token, { peer: freshPeer() })).body.data?.state).toBe("dead");
+    const unknown = await askNewLink(newToken());
+    const asked = await askNewLink(world.token);
+    expect([asked.status, asked.body, asked.enqueued]).toEqual([unknown.status, unknown.body, 0]);
+    expect(asked.statements).toEqual(unknown.statements);
+    expect(await outboxFor(fx, world.email)).toEqual([]);
+    const grants = "SELECT count(*)::int AS n FROM app.portal_grants WHERE portal_contact_id = $1";
+    const found = await fx.admin(async (client) => (await client.query(grants, [world.contact])).rows);
+    expect(found).toEqual([{ n: 1 }]);
+  });
+});
 
 describe("the email me a new link form", () => {
   it("equal status, body and statement count for every branch; mail only to the contact's own address; revoked and unknown send nothing", async () => {

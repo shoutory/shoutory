@@ -242,6 +242,27 @@ describe("s3 driver: a large put", () => {
   });
 });
 
+describe("s3 driver: a large put that fails", () => {
+  it("logs an abort that fails too, and reports the first failure", async () => {
+    const endpoint = await listen(async (request, response) => {
+      request.resume();
+      await new Promise((done) => request.on("end", done));
+      const started = /[?&]uploads/.test(request.url ?? "");
+      response.writeHead(started ? 200 : 403, { "content-type": "application/xml" });
+      response.end(
+        started
+          ? "<InitiateMultipartUploadResult><UploadId>upload-1</UploadId></InitiateMultipartUploadResult>"
+          : "<Error><Code>AccessDenied</Code></Error>",
+      );
+    });
+    const warned: string[] = [];
+    const logger = { warn: (_fields: object, message?: string) => warned.push(message ?? "") };
+    const driver = createS3Driver(configFor(endpoint), { logger });
+    await expect(driver.put(KEY, sized(64 * MIB + 1), 64 * MIB + 1)).rejects.toBeInstanceOf(StorageError);
+    expect(warned).toEqual(["the parts of a failed upload were not removed"]);
+  });
+});
+
 const abortRule = (
   days: number,
   { filter = "<Filter><Prefix></Prefix></Filter>", status = "Enabled" } = {},
@@ -303,6 +324,9 @@ const LIFECYCLE: [string, number, string, string[]][] = [
   ],
   ["a server that refuses the read", 403, refusal("AccessDenied"), ["abort_rule_unreadable"]],
   ["a server without the lifecycle API", 501, refusal("NotImplemented"), ["abort_rule_unreadable"]],
+  ["a server error on the read", 500, refusal("InternalError"), ["abort_rule_unreadable"]],
+  ["a read refused as unauthenticated", 401, refusal("Unauthorized"), ["abort_rule_unreadable"]],
+  ["a read of a bucket the server does not know", 404, refusal("NoSuchBucket"), ["abort_rule_unreadable"]],
 ];
 
 describe("s3 driver: the lifecycle warnings of its check", () => {
@@ -315,14 +339,6 @@ describe("s3 driver: the lifecycle warnings of its check", () => {
     expect(answer).toEqual({ freeBytes: null, warnings });
     const host = endpoint.replace("http://", "");
     expect(leaks(JSON.stringify(answer), [KEY, ACCESS_KEY, SECRET_KEY, "unit-bucket-1", host])).toEqual([]);
-  });
-
-  it("lets any other failure of the read through as a storage failure, never as a warning", async () => {
-    const endpoint = await listen((_request, response) => {
-      response.writeHead(404, { "content-type": "application/xml" });
-      response.end(refusal("NoSuchBucket"));
-    });
-    await expect(createS3Driver(configFor(endpoint)).check()).rejects.toMatchObject({ kind: "failed" });
   });
 
   it("only reads the configuration: no request of the check is a write", async () => {

@@ -1,21 +1,16 @@
 import { type APIRequestContext, expect, type Page } from "@playwright/test";
-import { waitForFreshCode } from "./restore";
-import { nextTotp } from "./totp";
+import { answerStepUp } from "./step-up";
 
 // A key made on the API keys screen, and the upload link a tool call with it answers.
 const PROTOCOL = "2026-07-28";
 
-// The server asks for a code only once ten minutes have passed since the last proof, and a code is accepted once, so
-// one is spent only when it asks. The page then sends the create again by itself.
+// A code is spent only when the server asks for one. The page then sends the create again by itself.
 async function createAnsweringStepUp(page: Page, secret: string): Promise<void> {
   const answered = page.waitForResponse(
     (response) => response.request().method() === "POST" && response.url().endsWith("/api-keys"),
   );
   await page.getByTestId("key-create").click();
-  if ((await answered).status() !== 403) return;
-  await waitForFreshCode();
-  await page.getByTestId("stepup-code").fill(await nextTotp(secret));
-  await page.getByTestId("stepup-submit").click();
+  if ((await answered).status() === 403) await answerStepUp(page, secret);
 }
 
 export async function makeKey(page: Page, secret: string, name: string, scope: string): Promise<string> {

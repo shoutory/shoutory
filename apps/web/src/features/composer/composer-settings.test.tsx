@@ -78,3 +78,119 @@ describe("the settings of a channel", () => {
     expect(byId("channel-settings")?.textContent).toContain("تحذير المحتوى");
   });
 });
+
+const RULED = [
+  { key: "embed_title", type: "string", default: "", allowed: null, max_length: 256 },
+  { key: "embed_text", type: "string", default: "", allowed: null, max_length: 4096 },
+  { key: "embed_link", type: "string", default: "", allowed: null, max_length: 2048, link: true },
+];
+
+async function typedLink(value: string) {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const stub = await open(RULED);
+  const link = field("setting-embed_link") as HTMLInputElement;
+  await act(async () => link.focus());
+  typeInto(link, value);
+  await settle();
+  const save = async () => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    return callsOf(stub, "PATCH", "/posts/").map((call) => {
+      const body = call.body as { draft: { variants: { settings: unknown }[] } };
+      return body.draft.variants[0]?.settings;
+    });
+  };
+  return { link, save };
+}
+
+describe("a setting of text with a rule", () => {
+  it("is drawn with its longest length, a long one as an area and a link as an address", async () => {
+    await open(RULED);
+    expect(field("setting-embed_title")?.maxLength).toBe(256);
+    expect(field("setting-embed_text")?.tagName).toBe("TEXTAREA");
+    expect(field("setting-embed_text")?.maxLength).toBe(4096);
+    expect(field("setting-embed_link")?.type).toBe("url");
+    expect(field("setting-embed_link")?.getAttribute("dir")).toBe("ltr");
+  });
+
+  // A link typed last must not be lost when the page is left without leaving the field.
+  it("saves a whole link while the field still has the focus", async () => {
+    const { save } = await typedLink("https://example.com/a");
+    expect(await save()).toEqual([{ embed_link: "https://example.com/a" }]);
+  });
+
+  // A save with half an address would be refused.
+  it("never saves half an address, typed or left", async () => {
+    const { link, save } = await typedLink("https://");
+    expect(await save()).toEqual([]);
+    expect(byId("channel-settings")?.textContent).not.toContain("Enter a full link");
+    await act(async () => link.blur());
+    expect(await save()).toEqual([]);
+    expect(byId("channel-settings")?.textContent).toContain("Enter a full link");
+    expect(link.value).toBe("https://");
+  });
+
+  it("says at the field that a text is no link", async () => {
+    const { link } = await typedLink("soon");
+    await act(async () => link.blur());
+    await settle();
+    expect(byId("channel-settings")?.textContent).toContain(
+      "Enter a full link that starts with https:// or http://.",
+    );
+  });
+
+  it.each([
+    ["en", ["Embed title", "Embed text", "Embed link"]],
+    ["ar", ["عنوان البطاقة المضمّنة", "نص البطاقة المضمّنة", "رابط البطاقة المضمّنة"]],
+  ] as const)("is named in %s", async (locale, names) => {
+    await open(RULED, {}, locale);
+    for (const name of names) expect(byId("channel-settings")?.textContent).toContain(name);
+  });
+});
+
+const SAVED = "https://example.com/old";
+
+describe("a text that is no link over a saved link", () => {
+  it("stops the sending, also after its tab is left", async () => {
+    const stub = await open(RULED, { embed_link: SAVED });
+    const link = field("setting-embed_link") as HTMLInputElement;
+    await act(async () => link.focus());
+    typeInto(link, "example.com/new");
+    await settle();
+    await click(byId("publish-now") as HTMLElement);
+    await settle();
+    expect(callsOf(stub, "POST", `/posts/${POST}/publish`)).toHaveLength(0);
+    expect(document.body.textContent).toContain("Enter a full link in “Embed link”");
+    await act(async () => link.blur());
+    await click(byId("tab-all") as HTMLElement);
+    await settle();
+    await click(byId("publish-now") as HTMLElement);
+    await settle();
+    expect(callsOf(stub, "POST", `/posts/${POST}/publish`)).toHaveLength(0);
+    await click(allById("tab-channel")[0] as HTMLElement);
+    await settle();
+    expect(field("setting-embed_link")?.value).toBe("example.com/new");
+  });
+
+  // The start of a link is a link too, and it is handed on as it is typed.
+  it("leaves the saved link in the draft when the field is left", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const stub = await open(RULED, { embed_link: SAVED });
+    const link = field("setting-embed_link") as HTMLInputElement;
+    await act(async () => link.focus());
+    typeInto(link, "https://a");
+    await settle();
+    typeInto(link, "https://a b");
+    await settle();
+    await act(async () => link.blur());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    for (const call of callsOf(stub, "PATCH", "/posts/")) {
+      const body = call.body as { draft: { variants: { settings: unknown }[] } };
+      expect(body.draft.variants[0]?.settings).toEqual({ embed_link: SAVED });
+    }
+    expect(link.value).toBe("https://a b");
+  });
+});

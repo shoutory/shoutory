@@ -68,7 +68,7 @@ export function plantStatements(plant) {
 export async function openStream(workspace, cookie) {
   const controller = new AbortController();
   const arrived = new Map();
-  const state = { resets: 0, ended: false, error: null };
+  const state = { events: 0, resets: 0, ended: false, error: null };
   const opening = fetch(`${APP_URL}${BASE(workspace)}/events`, {
     headers: { cookie, accept: "text/event-stream", "X-Shoutory-Client": "web" },
     signal: controller.signal,
@@ -89,7 +89,9 @@ export async function openStream(workspace, cookie) {
       .map((line) => line.slice(5).trim())
       .join("\n");
     if (name === "reset") state.resets += 1;
-    if (name === "post.state_changed") arrived.set(JSON.parse(data).variant_id, performance.now());
+    if (name !== "post.state_changed") return;
+    state.events += 1;
+    arrived.set(JSON.parse(data).variant_id, performance.now());
   };
   void (async () => {
     const decoder = new TextDecoder();

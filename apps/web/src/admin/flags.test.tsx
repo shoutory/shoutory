@@ -48,6 +48,12 @@ describe("the feature flags screen", () => {
     expect(row(host, "edge-flag").getAttribute("data-expired") === "true").toBe(expired);
   });
 
+  it("says there is no flag, in place of bare headers", async () => {
+    const { host } = await openAdmin(PATH, { adminFlags: () => json({ data: [] }) });
+    expect(host.textContent).toContain("There is no flag");
+    expect(host.querySelector("table")).toBeNull();
+  });
+
   it.each([
     ["new-composer", ["On", "Off", "Default (off)"]],
     ["dark-launch", ["On", "Off", "Default (on)"]],

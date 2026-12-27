@@ -56,6 +56,7 @@ describe("sending a file through an upload link", () => {
     const sent = stub();
     await open();
     expect(byId("upload-name")?.querySelector("bdi")?.getAttribute("dir")).toBe("auto");
+    expect(byId("upload-name")?.className).toContain("wrap-anywhere");
     expect(shown()).toContain("image/png");
     expect(byId("upload-done")).toBeNull();
     const file = await choose(10);
@@ -66,6 +67,7 @@ describe("sending a file through an upload link", () => {
   it.each([
     ["too large", 11, "image/png", "upload-too-large"],
     ["of another type", 5, "image/gif", "upload-wrong-type"],
+    ["smaller than the file the link was made for", 9, "image/png", "upload-other-size"],
   ])("sends nothing when the file is %s", async (_case, size, type, id) => {
     const sent = stub();
     await open();

@@ -11,11 +11,14 @@ function PolicyLine({
   id,
   name,
   policy,
+  schedules,
   replaces = false,
 }: {
   id: string;
   name: string;
   policy: Policy;
+  /** The login asks to schedule, which a first policy allows; it does not allow sending at once. */
+  schedules: boolean;
   /** The app was approved here before, and this choice writes over what it may do. */
   replaces?: boolean;
 }) {
@@ -30,13 +33,15 @@ function PolicyLine({
   return (
     <li data-testid={`device-policy-${id}`} data-mode={policy.mode} className="min-w-0 text-sm break-words">
       <bdi className="font-medium">{name}</bdi>
-      <span className="block">
-        {policy.mode === "supervised" ? (
+      {policy.mode === "supervised" ? (
+        <span className="block">
           <Trans id="device.supervised_title">A person approves before this app publishes anything</Trans>
-        ) : (
+        </span>
+      ) : schedules ? (
+        <span className="block">
           <Trans id="device.bounded_title">This app publishes directly, within its daily limit</Trans>
-        )}
-      </span>
+        </span>
+      ) : null}
       <span className="block text-text-muted">{policy.mode === "supervised" ? supervised : limit}</span>
       {replaces ? (
         <span className="block font-medium">
@@ -49,7 +54,7 @@ function PolicyLine({
   );
 }
 
-function Reached({ rows }: { rows: LoginRequest["reached"] }) {
+function Reached({ rows, schedules }: { rows: LoginRequest["reached"]; schedules: boolean }) {
   if (rows.length === 0) return null;
   return (
     <section className="flex flex-col gap-2" data-testid="device-reached">
@@ -58,7 +63,13 @@ function Reached({ rows }: { rows: LoginRequest["reached"] }) {
       </h2>
       <ul className="flex flex-col gap-2">
         {rows.map((row) => (
-          <PolicyLine key={row.workspace_id} id={row.workspace_id} name={row.name} policy={row} />
+          <PolicyLine
+            key={row.workspace_id}
+            id={row.workspace_id}
+            name={row.name}
+            policy={row}
+            schedules={schedules}
+          />
         ))}
       </ul>
     </section>
@@ -69,14 +80,17 @@ function Reached({ rows }: { rows: LoginRequest["reached"] }) {
 export function Workspaces({
   workspaces,
   reached,
+  scopes,
   chosen,
   onChange,
 }: {
   workspaces: readonly Workspace[];
   reached: LoginRequest["reached"];
+  scopes: LoginRequest["scopes"];
   chosen: string[];
   onChange: (next: string[]) => void;
 }) {
+  const schedules = scopes.includes("posts:schedule");
   const picked = workspaces.filter((workspace) => chosen.includes(workspace.id));
   const before = (id: string) => reached.find((row) => row.workspace_id === id);
   return (
@@ -101,6 +115,7 @@ export function Workspaces({
                 id={workspace.id}
                 name={workspace.name}
                 policy={before(workspace.id) ?? DEFAULT_POLICY}
+                schedules={schedules}
                 replaces={before(workspace.id) !== undefined}
               />
             ))}
@@ -116,7 +131,7 @@ export function Workspaces({
           </p>
         </section>
       ) : null}
-      <Reached rows={reached.filter((row) => !chosen.includes(row.workspace_id))} />
+      <Reached rows={reached.filter((row) => !chosen.includes(row.workspace_id))} schedules={schedules} />
     </>
   );
 }

@@ -29,7 +29,7 @@ const targetSchema = z.object({
   last_error_code: z.string().nullable(),
 });
 type Target = z.infer<typeof targetSchema>;
-const listSchema = z.array(targetSchema);
+export const listSchema = z.array(targetSchema);
 const savedSchema = z.object({ id: z.string() });
 const testSchema = z.object({ ok: z.boolean(), cause: z.string().optional() });
 const targetsPath = (workspace: string) => `/api/v1/workspaces/${workspace}/notification-targets`;
@@ -114,30 +114,43 @@ function bodyOf(form: Fields) {
   return { kind: form.kind, name: form.name.trim(), event_groups: form.groups, ...secret };
 }
 
-function SaveFailure({ error }: { error: ApiError }) {
-  const refused = error.details?.reason === "address_not_allowed";
-  let meaning: ReactNode = (
-    <Trans id="settings.notifications.target.save_failed.meaning">Nothing was changed. Try again.</Trans>
-  );
-  if (refused) {
-    meaning = (
+// The one refusal covers a webhook address and a bot's two fields, so the form says it in the words of what it shows.
+function refusedWords(kind: string) {
+  if (kind === "telegram")
+    return {
+      what: (
+        <Trans id="settings.notifications.target.refused.bot.what">
+          This bot token or chat id cannot be used
+        </Trans>
+      ),
+      meaning: (
+        <Trans id="settings.notifications.target.refused.bot.meaning">
+          Copy the whole bot token again, and check the chat id or @channel.
+        </Trans>
+      ),
+    };
+  // The catalogue asks for any public address; a team chat takes only the one its own app gave.
+  return {
+    what: <Trans id="settings.notifications.target.refused.what">This address is not allowed</Trans>,
+    meaning: (
       <Trans id="settings.notifications.target.refused.meaning">
         Use the address your team chat gave you for this kind. Other hosts and private addresses are refused.
       </Trans>
-    );
-  } else if (error.code === "limit_reached") {
-    meaning = (
-      <Trans id="settings.notifications.target.limit.meaning">
-        This workspace holds the most targets it can. Remove one first.
-      </Trans>
-    );
-  }
-  const what = refused ? (
-    <Trans id="settings.notifications.target.refused.what">This address is not allowed</Trans>
-  ) : (
-    <Trans id="settings.notifications.target.save_failed.what">We could not save the target</Trans>
-  );
-  return <ErrorPanel focusOnMount error={error} what={what} meaning={meaning} />;
+    ),
+  };
+}
+
+function SaveFailure({ error, kind }: { error: ApiError; kind: string }) {
+  const words =
+    error.details?.reason === "address_not_allowed"
+      ? refusedWords(kind)
+      : {
+          what: (
+            <Trans id="settings.notifications.target.save_failed.what">We could not save the target</Trans>
+          ),
+          meaning: undefined,
+        };
+  return <ErrorPanel focusOnMount error={error} {...words} />;
 }
 
 function useTargetForm(workspace: string, kinds: Kinds, existing: Target | undefined, onSaved: () => void) {
@@ -235,7 +248,7 @@ function TargetDialog({
           </Trans>
         </p>
         <GroupChoices value={form.groups} onChange={(groups) => set({ groups })} />
-        {failure === null ? null : <SaveFailure error={failure} />}
+        {failure === null ? null : <SaveFailure error={failure} kind={form.kind} />}
         <div className="flex flex-wrap justify-end gap-3">
           <Button onPress={onClose}>
             <Trans id="settings.notifications.target.cancel">Cancel</Trans>
@@ -343,17 +356,6 @@ function TestOutcome({ test }: { test: ReturnType<typeof useTest> }) {
         <ErrorPanel
           error={failure}
           what={<Trans id="settings.notifications.target.test_error.what">We could not run the test</Trans>}
-          meaning={
-            failure.code === "too_many_requests" ? (
-              <Trans id="settings.notifications.target.test_error.slow">
-                Too many tests. Wait a few minutes and try again.
-              </Trans>
-            ) : (
-              <Trans id="settings.notifications.target.test_error.meaning">
-                Nothing was sent. Try again.
-              </Trans>
-            )
-          }
         />
       )}
     </div>
@@ -549,9 +551,6 @@ export function TargetsBlock({ workspace, kinds, zone }: { workspace: string; ki
             <Trans id="settings.notifications.targets.load.what">
               We could not load the team chat targets
             </Trans>
-          }
-          meaning={
-            <Trans id="settings.notifications.targets.load.meaning">Nothing was changed. Try again.</Trans>
           }
           onRetry={loaded.reload}
         />

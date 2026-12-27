@@ -85,7 +85,7 @@ BEGIN
     WHERE b.bot_digest = ANY (p_digests) AND b.workspace_id <> p_ws AND app.bot_claim_live(b.bot_digest));
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   IF taken THEN
-    RAISE EXCEPTION 'connect_challenge_put: refused' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'connect_challenge_put: bot_in_use' USING ERRCODE = 'SH409';
   END IF;
 END
 $$;
@@ -145,14 +145,14 @@ BEGIN
        WHERE c.workspace_id = channel_connect.workspace_id AND c.id = channel_connect.reconnect_channel_id
          AND c.provider_id = channel_connect.provider_id
          AND c.provider_account_id = channel_connect.provider_account_id) THEN
-    RAISE EXCEPTION 'channel_connect: this account cannot be connected here' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'channel_connect: account_not_connectable' USING ERRCODE = 'SH409';
   END IF;
   IF channel_connect.taken_challenge_id IS NOT NULL THEN
     SELECT c.bot_digest INTO digest FROM app.connect_challenges AS c
       WHERE c.id = channel_connect.taken_challenge_id AND c.workspace_id = channel_connect.workspace_id
         AND c.provider_id = channel_connect.provider_id AND c.consumed_at IS NOT NULL AND c.ciphertext IS NOT NULL;
     IF digest IS NULL OR NOT app.bot_claim(digest, channel_connect.workspace_id) THEN
-      RAISE EXCEPTION 'channel_connect: this account cannot be connected here' USING ERRCODE = 'SH409';
+      RAISE EXCEPTION 'channel_connect: account_not_connectable' USING ERRCODE = 'SH409';
     END IF;
   END IF;
   INSERT INTO app.channels (workspace_id, provider_id, account_kind, provider_account_id, instance_host, display_name,
@@ -260,7 +260,7 @@ BEGIN
     RAISE EXCEPTION 'channel_disable: refused' USING ERRCODE = '42501';
   END IF;
   IF target.connection_state IN ('disabled', 'pending_confirmation') THEN
-    RAISE EXCEPTION 'channel_disable: already_ended' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'channel_disable: channel_already_ended' USING ERRCODE = 'SH409';
   END IF;
   UPDATE app.channels AS c SET connection_state = 'disabled', state_reason = 'admin_disabled',
       disabled_from_state = target.connection_state
@@ -307,7 +307,7 @@ BEGIN
     RAISE EXCEPTION 'channel_disconnect: refused' USING ERRCODE = '42501';
   END IF;
   IF target.connection_state = 'disconnected' THEN
-    RAISE EXCEPTION 'channel_disconnect: already_ended' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'channel_disconnect: channel_already_ended' USING ERRCODE = 'SH409';
   END IF;
   PERFORM 1 FROM app.operations AS o2
     WHERE o2.workspace_id = channel_disconnect.workspace_id AND o2.channel_id = channel_disconnect.channel_id
@@ -382,7 +382,7 @@ BEGIN
     RAISE EXCEPTION 'channel_enable: refused' USING ERRCODE = '42501';
   END IF;
   IF target.connection_state <> 'disabled' THEN
-    RAISE EXCEPTION 'channel_enable: not_disabled' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'channel_enable: channel_not_disabled' USING ERRCODE = 'SH409';
   END IF;
   SELECT coalesce(target.disabled_from_state, 'connected') = 'connected' AND EXISTS (
       SELECT 1 FROM app.channel_credentials AS k
@@ -727,7 +727,7 @@ BEGIN
     RAISE EXCEPTION 'confirm_linked_channel: refused' USING ERRCODE = '42501';
   END IF;
   IF target.connection_state <> 'pending_confirmation' THEN
-    RAISE EXCEPTION 'confirm_linked_channel: not_waiting' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'confirm_linked_channel: link_not_waiting' USING ERRCODE = 'SH409';
   END IF;
   UPDATE app.channels AS c SET connection_state = 'connected', state_reason = NULL, reconnect_deadline = NULL
     WHERE c.workspace_id = p_ws AND c.id = p_channel;
@@ -858,7 +858,7 @@ BEGIN
     RAISE EXCEPTION 'connect_challenge_put: refused' USING ERRCODE = '42501';
   END IF;
   IF NOT app.bot_claim(connect_challenge_put.bot_digest, connect_challenge_put.workspace_id) THEN
-    RAISE EXCEPTION 'connect_challenge_put: refused' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'connect_challenge_put: bot_in_use' USING ERRCODE = 'SH409';
   END IF;
   -- A replaced challenge ends without a channel, and forgets its chat so it never reads as one that connected.
   UPDATE app.connect_challenges AS c SET consumed_at = clock_timestamp(), matched_chat_id = NULL,
@@ -904,7 +904,7 @@ BEGIN
   END IF;
   -- The bot is claimed before the challenge row is locked, as the put and the match do.
   IF NOT app.bot_claim(digest, connect_challenge_renew.workspace_id) THEN
-    RAISE EXCEPTION 'connect_challenge_renew: refused' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'connect_challenge_renew: bot_in_use' USING ERRCODE = 'SH409';
   END IF;
   UPDATE app.connect_challenges AS c SET code_hash = connect_challenge_renew.code_hash,
       expires_at = clock_timestamp() + interval '10 minutes', wait_reason = NULL
@@ -1003,7 +1003,7 @@ BEGIN
         p_key_id, p_iv, p_ciphertext, p_auth_tag, p_wrap_iv, p_wrap_tag, p_wrapped_dek, p_request_uri,
         clock_timestamp() + interval '10 minutes');
   EXCEPTION WHEN unique_violation THEN
-    RAISE EXCEPTION 'connect_link: state reused' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'connect_link: connect_start_again' USING ERRCODE = 'SH409';
   END;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN p_flow;
@@ -1031,7 +1031,7 @@ BEGIN
     WHERE c.workspace_id = p_ws AND c.link_id = mine;
   IF NOT FOUND OR facts.provider_id <> p_provider OR facts.instance_host IS DISTINCT FROM p_instance_host
      OR p_provider_account_id IS NULL OR p_request_id IS NULL OR p_ip IS NULL OR octet_length(p_ip) <> 32 THEN
-    RAISE EXCEPTION 'connect_link: this account cannot be connected here' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'connect_link: account_not_connectable' USING ERRCODE = 'SH409';
   END IF;
   INSERT INTO app.channels (workspace_id, provider_id, account_kind, provider_account_id, instance_host, display_name,
       handle, avatar, connection_state, connected_via_share_link_id)
@@ -1132,13 +1132,13 @@ BEGIN
     RAISE EXCEPTION 'share: refused' USING ERRCODE = '42501';
   END IF;
   IF target.connection_state IN ('disabled', 'disconnected') THEN
-    RAISE EXCEPTION 'connect_link: this account cannot be connected here' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'connect_link: account_not_connectable' USING ERRCODE = 'SH409';
   END IF;
   SELECT k.generation INTO current_generation FROM app.channel_credentials AS k
     WHERE k.workspace_id = p_ws AND k.channel_id = p_channel AND k.kind = 'channel_token'
       AND k.state IN ('active', 'read_only') FOR UPDATE;
   IF coalesce(current_generation, 0) IS DISTINCT FROM p_expected_generation THEN
-    RAISE EXCEPTION 'connect_link: not the next generation' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'connect_link: version_changed' USING ERRCODE = 'SH409';
   END IF;
   INSERT INTO app.channel_credentials (workspace_id, channel_id, generation, kind, format_version, key_id, iv,
       ciphertext, auth_tag, wrap_iv, wrap_tag, wrapped_dek, access_expires_at, refresh_expires_at,
@@ -1158,7 +1158,9 @@ BEGIN
         ELSE 'connected' END,
       state_reason = CASE WHEN c.connection_state = 'pending_confirmation' THEN c.state_reason END,
       reconnect_deadline = CASE WHEN c.connection_state = 'pending_confirmation' THEN c.reconnect_deadline END,
-      disconnected_at = CASE WHEN c.connection_state = 'pending_confirmation' THEN c.disconnected_at END
+      disconnected_at = CASE WHEN c.connection_state = 'pending_confirmation' THEN c.disconnected_at END,
+      link_renewed_at = CASE WHEN c.connection_state = 'pending_confirmation' THEN c.link_renewed_at
+        ELSE clock_timestamp() END
     WHERE c.workspace_id = p_ws AND c.id = p_channel;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
@@ -2023,6 +2025,8 @@ CREATE TABLE app.channels (
     capability_epoch integer DEFAULT 0 NOT NULL,
     disabled_from_state text,
     connected_via_share_link_id uuid,
+    -- When a client's link last gave an already connected channel its new credentials.
+    link_renewed_at timestamp with time zone,
     default_signature_id uuid,
     default_utm_preset_id uuid,
     health_episode integer DEFAULT 0 NOT NULL,
@@ -2622,6 +2626,7 @@ GRANT UPDATE(disconnected_at) ON TABLE app.channels TO shoutory_definer;
 GRANT UPDATE(reconnect_deadline) ON TABLE app.channels TO shoutory_definer;
 
 GRANT UPDATE(token_expires_at) ON TABLE app.channels TO shoutory_definer;
+GRANT UPDATE(link_renewed_at) ON TABLE app.channels TO shoutory_definer;
 
 GRANT UPDATE(capability_epoch) ON TABLE app.channels TO shoutory_definer;
 GRANT SELECT(capability_epoch) ON TABLE app.channels TO shoutory_worker;

@@ -188,11 +188,11 @@ describe("what the approval policy routes answer to outsiders and to bad input",
 
 describe("what the approval policy routes answer to bad input", () => {
   it.each(["stranger", "viewer"])(
-    "a policy cannot name %s as an approver: 400 validation_failed and nothing is written",
+    "a policy cannot name %s as an approver: 422 unprocessable_content and nothing is written",
     async (name) => {
       await freshWorkspace();
       const refused = await send(user("owner"), "PUT", policyPath(ws), policyBody(user(name).id));
-      expect([refused.status, await errorOf(refused)]).toEqual([400, "validation_failed"]);
+      expect([refused.status, await errorOf(refused)]).toEqual([422, "unprocessable_content"]);
       expect(await policyRows(ws)).toEqual([]);
       expect(await auditRows(ws)).toEqual([]);
     },
@@ -337,7 +337,7 @@ describe("a step that names a custom role", () => {
     await freshWorkspace();
     const key = await makeRole(["posts.view"]);
     const refused = await send(user("owner"), "PUT", policyPath(ws), roleStep(key));
-    expect(refused.status).toBe(400);
+    expect(refused.status).toBe(422);
     expect(await policyRows(ws)).toEqual([]);
   });
 });
@@ -399,8 +399,8 @@ describe("a step that names client contacts", () => {
 });
 
 describe("a client step that is refused", () => {
-  // The body is valid for the schema, so the refusal below is the database's: the definer answers 22023 for a contact
-  // that is not an active contact of this workspace, and the route maps it to 400 validation_failed.
+  // The body is valid for the schema, so the refusal below is the database's: the definer answers SH422 for a contact
+  // that is not an active contact of this workspace, and the route maps it to 422 unprocessable_content.
   it.each([
     ["a contact id of another workspace", "foreign"],
     ["a contact of this workspace that is no longer active", "disabled"],
@@ -417,7 +417,7 @@ describe("a client step that is refused", () => {
     const body = portalBody([own, named]);
     expect(approvalPolicyInput.safeParse(body).success).toBe(true);
     const refused = await send(user("owner"), "PUT", policyPath(ws), body);
-    expect([refused.status, await errorOf(refused)]).toEqual([400, "validation_failed"]);
+    expect([refused.status, await errorOf(refused)]).toEqual([422, "unprocessable_content"]);
     expect(await policyRows(ws)).toEqual([]);
     expect(await stepRows(ws)).toEqual([]);
   });

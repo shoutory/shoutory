@@ -72,6 +72,28 @@ describe("a page opened from a mailed link (security floor)", () => {
   });
 });
 
+describe("a mailed link page that was loaded again", () => {
+  const AGAIN = /open it again from the e?mail/i;
+
+  it.each([["/auth/verify"], ["/auth/reset"], ["/auth/link"], ["/auth/choose-password"]])(
+    "%s says to open the link again from the mail",
+    async (path) => {
+      stubApi();
+      const { host } = await openApp(path);
+      expect(host.textContent).toMatch(AGAIN);
+    },
+  );
+
+  it("keeps the other words for a link the server refuses", async () => {
+    stubApi({ verifyEmail: () => refusal("link_unusable", 400) });
+    const { host } = await openApp(`/auth/verify#token=${TOKEN}`);
+    click(byText(host, "button", "Confirm my email"));
+    await settle();
+    expect(host.textContent).toContain("It may have expired or been used already");
+    expect(host.textContent).not.toMatch(AGAIN);
+  });
+});
+
 describe("the email-verify page", () => {
   it("confirms the email and offers sign-in", async () => {
     stubApi();

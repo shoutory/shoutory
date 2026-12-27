@@ -205,6 +205,7 @@ export interface Data {
   url?: string;
   metadata?: { status?: unknown; channels?: unknown };
   channels?: Item[];
+  workspaces?: Item[];
   connect_links?: { url: string }[];
   posts?: Item[];
   results?: Item[];

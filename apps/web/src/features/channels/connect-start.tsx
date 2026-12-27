@@ -2,10 +2,11 @@ import { Trans } from "@lingui/react/macro";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { ApiError, httpsAddress, request, uuidv7 } from "../../http/client";
+import { reasonText } from "../../i18n/reason-words";
+import { useSignIn } from "../../session/use-sign-in";
 import { Button } from "../../ui/button";
-import { useSignIn } from "./channels-hub";
 
-// The reasons the server gives for a server address a person typed, each with its own words.
+// The reasons the server gives for a server address a person typed.
 const HOST_REASONS = [
   "host_invalid",
   "account_not_found",
@@ -19,7 +20,7 @@ type HostReason = (typeof HOST_REASONS)[number];
 export type StartFailure = "forbidden" | "not_found" | "rate_limited" | "unavailable" | "server" | HostReason;
 const answerSchema = z.object({ authorize_url: z.string() });
 
-const START_WORDS: Record<StartFailure, ReactNode> = {
+const START_WORDS: Partial<Record<StartFailure, ReactNode>> = {
   forbidden: (
     <Trans id="connect.start.forbidden">
       You cannot connect channels in this workspace. Ask an owner or admin of this workspace.
@@ -45,39 +46,10 @@ const START_WORDS: Record<StartFailure, ReactNode> = {
       Something went wrong on our side. Nothing was changed. Try again later.
     </Trans>
   ),
-  host_invalid: (
-    <Trans id="connect.start.host_invalid">
-      That is not a server address. Type only the address, like social.example, and try again.
-    </Trans>
-  ),
-  account_not_found: (
-    <Trans id="connect.start.account_not_found">
-      We could not find that account. Check the name and try again. Nothing was changed.
-    </Trans>
-  ),
-  instance_unsupported: (
-    <Trans id="connect.start.instance_unsupported">
-      That server does not run a platform Shoutory can connect to. Check the address and try again.
-    </Trans>
-  ),
+  // The catalogue asks for any public address; here the install itself refuses the one typed.
   address_not_allowed: (
     <Trans id="connect.start.address_not_allowed">
       This Shoutory install does not connect to that address. Ask the person who runs it.
-    </Trans>
-  ),
-  instance_refused: (
-    <Trans id="connect.start.instance_refused">
-      That server refused to let Shoutory connect. Nothing was changed. Try again later or ask its admins.
-    </Trans>
-  ),
-  instance_rate_limited: (
-    <Trans id="connect.start.instance_rate_limited">
-      That server asked us to wait before trying again. Nothing was changed. Try again in a few minutes.
-    </Trans>
-  ),
-  instance_unreachable: (
-    <Trans id="connect.start.instance_unreachable">
-      We could not reach that server. Nothing was changed. Check the address or try again later.
     </Trans>
   ),
 };
@@ -85,7 +57,7 @@ const START_WORDS: Record<StartFailure, ReactNode> = {
 export function StartError({ failure, testId }: { failure: StartFailure; testId: string }) {
   return (
     <p data-testid={testId} data-reason={failure} role="alert" className="text-sm">
-      {START_WORDS[failure]}
+      {START_WORDS[failure] ?? reasonText(failure)}
     </p>
   );
 }

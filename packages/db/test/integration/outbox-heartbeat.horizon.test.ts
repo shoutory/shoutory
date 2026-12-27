@@ -1,4 +1,4 @@
-import type { Client } from "pg";
+import type { Client, Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from "vitest";
 import {
   cloneTemplate,
@@ -66,6 +66,38 @@ describe("outbox_heartbeat keeps only the live claim", () => {
     expect(await beat(held, 1)).toBe(false);
     expect(await lease()).toEqual(before);
   });
+});
+
+// The claim reads each type up to its batch with a lock, then keeps the batch of all of them: a row read and not kept
+// stays locked until that claimer commits, and is free to the next claim after it.
+describe("outbox_claim beside a claimer that has not committed", () => {
+  const taken = async (client: { query: Pool["query"] }, limit: number, only: string[] | null) =>
+    (await client.query("SELECT id FROM app.outbox_claim($1, $2)", [limit, only])).rows.map((row) =>
+      Number((row.id as string).slice(-12)),
+    );
+
+  it.each([
+    ["the lane of every type", null],
+    ["a lane asked by its types", ["a.event", "b.event"]],
+  ])(
+    "%s passes over what the other one's reads locked, and nothing is claimed twice",
+    async (_name, only) => {
+      for (let n = 1; n <= 6; n += 1) await plant(n, n % 2 === 1 ? "a.event" : "b.event");
+      const first = await worker().connect();
+      try {
+        await first.query("BEGIN");
+        expect(await taken(first, 2, only)).toEqual([1, 2]);
+        // Its read of each type locked two: 1 and 3, and 2 and 4.
+        expect(await taken(worker(), 10, only)).toEqual([5, 6]);
+        await first.query("COMMIT");
+      } finally {
+        await first.query("ROLLBACK");
+        first.release();
+      }
+      expect(await taken(worker(), 10, only)).toEqual([3, 4]);
+      expect(await taken(worker(), 10, only)).toEqual([]);
+    },
+  );
 });
 
 describe("outbox_claim's type filter", () => {

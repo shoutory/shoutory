@@ -201,10 +201,34 @@ describe("every part of the answer is isolated by workspace; a not-covered works
     expect([context.isError, context.error?.code]).toEqual([true, "not_found"]);
     expect(context.error).toEqual(listing.error);
   });
+});
 
-  it("answers workspace_required for a call without a workspace", async () => {
-    const answer = await call(w, reader, TOOL, {});
-    expect(answer.error?.code).toBe("workspace_required");
+describe("a call that names no workspace", () => {
+  it.each([
+    ["one workspace", () => [w.wsA]],
+    ["two workspaces", () => [w.wsA, w.wsB]],
+  ])("lists, for a call without a workspace, the granted ones of a key of %s", async (_name, spaces) => {
+    const only = await keyFor(w, ["posts:read"], { workspaces: spaces() });
+    const answer = await call(w, only.key, TOOL, {});
+    const names = await admin((c) =>
+      c.query("SELECT id, name FROM app.workspaces WHERE id = ANY ($1) ORDER BY name, id", [spaces()]),
+    );
+    expect(answer.isError).toBe(false);
+    expect(answer.data?.workspaces).toEqual(names.rows);
+  });
+
+  it("names a workspace in the data of the list, and never in the server instructions", async () => {
+    const rename = (name: string) =>
+      admin((c) => c.query("UPDATE app.workspaces SET name = $2 WHERE id = $1", [w.wsA, name]));
+    const before = (await admin((c) => c.query("SELECT name FROM app.workspaces WHERE id = $1", [w.wsA])))
+      .rows[0].name as string;
+    await rename(INJECTION);
+    const only = await keyFor(w, ["posts:read"], { workspaces: [w.wsA] });
+    const answer = await call(w, only.key, TOOL, {});
+    const discovered = await (await rpc(w, "server/discover", {}, { auth: only.key })).text();
+    await rename(before);
+    expect(pathsHolding(answer.data, INJECTION)).toEqual(["workspaces.name"]);
+    expect(discovered).not.toContain(INJECTION);
   });
 });
 

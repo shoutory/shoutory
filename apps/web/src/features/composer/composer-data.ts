@@ -16,6 +16,9 @@ import { countingRuleSchema } from "@shoutory/core/counting";
 import { mediaSetExcess } from "@shoutory/core/media";
 import { measureText } from "@shoutory/core/posts/validate";
 import { z } from "zod";
+import { browserKnowsZone } from "../../zones/known-zone";
+import { wallClock } from "../../zones/wall-clock";
+import { hasEnded, needsDecision } from "../posts/post-facts";
 import { type LayerOf, NO_LAYER } from "./channel-layer";
 
 export type PostType = Variant["post_type"];
@@ -44,6 +47,7 @@ export const providerSchema = z.object({
   follow_up_roles: z.array(z.string()),
   follow_ups_are_messages: z.boolean().default(false),
   settings_in_text_limit: z.array(z.string()).default([]),
+  edit_settings: z.array(z.string()).default([]),
   settings: z
     .array(
       z.object({
@@ -51,6 +55,8 @@ export const providerSchema = z.object({
         type: z.string(),
         default: z.unknown(),
         allowed: z.array(z.string()).nullable(),
+        max_length: z.number().optional(),
+        link: z.boolean().optional(),
       }),
     )
     .default([]),
@@ -89,7 +95,10 @@ const target = z.object({
   due_disambiguation: z.enum(["earlier", "later"]).nullable().default(null),
   hold_reason: z.string().nullable(),
   unscheduled_change: z.boolean().optional(),
-  operation: z.object({ id: z.string() }).nullable().default(null),
+  operation: z
+    .object({ id: z.string(), state: z.string().default("published") })
+    .nullable()
+    .default(null),
   actions: z.array(z.string()),
 });
 
@@ -98,26 +107,32 @@ export type Target = z.infer<typeof target>;
 /** Whether the server holds a posting record for the target: a sending was made, or the post went out. */
 export const hasRecord = (one: Target): boolean => one.operation !== null || one.published_at !== null;
 
-/** Some of the post went out, and the server lists an edit of it: its channels and languages are fixed. */
-export const isLive = (targets: readonly Target[]): boolean =>
-  targets.some((target) => target.published_at !== null && target.actions.includes("edit"));
+const isOut = (one: Target): boolean => one.published_at !== null;
+
+/** Some of the post went out: its channels and languages are fixed. */
+export const isLive = (targets: readonly Target[]): boolean => targets.some(isOut);
+
+/** The server lists an edit of a channel that has the post, so the change goes as an edit the person sends. */
+export const isEditing = (targets: readonly Target[]): boolean =>
+  targets.some((one) => isOut(one) && one.actions.includes("edit"));
+
+/** The channel has the post and lists no edit of it: it is shown, never changed. */
+export const isOutForGood = (one: Target): boolean => isOut(one) && !one.actions.includes("edit");
+
+/** A change to the post a channel has is not over yet, during which the server takes no edit of the post. */
+export const isSending = (one: Target): boolean =>
+  isOut(one) && one.operation !== null && !hasEnded(one.operation.state);
+
+/** Such a change that waits for a person or a reconnection, so it does not end by itself. */
+export const isStuck = (one: Target): boolean => isSending(one) && needsDecision(one.operation?.state ?? "");
+
+/** The variant keys of the channels that are out for good. */
+export const outKeys = (targets: readonly Target[]): ReadonlySet<string> =>
+  new Set(
+    targets.filter(isOutForGood).map((one) => variantKey({ channelId: one.channel_id, locale: one.locale })),
+  );
 
 export const profileSchema = z.object({ default_tz: z.string() });
-
-/** A wall-clock time as `YYYY-MM-DDTHH:mm` in a zone, the form the schedule takes; read, never computed with. */
-export function wallClock(zone: string, at: Date): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: zone,
-    hourCycle: "h23",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).formatToParts(at);
-  const part = (type: string) => parts.find((one) => one.type === type)?.value ?? "";
-  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
-}
 
 const instantParam = z.iso.datetime({ offset: true });
 
@@ -127,7 +142,7 @@ const instantParam = z.iso.datetime({ offset: true });
  */
 export function startingWhen(raw: string | null, zone: string, now: Date): string | undefined {
   const parsed = instantParam.safeParse(raw);
-  if (!parsed.success) return undefined;
+  if (!parsed.success || !browserKnowsZone(zone)) return undefined;
   const at = new Date(parsed.data);
   return at.getTime() > now.getTime() ? wallClock(zone, at) : undefined;
 }
@@ -142,6 +157,8 @@ export const detailSchema = z.object({
   approval_asked: z.boolean().default(false),
   can_ask_approval: z.boolean().default(false),
   can_cancel_ask: z.boolean().default(false),
+  /** The request under which an edit of this post waits for approval. */
+  waiting_edit: z.string().nullable().default(null),
 });
 export type Detail = z.infer<typeof detailSchema>;
 
@@ -153,6 +170,7 @@ export interface Approval {
   asked: boolean;
   canAsk: boolean;
   canCancel: boolean;
+  waitingEdit: string | null;
 }
 
 export const approvalOf = (detail: Detail | null | undefined): Approval => ({
@@ -161,6 +179,7 @@ export const approvalOf = (detail: Detail | null | undefined): Approval => ({
   asked: detail?.approval_asked ?? false,
   canAsk: detail?.can_ask_approval ?? false,
   canCancel: detail?.can_cancel_ask ?? false,
+  waitingEdit: detail?.waiting_edit ?? null,
 });
 
 /** One channel's variant as the person edits it: the text and files may follow the base or be their own. */
@@ -197,6 +216,43 @@ export const EMPTY_DOC: Doc = { base: "", baseMedia: [], variants: [] };
 export const textOf = (doc: Doc, variant: VariantDoc): string =>
   variant.override ?? (variant.layer ? applyDefaults(doc.base, variant.layer) : doc.base);
 export const mediaOf = (doc: Doc, variant: VariantDoc): Medium[] => variant.mediaOverride ?? doc.baseMedia;
+
+/**
+ * A channel that is out for good keeps its own text and files, so a change to the shared ones never reaches it and a
+ * save sends it as it was stored.
+ */
+export function keptAsSent(doc: Doc, out: ReadonlySet<string>): Doc {
+  if (out.size === 0) return doc;
+  const variants = doc.variants.map((variant) =>
+    out.has(variantKey(variant))
+      ? { ...variant, override: textOf(doc, variant), mediaOverride: mediaOf(doc, variant) }
+      : variant,
+  );
+  return { ...doc, variants };
+}
+
+/** The variant keys of the channels that have the post. */
+export const sentKeys = (targets: readonly Target[]): ReadonlySet<string> =>
+  new Set(targets.filter(isOut).map((one) => variantKey({ channelId: one.channel_id, locale: one.locale })));
+
+/**
+ * The document with each of these variants as `stored` holds it, whatever was typed into it or the shared text. A
+ * variant that reads the same here keeps its stored form, so a document nobody changed still equals the saved one.
+ */
+export function asStored(doc: Doc, stored: Doc, keys: ReadonlySet<string>): Doc {
+  if (keys.size === 0) return doc;
+  const was = new Map(stored.variants.map((variant) => [variantKey(variant), variant]));
+  const variants = doc.variants.map((variant) => {
+    const held = keys.has(variantKey(variant)) ? was.get(variantKey(variant)) : undefined;
+    if (!held) return variant;
+    const text = textOf(stored, held);
+    const media = mediaOf(stored, held);
+    const follows =
+      textOf(doc, held) === text && JSON.stringify(mediaOf(doc, held)) === JSON.stringify(media);
+    return follows ? held : { ...held, override: text, mediaOverride: media };
+  });
+  return { ...doc, variants };
+}
 
 export function toDraft(doc: Doc): Draft {
   return {

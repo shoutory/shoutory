@@ -8,7 +8,14 @@
   "bootstrap-sha": "bf45c2d0c5d4e1a57fcdb0aa3fea7d92ad121948",
   "packages": {
     ".": {
-      "extra-files": [{ "type": "json", "path": "docs/developers/server.json", "jsonpath": "$.version" }]
+      "extra-files": [
+        { "type": "json", "path": "docs/developers/server.json", "jsonpath": "$.version" },
+        {
+          "type": "json",
+          "path": "integrations/claude-plugin/.claude-plugin/plugin.json",
+          "jsonpath": "$.version"
+        }
+      ]
     },
     "packages/core": { "component": "core", "include-component-in-tag": true },
     "packages/provider-sdk": { "component": "provider-sdk", "include-component-in-tag": true },

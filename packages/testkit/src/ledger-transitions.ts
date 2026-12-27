@@ -1,25 +1,8 @@
 // The database refuses any move not in this table; its seed must equal it, which a test compares.
+import { OPERATION_STATES, type OperationState } from "@shoutory/core/ledger/states";
 
-export const LEDGER_STATES = [
-  "pending",
-  "claimed",
-  "processing",
-  "dispatching",
-  "provider_accepted",
-  "retry_wait",
-  "paused",
-  "blocked_reconnect",
-  "unknown_external_state",
-  "reconciling",
-  "needs_human",
-  "unverified",
-  "published",
-  "failed",
-  "cancelled",
-  "missed",
-  "superseded_after_unknown_outcome",
-] as const;
-export type LedgerState = (typeof LEDGER_STATES)[number];
+export const LEDGER_STATES = OPERATION_STATES;
+export type LedgerState = OperationState;
 
 // Scheduler, worker, poller, reconciler, evidence, user, sweeper.
 export const LEDGER_ACTORS = ["S", "W", "P", "R", "E", "U", "X"] as const;

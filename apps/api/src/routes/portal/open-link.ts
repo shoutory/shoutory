@@ -2,7 +2,7 @@ import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
 import type { AuthService } from "../../auth/auth.js";
 import type { Throttle } from "../../auth/throttle.js";
-import { type App, defineRoute } from "../define-route.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import { issueNonce } from "./nonce.js";
 
 type Scope = Parameters<Throttle["spend"]>[0];

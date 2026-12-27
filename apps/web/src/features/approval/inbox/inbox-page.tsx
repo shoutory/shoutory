@@ -29,11 +29,11 @@ import { useNeedsServer } from "../../../shell/offline-banner";
 import { isUnknownWorkspace, useCan, useShellData } from "../../../shell/shell-data";
 import { Box } from "../../../ui/box";
 import { Button } from "../../../ui/button";
-import { DirText } from "../../../ui/dir-text";
+import { DirText, nameList } from "../../../ui/dir-text";
 import { EmptyState } from "../../../ui/empty-state";
 import { ErrorPanel } from "../../../ui/error-panel";
 import { LoadingStatus } from "../../../ui/loading-status";
-import { LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
+import { DATE_CELL, LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
 import { useKindWord } from "../approval-words";
 import { BulkDialog } from "./bulk-dialog";
 
@@ -136,9 +136,7 @@ function PostCell({ ws, item, why }: { ws: string; item: InboxItem; why: Why | n
               </DirText>
             </Link>
           </Pressable>
-          <span className="text-sm text-text-muted">
-            <DirText>{item.channels.join(", ")}</DirText>
-          </span>
+          <span className="text-sm text-text-muted">{nameList(item.channels)}</span>
           {why === null ? null : (
             <span data-testid="approval-why" data-why={why} className="text-sm text-text-muted">
               {words[why]}
@@ -185,7 +183,7 @@ function InboxRow({ ws, item, why }: { ws: string; item: InboxItem; why: Why | n
           message: `${formatNumber(item.current_step, prefs)} of ${formatNumber(item.step_count, prefs)}`,
         })}
       </Cell>
-      <Cell>
+      <Cell className={DATE_CELL}>
         {item.due_at === null ? (
           <Trans id="approval.inbox.no_due">No due time</Trans>
         ) : (
@@ -303,7 +301,6 @@ function Waiting({ ws, first, onChanged }: { ws: string; first: InboxAnswer; onC
         <ErrorPanel
           error={more}
           what={<Trans id="approval.inbox.more.what">We could not load more requests</Trans>}
-          meaning={<Trans id="approval.inbox.more.meaning">The ones above are still here. Try again.</Trans>}
           onRetry={() => void showMore()}
         />
       ) : null}
@@ -345,7 +342,6 @@ function Body({
         focusOnMount
         error={state.error}
         what={<Trans id="approval.inbox.load.what">We could not load the waiting requests</Trans>}
-        meaning={<Trans id="approval.inbox.load.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={load.reload}
       />
     );

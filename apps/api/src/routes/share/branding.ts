@@ -1,9 +1,9 @@
 import { brandingView } from "@shoutory/core/portal/view-model";
 import type { StorageDriver } from "@shoutory/core/storage";
 import type { AppPool } from "@shoutory/db/pool";
+import { callDefiner } from "../../errors/definer-refusal.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import { requireShare, withPortal } from "../../portal/session.js";
-import { type App, defineRoute } from "../define-route.js";
-import { callDefiner } from "../definer-refusal.js";
 import { type Served, serveStored } from "../portal/media.js";
 
 // The agency's colours and name on a share page of any kind (calendar, preview, connect). They need no media storage.
@@ -33,7 +33,7 @@ export function registerShareBrandingLogo(app: App, pool: AppPool, storage: Stor
     path: "/api/share/branding/logo",
     policy: "portal",
     access: "none",
-    handler: async ({ portal }) => {
+    handler: async ({ c, portal }) => {
       const session = await requireShare(portal);
       const found = await withPortal(pool, session, (tx) =>
         callDefiner<Served>(tx, "SELECT * FROM app.share_branding_logo($1, $2)", [
@@ -41,7 +41,7 @@ export function registerShareBrandingLogo(app: App, pool: AppPool, storage: Stor
           session.linkKind,
         ]),
       );
-      return serveStored(storage, found, "stripped");
+      return serveStored(storage, found, "stripped", c.req.header("if-none-match"));
     },
   });
 }

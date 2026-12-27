@@ -1,10 +1,10 @@
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
-import { type App, defineRoute, EDIT } from "../define-route.js";
-import { callDefiner } from "../definer-refusal.js";
-import { requireIdempotencyKey } from "../idempotency-key.js";
-import { workspaceDue } from "../operations/operations.js";
-import { livePost } from "./preconditions.js";
+import { workspaceDue } from "../../context/workspace-time.js";
+import { callDefiner } from "../../errors/definer-refusal.js";
+import { type App, defineRoute, EDIT } from "../../http/define-route.js";
+import { requireIdempotencyKey } from "../../http/idempotency-key.js";
+import { livePost } from "../../posts/preconditions.js";
 
 // The calendar's move of one target to a new local time. The person's time and zone give the instant (a time that does
 // not exist or happens twice is refused for them to pick), the definer decides by the ledger state whether the target may

@@ -580,7 +580,7 @@ describe("the claim release keeps the queue only when asked", () => {
 });
 
 describe("the nightly zone recompute", () => {
-  it("releases the claim left at the old instant and takes the post lock before the variant", async () => {
+  it("moves the claim with its slot to the new instant and takes the post lock before the variant", async () => {
     const target = await plant();
     await claim(target.post, [target.variant]);
     const [current] = await rows("SELECT due_at FROM app.post_variants WHERE id = $1", [target.variant]);
@@ -624,6 +624,9 @@ describe("the nightly zone recompute", () => {
       "worker",
     );
     expect(applied.rows[0]?.applied).toBe(true);
-    expect(await claimsOf(target.post)).toBe(0);
+    const claims = await rows("SELECT slot_at FROM app.queue_slot_claims WHERE post_id = $1", [target.post]);
+    expect(claims.map((row) => (row.slot_at as Date).toISOString())).toEqual([moved]);
+    const [held] = await rows("SELECT queue_slot_at FROM app.posts WHERE id = $1", [target.post]);
+    expect(held?.queue_slot_at).toEqual(new Date(moved));
   });
 });

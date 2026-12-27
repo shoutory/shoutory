@@ -1,18 +1,18 @@
 import { createHash } from "node:crypto";
 import type { Permission } from "@shoutory/core/authz";
 import type { AuthorizedScope } from "@shoutory/core/authz/scope";
-import type { Scope } from "@shoutory/core/authz/scopes";
+import { KEY_ONLY_SCOPES, type Scope } from "@shoutory/core/authz/scopes";
 import type { TenantTx } from "@shoutory/db/context";
 import { withKeyScope } from "@shoutory/db/context/scope";
 import type { Context } from "hono";
 import type { ResolvedKey } from "../auth/api-key.js";
 import type { Door, GrantedWorkspace } from "../auth/oauth-provider/verify.js";
+import { definerRefusal } from "../errors/definer-refusal.js";
 import { Refusal } from "../errors/refusal.js";
-import type { AppEnv, Endpoint, RouteAnswer, RouteCall } from "../routes/define-route.js";
-import { definerRefusal } from "../routes/definer-refusal.js";
-import type { Providers } from "../routes/posts/resolve.js";
-import type { LinkDeps } from "../routes/posts/short-links.js";
-import { type ErrorCode, notFound, ToolFailure, WORKSPACE_NEXT } from "./result.js";
+import type { AppEnv, Endpoint, RouteAnswer, RouteCall } from "../http/define-route.js";
+import type { LinkDeps } from "../links/short-links.js";
+import type { Providers } from "../posts/resolve.js";
+import { type ErrorCode, notFound, refusedAs, said, ToolFailure, wordsOf } from "./result.js";
 
 export interface McpDeps {
   readonly providers: Providers;
@@ -48,22 +48,14 @@ const REFUSAL_CODE: Readonly<Record<string, ErrorCode>> = {
 
 /** A refusal of this server, as the tool failure it is; one the tool cannot name is rethrown as it is. */
 export function failureOfRefusal(error: Refusal): ToolFailure {
+  const reason = error.details?.reason;
   if (error.code === "too_many_requests") {
-    return new ToolFailure(
-      "rate_limited",
-      "This connection has used its allowance for now.",
-      "Wait the number of seconds given and call again.",
-      error.retryAfterSeconds ?? 5,
-    );
+    return refusedAs("rate_limited", error.code, reason, error.retryAfterSeconds ?? 5);
   }
   const code = REFUSAL_CODE[error.code];
   if (code === undefined) throw error;
   if (code === "not_found") return notFound();
-  const next =
-    code === "unauthenticated"
-      ? "Authorize this connection again."
-      : "Change the request as the message says, or ask a workspace admin.";
-  return new ToolFailure(code, error.message, next);
+  return refusedAs(code, error.code, reason);
 }
 
 const FINAL_OUTCOMES: ReadonlySet<unknown> = new Set(["drafted", "scheduled", "waiting_for_approval"]);
@@ -105,7 +97,7 @@ export class Call {
   /** The key that acts in a workspace; a workspace outside the grant is not found. */
   async keyFor(workspaceId: string): Promise<ResolvedKey> {
     const reach = (await this.granted()).find((g) => g.workspaceId === workspaceId.toLowerCase());
-    if (!reach) throw notFound(WORKSPACE_NEXT);
+    if (!reach) throw notFound(wordsOf("workspace_required").nextStep);
     await this.spend(reach.key);
     // The request is logged against the workspace of a tool that names one; search and fetch name none.
     this.workspaceId = reach.workspaceId;
@@ -119,16 +111,21 @@ export class Call {
   /** Refuses a call the key's scopes do not cover; the request is then answered 403 with the scope in the challenge. */
   need(key: ResolvedKey, scope: Scope): void {
     if (key.scopes.includes(scope)) return;
+    // No challenge for what an app is never given: it would sign in again without end.
+    if (KEY_ONLY_SCOPES.has(scope) && key.kind !== "api_key") {
+      throw new ToolFailure(
+        "forbidden",
+        "This tool works with an API key only.",
+        "Ask the person to manage webhooks in Shoutory.",
+      );
+    }
     throw this.lacking(scope);
   }
 
   private lacking(scope: Scope): ToolFailure {
     this.missing = scope;
-    return new ToolFailure(
-      "forbidden",
-      `This connection was not granted the ${scope} scope.`,
-      "Authorize again with that scope, or use a key that has it.",
-    );
+    const { message, nextStep } = wordsOf("scope_missing");
+    return new ToolFailure("forbidden", `${message} (${scope})`, nextStep);
   }
 
   /** The workspaces whose key holds the scope, for a tool that names no workspace. */
@@ -192,18 +189,8 @@ export class Call {
     });
     if (outcome.ok) return outcome.value;
     if (outcome.denial === "not_found" || outcome.denial === "invalid") throw notFound();
-    if (outcome.denial === "forbidden") {
-      throw new ToolFailure(
-        "forbidden",
-        "The person behind this connection no longer has a role that allows this.",
-        "Ask a workspace admin for access.",
-      );
-    }
-    throw new ToolFailure(
-      "conflict",
-      "The workspace is archived or being deleted.",
-      "Use another workspace, or ask the owner.",
-    );
+    if (outcome.denial === "forbidden") throw said("forbidden", "forbidden");
+    throw said("conflict", "workspace_archived");
   }
 
   private begin(key: ResolvedKey, workspaceId: string, name: string, hash: Buffer): Promise<Begun> {
@@ -266,20 +253,8 @@ export class Call {
       const { by_key: by, ...stored } = begun.response_body;
       return spec.fallback && by !== spec.callKey ? { ...stored, deduplicated: true } : stored;
     }
-    if (begun.outcome === "mismatch") {
-      throw new ToolFailure(
-        "validation_failed",
-        "This idempotency_key was already used with different input.",
-        "Use a new idempotency_key for a different request.",
-      );
-    }
-    if (begun.outcome !== "started") {
-      throw new ToolFailure(
-        "conflict",
-        "The same request is still being handled.",
-        "Wait a moment, then call again with the same idempotency_key.",
-      );
-    }
+    if (begun.outcome === "mismatch") throw said("validation_failed", "idempotency_key_reused");
+    if (begun.outcome !== "started") throw said("conflict", "in_flight");
     try {
       const made = await make();
       // Only a final answer is kept for replay; a refused or partial one frees its name, so a retry runs again.

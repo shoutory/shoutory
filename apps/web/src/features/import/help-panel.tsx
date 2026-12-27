@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { IMPORT_LIMITS } from "@shoutory/core/import/columns";
 import type { ReactNode } from "react";
-import { DirText } from "../../ui/dir-text";
+import { DirText, nameList } from "../../ui/dir-text";
 import { LoadingStatus } from "../../ui/loading-status";
 import {
   type Channel,
@@ -310,8 +310,8 @@ function NamedColumns({ connected }: { connected: readonly Connected[] }) {
     connected.filter(({ info }) => info.settings.some((setting) => setting.key === key));
   const titled = takers("title");
   const commented = takers("first_comment");
-  const titles = titled.map(({ channel }) => nameOf(channel)).join(", ");
-  const comments = commented.map(({ channel }) => nameOf(channel)).join(", ");
+  const titles = nameList(titled.map(({ channel }) => nameOf(channel)));
+  const comments = nameList(commented.map(({ channel }) => nameOf(channel)));
   return (
     <div className="flex flex-col gap-1">
       <p data-testid="import-title-channels" data-count={titled.length}>
@@ -341,9 +341,9 @@ function Settings({ workspace, channels }: { workspace: string; channels: Channe
   if (connected.length === 0) return null;
   return (
     <>
-      <h3 className="text-sm font-medium">
+      <h2 className="text-sm font-medium">
         <Trans id="import.help.settings_title">Settings of your channels</Trans>
-      </h3>
+      </h2>
       <ChannelSettings connected={connected} />
       <NamedColumns connected={connected} />
     </>
@@ -354,7 +354,7 @@ function Settings({ workspace, channels }: { workspace: string; channels: Channe
 export function HelpPanel({ workspace, channels }: { workspace: string; channels: Channels }) {
   return (
     <details className="rounded-md border border-border-control px-5 py-4" data-testid="import-help">
-      <summary className="min-h-6 cursor-pointer text-md font-medium">
+      <summary className="min-h-6 pointer-coarse:min-h-11 cursor-pointer text-md font-medium">
         <Trans id="import.help.title">How to write the file</Trans>
       </summary>
       <div className="mt-4 flex flex-col gap-4">
@@ -365,9 +365,9 @@ export function HelpPanel({ workspace, channels }: { workspace: string; channels
           </Trans>
         </p>
         <ColumnTable />
-        <h3 className="text-sm font-medium">
+        <h2 className="text-sm font-medium">
           <Trans id="import.help.channels_title">Your channels</Trans>
-        </h3>
+        </h2>
         <ChannelIds channels={channels} />
         <Settings workspace={workspace} channels={channels} />
       </div>

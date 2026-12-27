@@ -1,7 +1,7 @@
 import { cleanName } from "@shoutory/core/names/clean-name";
 import { z } from "zod";
 import { checkRedirectUris, isNativeUri } from "./callbacks.js";
-import { OAUTH_SCOPES } from "./provider.js";
+import { grantableOf, OAUTH_SCOPES, scopesAsked } from "./provider.js";
 
 const FIELDS = {
   client_name: z.string().max(1000).optional(),
@@ -55,7 +55,13 @@ const BAD_REDIRECT: Vetted = { ok: false, error: "invalid_redirect_uri" };
 type Parsed = z.infer<typeof DCR_BODY>;
 
 const scopesAreCatalog = (scope: string | undefined): boolean =>
-  scope === undefined || scope.split(" ").every((one) => SCOPES_OF_CATALOG.has(one));
+  scope === undefined || grantableOf(scope.split(" ")).every((one) => SCOPES_OF_CATALOG.has(one));
+
+// A client may name what only a key holds; it is registered without it, and with no list when nothing else is named.
+function registeredScope(scope: string | undefined): { scope?: string } {
+  const kept = grantableOf(scopesAsked(scope ?? null)).join(" ");
+  return kept === "" ? {} : { scope: kept };
+}
 
 // A document is public by nature, so it may be a native app whose callbacks are all on the loopback; a registration
 // that says nothing is a web client.
@@ -80,7 +86,7 @@ function vet(parsed: Parsed, kind: "cimd" | "dcr" | "k08", clientId: string | un
       token_endpoint_auth_method: "none",
       grant_types: parsed.grant_types ?? DEFAULT_GRANTS,
       response_types: ["code"],
-      ...(parsed.scope === undefined ? {} : { scope: parsed.scope }),
+      ...registeredScope(parsed.scope),
     },
   };
 }

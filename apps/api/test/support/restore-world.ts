@@ -122,7 +122,12 @@ function environment(parts: Parts, role: Role, port: number): NodeJS.ProcessEnv 
 /** A `shoutory` command as an operator runs it on the server. */
 async function command(parts: Parts, argv: readonly string[]) {
   const seen = captured();
-  const result = await main(argv, environment(parts, "worker", 1), seen.io);
+  // The console holds the owner address too; no process that serves or works is given it.
+  const env = {
+    ...environment(parts, "worker", 1),
+    SHOUTORY_DATABASE_URL_OWNER: parts.database.url("owner"),
+  };
+  const result = await main(argv, env, seen.io);
   return { exitCode: "exitCode" in result ? result.exitCode : -1, out: seen.out, err: seen.err };
 }
 

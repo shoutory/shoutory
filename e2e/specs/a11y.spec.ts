@@ -16,12 +16,13 @@ import {
 
 const DIRECTIONS = { en: "ltr", ar: "rtl" } as const;
 
-// A title that names a record (`Archive <0>{name}</0>?`) matches with any text where its placeholders are.
+// A title that names a record (`Archive <0>{name}</0>?`) matches with any text where its placeholders are. The name the
+// browser gives has a plain space where the message holds a no-break one, so any space matches any space.
 const titled = (text: string): RegExp =>
   new RegExp(
     `^${text
       .split(/<\d+>\{\w+\}<\/\d+>|\{\w+\}/)
-      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+"))
       .join(".+")}$`,
   );
 

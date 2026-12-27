@@ -6,6 +6,7 @@ import { Button as PlainButton } from "react-aria-components";
 import { z } from "zod";
 import { type ApiError, request } from "../../http/client";
 import { formatNumber } from "../../i18n/i18n";
+import { useSignIn } from "../../session/use-sign-in";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
@@ -13,7 +14,6 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { useFormatPrefs } from "../../ui/localized";
 import { TextField } from "../../ui/text-field";
 import { toasts } from "../../ui/toast";
-import { useSignIn } from "../channels/channels-hub";
 import {
   asApiError,
   CONTROL,
@@ -31,7 +31,7 @@ import {
   TAGS_MAX,
 } from "./media";
 
-type Words = { what: ReactNode; meaning: ReactNode };
+type Words = { what: ReactNode };
 
 export interface EditHandlers {
   onSaved: (medium: Detail) => void;
@@ -100,37 +100,12 @@ export function useSend<A, T>({ send, done, settle, lost }: Send<A, T>) {
   return { busy, failure, run };
 }
 
-const SAVE_MEANING: Record<keyof typeof SAVE_WHAT, ReactNode> = {
-  refused: <Trans id="media.edit.refused.meaning">Check them and save again. Nothing was changed.</Trans>,
-  forbidden: (
-    <Trans id="media.edit.forbidden.meaning">Your role may have changed. Nothing was changed.</Trans>
-  ),
-  failed: <Trans id="media.failed.meaning">Nothing was changed. Try again.</Trans>,
-};
-
-const DELETE_MEANING: Record<keyof typeof DELETE_WHAT, ReactNode> = {
-  in_use: (
-    <Trans id="media.delete.in_use.meaning">
-      A post, a pending send or the workspace picture still uses this file.
-    </Trans>
-  ),
-  not_deletable: (
-    <Trans id="media.delete.not_deletable.meaning">Its state changed. Nothing was deleted.</Trans>
-  ),
-  forbidden: (
-    <Trans id="media.delete.forbidden.meaning">Your role may have changed. Nothing was deleted.</Trans>
-  ),
-  failed: <Trans id="media.delete.failed.meaning">Nothing was deleted. Try again.</Trans>,
-};
-
 function saveCopy(error: ApiError): Words {
-  const code = saveRefusal(error);
-  return { what: <Said id={SAVE_WHAT[code].id} />, meaning: SAVE_MEANING[code] };
+  return { what: <Said id={SAVE_WHAT[saveRefusal(error)].id} /> };
 }
 
 function deleteCopy(error: ApiError): Words {
-  const code = deleteRefusal(error);
-  return { what: <Said id={DELETE_WHAT[code].id} />, meaning: DELETE_MEANING[code] };
+  return { what: <Said id={DELETE_WHAT[deleteRefusal(error)].id} /> };
 }
 
 function useTags(initial: string[]) {

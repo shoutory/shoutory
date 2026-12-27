@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ApiError, request, uuidv7 } from "../../http/client";
+import { ApiError, overNetwork, request, uuidv7 } from "../../http/client";
 
 const registered = z.object({
   id: z.string(),
@@ -49,12 +49,9 @@ async function put(url: string, headers: Record<string, string>, body: Blob): Pr
     await request(z.unknown(), url, { method: "PUT", body, timeoutMs: SEND_TIMEOUT_MS });
     return;
   }
-  const answer = await fetch(url, {
-    method: "PUT",
-    headers,
-    body,
-    signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
-  });
+  const answer = await overNetwork(() =>
+    fetch(url, { method: "PUT", headers, body, signal: AbortSignal.timeout(SEND_TIMEOUT_MS) }),
+  );
   if (!answer.ok) throw new ApiError("service_unavailable", answer.status);
 }
 

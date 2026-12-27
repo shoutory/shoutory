@@ -1,9 +1,9 @@
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
+import { callDefiner, callDefinerRows } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, defineRoute } from "../define-route.js";
-import { callDefiner, callDefinerRows } from "../definer-refusal.js";
-import { pageAnswer, pageQuery } from "../input.js";
+import { type App, defineRoute } from "../../http/define-route.js";
+import { pageAnswer, pageQuery } from "../../http/input.js";
 
 const uuid = z.uuid().transform((id) => id.toLowerCase());
 const workspaceParams = z.strictObject({ workspace_id: uuid });

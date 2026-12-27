@@ -104,3 +104,41 @@ describe("the figures of a container", () => {
     expect(await sample()).toEqual({ ...limited, cpuUsed: 0, newKills: 0 });
   });
 });
+
+describe("a figure that cannot be read", () => {
+  it.each([
+    ["a file that is not there is expected", "ENOENT", 0],
+    ["any other read error is logged", "EACCES", 1],
+  ])("%s", async (_name, code, lines) => {
+    const warned: object[] = [];
+    const sample = createContainerSampler({
+      logger: { warn: (fields) => warned.push(fields) },
+      read: async (path) => {
+        if (path.endsWith("memory.current")) throw Object.assign(new Error("unreadable"), { code });
+        return undefined;
+      },
+    });
+    expect(await sample()).toEqual(nothing);
+    expect(warned).toHaveLength(lines);
+  });
+
+  it("names a file once, and again only after it could be read in between", async () => {
+    let denied = true;
+    const warned: object[] = [];
+    const sample = createContainerSampler({
+      logger: { warn: (fields) => warned.push(fields) },
+      read: async (path) => {
+        if (!path.endsWith("memory.current") || !denied) return undefined;
+        throw Object.assign(new Error("unreadable"), { code: "EACCES" });
+      },
+    });
+    await sample();
+    await sample();
+    expect(warned).toHaveLength(1);
+    denied = false;
+    await sample();
+    denied = true;
+    await sample();
+    expect(warned).toHaveLength(2);
+  });
+});

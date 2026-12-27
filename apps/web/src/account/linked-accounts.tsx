@@ -2,7 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import { Link } from "react-router";
 import { z } from "zod";
-import { authCopy } from "../auth/auth-copy";
+import { shellCopy } from "../auth/auth-copy";
 import {
   ProviderButton,
   readBare,
@@ -12,8 +12,8 @@ import {
 } from "../auth/social";
 import { useStepUp } from "../auth/step-up";
 import { request } from "../http/client";
-import { ConfirmChange } from "../settings/member-actions";
 import { Button } from "../ui/button";
+import { ConfirmChange } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { LoadingStatus } from "../ui/loading-status";
@@ -118,7 +118,7 @@ function LinkOthers({ providers }: { providers: SocialProvider[] }) {
         />
       ))}
       {link.failure ? (
-        <ErrorPanel focusOnMount error={link.failure} {...authCopy("link", link.failure)} />
+        <ErrorPanel focusOnMount error={link.failure} {...shellCopy("link", link.failure)} />
       ) : null}
     </div>
   );
@@ -134,7 +134,7 @@ export function LinkedAccounts() {
         focusOnMount
         error={accounts.state.error}
         onRetry={accounts.reload}
-        {...authCopy("link", accounts.state.error)}
+        {...shellCopy("link", accounts.state.error)}
       />
     );
   }

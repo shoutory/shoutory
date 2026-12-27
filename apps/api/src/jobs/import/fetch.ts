@@ -6,8 +6,8 @@ import type { AppPool } from "@shoutory/db/pool";
 import { z } from "zod";
 import { Refusal } from "../../errors/refusal.js";
 import type { Logger } from "../../logging/logger.js";
-import { download, type ImportFetch, streamOf, typeOf } from "../../routes/media/import.js";
-import { originalKey } from "../../routes/media/shared.js";
+import { download, type ImportFetch, streamOf, typeOf } from "../../media/fetch.js";
+import { originalKey } from "../../media/shared.js";
 import type { OutboxHandlers } from "../outbox-relay.js";
 
 // The fetch step of one row of a bulk import. The row's links are read from the job, each is fetched through the egress
@@ -64,7 +64,7 @@ function nameOf(row: number, mime: string): string {
 // A job that was cancelled, deleted or has moved on while the event waited has nothing left to fetch for. Any other
 // refusal (a caller or workspace the job does not belong to, a row that does not exist) is a fault and stays loud.
 const jobMovedOn = (error: unknown): boolean =>
-  String((error as { message?: unknown }).message) === "import: wrong_state";
+  String((error as { message?: unknown }).message) === "import: import_wrong_state";
 
 type Run = <T>(
   work: (query: (text: string, values: unknown[]) => Promise<Record<string, unknown>[]>) => Promise<T>,

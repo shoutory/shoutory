@@ -96,6 +96,30 @@ describe("the Button's handlers", () => {
   });
 });
 
+describe("the Button while it is busy", () => {
+  it.each(["onPress", "onClick", "onKeyDown", "onKeyUp"])("%s of the caller never runs", (name) => {
+    const handler = vi.fn();
+    const handlers = { [name]: handler };
+    const button = render(
+      <Button busy {...handlers}>
+        Save
+      </Button>,
+    );
+    act(() => button.focus());
+    act(() => button.click());
+    for (const pressed of ["Enter", " "]) {
+      key(button, "keydown", pressed);
+      key(button, "keyup", pressed);
+    }
+    expect(handler).not.toHaveBeenCalled();
+    expect([document.activeElement === button, button.disabled, button.getAttribute("aria-busy")]).toEqual([
+      true,
+      false,
+      "true",
+    ]);
+  });
+});
+
 describe("the Button's classes", () => {
   it.each([
     ["a class string", "extra-class"],

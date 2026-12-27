@@ -5,15 +5,15 @@ import { readZone } from "../account/prefs";
 import { useLoad } from "../account/use-load";
 import { useStepUp } from "../auth/step-up";
 import { keyedPost, requestPages } from "../http/client";
-import { changeCopy, Listed, useChange } from "../settings/member-actions";
 import { Button } from "../ui/button";
+import { changeCopy, Listed, useChange } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
-import { LocalizedDateTime, LocalizedNumber, useFormatPrefs } from "../ui/localized";
+import { DATE_CELL, LocalizedDateTime, LocalizedNumber, useFormatPrefs } from "../ui/localized";
 import { formatBytes } from "./figure-format";
 
-const workspacesSchema = z.array(
+export const workspacesSchema = z.array(
   z.object({
     workspace_id: z.string(),
     organization_id: z.string(),
@@ -82,7 +82,7 @@ function State({ row, kind }: { row: Row; kind: string }) {
   if (row.deletion_requested_at !== null && row.purge_due_at !== null)
     return (
       <Trans id="admin.workspaces.deleting">
-        Deletion asked, purged after <LocalizedDateTime value={new Date(row.purge_due_at)} timeZone="UTC" />
+        Deletion asked, purged after <LocalizedDateTime value={new Date(row.purge_due_at)} />
       </Trans>
     );
   if (row.archived_at !== null) return <Trans id="admin.workspaces.archived">Archived</Trans>;
@@ -91,11 +91,18 @@ function State({ row, kind }: { row: Row; kind: string }) {
 
 // On a phone or a tablet each row is a card, and each figure in it is named by the heading its column has on a wider
 // screen: in the width of a tablet the columns would break a date over many lines.
-function Cell({ label, size, children }: { label: ReactNode; size?: boolean; children: ReactNode }) {
+interface CellProps {
+  label: ReactNode;
+  size?: boolean;
+  date?: true;
+  children: ReactNode;
+}
+
+function Cell({ label, size, date, children }: CellProps) {
   return (
     <td
       {...(size ? { "data-size": true } : {})}
-      className="py-1 pe-5 max-lg:flex max-lg:justify-between max-lg:gap-4 max-lg:pe-0 lg:py-2"
+      className={`py-1 pe-5 max-lg:flex max-lg:justify-between max-lg:gap-4 max-lg:pe-0 lg:py-2 ${date ? DATE_CELL : ""}`}
     >
       <span className="shrink-0 text-text-muted lg:hidden">{label}</span>
       <span data-value className="max-lg:text-end">
@@ -132,7 +139,7 @@ function Sizes({ row }: { row: Row }) {
       <Cell label={<Published />} size>
         <LocalizedNumber value={row.published_30d} />
       </Cell>
-      <Cell label={<LastPublished />} size>
+      <Cell label={<LastPublished />} size date>
         {row.last_published_at === null ? (
           <Trans id="admin.workspaces.never_published">Nothing published yet</Trans>
         ) : (
@@ -153,8 +160,10 @@ function WorkspaceRow({ row, refresh }: { row: Row; refresh: () => void }) {
       data-state={kind}
       className="max-lg:mb-3 max-lg:block max-lg:rounded-md max-lg:border max-lg:border-border max-lg:p-3"
     >
-      <th scope="row" className="py-1 pe-5 text-start font-medium wrap-anywhere max-lg:block lg:py-2">
-        <DirText>{row.name}</DirText>
+      <th scope="row" className="py-1 pe-5 text-start font-medium max-lg:block lg:py-2">
+        <div className="max-w-80 break-words">
+          <DirText>{row.name}</DirText>
+        </div>
       </th>
       <Sizes row={row} />
       <Cell label={<StateHead />}>

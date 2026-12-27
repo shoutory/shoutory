@@ -10,7 +10,7 @@ import { Dialog } from "../../ui/dialog";
 import { ErrorPanel } from "../../ui/error-panel";
 import { TextField } from "../../ui/text-field";
 import { ColourDot, useColourNames } from "./label-chip";
-import { type Colour, colourSchema, LIMIT_REASONS, NAME_TAKEN } from "./label-data";
+import { type Colour, colourSchema, LIMIT_REASONS } from "./label-data";
 
 // The editor of a label and of a campaign: a name and one of the named colours. A saved one is sent back at the version
 // it was read at, so a change made meanwhile is refused and never overwritten.
@@ -54,12 +54,8 @@ function ColourChoice({ value, onChange }: { value: Colour; onChange: (colour: C
 function SaveFailure({ error }: { error: ApiError }) {
   const reason = String(error.details?.reason ?? "");
   const limit = LABEL_LIMITS.perWorkspace;
-  let meaning: ReactNode = (
-    <Trans id="labels.editor.failed.meaning">Nothing was changed. Check the name and try again.</Trans>
-  );
-  if (NAME_TAKEN.includes(reason)) {
-    meaning = <Trans id="labels.editor.failed.taken">That name is already used. Choose another name.</Trans>;
-  } else if (reason === "version_changed") {
+  let meaning: ReactNode;
+  if (reason === "version_changed") {
     meaning = (
       <Trans id="labels.editor.failed.stale">
         Someone changed this since you opened it. The latest version is loaded. Check it, then save again.

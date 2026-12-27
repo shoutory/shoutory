@@ -66,6 +66,21 @@ describe("the delay of a 429 (rate limits)", () => {
     });
   });
 
+  it("is the later of the two when Retry-After: 0 comes with a reset ahead", async () => {
+    sim.reset();
+    const { context } = recorder(sim);
+    const reset = new Date(context.now().getTime() + 30_000).toISOString();
+    sim.faults.failNext("POST /api/v1/statuses", {
+      kind: "respond",
+      status: 429,
+      body: { error: "Too many requests" },
+      headers: { "retry-after": "0", "x-ratelimit-reset": reset },
+    });
+    const account = accountOf(sim.issueToken());
+    const answer = await adapter.commit(context, { idempotencyKey: "limited-3", text: "t", account });
+    expect(answer).toMatchObject({ errorClass: "rate_limited", retryAfterMs: 30_000 });
+  });
+
   it("on a delete is rate_limited with no effect", async () => {
     sim.reset();
     const { context } = recorder(sim);

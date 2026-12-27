@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { TEXTS } from "@shoutory/core/reasons/en";
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { createLogger } from "../logging/logger.js";
@@ -17,7 +18,65 @@ describe("the answer of a link that cannot be used", () => {
     const answer = await app.request("/link");
     const body = (await answer.json()) as { error: { code: string; message: string } };
     expect([answer.status, body.error.code]).toEqual([400, "link_unusable"]);
-    expect(body.error.message).toBe("The link can no longer be used.");
+    expect(body.error.message).toBe("This link can no longer be used.");
+  });
+});
+
+describe("what an error body says beside its code", () => {
+  const WORKSPACE = "01900000-0000-7000-8000-000000000001";
+  const ORIGIN = "https://shoutory.example.test";
+  const answerTo = async (refusal: Refusal, workspaceId?: string) => {
+    const app = new Hono<{ Variables: { workspaceId: string | undefined; publicOrigin: string } }>();
+    app.use(async (c, next) => {
+      c.set("publicOrigin", ORIGIN);
+      c.set("workspaceId", workspaceId);
+      await next();
+    });
+    app.onError((error, c) => errorResponse(c as never, toRefusal(error)));
+    app.get("/refused", () => {
+      throw refusal;
+    });
+    return ((await (await app.request("/refused")).json()) as { error: Record<string, unknown> }).error;
+  };
+  const DISCONNECTED = new Refusal("conflict", "refused", { details: { reason: "channel_not_connected" } });
+  const WORDS = { message: expect.any(String), next_step: expect.stringMatching(/\S/) };
+
+  it("gives a catalogued reason its own words and the page of the workspace that fixes it", async () => {
+    const said = await answerTo(DISCONNECTED, WORKSPACE);
+    const plain = await answerTo(new Refusal("conflict", "refused"), WORKSPACE);
+    expect(said).toMatchObject({ ...WORDS, fix_url: `${ORIGIN}/w/${WORKSPACE}/channels` });
+    expect(said.message).not.toBe(plain.message);
+    expect(said.details).toEqual({ reason: "channel_not_connected" });
+  });
+
+  it("links a webhook's refusal to the page of the endpoint the call named", async () => {
+    const endpoint = "01900000-0000-7000-8000-000000000002";
+    const app = new Hono<{ Variables: { workspaceId: string; publicOrigin: string } }>();
+    app.use(async (c, next) => {
+      c.set("publicOrigin", ORIGIN);
+      c.set("workspaceId", WORKSPACE);
+      await next();
+    });
+    app.onError((error, c) => errorResponse(c as never, toRefusal(error)));
+    app.get("/hooks/:id", () => {
+      throw new Refusal("conflict", "refused", { details: { reason: "webhook_wrong_state" } });
+    });
+    const body = (await (await app.request(`/hooks/${endpoint}`)).json()) as { error: { fix_url: string } };
+    expect(body.error.fix_url).toBe(`${ORIGIN}/w/${WORKSPACE}/settings/webhooks/${endpoint}`);
+  });
+
+  it("gives a file's reject reason the words of the file", async () => {
+    const corrupt = new Refusal("unprocessable_content", "refused", { details: { reason: "corrupt" } });
+    expect((await answerTo(corrupt, WORKSPACE)).message).toBe(TEXTS["file.corrupt"].message);
+  });
+
+  it("gives a code with no reason a next step and no page", async () => {
+    const said = await answerTo(new Refusal("conflict", "refused"), WORKSPACE);
+    expect(said).toMatchObject({ ...WORDS, fix_url: null });
+  });
+
+  it("names no page where the answer has no workspace", async () => {
+    expect(await answerTo(DISCONNECTED)).toMatchObject({ ...WORDS, fix_url: null });
   });
 });
 

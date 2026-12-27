@@ -1,5 +1,6 @@
 import { dateParts, localDateAt, type ParsedRule, parseRule } from "@shoutory/core/time/rrule";
 import { z } from "zod";
+import { shownZone } from "../../zones/known-zone";
 
 // A rule as the API answers it. The occurrences are posts of their own; a rule keeps its text, its wall time and its zone.
 export const ruleSchema = z.object({
@@ -45,7 +46,7 @@ export interface RuleDraft {
 }
 
 /** The date it is now in the zone, `2027-03-20`. The clock is read once, as a date, so a test can fix it. */
-export const todayIn = (zone: string): string => localDateAt(new Date().toISOString(), zone);
+export const todayIn = (zone: string): string => localDateAt(new Date().toISOString(), shownZone(zone));
 
 export const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7] as const;
 /** A fixed Monday gives each day its own name in any language. */

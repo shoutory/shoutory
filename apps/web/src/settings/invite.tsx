@@ -3,15 +3,15 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { useEffect, useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import { z } from "zod";
-import { authCopy } from "../auth/auth-copy";
+import { shellCopy } from "../auth/auth-copy";
 import { SubmitButton } from "../auth/auth-frame";
 import { type ApiError, request } from "../http/client";
 import type { Workspace } from "../shell/shell-data";
+import { changeCopy } from "../ui/change-actions";
 import { ErrorPanel } from "../ui/error-panel";
 import { Select } from "../ui/select";
 import { TextField } from "../ui/text-field";
 import { InviteDialog, type InviteDoors, useInvite } from "./invite-dialog";
-import { changeCopy } from "./member-actions";
 import { roleOptions, useRoleRows } from "./roles";
 import { InviteSubmitWords, SendMailChoice, useSendMail } from "./send-mail";
 
@@ -35,44 +35,36 @@ const DEFAULT_EXPIRY = "172800";
 
 function inviteCopy(error: ApiError) {
   if (error.details?.reason === "pending_duplicate")
-    return {
-      what: <Trans id="invite.duplicate.what">That person is already invited</Trans>,
-      meaning: (
-        <Trans id="invite.duplicate.meaning">
-          An invitation to that address is still pending. Revoke it to send a new one. Nothing was changed.
-        </Trans>
-      ),
-    };
+    return { what: <Trans id="invite.duplicate.what">That person is already invited</Trans> };
   if (error.code === "limit_reached")
     return {
       what: <Trans id="invite.limit.what">We could not send the invitation</Trans>,
       meaning: (
         <Trans id="invite.limit.meaning">
-          This workspace already has 100 pending invitations, the most it can hold. Revoke some first. Nothing
-          was changed.
+          This workspace already has 100 pending invitations, the most it can hold. Revoke some first.
         </Trans>
       ),
     };
   return changeCopy(error);
 }
 
-type Say = ReturnType<typeof useLingui>["t"];
-
 // Why an invitation cannot be sent yet: the roles are on their way, could not be read, or none can be chosen.
-function waitingFor(status: "loading" | "done" | "failed", role: string, t: Say): string | undefined {
+function useWaitingFor(status: "loading" | "done" | "failed", role: string): string | undefined {
+  const { t } = useLingui();
   if (status === "loading") return t({ id: "invite.roles_loading", message: "Loading roles…" });
   if (status === "failed") return t({ id: "invite.roles_failed", message: "The roles could not be loaded." });
   return role === "" ? t({ id: "invite.role_none", message: "No role can be given." }) : undefined;
 }
 
 function useRolePick(workspace: Workspace) {
-  const { t, i18n } = useLingui();
+  const { i18n } = useLingui();
   const [picked, setPicked] = useState("");
   const read = useRoleRows(workspace.id, workspace.permissions);
   const roles = roleOptions(i18n, read.rows);
   // Viewer is the first choice once the roles are in, and only if the person may give it; until then nothing is chosen.
   const role = picked !== "" ? picked : (roles.find((option) => option.value === "viewer")?.value ?? "");
-  return { read, roles, role, setPicked, wait: waitingFor(read.state.status, role, t) };
+  const wait = useWaitingFor(read.state.status, role);
+  return { read, roles, role, setPicked, wait };
 }
 
 function RoleField({ pick }: { pick: ReturnType<typeof useRolePick> }) {
@@ -85,7 +77,7 @@ function RoleField({ pick }: { pick: ReturnType<typeof useRolePick> }) {
           focusOnMount
           error={read.state.error}
           onRetry={read.reload}
-          {...authCopy("link", read.state.error)}
+          {...shellCopy("link", read.state.error)}
         />
       ) : null}
       <Select

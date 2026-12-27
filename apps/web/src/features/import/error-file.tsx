@@ -4,13 +4,13 @@ import type { Cells } from "@shoutory/core/import/columns";
 import { useState } from "react";
 import { ApiError, request } from "../../http/client";
 import { Button } from "../../ui/button";
+import { saveFile } from "../../ui/save-file";
 import { useRowWords } from "./import-copy";
 import { type ImportRow, rowsPageSchema } from "./import-data";
 
 const PAGE = 100;
 // A file holds at most 500 rows, so the rows with problems fit in five pages; a sixth means something is wrong.
 const MAX_PAGES = 6;
-const REVOKE_AFTER_MS = 60_000;
 
 /** Every row with a problem, page by page; `null` when the pages do not end. */
 async function failedRows(base: string, job: string): Promise<ImportRow[] | null> {
@@ -25,17 +25,6 @@ async function failedRows(base: string, job: string): Promise<ImportRow[] | null
     cursor = page.next_cursor;
   }
   return null;
-}
-
-function download(text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "shoutory-import-errors.csv";
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), REVOKE_AFTER_MS);
 }
 
 type State = "idle" | "busy" | "failed";
@@ -55,17 +44,16 @@ export function ErrorFileButton({ workspace, job }: { workspace: string; job: st
         setState("failed");
         return;
       }
-      download(
-        errorsCsv(
-          rows.map((row) => ({
-            cells: row.raw as Cells,
-            reasons:
-              row.commit_error === null
-                ? row.errors.map(say)
-                : [say({ reason: row.commit_error, column: "text" })],
-          })),
-        ),
+      const text = errorsCsv(
+        rows.map((row) => ({
+          cells: row.raw as Cells,
+          reasons:
+            row.commit_error === null
+              ? row.errors.map(say)
+              : [say({ reason: row.commit_error, column: "text" })],
+        })),
       );
+      saveFile(new Blob([text], { type: "text/csv;charset=utf-8" }), "shoutory-import-errors.csv");
       setState("idle");
     } catch (error) {
       setState("failed");

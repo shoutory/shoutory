@@ -1,6 +1,6 @@
 import { ENTITLEMENT_KEYS, type Entitlements } from "@shoutory/core/entitlements";
 import { z } from "zod";
-import { type App, defineRoute } from "../define-route.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 
 const params = z.strictObject({ workspace_id: z.uuid().transform((id) => id.toLowerCase()) });
 

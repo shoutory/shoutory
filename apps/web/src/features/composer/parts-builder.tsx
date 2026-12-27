@@ -1,9 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Button } from "../../ui/button";
 import { TextArea } from "../../ui/text-area";
 import { countersOf, type Provider, type VariantDoc, variantKey } from "./composer-data";
 import { CounterLine } from "./counters";
+import { EditLocked } from "./edit-lock";
 import { useShown } from "./helpers/variables-context";
 
 const MAX_PARTS = 25;
@@ -66,7 +67,10 @@ function usePartEdits(parts: readonly string[], set: (next: string[]) => void) {
 }
 
 /** Ordered parts of a thread; each one is its own field, so each reads in its own direction. */
-export function PartsBuilder({ variant, provider, readOnly, onChange, onBlur }: Props) {
+export function PartsBuilder(props: Props) {
+  const { variant, provider, onChange, onBlur } = props;
+  const locked = useContext(EditLocked);
+  const readOnly = props.readOnly || locked;
   const { t } = useLingui();
   const shown = useShown();
   const parts = variant.threadParts;
@@ -155,7 +159,10 @@ export function PartsBuilder({ variant, provider, readOnly, onChange, onBlur }: 
 }
 
 /** The comment posted under the post, only for channels whose network takes one. */
-export function FirstComment({ variant, provider, readOnly, onChange, onBlur }: Props) {
+export function FirstComment(props: Props) {
+  const { variant, provider, onChange, onBlur } = props;
+  const locked = useContext(EditLocked);
+  const readOnly = props.readOnly || locked;
   const { t } = useLingui();
   const shown = useShown();
   return (

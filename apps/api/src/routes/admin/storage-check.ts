@@ -1,7 +1,7 @@
 import type { StorageDriver } from "@shoutory/core/storage";
 import type { AuthService } from "../../auth/auth.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import { checkStorage } from "../../storage/check.js";
-import { type App, defineRoute } from "../define-route.js";
 import { asAdminWrite } from "./admin.js";
 
 // The probe writes and deletes an object, so it is a write: admin check first, step-up second. It runs only after

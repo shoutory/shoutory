@@ -59,6 +59,7 @@ export function NewPasswordField({
       isRequired
       value={value}
       onChange={onChange}
+      description={t({ id: "auth.password.rule", message: `At least ${min} characters.` })}
       {...(short
         ? { errorMessage: t({ id: "auth.password.short", message: `Use at least ${min} characters.` }) }
         : {})}

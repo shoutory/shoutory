@@ -103,19 +103,28 @@
                     }
                   ]
                 },
+                "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                 "propertyNames": {
                   "type": "string"
                 },
                 "type": "object"
               },
+              "fix_url": {
+                "description": "The page of this installation that mends it, or null.",
+                "type": ["string", "null"]
+              },
               "message": {
+                "type": "string"
+              },
+              "next_step": {
+                "description": "What to do about it, in English.",
                 "type": "string"
               },
               "requestId": {
                 "type": "string"
               }
             },
-            "required": ["code", "message", "requestId"],
+            "required": ["code", "message", "next_step", "fix_url", "requestId"],
             "type": "object"
           }
         },
@@ -310,16 +319,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -486,16 +504,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -694,16 +721,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -1032,16 +1068,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -1331,16 +1376,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -1647,16 +1701,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -1863,16 +1926,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -1931,8 +2003,7 @@
                   },
                   "mime": {
                     "maxLength": 255,
-                    "minLength": 1,
-                    "pattern": "^[^\\p{Cc}]+$/u",
+                    "pattern": "^[^\\p{Cc}]*$/u",
                     "type": "string"
                   },
                   "sha256": {
@@ -2093,16 +2164,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -2294,16 +2374,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -2564,16 +2653,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -2749,16 +2847,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -2934,16 +3041,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -3126,16 +3242,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -3356,16 +3481,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -3550,16 +3684,720 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["error"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error answer"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/post-bulk/delete": {
+      "post": {
+        "operationId": "bulkDeletePosts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "post_ids": {
+                    "items": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": ["post_ids"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "rows": {
+                          "items": {
+                            "properties": {
+                              "outcome": {
+                                "enum": ["done", "refused"],
+                                "type": "string"
+                              },
+                              "post_id": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["post_id", "outcome"],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": ["rows"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["data"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "validation_failed",
+                            "credential_in_url",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "not_found",
+                            "csrf_rejected",
+                            "unauthenticated",
+                            "api_key_revoked",
+                            "api_key_expired",
+                            "invalid_credentials",
+                            "email_not_verified",
+                            "forbidden",
+                            "conflict",
+                            "precondition_failed",
+                            "precondition_required",
+                            "unprocessable_content",
+                            "limit_reached",
+                            "invitation_unusable",
+                            "link_unusable",
+                            "route_sunset",
+                            "step_up_required",
+                            "password_reset_required",
+                            "sso_required",
+                            "too_many_requests",
+                            "service_unavailable",
+                            "internal_error"
+                          ],
+                          "type": "string"
+                        },
+                        "details": {
+                          "additionalProperties": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "key": {
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "string"
+                                    },
+                                    "variant": {
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": ["variant", "key", "reason"],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "channel_name": {
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": ["operation"],
+                                      "type": "string"
+                                    },
+                                    "post_id": {
+                                      "type": "string"
+                                    },
+                                    "state": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["kind", "id", "post_id", "channel_name", "state"],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              }
+                            ]
+                          },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
+                          "type": "object"
+                        },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["error"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error answer"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/post-bulk/label": {
+      "post": {
+        "operationId": "bulkLabelPosts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "label_ids": {
+                    "items": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "maxItems": 100,
+                    "type": "array"
+                  },
+                  "post_ids": {
+                    "items": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": ["post_ids", "label_ids"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "rows": {
+                          "items": {
+                            "properties": {
+                              "outcome": {
+                                "enum": ["done", "refused"],
+                                "type": "string"
+                              },
+                              "post_id": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["post_id", "outcome"],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": ["rows"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["data"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "validation_failed",
+                            "credential_in_url",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "not_found",
+                            "csrf_rejected",
+                            "unauthenticated",
+                            "api_key_revoked",
+                            "api_key_expired",
+                            "invalid_credentials",
+                            "email_not_verified",
+                            "forbidden",
+                            "conflict",
+                            "precondition_failed",
+                            "precondition_required",
+                            "unprocessable_content",
+                            "limit_reached",
+                            "invitation_unusable",
+                            "link_unusable",
+                            "route_sunset",
+                            "step_up_required",
+                            "password_reset_required",
+                            "sso_required",
+                            "too_many_requests",
+                            "service_unavailable",
+                            "internal_error"
+                          ],
+                          "type": "string"
+                        },
+                        "details": {
+                          "additionalProperties": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "key": {
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "string"
+                                    },
+                                    "variant": {
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": ["variant", "key", "reason"],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "channel_name": {
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": ["operation"],
+                                      "type": "string"
+                                    },
+                                    "post_id": {
+                                      "type": "string"
+                                    },
+                                    "state": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["kind", "id", "post_id", "channel_name", "state"],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              }
+                            ]
+                          },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
+                          "type": "object"
+                        },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["error"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error answer"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/post-bulk/reschedule": {
+      "post": {
+        "operationId": "bulkReschedulePosts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "confirm_approval_reset": {
+                    "type": "boolean"
+                  },
+                  "posts": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "first_due_at": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "post_id": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["post_id", "first_due_at"],
+                      "type": "object"
+                    },
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "shift_days": {
+                    "maximum": 365,
+                    "minimum": -365,
+                    "type": "integer"
+                  }
+                },
+                "required": ["posts", "shift_days"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "rows": {
+                          "items": {
+                            "properties": {
+                              "outcome": {
+                                "enum": ["done", "refused"],
+                                "type": "string"
+                              },
+                              "post_id": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "state": {
+                                "description": "How a moved post stands: scheduled for its new time, or waiting for approval first.",
+                                "enum": ["scheduled", "needs_approval"],
+                                "type": "string"
+                              }
+                            },
+                            "required": ["post_id", "outcome"],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": ["rows"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["data"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "validation_failed",
+                            "credential_in_url",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "not_found",
+                            "csrf_rejected",
+                            "unauthenticated",
+                            "api_key_revoked",
+                            "api_key_expired",
+                            "invalid_credentials",
+                            "email_not_verified",
+                            "forbidden",
+                            "conflict",
+                            "precondition_failed",
+                            "precondition_required",
+                            "unprocessable_content",
+                            "limit_reached",
+                            "invitation_unusable",
+                            "link_unusable",
+                            "route_sunset",
+                            "step_up_required",
+                            "password_reset_required",
+                            "sso_required",
+                            "too_many_requests",
+                            "service_unavailable",
+                            "internal_error"
+                          ],
+                          "type": "string"
+                        },
+                        "details": {
+                          "additionalProperties": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "key": {
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "string"
+                                    },
+                                    "variant": {
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": ["variant", "key", "reason"],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "channel_name": {
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": ["operation"],
+                                      "type": "string"
+                                    },
+                                    "post_id": {
+                                      "type": "string"
+                                    },
+                                    "state": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["kind", "id", "post_id", "channel_name", "state"],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              }
+                            ]
+                          },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
+                          "type": "object"
+                        },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -3755,6 +4593,9 @@
                                 "channel_id": {
                                   "type": "string"
                                 },
+                                "channel_name": {
+                                  "type": ["string", "null"]
+                                },
                                 "due_at": {
                                   "type": ["string", "null"]
                                 },
@@ -3771,6 +4612,9 @@
                                   "type": ["string", "null"]
                                 },
                                 "locale": {
+                                  "type": ["string", "null"]
+                                },
+                                "operation_kind": {
                                   "type": ["string", "null"]
                                 },
                                 "operation_state": {
@@ -3795,6 +4639,7 @@
                               "required": [
                                 "variant_id",
                                 "channel_id",
+                                "channel_name",
                                 "locale",
                                 "schedule_state",
                                 "due_at",
@@ -3805,6 +4650,7 @@
                                 "presence",
                                 "hold_reason",
                                 "operation_state",
+                                "operation_kind",
                                 "unscheduled_change"
                               ],
                               "type": "object"
@@ -3951,16 +4797,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -4280,16 +5135,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -4661,16 +5525,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -4906,16 +5779,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -5022,6 +5904,19 @@
                                     },
                                     "required": ["name"],
                                     "type": "object"
+                                  },
+                                  "resolution": {
+                                    "enum": [
+                                      "attest_published",
+                                      "attest_not_executed",
+                                      "supersede",
+                                      "dismiss",
+                                      "publish_late",
+                                      "reschedule",
+                                      "drop",
+                                      "confirm_removed"
+                                    ],
+                                    "type": "string"
                                   }
                                 },
                                 "required": ["at", "action", "actor"],
@@ -5228,6 +6123,9 @@
                               "channel_id": {
                                 "type": "string"
                               },
+                              "channel_name": {
+                                "type": ["string", "null"]
+                              },
                               "confirming": {
                                 "type": "boolean"
                               },
@@ -5281,6 +6179,9 @@
                               },
                               "operation": {
                                 "properties": {
+                                  "already_published": {
+                                    "type": "boolean"
+                                  },
                                   "effect": {
                                     "type": "string"
                                   },
@@ -5322,9 +6223,25 @@
                                   "effect",
                                   "reason_code",
                                   "part_index",
+                                  "already_published",
                                   "resolutions"
                                 ],
                                 "type": ["object", "null"]
+                              },
+                              "parts": {
+                                "items": {
+                                  "properties": {
+                                    "part_index": {
+                                      "type": "integer"
+                                    },
+                                    "state": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["part_index", "state"],
+                                  "type": "object"
+                                },
+                                "type": "array"
                               },
                               "presence": {
                                 "type": "string"
@@ -5360,6 +6277,7 @@
                             "required": [
                               "variant_id",
                               "channel_id",
+                              "channel_name",
                               "locale",
                               "schedule_state",
                               "presence",
@@ -5615,16 +6533,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -5942,16 +6869,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -6286,16 +7222,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -6550,16 +7495,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -6578,9 +7532,9 @@
         ]
       }
     },
-    "/api/v1/workspaces/{workspace_id}/posts/{post_id}/resume": {
+    "/api/v1/workspaces/{workspace_id}/posts/{post_id}/queue": {
       "post": {
-        "operationId": "resumeThread",
+        "operationId": "queuePost",
         "parameters": [
           {
             "in": "path",
@@ -6615,16 +7569,40 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
-                  "channel_id": {
+                  "due_tz": {
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "fold": {
+                    "enum": ["earlier", "later"],
+                    "type": "string"
+                  },
+                  "local_due": {
+                    "maxLength": 32,
+                    "type": "string"
+                  },
+                  "queue_id": {
+                    "description": "Left out: the one queue, not paused, that holds every channel of the post.",
                     "format": "uuid",
                     "type": "string"
                   },
-                  "variant_id": {
-                    "format": "uuid",
+                  "require_approval": {
+                    "type": "boolean"
+                  },
+                  "slot_at": {
+                    "format": "date-time",
                     "type": "string"
+                  },
+                  "variant_ids": {
+                    "items": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "type": "array"
                   }
                 },
-                "required": ["channel_id"],
                 "type": "object"
               }
             }
@@ -6639,119 +7617,49 @@
                   "properties": {
                     "data": {
                       "properties": {
+                        "due_at": {
+                          "type": ["string", "null"]
+                        },
                         "outcome": {
-                          "enum": ["resumed", "needs_approval"],
+                          "enum": ["scheduled", "needs_approval"],
                           "type": "string"
                         },
                         "post_id": {
                           "type": "string"
                         },
-                        "reason": {
-                          "enum": ["needs_approval", null],
-                          "type": ["string", "null"]
-                        },
-                        "state": {
-                          "enum": [
-                            "draft",
-                            "in_review",
-                            "changes_requested",
-                            "approved",
-                            "scheduled",
-                            "publishing",
-                            "published",
-                            "partially_published",
-                            "needs_attention",
-                            "failed",
-                            "missed",
-                            "archived"
-                          ],
+                        "queue_id": {
                           "type": "string"
                         },
-                        "variants": {
+                        "slot_at": {
+                          "type": ["string", "null"]
+                        },
+                        "variant_ids": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "warnings": {
                           "items": {
                             "properties": {
-                              "locale": {
-                                "type": ["string", "null"]
-                              },
-                              "next_part_index": {
+                              "count": {
                                 "type": "integer"
                               },
-                              "variant_id": {
+                              "reason": {
+                                "enum": ["shortener_failed"],
+                                "type": "string"
+                              },
+                              "variant": {
                                 "type": "string"
                               }
                             },
-                            "required": ["variant_id", "locale", "next_part_index"],
+                            "required": ["reason", "variant", "count"],
                             "type": "object"
                           },
                           "type": "array"
                         }
                       },
-                      "required": ["post_id", "outcome", "variants", "state", "reason"],
-                      "type": "object"
-                    }
-                  },
-                  "required": ["data"],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "An approval no longer matches: nothing was sent, the state is in_review"
-          },
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "data": {
-                      "properties": {
-                        "outcome": {
-                          "enum": ["resumed", "needs_approval"],
-                          "type": "string"
-                        },
-                        "post_id": {
-                          "type": "string"
-                        },
-                        "reason": {
-                          "enum": ["needs_approval", null],
-                          "type": ["string", "null"]
-                        },
-                        "state": {
-                          "enum": [
-                            "draft",
-                            "in_review",
-                            "changes_requested",
-                            "approved",
-                            "scheduled",
-                            "publishing",
-                            "published",
-                            "partially_published",
-                            "needs_attention",
-                            "failed",
-                            "missed",
-                            "archived"
-                          ],
-                          "type": "string"
-                        },
-                        "variants": {
-                          "items": {
-                            "properties": {
-                              "locale": {
-                                "type": ["string", "null"]
-                              },
-                              "next_part_index": {
-                                "type": "integer"
-                              },
-                              "variant_id": {
-                                "type": "string"
-                              }
-                            },
-                            "required": ["variant_id", "locale", "next_part_index"],
-                            "type": "object"
-                          },
-                          "type": "array"
-                        }
-                      },
-                      "required": ["post_id", "outcome", "variants", "state", "reason"],
+                      "required": ["post_id", "queue_id", "slot_at", "variant_ids", "due_at", "outcome"],
                       "type": "object"
                     }
                   },
@@ -6862,16 +7770,277 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["error"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error answer"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/posts/{post_id}/resume": {
+      "post": {
+        "operationId": "resumeThread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "channel_id": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "variant_id": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": ["channel_id"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "outcome": {
+                          "enum": ["resumed"],
+                          "type": "string"
+                        },
+                        "post_id": {
+                          "type": "string"
+                        },
+                        "state": {
+                          "enum": [
+                            "draft",
+                            "in_review",
+                            "changes_requested",
+                            "approved",
+                            "scheduled",
+                            "publishing",
+                            "published",
+                            "partially_published",
+                            "needs_attention",
+                            "failed",
+                            "missed",
+                            "archived"
+                          ],
+                          "type": "string"
+                        },
+                        "variants": {
+                          "items": {
+                            "properties": {
+                              "locale": {
+                                "type": ["string", "null"]
+                              },
+                              "next_part_index": {
+                                "type": "integer"
+                              },
+                              "variant_id": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["variant_id", "locale", "next_part_index"],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": ["post_id", "outcome", "variants", "state"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["data"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "validation_failed",
+                            "credential_in_url",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "not_found",
+                            "csrf_rejected",
+                            "unauthenticated",
+                            "api_key_revoked",
+                            "api_key_expired",
+                            "invalid_credentials",
+                            "email_not_verified",
+                            "forbidden",
+                            "conflict",
+                            "precondition_failed",
+                            "precondition_required",
+                            "unprocessable_content",
+                            "limit_reached",
+                            "invitation_unusable",
+                            "link_unusable",
+                            "route_sunset",
+                            "step_up_required",
+                            "password_reset_required",
+                            "sso_required",
+                            "too_many_requests",
+                            "service_unavailable",
+                            "internal_error"
+                          ],
+                          "type": "string"
+                        },
+                        "details": {
+                          "additionalProperties": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "key": {
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "string"
+                                    },
+                                    "variant": {
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": ["variant", "key", "reason"],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "channel_name": {
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": ["operation"],
+                                      "type": "string"
+                                    },
+                                    "post_id": {
+                                      "type": "string"
+                                    },
+                                    "state": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["kind", "id", "post_id", "channel_name", "state"],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              }
+                            ]
+                          },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
+                          "type": "object"
+                        },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -7162,16 +8331,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -7389,16 +8567,275 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["error"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error answer"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/queues/{queue_id}/arrange": {
+      "post": {
+        "operationId": "arrangeQueue",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "queue_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "confirm_approval_reset": {
+                    "type": "boolean"
+                  },
+                  "moves": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "post_id": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "slot_at": {
+                          "format": "date-time",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["post_id", "slot_at"],
+                      "type": "object"
+                    },
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "version": {
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": ["version", "moves"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "moved": {
+                          "items": {
+                            "properties": {
+                              "outcome": {
+                                "type": "string"
+                              },
+                              "post_id": {
+                                "type": "string"
+                              },
+                              "slot_at": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["post_id", "slot_at", "outcome"],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "version": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["moved"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["data"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "validation_failed",
+                            "credential_in_url",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "not_found",
+                            "csrf_rejected",
+                            "unauthenticated",
+                            "api_key_revoked",
+                            "api_key_expired",
+                            "invalid_credentials",
+                            "email_not_verified",
+                            "forbidden",
+                            "conflict",
+                            "precondition_failed",
+                            "precondition_required",
+                            "unprocessable_content",
+                            "limit_reached",
+                            "invitation_unusable",
+                            "link_unusable",
+                            "route_sunset",
+                            "step_up_required",
+                            "password_reset_required",
+                            "sso_required",
+                            "too_many_requests",
+                            "service_unavailable",
+                            "internal_error"
+                          ],
+                          "type": "string"
+                        },
+                        "details": {
+                          "additionalProperties": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "key": {
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "string"
+                                    },
+                                    "variant": {
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": ["variant", "key", "reason"],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "channel_name": {
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": ["operation"],
+                                      "type": "string"
+                                    },
+                                    "post_id": {
+                                      "type": "string"
+                                    },
+                                    "state": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["kind", "id", "post_id", "channel_name", "state"],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              }
+                            ]
+                          },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
+                          "type": "object"
+                        },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -7659,16 +9096,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -7910,16 +9356,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -8183,16 +9638,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -8373,16 +9837,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -8599,16 +10072,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -8891,16 +10373,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -9144,16 +10635,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -9394,16 +10894,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -9640,16 +11149,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -9841,16 +11359,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },
@@ -10044,16 +11571,25 @@
                               }
                             ]
                           },
+                          "description": "What is known about the failure, such as a reason. A validation_failed on an input gives target (the part of the request), field (the path of the first fault) and rule, one of required, type, too_short, too_long, too_small, too_large, not_allowed, format, unknown_field.",
                           "type": "object"
                         },
+                        "fix_url": {
+                          "description": "The page of this installation that mends it, or null.",
+                          "type": ["string", "null"]
+                        },
                         "message": {
+                          "type": "string"
+                        },
+                        "next_step": {
+                          "description": "What to do about it, in English.",
                           "type": "string"
                         },
                         "requestId": {
                           "type": "string"
                         }
                       },
-                      "required": ["code", "message", "requestId"],
+                      "required": ["code", "message", "next_step", "fix_url", "requestId"],
                       "type": "object"
                     }
                   },

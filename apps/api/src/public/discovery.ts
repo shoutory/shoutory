@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { type App, defineRoute } from "../routes/define-route.js";
+import { type App, defineRoute } from "../http/define-route.js";
 
 // The same depth from the sources and from the built files, in a checkout and in the image.
 const ROOT = new URL("../../../../", import.meta.url);

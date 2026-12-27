@@ -1,4 +1,4 @@
-import { type App, defineRoute } from "../define-route.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import { readNotice } from "./notice.js";
 
 // Any signed-in user may ask: the answer is false for everyone else (the definer never errors), so it names no admin.

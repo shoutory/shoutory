@@ -3,9 +3,9 @@ import { type StorageDriver, StorageError } from "@shoutory/core/storage";
 import type { AppPool } from "@shoutory/db/pool";
 import { sealedKeyIds } from "@shoutory/db/startup";
 import { isUnavailable, Refusal } from "../errors/refusal.js";
+import { type App, defineRoute } from "../http/define-route.js";
 import { type RestoreCheck, type RestoreState, restoreRefusal } from "../restore/guard.js";
 import { isRestoredCopy } from "../restore/mark.js";
-import { type App, defineRoute } from "../routes/define-route.js";
 import { migrationStatus } from "./migrations.js";
 
 /** What one process needs to say whether it can do its own work. */

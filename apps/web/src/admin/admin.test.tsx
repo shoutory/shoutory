@@ -99,6 +99,16 @@ describe("a failed read of an admin screen", () => {
   });
 });
 
+describe("the provider apps screen: each network's API", () => {
+  it("shows each network's API version and the day it ends, or that no date is announced", async () => {
+    const { host } = await openAdmin("/admin/providers");
+    const ending = rowOf(host, "Fixture Network").textContent;
+    expect(ending).toContain("v2");
+    expect(ending).toContain("2099-03-01");
+    expect(rowOf(host, "Instance Network").textContent).toContain("No end date announced");
+  });
+});
+
 describe("the provider apps screen", () => {
   it("lists each provider with the redirect URI to register, or says an instance provider registers itself, and changes nothing", async () => {
     const { host, stub } = await openAdmin("/admin/providers");

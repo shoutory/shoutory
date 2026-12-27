@@ -141,6 +141,8 @@ describe("what the feeds screen shows for a feed and for who is looking", () => 
     });
     expect(byId("rss-status")?.textContent).toContain("2 items could not be made into drafts");
     expect(byId("rss-counts")?.textContent).toContain("3 drafts made of 10 items listed");
+    // The column of a date is held open, so the date takes two lines at most.
+    expect(byId("rss-row")?.querySelector("time")?.closest("td")?.classList).toContain("min-w-52");
   });
 
   it("shows a viewer the feeds and leaves each change unavailable, with the reason", async () => {

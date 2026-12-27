@@ -1,6 +1,6 @@
 import type { MiddlewareHandler } from "hono";
 import { Refusal } from "../../errors/refusal.js";
-import type { AppEnv } from "../../routes/define-route.js";
+import type { AppEnv } from "../../http/define-route.js";
 
 export interface Deprecation {
   readonly deprecatedAt: string;

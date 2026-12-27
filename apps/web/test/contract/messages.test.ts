@@ -105,6 +105,15 @@ describe("explicit message ids", () => {
   });
 });
 
+describe("unused messages", () => {
+  it("no catalog holds an id that no source names", () => {
+    const sources = sourceFiles(src)
+      .map((file) => readFileSync(file, "utf8"))
+      .join("\n");
+    expect([...en.keys()].filter((id) => !/["'`]/.test(id) && !sources.includes(`"${id}"`))).toEqual([]);
+  });
+});
+
 describe("catalog contents", () => {
   it("en and ar hold the same ids", () => {
     expect({ notInAr: missingIn(en.keys(), ar), notInEn: missingIn(ar.keys(), en) }).toEqual({
@@ -159,6 +168,70 @@ describe("catalog contents", () => {
     ],
   ])("the plural check on %s", (_name, msgstr, expected) => {
     expect(lackingPluralForms(catalog(`msgid "items"\n${msgstr}`))).toEqual(expected);
+  });
+});
+
+// Words the Arabic copy does not use, in any text a person reads.
+const REFUSED = [
+  [
+    "a passive built on tamma",
+    /(?<![\p{L}\p{M}])[وفل]?(تم|تمّ|تمت|تمّت|يتم|يتمّ|تتم|تتمّ|سيتم|ستتم)(?![\p{L}\p{M}])/u,
+  ],
+  ["a second word for organization", /منظم[ةت]/u],
+  ["a space where a line may part a preposition from its word", /ـ /u],
+  ["a tanwin written after its alif", /\u0627\u064B/u],
+] as const;
+
+const refused = (texts: Iterable<readonly [string, string]>) =>
+  [...texts].flatMap(([where, text]) =>
+    REFUSED.filter(([, form]) => form.test(text)).map(([why]) => `${where}: ${why}`),
+  );
+
+// The Arabic texts that live outside the web catalog, read line by line. The API's are taken from the tree, so a new
+// file is read without being named here.
+const sourceText = (file: string) => readFileSync(join(src, "../../..", file), "utf8");
+const API = "apps/api/src";
+const API_ARABIC = readdirSync(join(src, "../../..", API), { recursive: true, encoding: "utf8" })
+  .map((name) => `${API}/${name.replaceAll("\\", "/")}`)
+  .filter((file) => /(?<!\.test)\.tsx?$/.test(file) && /[\u0621-\u064A]/.test(sourceText(file)));
+const ARABIC_SOURCES = [
+  "packages/core/src/reasons/ar.ts",
+  "packages/providers/discord/src/manifest.ts",
+  "packages/providers/telegram/src/manifest.ts",
+  ...API_ARABIC,
+];
+const sourceLines = (file: string) =>
+  sourceText(file)
+    .split("\n")
+    .map((line, at) => [`${file}:${at + 1}`, line] as const);
+
+describe("Arabic wording", () => {
+  it("reads the API files that hold Arabic", () => {
+    expect(API_ARABIC).toEqual(
+      expect.arrayContaining([
+        "apps/api/src/mail/templates.ts",
+        "apps/api/src/auth/oauth-provider/wait-page.ts",
+      ]),
+    );
+  });
+
+  it("no Arabic text, in the catalog or beside it, holds a refused form", () => {
+    expect([...refused(ar), ...refused(ARABIC_SOURCES.flatMap(sourceLines))]).toEqual([]);
+  });
+
+  it.each([
+    ["tamma before a noun", "تم الحفظ", 1],
+    ["tamma joined to and", "وتمت الجدولة", 1],
+    ["the future of it", "سيتم حذفه", 1],
+    ["the other word for organization", "إعدادات المنظمة", 1],
+    ["it with a pronoun", "منظمتك", 1],
+    ["a preposition parted by a space", "ارتباط بـ Shoutory", 1],
+    ["a preposition held to its word", "ارتباط بـ\\xa0Shoutory", 0],
+    ["words that only share letters", "ثم اكتمل المتمم المنظم", 0],
+    ["a tanwin after the alif", "شكر\u0627\u064B", 1],
+    ["a tanwin before the alif", "شكر\u064B\u0627", 0],
+  ])("the wording check on %s", (_name, text, found) => {
+    expect(refused([["text", text]])).toHaveLength(found);
   });
 });
 

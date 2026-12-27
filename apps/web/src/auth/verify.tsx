@@ -74,7 +74,7 @@ export function VerifyPage() {
   if (dead) {
     return (
       <AuthFrame title={title} step="dead">
-        <BadLink action={<ResendForm />} />
+        <BadLink reloaded={token === null} action={<ResendForm />} />
       </AuthFrame>
     );
   }

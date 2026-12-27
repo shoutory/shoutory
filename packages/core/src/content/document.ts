@@ -254,12 +254,24 @@ export interface SettingsIssue {
   allowed?: readonly string[];
 }
 
-// The channel's `providerDefault` and `settingsAllowed` maps arrive as plain records keyed by the lower-case channel id,
-// so core imports nothing from the provider package.
+interface TextRule {
+  readonly max: number;
+  readonly link?: boolean | undefined;
+}
+
+// A link is sent as written, so it has to be a whole web address with nothing around it.
+const WEB_LINK = /^https?:\/\/\S+$/i;
+export const isWebLink = (value: string) => WEB_LINK.test(value) && URL.canParse(value);
+const fitsText = (value: string, { max, link }: TextRule) =>
+  value.length <= max && (!link || value === "" || isWebLink(value));
+
+// The channel's `providerDefault`, `settingsAllowed` and `settingsText` maps arrive as plain records keyed by the
+// lower-case channel id, so core imports nothing from the provider package.
 export function settingsIssues(
   draft: Draft,
   providerDefaults: Readonly<Record<string, Readonly<Record<string, string | number | boolean>>>>,
   allowedValues: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>>,
+  textRules: Readonly<Record<string, Readonly<Record<string, TextRule>>>> = {},
 ): SettingsIssue[] {
   return draft.variants.flatMap((variant, index) => {
     const id = variant.channel_id.toLowerCase();
@@ -267,6 +279,8 @@ export function settingsIssues(
     return Object.entries(variant.settings).flatMap(([key, value]): SettingsIssue[] => {
       if (!Object.hasOwn(declared, key)) return [{ variant: index, key, reason: "undeclared" }];
       if (typeof value !== typeof declared[key]) return [{ variant: index, key, reason: "type" }];
+      const rule = textRules[id]?.[key];
+      if (rule && !fitsText(String(value), rule)) return [{ variant: index, key, reason: "type" }];
       const allowed = allowedValues[id]?.[key];
       if (allowed === undefined || allowed.includes(String(value))) return [];
       return [{ variant: index, key, reason: "type", allowed }];

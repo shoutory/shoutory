@@ -33,6 +33,22 @@ async function invited(ctx: Ctx, kind: string, digest: Buffer): Promise<string> 
   return link.email;
 }
 
+const tokenDigest = (token: string): Buffer =>
+  createHash("sha256").update(Buffer.from(token, "base64url")).digest();
+
+// The digest of a live invitation that was sent to this address, of a workspace or of an organization.
+export async function standingInvitation(ctx: Ctx, token: string, email: string): Promise<Buffer | null> {
+  const digest = tokenDigest(token);
+  const found = await ctx.auth.sso.pool.query<{ workspace: unknown; organization: unknown }>(
+    `SELECT app.invitation_peek('workspace', $1) AS workspace,
+            app.invitation_peek('organization', $1) AS organization`,
+    [digest],
+  );
+  const links = [found.rows[0]?.workspace, found.rows[0]?.organization].map((link) => peeked.parse(link));
+  const standing = links.some((link) => link.state === "live" && link.email?.toLowerCase() === email);
+  return standing ? digest : null;
+}
+
 // The account and its password stand or fall together. It sets a password only for an account it makes.
 async function makeAccount(ctx: Ctx, email: string, passwordHash: string): Promise<string> {
   const { adapter, internalAdapter } = await ctx.auth.library.$context;
@@ -68,9 +84,7 @@ const join: Handler = async (ctx) => {
   }
   await ctx.auth.throttle.spendIp("invite_join", ctx.ip);
   const kind = text(ctx, "kind") as keyof typeof ACCEPT;
-  const digest = createHash("sha256")
-    .update(Buffer.from(text(ctx, "token"), "base64url"))
-    .digest();
+  const digest = tokenDigest(text(ctx, "token"));
   const email = await invited(ctx, kind, digest);
   const outcome = await ctx.auth.passwords.screen(text(ctx, "password"));
   const context = await ctx.auth.library.$context;

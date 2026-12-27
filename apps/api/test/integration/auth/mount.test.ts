@@ -31,19 +31,20 @@ describe("the Better-Auth mount guards", () => {
     async (method, path) => {
       const body = SAMPLE[path as string];
       expect(body, `add a sample body for ${path}`).toBeDefined();
+      // With a session's cookie: a call with no credential is answered before its origin is read.
+      const cookie = await fx.signedIn("bearer-1@example.test");
       const crossSite = await fx.request(path as string, {
         method: method as string,
         body,
-        headers: { "sec-fetch-site": "cross-site", origin: "https://evil.example.test" },
+        headers: { cookie, "sec-fetch-site": "cross-site", origin: "https://evil.example.test" },
       });
       expect([crossSite.status, (await errorOf(crossSite)).code]).toEqual([403, "csrf_rejected"]);
       const noClient = await fx.request(path as string, {
         method: method as string,
         body,
-        headers: { "x-shoutory-client": "" },
+        headers: { cookie, "x-shoutory-client": "" },
       });
       expect([noClient.status, (await errorOf(noClient)).code]).toEqual([403, "csrf_rejected"]);
-      const cookie = await fx.signedIn("bearer-1@example.test");
       const bearer = await fx.request(path as string, {
         method: method as string,
         body,
@@ -52,15 +53,26 @@ describe("the Better-Auth mount guards", () => {
       expect([bearer.status, (await errorOf(bearer)).code]).toEqual([401, "unauthenticated"]);
     },
   );
+
+  it("tells a call with no cookie to sign in before it judges the call's origin", async () => {
+    const row = nonGet.find((one) => one.policy === "session");
+    const answer = await fx.request(row?.path as string, {
+      method: row?.method as string,
+      body: SAMPLE[row?.path as string],
+      headers: { "sec-fetch-site": "cross-site", origin: "https://evil.example.test" },
+    });
+    expect([answer.status, (await errorOf(answer)).code]).toEqual([401, "unauthenticated"]);
+  });
 });
 
 describe("the paths that change who an account belongs to", () => {
   it.each(["email-change", "email-change/confirm", "admin-link"])(
     "POST %s refuses a cross-site request",
     async (path) => {
+      const cookie = await fx.signedIn("moved-1@example.test");
       const answer = await fx.request(`/api/auth/${path}`, {
         body: {},
-        headers: { "sec-fetch-site": "cross-site", origin: "https://evil.example.test" },
+        headers: { cookie, "sec-fetch-site": "cross-site", origin: "https://evil.example.test" },
       });
       expect([answer.status, (await errorOf(answer)).code]).toEqual([403, "csrf_rejected"]);
     },

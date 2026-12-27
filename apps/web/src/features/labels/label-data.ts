@@ -24,6 +24,5 @@ export const filingSchema = z.object({
 });
 export type Filing = z.infer<typeof filingSchema>;
 
-/** The words the server gives a refused save, by its reason. Anything else is the plain failure. */
-export const NAME_TAKEN = ["label_exists", "campaign_exists"];
+/** The reasons of a full list, whose limit the editor names. */
 export const LIMIT_REASONS = ["label_cap", "campaign_cap", "post_label_cap"];

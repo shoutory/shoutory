@@ -55,7 +55,8 @@ export function fetchOf(
         ...givenOptions(options),
         ...(init?.signal ? { signal: init.signal } : {}),
       });
-      return new Response(NO_BODY.has(reply.status) ? null : reply.body, {
+      // An answer's bytes are never in shared memory, which the browser's types ask to be told.
+      return new Response(NO_BODY.has(reply.status) ? null : (reply.body as Uint8Array<ArrayBuffer>), {
         status: reply.status,
         headers: headersOf(reply),
       });

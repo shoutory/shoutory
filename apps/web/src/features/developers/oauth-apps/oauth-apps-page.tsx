@@ -11,15 +11,9 @@ import type { ApiError } from "../../../http/client";
 import { request, requestPages } from "../../../http/client";
 import { formatNumber } from "../../../i18n/i18n";
 import { NotFoundPage } from "../../../pages/system-pages";
-import {
-  ConfirmChange,
-  changeCopy,
-  Listed,
-  useChange,
-  useHeadingFocus,
-} from "../../../settings/member-actions";
 import { useShellData } from "../../../shell/shell-data";
 import { Button } from "../../../ui/button";
+import { ConfirmChange, changeCopy, Listed, useChange, useHeadingFocus } from "../../../ui/change-actions";
 import { Dialog } from "../../../ui/dialog";
 import { DirText } from "../../../ui/dir-text";
 import { EmptyState } from "../../../ui/empty-state";
@@ -41,16 +35,16 @@ import {
 
 const MAX_NAME = 100;
 const MAX_ADDRESSES = 10;
-const listSchema = z.array(appSchema);
+export const listSchema = z.array(appSchema);
 const readAll = (_schema: z.ZodType<OAuthApp[]>, path: string) => requestPages(listSchema, path);
 
-function createCopy(error: ApiError): { what: ReactNode; meaning: ReactNode } {
+function createCopy(error: ApiError): { what: ReactNode; meaning?: ReactNode } {
   if (error.code === "limit_reached") {
     return {
       what: <Trans id="oauth_apps.create.limit.what">We could not register the app</Trans>,
       meaning: (
         <Trans id="oauth_apps.create.limit.meaning">
-          This workspace already has 20 apps, the most it can hold. Delete one first. No app was registered.
+          This workspace already has 20 apps, the most it can hold. Delete one first.
         </Trans>
       ),
     };
@@ -61,7 +55,7 @@ function createCopy(error: ApiError): { what: ReactNode; meaning: ReactNode } {
       meaning: (
         <Trans id="oauth_apps.create.invalid.meaning">
           A web address must start with https:// and have no # part. An address on your own computer
-          (http://127.0.0.1 or http://localhost) is only for an app that runs there. No app was registered.
+          (http://127.0.0.1 or http://localhost) is only for an app that runs there.
         </Trans>
       ),
     };
@@ -69,11 +63,7 @@ function createCopy(error: ApiError): { what: ReactNode; meaning: ReactNode } {
   if (error.state === "not_found") {
     return {
       what: <Trans id="oauth_apps.create.refused.what">We could not register the app</Trans>,
-      meaning: (
-        <Trans id="oauth_apps.create.refused.meaning">
-          Your role may have changed. No app was registered.
-        </Trans>
-      ),
+      meaning: <Trans id="oauth_apps.create.refused.meaning">Your role may have changed.</Trans>,
     };
   }
   return changeCopy(error);

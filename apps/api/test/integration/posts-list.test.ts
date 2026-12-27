@@ -315,7 +315,7 @@ describe("the targets of a posts list row", () => {
       (r) => r.id === planted.post,
     );
     expect(Object.keys(row ?? {}).sort()).toEqual(
-      "approval_notice author_id author_kind current_version_id excerpt id labels published_count state status target_count targets updated_at".split(
+      "approval_notice author_id author_kind author_name current_version_id excerpt id labels published_count state status target_count targets updated_at".split(
         " ",
       ),
     );
@@ -336,12 +336,14 @@ describe("the targets of a posts list row", () => {
     for (const target of row?.targets ?? []) {
       expect(Object.keys(target).sort()).toEqual([
         "channel_id",
+        "channel_name",
         "due_at",
         "due_disambiguation",
         "due_tz",
         "hold_reason",
         "local_due",
         "locale",
+        "operation_kind",
         "operation_state",
         "presence",
         "published_at",
@@ -387,6 +389,107 @@ describe("the text a channel sends once the post has changed", () => {
     )) as unknown as { items: { post_id: string; excerpt: string; unscheduled_change: boolean }[] };
     const item = calendar.items.find((one) => one.post_id === post);
     expect([item?.excerpt, item?.unscheduled_change]).toEqual([excerpt, unscheduled]);
+  });
+});
+
+describe("the other readers of a post's text, after a scheduled post is edited", () => {
+  const path = (rest: string) => `/api/v1/workspaces/${ws}${rest}`;
+  const read = async <T>(rest: string) =>
+    (
+      (await (await fx.request(path(rest), { headers: { cookie: user("owner").cookie } })).json()) as {
+        data: T;
+      }
+    ).data;
+  const scheduled: TargetSpec = { state: "scheduled", frozenEarlier: true };
+  const sent: TargetSpec = {
+    state: "settled",
+    published: true,
+    operation: "published",
+    frozenEarlier: true,
+    sentEarlier: true,
+  };
+
+  const queued = async (post: string) => {
+    const queue = await fx.admin(async (client) => {
+      const made = await client.query(
+        "INSERT INTO app.queues (workspace_id, name, tz) VALUES ($1, $2, 'UTC') RETURNING id",
+        [ws, `plist-queue-${randomUUID()}`],
+      );
+      await client.query(
+        `INSERT INTO app.queue_slot_claims (workspace_id, queue_id, slot_at, post_id)
+         VALUES ($1, $2, '2099-01-05T09:00:00Z', $3)`,
+        [ws, made.rows[0].id, post],
+      );
+      return made.rows[0].id as string;
+    });
+    const answer = await read<{ posts: { post_id: string; excerpt: string }[] }>(`/queues/${queue}/posts`);
+    return answer.posts.find((one) => one.post_id === post)?.excerpt;
+  };
+  const restoreReview = async (post: string) =>
+    (await read<{ post_id: string; excerpt: string }[]>("/restore-hold?limit=100")).find(
+      (one) => one.post_id === post,
+    )?.excerpt;
+  const disconnectList = async (post: string, channel: string) =>
+    (
+      await read<{ scheduled: { postId: string; excerpt?: string }[] }>(
+        `/channels/${channel}/disconnect-impact`,
+      )
+    ).scheduled.find((one) => one.postId === post)?.excerpt;
+  const channelActivity = async (_post: string, channel: string) =>
+    (await read<{ operations: { excerpt?: string }[] }>(`/channels/${channel}/detail`)).operations[0]
+      ?.excerpt;
+
+  it.each([
+    ["the queue's list", scheduled, queued],
+    ["the restore review", scheduled, restoreReview],
+    ["the disconnect list", scheduled, disconnectList],
+    ["the channel's activity", sent, channelActivity],
+  ] as const)("%s shows the text that goes out", async (_reader, target, excerptOf) => {
+    const channel = await seedChannel(fx, ws, "connected", `plist-${randomUUID()}`, "fixture_oauth");
+    const { post } = await plant({ text: "a post", targets: [{ channel, ...target }] });
+    expect(await excerptOf(post, channel)).toBe("an earlier text");
+  });
+});
+
+describe("the channel name each target carries", () => {
+  it.each(["connected", "disconnected"])(
+    "is answered to whoever reads the post, for a channel that is %s",
+    async (state) => {
+      const name = `plist-named-${state}`;
+      const channel = await seedChannel(fx, ws, state, name, "fixture_oauth");
+      const { post } = await plant({ targets: [{ channel, state: "scheduled" }] });
+      const read = async (rest: string) =>
+        (await (
+          await fx.request(`/api/v1/workspaces/${ws}${rest}`, { headers: { cookie: user("viewer").cookie } })
+        ).json()) as { data: unknown };
+      const listed = ((await read("/posts?limit=100")).data as Row[]).find((row) => row.id === post);
+      const detail = (await read(`/posts/${post}`)).data as Row;
+      const calendar = (await read("/calendar?from=2099-01-01T00:00:00Z&to=2099-02-01T00:00:00Z")).data as {
+        items: { post_id: string; channel_name?: string }[];
+      };
+      expect([
+        listed?.targets[0]?.channel_name,
+        detail.targets[0]?.channel_name,
+        calendar.items.find((item) => item.post_id === post)?.channel_name,
+      ]).toEqual([name, name, name]);
+    },
+  );
+});
+
+describe("the author's name a signed-in person reads", () => {
+  it.each([
+    ["a member", "owner", true],
+    ["one who is not a member any more", "foreign", false],
+  ])("is given for %s only while they work here", async (_who, author, named) => {
+    const { post } = await plant({});
+    const stored = await fx.admin(async (client) => {
+      await client.query("UPDATE app.posts SET author_id = $2 WHERE id = $1", [post, user(author).id]);
+      return client.query('SELECT name FROM auth."user" WHERE id = $1', [user(author).id]);
+    });
+    const listed = (await pageOf(await list(user("viewer"), "?limit=100"))).data.find(
+      (row) => row.id === post,
+    );
+    expect(listed?.author_name).toBe(named ? stored.rows[0].name : null);
   });
 });
 

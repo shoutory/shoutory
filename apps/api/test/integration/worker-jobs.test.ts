@@ -37,7 +37,6 @@ const pepper = new SealedSecret("worker-jobs-pepper-for-tests-0123456789");
 const options = (database: TestDatabase, smtpUrl = "smtp://127.0.0.1:9") => ({
   connectionString: database.url("worker"),
   pool: database.pool("worker"),
-  authPool: database.pool("auth"),
   logger,
   ledger: createFsDriver(join(tmpdir(), "shoutory-worker-jobs-unused")),
   media: {
@@ -254,6 +253,27 @@ describe("the maintenance lock", () => {
     } finally {
       await holder.query("ROLLBACK");
       holder.release();
+    }
+  });
+});
+
+describe("the word a person sends to connect a chat", () => {
+  it("reads the bots at once, without waiting for the cron to come round", async () => {
+    // As after a restart or an update: the process before has only just made the cron pass.
+    await admin(async (a) => {
+      await a.query("DELETE FROM pgboss.job WHERE name = 'connect_challenge_poll'");
+      await a.query("UPDATE pgboss.version SET cron_on = now()");
+    });
+    const worker = await startWorker(options(db));
+    const reading = () =>
+      admin(async (a) =>
+        a.query("SELECT 1 FROM pgboss.job WHERE name = 'connect_challenge_poll' AND state = 'active'"),
+      ).then((found) => found.rowCount);
+    try {
+      for (let tries = 0; tries < 50 && (await reading()) === 0; tries++) await sleep(50);
+      expect(await reading()).toBe(1);
+    } finally {
+      await worker.close();
     }
   });
 });

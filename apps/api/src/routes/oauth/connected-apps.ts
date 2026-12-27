@@ -1,10 +1,11 @@
-import { SCOPES } from "@shoutory/core/authz/scopes";
+import { APP_SCOPES } from "@shoutory/core/authz/scopes";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
+import { grantableOf } from "../../auth/oauth-provider/provider.js";
+import { callDefiner, callDefinerRows } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, defineRoute } from "../define-route.js";
-import { callDefiner, callDefinerRows } from "../definer-refusal.js";
-import { pageQuery } from "../input.js";
+import { type App, defineRoute } from "../../http/define-route.js";
+import { pageQuery } from "../../http/input.js";
 
 const uuid = z.uuid().transform((id) => id.toLowerCase());
 const displayQuery = z.strictObject({
@@ -147,7 +148,7 @@ function groupsOf(rows: readonly GrantRow[]) {
       workspace_name: row.workspace_name,
       user_id: row.user_id,
       user_name: row.user_name,
-      scopes: row.scopes,
+      scopes: grantableOf(row.scopes),
       delete_not_live: row.delete_not_live,
       granted_at: row.granted_at.toISOString(),
       last_used_at: row.last_used_at === null ? null : row.last_used_at.toISOString(),
@@ -219,7 +220,7 @@ function registerRevoke(app: App, auth: AuthService): void {
 }
 
 // Every scope a person may tick, and offline_access, which the database keeps as the grant had it.
-const scopeSet = z.array(z.enum([...SCOPES, "offline_access"])).max(SCOPES.length + 1);
+const scopeSet = z.array(z.enum([...APP_SCOPES, "offline_access"])).max(APP_SCOPES.length + 1);
 const scopeChange = z.strictObject({ scopes: scopeSet.min(1), previous_scopes: scopeSet });
 
 function registerScopeChange(app: App, auth: AuthService): void {

@@ -137,7 +137,9 @@ const target = z.looseObject({
   presence: z.string().nullish(),
   hold_reason: z.string().nullish(),
   // "settled" says only that the send is over; this says how it ended.
-  operation: z.looseObject({ state: z.string(), reason_code: z.string().nullish() }).nullish(),
+  operation: z
+    .looseObject({ state: z.string(), reason_code: z.string().nullish(), kind: z.string().nullish() })
+    .nullish(),
 });
 const standing = z.object({
   data: z.looseObject({ id: z.string(), state: z.string(), targets: z.array(target) }),
@@ -158,7 +160,10 @@ function targetLine(one: z.infer<typeof target>): string {
   const published = one.published_at ? `published ${one.published_at}` : "";
   const held = one.hold_reason ? `held: ${one.hold_reason}` : "";
   const why = one.operation?.reason_code ? `: ${one.operation.reason_code}` : "";
-  const ended = one.operation ? `${one.operation.state}${why}` : "";
+  // A change or a removal is named, so its failure is not read as a post that never went out.
+  const kind = one.operation?.kind;
+  const named = kind === "edit" || kind === "delete" ? `${kind} ` : "";
+  const ended = one.operation ? `${named}${one.operation.state}${why}` : "";
   const gone = PRESENCE[one.presence ?? ""];
   return ["  channel", one.channel_id, one.schedule_state, ended, due, published, gone, held]
     .filter(Boolean)
@@ -198,14 +203,14 @@ async function versionOf(api: Api & { token: string }, path: string): Promise<st
   throw new CliError(EXIT.other, "the server did not name the version of the post");
 }
 
-/** A 403 with no reason is the scope: a sign-in made without the right to delete. */
-function mayNotDelete(error: unknown, server: URL): never {
-  if (error instanceof ApiError && error.code === "forbidden" && error.reason === undefined) {
-    const again = `shoutory-cli login --server ${server.origin} --allow-delete`;
-    throw new CliError(error.exit, error.message, [
-      ...error.details,
-      `If this sign-in may not delete posts, sign in again with ${again}`,
-    ]);
+// A key holds the scopes it was made with and its sign-in refuses the flag; only a sign-in by code can ask again.
+function mayNotDelete(error: unknown, api: { server: URL; token: string }): never {
+  if (error instanceof ApiError && error.reason === "scope_missing") {
+    const again = `shoutory-cli login --server ${api.server.origin} --allow-delete`;
+    const step = api.token.startsWith("shy_")
+      ? "This key may not delete posts: create a key that has it."
+      : `This sign-in may not delete posts: sign in again with ${again}`;
+    throw new CliError(error.exit, error.message, [...error.details, step]);
   }
   throw error;
 }
@@ -221,7 +226,7 @@ async function runDelete(input: Input, context: Context) {
   const response = await sendWrite(api, request, { sleep: context.sleep, look: IN_POSTS });
   if (response.status === 204) return { json: { id, deleted: true }, lines: [`Deleted post ${id}.`] };
   const { data } = await answerOf(response, removed, [api.token]).catch((error: unknown) =>
-    mayNotDelete(error, api.server),
+    mayNotDelete(error, api),
   );
   const line =
     data.outcome === "needs_approval"
@@ -261,9 +266,6 @@ async function runResume(input: Input, context: Context) {
   };
   const response = await sendWrite(api, request, { sleep: context.sleep, look: IN_POSTS });
   const { data } = await answerOf(response, resumed, [api.token]);
-  if (data.outcome === "needs_approval") {
-    return { json: data, lines: [`Post ${data.post_id} waits for approval; nothing was sent.`] };
-  }
   const goesOn = data.variants.map(
     (one) => `  ${one.locale ?? "default"}: goes on from part ${one.next_part_index + 1}`,
   );

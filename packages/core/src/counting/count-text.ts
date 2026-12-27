@@ -87,7 +87,10 @@ export function findUrls(text: string): { readonly start: number; readonly url: 
   return [...text.matchAll(URL_PATTERN)].map((match) => ({ start: match.index, url: trimUrl(match[0]) }));
 }
 
-export function countText(rule: CountingRule, text: string): number {
+export function countText(rule: CountingRule, written: string): number {
+  // The network the weighted unit exists for counts the composed form (docs.x.com/fundamentals/counting-characters),
+  // links included; the other units count what is sent.
+  const text = rule.unit === "weighted" ? written.normalize("NFC") : written;
   let total = 0;
   let cursor = 0;
   for (const { start, url } of findUrls(text)) {

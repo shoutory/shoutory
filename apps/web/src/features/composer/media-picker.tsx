@@ -1,15 +1,16 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import { FileTrigger } from "react-aria-components";
 import { request } from "../../http/client";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { TextField } from "../../ui/text-field";
-import { asApiError, fitWords, hasThumb, kindOf, mediaSchema, REASON_WORDS, reasonOf } from "../media/media";
+import { asApiError, fitWords, hasThumb, kindOf, mediaSchema, rejectWords } from "../media/media";
 import { type Doc, type MediaRef, mediaOf, variantKey, withMedia, withVariant } from "./composer-data";
+import { EditLocked } from "./edit-lock";
 import { LibraryDialog } from "./library-dialog";
-import { type Facts, useFits, useMediaFacts, useStateWord, useUploader } from "./media-state";
-import { Uploads } from "./uploads";
+import { type Facts, useFits, useMediaFacts, useStateWord } from "./media-state";
+import { Uploads, useUploaderAbove } from "./uploads";
 import type { Channels } from "./variant-editor";
 
 const ALT_MAX = 2000;
@@ -37,10 +38,10 @@ function Item({
   onRemove: () => void;
   onAlt: (alt: string) => void;
 }) {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const stateWord = useStateWord();
   const row = facts.get(medium.media_id);
-  const reason = row?.state === "rejected" ? reasonOf(row.reject_reason) : null;
+  const rejected = row?.state === "rejected";
   return (
     <li data-testid="media-item" className="flex flex-col gap-2 rounded-md border border-border p-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -57,12 +58,12 @@ function Item({
           <DirText>{row?.file_name ?? medium.media_id}</DirText>
           <span data-testid="media-state" className="text-sm text-text-muted">
             {row ? stateWord(row.state) : null}
-            {reason === null ? null : (
+            {rejected ? (
               <>
                 {": "}
-                {i18n._(REASON_WORDS[reason === "unknown" ? "corrupt" : reason])}
+                {rejectWords(row.reject_reason)}
               </>
-            )}
+            ) : null}
           </span>
         </span>
         {readOnly ? null : (
@@ -148,7 +149,7 @@ function useFiles({ workspace, doc, onUpdate, tab, channels }: FilesArgs) {
 // An uploaded file the workspace already had brings its default text; a new one has none. A file that cannot be read
 // is added with the text left out.
 function useUploadInto(workspace: string, add: Files["add"]) {
-  return useUploader(workspace, (id, mime, duplicate) => {
+  const into = (id: string, mime: string, duplicate: boolean) => {
     if (!duplicate) return add(id, mime, null);
     request(mediaSchema, `/api/v1/workspaces/${workspace}/media/${id}`).then(
       (row) => add(id, mime, row.alt_text),
@@ -157,7 +158,11 @@ function useUploadInto(workspace: string, add: Files["add"]) {
         add(id, mime, undefined);
       },
     );
-  });
+  };
+  // The newest one while the tab is open, so a file that ends later adds itself to the newest document.
+  const latest = useRef(into);
+  latest.current = into;
+  return (id: string, mime: string, duplicate: boolean) => latest.current(id, mime, duplicate);
 }
 
 // Each channel carries its own length of alt text, some none: the field takes the longest of those that do.
@@ -168,7 +173,7 @@ function altLengthOf(ids: readonly string[], channels: Channels): number {
 
 // What the channels of this tab say about one file.
 function useFileNotes(ids: readonly string[], fits: ReturnType<typeof useFits>, channels: Channels) {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const problemsOf = (id: string): string[] =>
     ids.flatMap((channel) => {
       const fit = fits.get(id)?.get(channel);
@@ -177,7 +182,7 @@ function useFileNotes(ids: readonly string[], fits: ReturnType<typeof useFits>, 
         ? [
             t({
               id: "composer.media.fit",
-              message: `${name} cannot use this file: ${i18n._(fitWords(fit.reason))}`,
+              message: `${name} cannot use this file: ${fitWords(fit.reason)}`,
             }),
           ]
         : [];
@@ -225,11 +230,14 @@ function Items({ workspace, files, readOnly }: { workspace: string; files: Files
 /** The files of the tab being edited: added from the library or uploaded, with where each one fits. */
 export function MediaSection(props: FilesArgs & { readOnly: boolean }) {
   const { t } = useLingui();
-  const { workspace, doc, onUpdate, readOnly } = props;
+  const { workspace, doc, onUpdate } = props;
+  const locked = useContext(EditLocked);
+  const readOnly = props.readOnly || locked;
   const [browsing, setBrowsing] = useState(false);
   const variant = doc.variants.find((one) => variantKey(one) === props.tab);
   const files = useFiles(props);
-  const uploader = useUploadInto(workspace, files.add);
+  const uploader = useUploaderAbove();
+  const into = useUploadInto(workspace, files.add);
   const full = files.full
     ? t({ id: "composer.media.full", message: `This channel takes up to ${files.limit} files.` })
     : undefined;
@@ -257,7 +265,7 @@ export function MediaSection(props: FilesArgs & { readOnly: boolean }) {
           <FileTrigger
             allowsMultiple
             acceptedFileTypes={["image/*", "video/*"]}
-            onSelect={(picked) => picked && void uploader.add([...picked])}
+            onSelect={(picked) => picked && void uploader.add([...picked], into)}
           >
             <Button data-testid="media-upload">
               <Trans id="composer.media.upload">Upload files</Trans>

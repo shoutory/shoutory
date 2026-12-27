@@ -3,14 +3,7 @@ import type { ReactNode } from "react";
 import type { ApiError } from "../http/client";
 
 export type Screen =
-  | "sign-in"
-  | "challenge"
-  | "step-up"
-  | "step-up-code"
-  | "sign-up"
-  | "reset"
-  | "link"
-  | "admin-link";
+  "sign-in" | "challenge" | "step-up" | "step-up-code" | "sign-up" | "reset" | "link" | "admin-link";
 export interface Words {
   what: ReactNode;
   meaning: ReactNode;
@@ -165,8 +158,19 @@ const KEY_REUSED: Words = {
   ),
 };
 
+/** The same words at every way of signing in. */
+export const SUSPENDED: Words = {
+  what: <Trans id="auth.copy.suspended.what">This account is suspended</Trans>,
+  meaning: (
+    <Trans id="auth.copy.suspended.meaning">
+      You cannot sign in. Ask the operator of this Shoutory server.
+    </Trans>
+  ),
+};
+
 // A refusal that any write screen can meet is named by its reason, whatever the screen.
 const BY_REASON: Record<string, Words> = {
+  account_suspended: SUSPENDED,
   email_taken: ADDRESS_TAKEN,
   idempotency_key_reused: KEY_REUSED,
   idempotency_key_in_flight: {
@@ -202,6 +206,23 @@ const BY_REASON: Record<string, Words> = {
     ),
   },
 };
+
+export type ShellWords = { what: ReactNode; meaning?: ReactNode };
+
+/**
+ * For a screen of the signed-in shell: the title stays, and the reason catalogue says the rest. A wrong password
+ * or code keeps its sentence, since the entry of its bare code speaks of something else; so does a repeated
+ * submission, whose entry asks a program for a key that a person never sees.
+ */
+export function shellCopy(screen: Screen, error: ApiError): ShellWords {
+  const words = authCopy(screen, error);
+  const reason = String(error.details?.reason ?? "");
+  const wrongProof =
+    screen !== "link" &&
+    reason === "" &&
+    (error.code === "invalid_credentials" || error.code === "validation_failed");
+  return wrongProof || reason.startsWith("idempotency_key_") ? words : { what: words.what };
+}
 
 export function authCopy(screen: Screen, error: ApiError): Words {
   const named = BY_REASON[error.details?.reason ?? ""];

@@ -48,11 +48,19 @@ describe("invitations", () => {
     expect(data).toEqual({ id: expect.any(String), email, role_key: "editor" });
     const [mail] = await fx.mails(email);
     expect([mail?.template, mail?.link.startsWith(`${ORIGIN}/invite#`)]).toEqual(["invitation", true]);
-    // The mail names the workspace and the role; it never carries the inviter's address.
+    // The mail names the inviter, the workspace and the role; it never carries the inviter's address.
     const queued = await fx.admin((client) =>
-      client.query("SELECT vars FROM app.email_outbox WHERE recipient = $1", [email]),
+      client.query(
+        `SELECT o.vars, u.email AS inviter FROM app.email_outbox AS o, auth."user" AS u
+         WHERE o.recipient = $1 AND u.id = $2`,
+        [email, admin.id],
+      ),
     );
-    expect(Object.keys(queued.rows[0]?.vars ?? {}).sort()).toEqual(["role", "workspaceName"]);
+    const vars: Record<string, unknown> = queued.rows[0]?.vars ?? {};
+    expect(Object.keys(vars).sort()).toEqual(["inviterName", "role", "workspaceName"]);
+    const inviter = String(queued.rows[0]?.inviter);
+    expect(inviter).toContain("@");
+    expect(Object.values(vars).filter((value) => String(value).includes(inviter))).toEqual([]);
     expect(await auditOf("invitation.created")).toContainEqual(["user", admin.id, data.id]);
     expect(await (await call(admin, "GET", `${base}/${ws}/invitations`)).text()).toContain(email);
   });

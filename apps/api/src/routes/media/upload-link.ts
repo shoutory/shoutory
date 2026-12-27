@@ -3,18 +3,28 @@ import type { StorageDriver } from "@shoutory/core/storage";
 import { withKeyScope } from "@shoutory/db/context/scope";
 import type { Context } from "hono";
 import { z } from "zod";
-import { Refusal } from "../../errors/refusal.js";
+import { callDefinerRows } from "../../errors/definer-refusal.js";
+import { Refusal, toRefusal } from "../../errors/refusal.js";
+import {
+  type App,
+  type AppEnv,
+  defineEndpoint,
+  defineRoute,
+  type Endpoint,
+} from "../../http/define-route.js";
+import {
+  assetOf,
+  linkDigest,
+  markUploaded,
+  originalKey,
+  type Scope,
+  sizeMismatch,
+  storeOriginal,
+} from "../../media/shared.js";
 import { SAMPLE_BYTES, sniffedType } from "../../storage/sniff.js";
-import { type App, type AppEnv, defineEndpoint, defineRoute, type Endpoint } from "../define-route.js";
-import { callDefinerRows } from "../definer-refusal.js";
-import { assetOf, markUploaded, originalKey, type Scope, storeOriginal } from "./shared.js";
 
 const UPLOAD_PATH = "/api/v1/uploads";
 const TOKEN = /^[A-Za-z0-9_-]{32,128}$/;
-
-/** The digest an upload link is kept as; its own prefix keeps it apart from the digest of a key. */
-export const linkDigest = (endpoint: Pick<Endpoint, "digest">, token: string): Buffer =>
-  endpoint.digest(`upload-link:${token}`);
 
 interface Taken {
   workspace_id: string;
@@ -119,13 +129,32 @@ async function checkedBody(
   });
 }
 
+const SPENT = { link: "spent", next_step: "Ask for a new upload link and send the file to it." };
+
+// The link is used up whatever its PUT found wrong, so the answer says so. A not-found stays bare.
+function spending(error: unknown): Refusal {
+  const refusal = toRefusal(error);
+  if (refusal.code === "not_found") return refusal;
+  const details = { ...refusal.details, ...SPENT };
+  return new Refusal(refusal.code, refusal.message, { cause: refusal, details });
+}
+
 async function receive(endpoint: Endpoint, storage: StorageDriver, c: Context<AppEnv>, token: string) {
   const link = await take(endpoint, token);
+  try {
+    return await accept(endpoint, storage, c, link);
+  } catch (error) {
+    throw spending(error);
+  }
+}
+
+async function accept(endpoint: Endpoint, storage: StorageDriver, c: Context<AppEnv>, link: Taken) {
   const asset = await stillMayUpload(endpoint, link);
   const declared = Number(link.declared_size);
   const length = declaredLength(c);
   if (length > declared || declared > MAX_UPLOAD_BYTES)
     throw new Refusal("payload_too_large", "the body is longer than the link was made for");
+  if (length < declared) throw sizeMismatch();
   const body = c.req.raw.body;
   if (body === null) throw new Refusal("validation_failed", "the body is empty");
   const key = originalKey(link.workspace_id, link.media_id);

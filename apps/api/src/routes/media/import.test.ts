@@ -1,6 +1,7 @@
 import { EgressError, type EgressErrorClass } from "@shoutory/provider-sdk/egress/errors";
 import { describe, expect, it } from "vitest";
-import { fileNameOf, reasonOf } from "./import.js";
+import { reasonOf } from "../../media/fetch.js";
+import { fileNameOf } from "./import.js";
 
 describe("the reason the member is told", () => {
   // Only the classes that no row of the route test reaches: that file reaches the blocked address, the blocked URL, the
@@ -31,6 +32,12 @@ describe("the name of an imported file", () => {
     ["decoded", "https://h.example/holiday%20photo.png", undefined, "holiday photo.png"],
     ["without control characters", "https://h.example/a%00b%0A.png", undefined, "ab.png"],
     ["cut at 255 characters", `https://h.example/${"x".repeat(300)}`, undefined, "x".repeat(255)],
+    [
+      "cut between characters",
+      `https://h.example/${"x".repeat(254)}%F0%9F%98%80tail`,
+      undefined,
+      `${"x".repeat(254)}😀`,
+    ],
     ["import for a path that ends in a slash", "https://h.example/a/", undefined, "import"],
     ["import for no path", "https://h.example", undefined, "import"],
     ["import for a segment that is not valid text", "https://h.example/%E0%A4%A", undefined, "import"],

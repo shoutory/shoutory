@@ -62,7 +62,7 @@ const REFUSED: [string, () => Promise<string>, string][] = [
     "forbidden",
   ],
   ["a key bound to another workspace", () => managing({ workspaces: [w.wsB] }), "not_found"],
-  ["an app connected through OAuth", () => tokenFor(w, w.owner, [w.ws], ["webhooks:manage"]), "forbidden"],
+  ["an app connected through OAuth", () => tokenFor(w, w.owner, [w.ws], ["posts:read"]), "forbidden"],
 ];
 const role = (key: string) =>
   w.fx.admin((a) =>

@@ -5,7 +5,7 @@ import { ApiError, httpsAddress, request } from "../http/client";
 import { safeReturnTo } from "../session/return-to";
 import { Button } from "../ui/button";
 import { ErrorPanel } from "../ui/error-panel";
-import { authCopy } from "./auth-copy";
+import { authCopy, SUSPENDED } from "./auth-copy";
 import type { useActions } from "./auth-frame";
 import { rememberReturn, SocialErrorPage } from "./social";
 
@@ -135,7 +135,7 @@ const SSO_REASONS: Record<string, { what: ReactNode; meaning: ReactNode }> = {
       </Trans>
     ),
   },
-  expired: {
+  link_expired: {
     what: <Trans id="auth.sso.expired.what">Your sign-in expired</Trans>,
     meaning: <Trans id="auth.sso.expired.meaning">Start again from the sign-in page.</Trans>,
   },
@@ -144,6 +144,7 @@ const SSO_REASONS: Record<string, { what: ReactNode; meaning: ReactNode }> = {
     meaning: <Trans id="auth.copy.unavailable.meaning">Nothing was changed. Try again in a moment.</Trans>,
   },
   provider_refused: refused,
+  account_suspended: SUSPENDED,
 };
 
 export const SsoErrorPage = () => <SocialErrorPage reasons={SSO_REASONS} fallback={refused} />;

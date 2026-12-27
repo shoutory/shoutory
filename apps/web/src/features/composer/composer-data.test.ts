@@ -29,6 +29,7 @@ const provider = (change: Partial<Provider> = {}): Provider => ({
   follow_up_roles: ["thread_reply", "first_comment"],
   follow_ups_are_messages: false,
   settings_in_text_limit: [],
+  edit_settings: [],
   settings: [],
   mention_syntax: null,
   ...change,

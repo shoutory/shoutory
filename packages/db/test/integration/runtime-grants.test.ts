@@ -152,6 +152,9 @@ const COLUMN_GRANTS = [
     media_derivatives: ["workspace_id", "media_id", "profile", "state", "byte_size"],
     channel_capability_snapshots: ["workspace_id", "channel_id", "epoch", "limits"],
   }).flatMap(([table, columns]) => columns.map((column) => `shoutory_worker ${table}.${column} SELECT`)),
+  // The mail sender names the workspace in a notice and links its page under the organization's address.
+  "shoutory_worker workspaces.name SELECT",
+  "shoutory_worker workspaces.organization_id SELECT",
   // The fencing token of a feed's claim is the one column of a feed the app role never reads.
   ...[
     "id",

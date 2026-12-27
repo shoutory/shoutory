@@ -1,10 +1,13 @@
 name: scheduled
 
-# Weekly jobs that never gate a change: mutation testing of the authorization and counting modules, and a probe of the
-# pinned provider API versions. Both only read the repository; neither holds a token beyond reading nor a secret.
+# Weekly jobs that never gate a change: mutation testing of the authorization and counting modules, a probe of the
+# pinned provider API versions, the main journeys in Firefox and WebKit, a scan of the published image, and a repeat run
+# of the integration and journey tests that lists what did not end the same. The repeat run starts before midnight UTC,
+# so that one of its passes crosses it. Every job only reads; none holds a secret, and none tries a second time.
 on:
   schedule:
     - cron: "19 5 * * 1"
+    - cron: "37 22 * * 0"
   workflow_dispatch:
 
 permissions: {}
@@ -16,6 +19,7 @@ concurrency:
 jobs:
   mutation:
     name: mutation
+    if: github.event.schedule != '37 22 * * 0'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions: { contents: read } # check out the repository
@@ -38,6 +42,7 @@ jobs:
 
   version-probe:
     name: version probe
+    if: github.event.schedule != '37 22 * * 0'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions: { contents: read } # check out the repository
@@ -51,3 +56,188 @@ jobs:
       # The probe reads the built registry.
       - run: pnpm exec tsc -b
       - run: node scripts/probe-api-versions.mjs
+
+  browsers:
+    name: browsers (${{ matrix.browser }}, ${{ matrix.shard }})
+    if: github.event.schedule != '37 22 * * 0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions: { contents: read } # check out the repository
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+        shard: [journeys-a, journeys-b]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      - run: pnpm install --frozen-lockfile
+      # The engines come from the image of the pinned Playwright, which serves them; the client is this checkout's own.
+      # The app is reached by its own name around the test proxy, so the container resolves it to the host's loopback.
+      - name: serve the browser from the Playwright image
+        run: |
+          docker run -d --name browser --network host --add-host app.shoutory.test:127.0.0.1 --init --ipc=host \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/work,readonly" -w /work \
+            mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe \
+            node node_modules/@playwright/test/cli.js run-server --port 3123 --host 127.0.0.1
+          for _ in $(seq 1 60); do
+            if (exec 3<>/dev/tcp/127.0.0.1/3123) 2>/dev/null; then exit 0; fi
+            sleep 1
+          done
+          docker logs browser >&2
+          exit 1
+      - run: pnpm verify --only e2e
+        env:
+          SHOUTORY_E2E_SHARD: ${{ matrix.shard }}
+          SHOUTORY_E2E_BROWSER: ${{ matrix.browser }}
+          SHOUTORY_E2E_BROWSER_WS: ws://127.0.0.1:3123/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() }}
+        with:
+          name: e2e-results-${{ matrix.browser }}-${{ matrix.shard }}
+          path: test-results
+          if-no-files-found: ignore
+          retention-days: 3
+
+  # What a release published, held to what is known about its packages today, not on the day it was built.
+  image-scan:
+    name: image scan (${{ matrix.platform }})
+    if: github.event.schedule != '37 22 * * 0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read # check out the repository
+      packages: read # pull the published image
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux/amd64, linux/arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      # The script's imports read installed packages. No install step runs while the registry login is here.
+      - run: pnpm install --frozen-lockfile
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - run: |
+          docker pull --platform "$PLATFORM" "$IMAGE"
+          node scripts/image-scan.mjs "$IMAGE"
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          IMAGE: ghcr.io/${{ github.repository }}:stable
+
+  repeat-integration:
+    name: repeat integration (${{ matrix.pass }})
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '37 22 * * 0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions: { contents: read } # check out the repository
+    strategy:
+      fail-fast: false
+      matrix:
+        pass: [first, second, midnight]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      - run: pnpm install --frozen-lockfile
+      - name: start the S3 simulator
+        run: >-
+          docker run -d --name shoutory-s3 -p 127.0.0.1:7070:7070 --tmpfs /data
+          versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
+          --access shoutory-s3-access-1 --secret shoutory-s3-secret-1 posix /data
+      - name: wait until just before midnight UTC
+        if: matrix.pass == 'midnight' && github.event_name == 'schedule'
+        run: |
+          while h="$(date -u +%H)"; [ "$h" = 22 ] || { [ "$h" = 23 ] && [ "$(date -u +%M)" -lt 55 ]; }; do sleep 30; done
+      - name: note the day it begins
+        run: mkdir -p "$RUNNER_TEMP/repeat" && date -u +%F > "$RUNNER_TEMP/repeat/days.txt"
+      - name: the integration tests
+        run: |
+          eval "$(node scripts/test-db.mjs up)"
+          SHOUTORY_TEST_S3_URL=http://127.0.0.1:7070 pnpm verify --only integration
+      - name: keep the report and the day it ended
+        if: ${{ !cancelled() }}
+        run: |
+          date -u +%F >> "$RUNNER_TEMP/repeat/days.txt"
+          if [ -f .artifacts/vitest-integration.json ]; then
+            cp .artifacts/vitest-integration.json "$RUNNER_TEMP/repeat/report.json"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: repeat-integration-${{ matrix.pass }}
+          path: ${{ runner.temp }}/repeat
+          retention-days: 14
+
+  repeat-journeys:
+    name: repeat ${{ matrix.shard }} (${{ matrix.pass }})
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '37 22 * * 0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions: { contents: read } # check out the repository
+    strategy:
+      fail-fast: false
+      matrix:
+        pass: [first, second, midnight]
+        shard: [journeys-a, journeys-b]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: wait until just before midnight UTC
+        if: matrix.pass == 'midnight' && github.event_name == 'schedule'
+        run: |
+          while h="$(date -u +%H)"; [ "$h" = 22 ] || { [ "$h" = 23 ] && [ "$(date -u +%M)" -lt 55 ]; }; do sleep 30; done
+      - name: note the day it begins
+        run: mkdir -p "$RUNNER_TEMP/repeat" && date -u +%F > "$RUNNER_TEMP/repeat/days.txt"
+      - run: pnpm verify --only e2e
+        env:
+          SHOUTORY_E2E_SHARD: ${{ matrix.shard }}
+          SHOUTORY_E2E_REPORT: ${{ runner.temp }}/repeat/report.json
+      - name: note the day it ended
+        if: ${{ !cancelled() }}
+        run: date -u +%F >> "$RUNNER_TEMP/repeat/days.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: repeat-${{ matrix.shard }}-${{ matrix.pass }}
+          path: ${{ runner.temp }}/repeat
+          retention-days: 14
+
+  repeat-compare:
+    name: repeat compare
+    needs: [repeat-integration, repeat-journeys]
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.event.schedule == '37 22 * * 0') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: { contents: read } # check out the repository
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: repeat-*
+          path: ${{ runner.temp }}/passes
+      # Only the scheduled run waits for midnight, so only it is asked to have crossed one.
+      - run: node scripts/repeat-diff.mjs "$RUNNER_TEMP/passes" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+        env:
+          REPEAT_MIDNIGHT: ${{ github.event_name == 'schedule' }}

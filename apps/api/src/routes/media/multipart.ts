@@ -1,9 +1,8 @@
 import { type StorageDriver, StorageError } from "@shoutory/core/storage";
 import { z } from "zod";
 import { Refusal } from "../../errors/refusal.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import type { Logger } from "../../logging/logger.js";
-import type { S3Multipart, S3Presigner, UploadedPart } from "../../storage/s3-driver.js";
-import { type App, defineRoute } from "../define-route.js";
 import {
   type Asset,
   assetOf,
@@ -11,14 +10,17 @@ import {
   callDefiner,
   conflict,
   EDIT_SPLIT,
+  FS_UPLOAD_ID,
   markUploaded,
   mediaParams,
   originalKey,
+  partKey,
   type Scope,
   type Settled,
   type UploadSession,
   uploadOf,
-} from "./shared.js";
+} from "../../media/shared.js";
+import type { S3Multipart, S3Presigner, UploadedPart } from "../../storage/s3-driver.js";
 
 // The upload is completed from the part list storage holds, never from a list the client sends. Storage proves each
 // part, not the whole object, so the digest declared at register stays unproved until the pipeline hashes the original.
@@ -51,7 +53,7 @@ export function openUpload(asset: Asset, upload: UploadSession | undefined): Ope
   if (asset.state !== "pending_upload") throw conflict("not_pending");
   if (!upload?.multipart_upload_id || !upload.part_size || !upload.declared_size || !upload.declared_sha256)
     throw conflict("not_multipart");
-  if (!upload.open) throw conflict("expired");
+  if (!upload.open) throw conflict("upload_expired");
   return {
     uploadId: upload.multipart_upload_id,
     size: upload.declared_size,
@@ -63,10 +65,6 @@ export function openUpload(asset: Asset, upload: UploadSession | undefined): Ope
 export const partCount = (open: OpenUpload) => Math.ceil(open.size / open.partSize);
 export const lengthOf = (open: OpenUpload, number: number) =>
   number < partCount(open) ? open.partSize : open.size - (partCount(open) - 1) * open.partSize;
-// The filesystem driver has no storage upload id: its parts are files under the asset.
-const FS_UPLOAD_ID = "fs-parts";
-export const partKey = (workspaceId: string, mediaId: string, number: number | string) =>
-  `ws/${workspaceId}/${mediaId}/parts/${number}`;
 const HEAD_BATCH = 20;
 
 // This API's own route, so one client serves both drivers.
@@ -164,10 +162,13 @@ export async function startMultipart(
   return { id: asset.id, part_size: PART_SIZE };
 }
 
-function partsProblem(parts: readonly UploadedPart[], open: OpenUpload): string | undefined {
-  if (parts.length !== partCount(open)) return "part_count";
+function partsProblem(
+  parts: readonly UploadedPart[],
+  open: OpenUpload,
+): "part_missing" | "part_length" | undefined {
+  if (parts.length !== partCount(open)) return "part_missing";
   const wrong = parts.findIndex((part, at) => part.number !== at + 1 || part.size !== lengthOf(open, at + 1));
-  return wrong === -1 ? undefined : "part_size";
+  return wrong === -1 ? undefined : "part_length";
 }
 
 async function markDeclared(

@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createApp } from "../../src/app.js";
 import { Refusal } from "../../src/errors/refusal.js";
+import { defineRoute } from "../../src/http/define-route.js";
 import { createLogger } from "../../src/logging/logger.js";
-import { defineRoute } from "../../src/routes/define-route.js";
 import { testAuth } from "../support/auth.js";
 
 const CANARY = 'http-canary"v\\1/a b+c=d';

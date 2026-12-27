@@ -279,6 +279,18 @@ describe("who may fetch a logo", () => {
   });
 });
 
+describe("a logo a browser already holds", () => {
+  it.each(ROUTES)("the %s route answers 304 to its own ETag", async (_who, path, cookie) => {
+    await reset();
+    await brandOrg(orgA, "Acme", null, [wsA, await plantLogo(wsA, await png())]);
+    const held = await cookie();
+    const first = await fx.request(path, { headers: { cookie: held } });
+    const etag = first.headers.get("etag") ?? "";
+    const again = await fx.request(path, { headers: { cookie: held, "if-none-match": etag } });
+    expect([first.status, again.status, await again.text()]).toEqual([200, 304, ""]);
+  });
+});
+
 describe("an instance with no media storage", () => {
   it("still answers the share page's colours and name", async () => {
     const bare = await startFixture({});

@@ -8,6 +8,10 @@ const TONES: Record<Tone, string> = {
   danger: "border-danger bg-danger-bg",
 };
 
+// The archive banner and the deletion banner are one height on a phone, and the placeholder that stands before either is
+// drawn is that height too, so the page below does not move when it arrives.
+export const BANNER_ROOM = "min-h-44 md:min-h-32";
+
 export function Banner({
   tone,
   children,

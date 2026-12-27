@@ -1,6 +1,6 @@
 import { SUBSCRIBABLE_EVENTS } from "@shoutory/core/events/catalog";
 import { z } from "zod";
-import type { RouteAnswer, RouteCall } from "../routes/define-route.js";
+import type { RouteAnswer, RouteCall } from "../http/define-route.js";
 import type { Call } from "./call.js";
 import { asRecord, dataOf, failureOf, pageOf, ToolFailure } from "./result.js";
 import { idempotencyKey, pageCursor, type ToolDef, tool, workspaceId } from "./tool.js";
@@ -8,6 +8,7 @@ import { idempotencyKey, pageCursor, type ToolDef, tool, workspaceId } from "./t
 // The webhook tools run the routes of the webhook endpoints as the key, so they refuse whatever those refuse, a
 // connected app included. A tool answer never holds a signing secret or anything a receiver wrote.
 const SCOPE = "webhooks:manage";
+const KEY_ONLY = " Works with an API key only, not with a connected app.";
 const FIND_WEBHOOK = "Find the webhook with list_webhooks.";
 const NEW_SECRET =
   "The signing secret is not shown here. A signed-in person rotates the secret on the Webhooks page to get one.";
@@ -60,7 +61,8 @@ const listWebhooks = tool({
   name: "list_webhooks",
   title: "List webhooks",
   description:
-    "Lists the webhooks of a workspace, 10 a page: address without its query, subscribed events, status, version and the newest answer; next_cursor gives the next page. Not for reading what was sent or for sending an event again; a person does that on the Webhooks page.",
+    "Lists the webhooks of a workspace, 10 a page: address without its query, subscribed events, status, version and the newest answer; next_cursor gives the next page. Not for reading what was sent or for sending an event again; a person does that on the Webhooks page." +
+    KEY_ONLY,
   scope: SCOPE,
   kind: "read",
   input: z.strictObject({ workspace_id: workspaceId, cursor: pageCursor }),
@@ -82,7 +84,9 @@ const saveInput = z.strictObject({
   webhook_id: webhookId.optional().describe("Leave out to create a webhook."),
   version: version.optional().describe("Required to change a webhook."),
   url: z.string().min(1).max(2048).optional().describe("The https address. Required to create."),
-  event_types: eventTypes.optional().describe("The events to send. Required to create."),
+  event_types: eventTypes
+    .optional()
+    .describe("The events to send, such as operation.published. Required to create."),
   enabled: z.boolean().optional().describe("Switches a webhook off or back on."),
 });
 type Save = z.infer<typeof saveInput>;
@@ -140,7 +144,8 @@ const saveWebhook = tool({
   shownBy: "list_webhooks",
   title: "Create or change a webhook",
   description:
-    "Creates a webhook (url and event_types), or changes the events or switches off or on the one named by webhook_id and version. Ask the person before sending anything to an address. Not for changing an address or getting a signing secret; a signed-in person does that on the Webhooks page.",
+    "Creates a webhook (url and event_types), or changes the events or switches off or on the one named by webhook_id and version. Ask the person before sending anything to an address. Not for changing an address or getting a signing secret; a signed-in person does that on the Webhooks page." +
+    KEY_ONLY,
   scope: SCOPE,
   kind: "write",
   input: saveInput,
@@ -163,7 +168,8 @@ const deleteWebhook = tool({
   findWith: FIND_WEBHOOK,
   title: "Delete a webhook",
   description:
-    "Deletes a webhook and its delivery log, only when the person asks. Nothing more is sent to it. Not for pausing one (save_webhook with enabled false does that), and not for deleting a post or a channel.",
+    "Deletes a webhook and its delivery log, only when the person asks. Nothing more is sent to it. Not for pausing one (save_webhook with enabled false does that), and not for deleting a post or a channel." +
+    KEY_ONLY,
   scope: SCOPE,
   kind: "write",
   input: z.strictObject({
@@ -194,7 +200,8 @@ const testWebhook = tool({
   shownBy: "list_webhooks",
   title: "Send a test event",
   description:
-    "Sends one test event to a webhook now and answers how it went: a class and the HTTP status. Limited to a few each five minutes. Not for sending a real event again, and not for reading what the receiver answered.",
+    "Sends one test event to a webhook now and answers how it went: a class and the HTTP status. Limited to a few each five minutes. Not for sending a real event again, and not for reading what the receiver answered." +
+    KEY_ONLY,
   scope: SCOPE,
   kind: "create",
   input: z.strictObject({ workspace_id: workspaceId, webhook_id: webhookId }),

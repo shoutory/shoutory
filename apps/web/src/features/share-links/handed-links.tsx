@@ -1,11 +1,12 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { z } from "zod";
+import type { ShellWords } from "../../auth/auth-copy";
 import { useStepUp } from "../../auth/step-up";
 import { type ApiError, request } from "../../http/client";
-import { ConfirmChange, changeCopy, useChange, useSubmissionKey } from "../../settings/member-actions";
 import type { Workspace } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
+import { ConfirmChange, changeCopy, useChange, useSubmissionKey } from "../../ui/change-actions";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -13,7 +14,7 @@ import { SendLink } from "../../ui/send-link";
 import { Switch } from "../../ui/switch";
 
 export const handedSchema = z.object({ enabled: z.boolean() });
-const handedLink = z.object({ url: z.string() });
+export const handedLink = z.object({ url: z.string() });
 
 /** Whether the team may copy review links. Turning it off asks first: it ends every link copied by hand. */
 export function HandedSwitch({
@@ -111,7 +112,7 @@ function Ask({
   onClose,
 }: {
   make: ReturnType<typeof useMake>["make"];
-  copyFor: (error: ApiError) => { what: ReactNode; meaning: ReactNode };
+  copyFor: (error: ApiError) => ShellWords;
   onClose: () => void;
 }) {
   const spent = make.failure?.details?.reason === "idempotency_key_consumed";
@@ -186,7 +187,7 @@ export function HandedLinkDialog({
 }: {
   workspace: Workspace;
   target: LinkTarget | null;
-  copyFor: (error: ApiError) => { what: ReactNode; meaning: ReactNode };
+  copyFor: (error: ApiError) => ShellWords;
   onMade: () => void;
   onClose: () => void;
 }) {

@@ -1,13 +1,13 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { type ReactNode, useEffect, useState } from "react";
 import { Form } from "react-aria-components";
-import type { Words } from "../auth/auth-copy";
+import type { ShellWords } from "../auth/auth-copy";
 import type { ApiError } from "../http/client";
 import { Button } from "../ui/button";
+import { changeCopy, useChange } from "../ui/change-actions";
 import { Dialog } from "../ui/dialog";
 import { ErrorPanel } from "../ui/error-panel";
 import { TextField } from "../ui/text-field";
-import { changeCopy, useChange } from "./member-actions";
 
 /** The words of the field where what is typed is not a name. */
 interface FieldWords {
@@ -51,7 +51,7 @@ export function TypedConfirm({
   onClose: () => void;
   run: (typed: string) => Promise<void>;
   field?: FieldWords;
-  copyFor?: (error: ApiError) => Words | undefined;
+  copyFor?: (error: ApiError) => ShellWords | undefined;
   children: ReactNode;
 }) {
   const nameWords = useNameWords(expected);

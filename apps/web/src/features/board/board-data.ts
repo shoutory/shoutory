@@ -35,7 +35,7 @@ const cardSchema = z.object({
 });
 export type Card = z.infer<typeof cardSchema>;
 
-const pageSchema = z.object({
+export const pageSchema = z.object({
   data: z.array(cardSchema),
   meta: z.object({ next_cursor: z.string().nullable(), approval_policy: z.boolean() }),
 });

@@ -33,11 +33,15 @@ test("the restore project exists only when SHOUTORY_E2E_RESTORE is true, follows
   );
 });
 
-test("every command the drill runs appears verbatim in the guide, and the guide states the same-id limit of secrets check", () => {
+test("every command the drill runs appears verbatim in the guide, and the guide says what secrets check says of a wrong key", () => {
   const commands = JSON.parse(read("e2e/support/restore-commands.json"));
   const guide = read("docs/self-host/backup-restore.md");
   for (const [name, command] of Object.entries(commands)) {
     assert.ok(guide.includes(command), `the guide lacks the ${name} command: ${command}`);
   }
-  assert.match(guide, /same key id/i, "the guide does not say a wrong key under the same id passes");
+  assert.match(
+    guide,
+    /same key id is named as `cannot be opened with the loaded key/i,
+    "the guide does not say how a wrong key under the same id is named",
+  );
 });

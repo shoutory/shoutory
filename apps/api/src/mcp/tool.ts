@@ -1,8 +1,9 @@
 import type { Scope } from "@shoutory/core/authz/scopes";
 import { z } from "zod";
-import { RESERVED_PREFIX } from "../routes/idempotency-key.js";
+import { RESERVED_PREFIX } from "../http/idempotency-key.js";
+import { faultOf } from "../http/input-fault.js";
 import type { Call } from "./call.js";
-import { notFound, ToolFailure, UNNAMED_NEXT, WORKSPACE_NEXT } from "./result.js";
+import { notFound, said, ToolFailure, UNNAMED_NEXT } from "./result.js";
 
 const TOOL_NAMES = [
   "list_channels",
@@ -82,15 +83,24 @@ const HINTS = {
   create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
 } as const;
 
-// The fields a refusal names are the schema's own, never a value the client sent.
-function invalid(error: z.ZodError): ToolFailure {
+// A rule we wrote ourselves says its own sentence; the field it is on stands before it.
+function faultLine(error: z.ZodError, raw: unknown): string {
+  const fault = faultOf(error, raw);
   const issue = error.issues[0];
-  const field = issue?.path.join(".") || "input";
-  const said =
-    issue?.code === "unrecognized_keys" ? "is not an input of this tool" : "is missing or not valid";
+  if (!fault || !issue) return "input is not valid.";
+  if (issue.code === "custom" && issue.message !== "Invalid input") {
+    const at = issue.path.length === 0 ? "" : `${fault.field}: `;
+    return `${at}${issue.message.replace(/\.$/, "")} (${fault.rule}).`;
+  }
+  if (fault.rule !== "unknown_field") return `${fault.field} is missing or not valid (${fault.rule}).`;
+  const where = fault.field === "input" ? "The input" : fault.field;
+  return `${where} has a field this tool does not list (${fault.rule}).`;
+}
+
+function invalid(error: z.ZodError, raw: unknown): ToolFailure {
   return new ToolFailure(
     "validation_failed",
-    `${field} ${said}.`,
+    faultLine(error, raw),
     "Send exactly the inputs the tool lists, in the shape it describes.",
   );
 }
@@ -99,7 +109,9 @@ const present = (raw: unknown, name: string): boolean =>
   typeof raw === "object" && raw !== null && name in raw;
 
 export function tool<I extends z.ZodObject>(spec: Spec<I>): ToolDef {
-  const workspaceFree = !("workspace_id" in spec.input.shape);
+  // A tool that works with none named says so by taking an input without one.
+  const named = spec.input.shape.workspace_id;
+  const workspaceFree = named === undefined || z.safeParse(named, undefined).success;
   return {
     name: spec.name,
     title: spec.title,
@@ -113,17 +125,13 @@ export function tool<I extends z.ZodObject>(spec: Spec<I>): ToolDef {
     invoke: async (raw, call) => {
       call.tool = spec.name;
       if (present(raw, "confirm")) {
-        throw new ToolFailure(
-          "confirmation_not_supported",
-          "This server does not take a confirm argument.",
-          "Leave confirm out. A person confirms in Shoutory where a step needs it.",
-        );
+        throw said("confirmation_not_supported", "confirmation_not_supported");
       }
       if (!workspaceFree && !present(raw, "workspace_id")) {
-        throw new ToolFailure("workspace_required", "workspace_id is required.", WORKSPACE_NEXT);
+        throw said("workspace_required", "workspace_required");
       }
       const parsed = spec.input.safeParse(raw ?? {});
-      if (!parsed.success) throw invalid(parsed.error);
+      if (!parsed.success) throw invalid(parsed.error, raw ?? {});
       return naming(spec.findWith, () => spec.run(parsed.data as z.infer<I>, call));
     },
   };
@@ -138,4 +146,6 @@ export const idempotencyKey = z
   .max(200)
   .regex(/^[\x21-\x7e]+$/)
   .refine((key) => !key.startsWith(RESERVED_PREFIX), "must not start with fb:")
-  .describe("A fresh unique value for each new request; send the same value to repeat one safely.");
+  .describe(
+    "A fresh unique value for each new request, best a new UUID; send the same value to repeat one safely.",
+  );

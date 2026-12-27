@@ -3,12 +3,12 @@ import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
 import { revokeAllSessions } from "../../auth/sessions.js";
+import { type App, defineRoute } from "../../http/define-route.js";
+import { pageAnswer, pageQuery } from "../../http/input.js";
 import type { Logger } from "../../logging/logger.js";
 import { requireMail } from "../../mail/configured.js";
 import { enqueueMail } from "../../mail/enqueue.js";
-import { requestLocale } from "../../mail/templates.js";
-import { type App, defineRoute } from "../define-route.js";
-import { pageAnswer, pageQuery } from "../input.js";
+import { inviterVars, requestLocale } from "../../mail/templates.js";
 
 const uuid = z.uuid().transform((id) => id.toLowerCase());
 const organizationParams = z.strictObject({ organization_id: uuid });
@@ -160,7 +160,11 @@ function registerInvitationCreate(app: App, auth: AuthService): void {
             recipient: body.email,
             template: "invitation",
             locale: requestLocale(c.req.raw.headers),
-            vars: { workspaceName: await organizationName(tx, params.organization_id), role: body.org_role },
+            vars: {
+              ...inviterVars(c.get("session").name),
+              workspaceName: await organizationName(tx, params.organization_id),
+              role: body.org_role,
+            },
             link,
           },
           auth.mail,

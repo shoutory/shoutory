@@ -347,7 +347,6 @@ export function LabelsPage() {
         focusOnMount
         error={labels.state.error}
         what={<Trans id="labels.load.what">We could not load the labels</Trans>}
-        meaning={<Trans id="labels.load.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={labels.reload}
       />
     );

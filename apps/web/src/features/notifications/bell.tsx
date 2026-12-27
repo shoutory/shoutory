@@ -91,7 +91,6 @@ function Items({
       <div className="flex flex-col items-start gap-3">
         <ErrorPanel
           what={<Trans id="notices.failed.what">We could not load your notices</Trans>}
-          meaning={<Trans id="notices.failed.meaning">Nothing was changed. Try again.</Trans>}
           error={state.error}
         />
         <Button data-testid="bell-retry" onPress={list.retry}>
@@ -164,7 +163,6 @@ function Footer({
       {marking.failed ? (
         <ErrorPanel
           what={<Trans id="notices.mark_failed.what">We could not mark your notices as read</Trans>}
-          meaning={<Trans id="notices.mark_failed.meaning">Nothing was changed. Try again.</Trans>}
           error={marking.failed}
         />
       ) : null}

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type App, defineRoute } from "../define-route.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import { idList } from "../posts/posts.js";
 import { ACCESS, organizationParams } from "./paging.js";
 

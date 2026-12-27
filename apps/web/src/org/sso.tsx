@@ -10,9 +10,9 @@ import { useStepUp } from "../auth/step-up";
 import { type ApiError, request } from "../http/client";
 import { cleanCode, formatNumber } from "../i18n/i18n";
 import { NotFoundPage } from "../pages/system-pages";
-import { ConfirmChange, changeCopy, Listed, useChange, useHeadingFocus } from "../settings/member-actions";
 import { type Organization, useShellData } from "../shell/shell-data";
 import { Button } from "../ui/button";
+import { ConfirmChange, changeCopy, Listed, useChange, useHeadingFocus } from "../ui/change-actions";
 import { DirText, isolate } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { useFormatPrefs } from "../ui/localized";
@@ -69,24 +69,10 @@ function ssoCopy(error: ApiError) {
     };
   }
   if (reason === "no_break_glass") {
-    return {
-      what: <Trans id="org.sso.no_break_glass.what">A break-glass Owner is needed first</Trans>,
-      meaning: (
-        <Trans id="org.sso.no_break_glass.meaning">
-          Name an Owner who has a password and a second factor, then turn this on. Nothing was changed.
-        </Trans>
-      ),
-    };
+    return { what: <Trans id="org.sso.no_break_glass.what">An emergency Owner is needed first</Trans> };
   }
   if (reason === "no_provider") {
-    return {
-      what: <Trans id="org.sso.no_provider.what">Save the provider first</Trans>,
-      meaning: (
-        <Trans id="org.sso.no_provider.meaning">
-          Turn this on after the provider is saved. Nothing was changed.
-        </Trans>
-      ),
-    };
+    return { what: <Trans id="org.sso.no_provider.what">Save the provider first</Trans> };
   }
   return changeCopy(error);
 }
@@ -577,9 +563,9 @@ function BreakGlassRow({ org, owner, reload }: { org: Organization; owner: Owner
           onPress={() => void change.run()}
         >
           {owner.break_glass ? (
-            <Trans id="org.sso.break_glass_remove">Remove as break-glass</Trans>
+            <Trans id="org.sso.break_glass_remove">Remove as emergency Owner</Trans>
           ) : (
-            <Trans id="org.sso.break_glass_add">Name as break-glass</Trans>
+            <Trans id="org.sso.break_glass_add">Name as emergency Owner</Trans>
           )}
           <span className="sr-only">
             {" "}
@@ -721,7 +707,7 @@ function Panel({ org, data, reload }: { org: Organization; data: Config; reload:
       <Section title={<Trans id="org.sso.mapping">Group mapping</Trans>}>
         <Mappings org={org} data={data} reload={wrote} />
       </Section>
-      <Section title={<Trans id="org.sso.break_glass">Break-glass Owners</Trans>}>
+      <Section title={<Trans id="org.sso.break_glass">Emergency Owners</Trans>}>
         <BreakGlass org={org} data={data} reload={wrote} />
       </Section>
       <Section title={<Trans id="org.sso.lifetime">Session lifetime</Trans>}>

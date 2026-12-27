@@ -1,8 +1,10 @@
+import { snapshotOf } from "@shoutory/provider-sdk/snapshot";
 import { z } from "zod";
 import { redirectUriOf } from "../../channels/connect.js";
 import type { HealthProvider } from "../../channels/health.js";
+import { expiryOf } from "../../health/monitoring.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import { asAdmin } from "../admin/admin.js";
-import { type App, defineRoute } from "../define-route.js";
 
 // The answers are allowlists: nothing of a manifest's scopes, hosts, limit sources or quotas, and nothing of the adapter,
 // leaves the server. The workspace answer carries what the composer needs to count and check text and media: the
@@ -20,6 +22,12 @@ const needsInstanceHost = ({ manifest }: HealthProvider) => manifest.egressHostS
 
 // Accounts on servers a person names are found from the account typed, not from a host.
 const needsLoginHint = ({ manifest }: HealthProvider) => manifest.egressHostSource === "open";
+
+// The version of the network's API in use and the day posting that way ends; null where none is named.
+function networkApiOf({ manifest }: HealthProvider, now: Date) {
+  const { apiVersion } = snapshotOf(manifest, now);
+  return { api_version: apiVersion === "none" ? null : apiVersion, api_ends_on: expiryOf(manifest, now) };
+}
 
 export function composerLimits({ manifest }: Pick<HealthProvider, "manifest">) {
   const { textLength, textBytes, mediaMaxCount, hashtagMaxCount, captionLength, altTextLength } =
@@ -41,15 +49,21 @@ export function composerLimits({ manifest }: Pick<HealthProvider, "manifest">) {
 
 // The settings a post may carry, by key, so a client can state a value's type and the values a text setting takes.
 function declaredSettings({ manifest }: HealthProvider) {
-  const { providerDefault = {}, settingsAllowed = {} } = manifest;
+  const { providerDefault = {}, settingsAllowed = {}, settingsText = {} } = manifest;
+  // The settings with a text rule keep the manifest's order: a title is read before its text.
+  const ruled = Object.keys(settingsText);
   return Object.entries(providerDefault)
-    .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([key, fallback]) => ({
-      key,
-      type: typeof fallback,
-      default: fallback,
-      allowed: settingsAllowed[key] ?? null,
-    }));
+    .sort(([a], [b]) => ruled.indexOf(a) - ruled.indexOf(b) || (a < b ? -1 : 1))
+    .map(([key, fallback]) => {
+      const rule = settingsText[key];
+      return {
+        key,
+        type: typeof fallback,
+        default: fallback,
+        allowed: settingsAllowed[key] ?? null,
+        ...(rule ? { max_length: rule.max, ...(rule.link ? { link: true } : {}) } : {}),
+      };
+    });
 }
 
 // What a person pastes instead of authorizing, for the providers whose credential is a secret they hold.
@@ -84,7 +98,12 @@ function registrationOf(provider: HealthProvider) {
   return "redirect_uri";
 }
 
-export function registerProviders(app: App, providers: Providers, publicOrigin: string): void {
+export function registerProviders(
+  app: App,
+  providers: Providers,
+  publicOrigin: string,
+  now: () => number,
+): void {
   defineRoute(app, {
     method: "get",
     path: "/api/v1/workspaces/{workspace_id}/providers",
@@ -102,6 +121,7 @@ export function registerProviders(app: App, providers: Providers, publicOrigin: 
         needs_instance_host: needsInstanceHost(provider),
         needs_login_hint: needsLoginHint(provider),
         secret_kind: secretKind(provider),
+        secret_help: provider.manifest.auth.secretSource ?? null,
         needs_public_origin: needsPublicOrigin(provider, publicOrigin),
         capabilities: provider.manifest.capabilities,
         counting: provider.manifest.counting,
@@ -110,6 +130,7 @@ export function registerProviders(app: App, providers: Providers, publicOrigin: 
         follow_ups_are_messages: provider.manifest.followUpsAreMessages === true,
         mention_syntax: provider.manifest.mentionSyntax?.template ?? null,
         settings: declaredSettings(provider),
+        edit_settings: provider.manifest.editSettings ?? [],
         settings_in_text_limit: provider.manifest.settingsInTextLimit ?? [],
         warning_setting: provider.manifest.warningSetting ?? null,
         sensitive_setting: provider.manifest.sensitiveSetting ?? null,
@@ -132,6 +153,7 @@ export function registerProviders(app: App, providers: Providers, publicOrigin: 
             needs_instance_host: needsInstanceHost(provider),
             registration,
             redirect_uri: registration === "redirect_uri" ? redirectUriOf(publicOrigin, id) : null,
+            ...networkApiOf(provider, new Date(now())),
           };
         }),
       ),

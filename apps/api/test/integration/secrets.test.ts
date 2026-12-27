@@ -274,3 +274,46 @@ describe("shoutory secrets check", () => {
     expect(missing.text()).toMatch(/not loaded.*gone/i);
   });
 });
+
+describe("shoutory secrets check: the loaded value of a key", () => {
+  // The loaded value of `k1` is `KEK(1)`; this one stands for a value that was replaced under the same id.
+  const otherValue = new EnvKeyProvider({ SHOUTORY_ACTIVE_KEY_ID: "k1", SHOUTORY_KEK_K1: KEK(7) });
+  const closed = (rows: string) => `cannot be opened with the loaded key: k1 (email_outbox ${rows})`;
+  const damaged = async (n: number) => {
+    const good = seal(LINK, aad(n, null, 0), ring("k1"));
+    await insert(n, null, 0, { ...good, ciphertext: Buffer.from(good.ciphertext).reverse() });
+  };
+  const others = (from: number, to: number) => seedMany(from, to, otherValue);
+
+  it.each([
+    [
+      "every row opens",
+      () => seedMany(1, 3, ring("k1")),
+      0,
+      "ok: every sealed row is under the active key k1",
+    ],
+    ["the value under the id was replaced", () => others(1, 3), 1, closed("3 of 3")],
+    [
+      "one row among good ones is damaged",
+      async () => {
+        await damaged(1);
+        await seedMany(2, 4, ring("k1"));
+      },
+      1,
+      closed("1 of 4"),
+    ],
+    [
+      "old rows stay closed and newer ones open",
+      async () => {
+        await others(1, 20);
+        await seedMany(21, 21, ring("k1"));
+      },
+      1,
+      closed("20 of 21"),
+    ],
+  ])("opens every sealed row to try the value: %s", async (_what, plant, code, line) => {
+    await plant();
+    const check = command(["secrets", "check"], "k1");
+    expect([await check.done, check.text()]).toEqual([code, line]);
+  });
+});

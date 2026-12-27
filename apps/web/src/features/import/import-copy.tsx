@@ -78,7 +78,7 @@ export const FILE_WORDS: Readonly<Record<string, Words>> = {
       </Trans>
     ),
   },
-  too_many_rows: {
+  file_too_many_rows: {
     what: <Trans id="import.file.rows.what">This file has too many rows</Trans>,
     meaning: (
       <Trans id="import.file.rows.meaning">
@@ -141,7 +141,7 @@ export const FILE_WORDS: Readonly<Record<string, Words>> = {
       </Trans>
     ),
   },
-  wrong_state: {
+  import_wrong_state: {
     what: <Trans id="import.file.started.what">This import was already started</Trans>,
     meaning: (
       <Trans id="import.file.started.meaning">

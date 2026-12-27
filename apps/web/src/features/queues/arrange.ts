@@ -19,7 +19,9 @@ export type QueuedPost = Queued["posts"][number];
 
 export const arrangedSchema = z.object({
   version: z.number(),
-  moved: z.array(z.object({ post_id: z.string(), slot_at: z.string() })),
+  moved: z.array(
+    z.object({ post_id: z.string(), slot_at: z.string(), outcome: z.string().default("scheduled") }),
+  ),
 });
 
 export interface Move {

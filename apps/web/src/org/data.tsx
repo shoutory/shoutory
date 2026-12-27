@@ -5,10 +5,10 @@ import { z } from "zod";
 import { useLoad } from "../account/use-load";
 import { useStepUp } from "../auth/step-up";
 import { keyedPost } from "../http/client";
-import { changeCopy, Listed, useChange } from "../settings/member-actions";
 import { TypedConfirm } from "../settings/typed-confirm";
 import { useShellData } from "../shell/shell-data";
 import { Button } from "../ui/button";
+import { changeCopy, Listed, useChange } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { LocalizedDateTime } from "../ui/localized";
@@ -136,8 +136,8 @@ function Body({ organization, name }: { organization: string; name: string }) {
               <p data-testid="org-deletion-state">
                 <Trans id="org_data.pending">
                   Deletion was asked for this organization. It is deleted for good after{" "}
-                  <LocalizedDateTime value={new Date(state.purge_after)} timeZone="UTC" />. Until then its
-                  workspaces are read-only and closed to clients.
+                  <LocalizedDateTime value={new Date(state.purge_after)} />. Until then its workspaces are
+                  read-only and closed to clients.
                 </Trans>
               </p>
               <RestoreButton organization={organization} onDone={refresh} />

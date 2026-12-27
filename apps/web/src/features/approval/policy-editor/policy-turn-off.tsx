@@ -73,15 +73,6 @@ function Failure({ error, onRetry }: { error: ApiError; onRetry: () => void }) {
           <Trans id="approval.off.failed">We could not turn approval off</Trans>
         )
       }
-      meaning={
-        stale ? (
-          <Trans id="approval.off.stale.meaning">
-            Nothing was changed. Close this and reload the page to see the rules as they are now.
-          </Trans>
-        ) : (
-          <Trans id="approval.off.failed.meaning">Nothing was changed. Try again.</Trans>
-        )
-      }
       onRetry={onRetry}
     />
   );

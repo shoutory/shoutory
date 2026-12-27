@@ -159,6 +159,9 @@ export interface FamilyWorld {
   post: string;
   version: string;
   variant: string;
+  /** A scheduled post with no send, which only its schedule holds. */
+  unsentPost: string;
+  unsentVariant: string;
   /** An operation that waits (`pending`) and one that was missed, each on its own post. */
   operation: string;
   missedOperation: string;
@@ -199,6 +202,36 @@ async function plantDisabledChannel(admin: Client, ws: string): Promise<string> 
   return channel;
 }
 
+/** A comment and an invitation that someone else made. */
+async function plantByAnother(
+  admin: Client,
+  ws: string,
+  planted: { post: string; version: string },
+  roleId: string,
+): Promise<{ comment: string; invitation: string }> {
+  const author = await plantUser(admin, "comment-author");
+  await admin.query(
+    "INSERT INTO app.workspace_members (workspace_id, user_id, role_id) VALUES ($1, $2, $3)",
+    [ws, author.id, roleId],
+  );
+  const comment = (
+    await admin.query(
+      `INSERT INTO app.content_comments (workspace_id, post_id, version_id, visibility, author_kind, author_id, body)
+       VALUES ($1, $2, $3, 'team', 'member', $4, 'a comment by someone else') RETURNING id`,
+      [ws, planted.post, planted.version, author.id],
+    )
+  ).rows[0].id as string;
+  const invitation = (
+    await admin.query(
+      `INSERT INTO app.invitations (workspace_id, email, role_id, token_hash, invited_by, expires_at)
+       VALUES ($1, $2, (SELECT id FROM app.roles WHERE workspace_id IS NULL AND key = 'viewer'), $3, $4, now() + interval '1 day')
+       RETURNING id`,
+      [ws, `family-${randomUUID().slice(0, 8)}@example.test`, digest(), author.id],
+    )
+  ).rows[0].id as string;
+  return { comment, invitation };
+}
+
 /**
  * A workspace with a holder of `codes` and the rows the definers of every family read. The post is written by the
  * holder when `authorIsHolder`, else by the built-in editor.
@@ -225,26 +258,12 @@ export async function plantFamilyWorld(
     authorIsHolder ? holder.id : undefined,
   );
   const disabledChannel = await plantDisabledChannel(admin, ws);
-  const author = await plantUser(admin, "comment-author");
-  await admin.query(
-    "INSERT INTO app.workspace_members (workspace_id, user_id, role_id) VALUES ($1, $2, $3)",
-    [ws, author.id, holder.role.id],
-  );
-  const comment = (
-    await admin.query(
-      `INSERT INTO app.content_comments (workspace_id, post_id, version_id, visibility, author_kind, author_id, body)
-       VALUES ($1, $2, $3, 'team', 'member', $4, 'a comment by someone else') RETURNING id`,
-      [ws, planted.post, planted.version, author.id],
-    )
-  ).rows[0].id as string;
-  const invitation = (
-    await admin.query(
-      `INSERT INTO app.invitations (workspace_id, email, role_id, token_hash, invited_by, expires_at)
-       VALUES ($1, $2, (SELECT id FROM app.roles WHERE workspace_id IS NULL AND key = 'viewer'), $3, $4, now() + interval '1 day')
-       RETURNING id`,
-      [ws, `family-${randomUUID().slice(0, 8)}@example.test`, digest(), author.id],
-    )
-  ).rows[0].id as string;
+  const unsent = await plantPost(admin, ws, {
+    channels: [channel],
+    state: "scheduled",
+    author: authorIsHolder ? holder.id : undefined,
+  });
+  const { comment, invitation } = await plantByAnother(admin, ws, planted, holder.role.id);
   return {
     ws,
     who: holder.id,
@@ -253,6 +272,8 @@ export async function plantFamilyWorld(
     post: planted.post,
     version: planted.version,
     variant,
+    unsentPost: unsent.post,
+    unsentVariant: unsent.variants[0] as string,
     operation,
     missedOperation,
     missedVariant,

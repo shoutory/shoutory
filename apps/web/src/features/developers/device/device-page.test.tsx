@@ -210,6 +210,19 @@ describe("what the person is shown", () => {
   });
 });
 
+describe("what the device page says of publishing", () => {
+  it.each([
+    [["posts:read", "posts:schedule"], true],
+    [["posts:read", "posts:create"], false],
+  ])("says a new app publishes directly for %j: %s", async (scopes, said) => {
+    await open({ asked: { scopes } });
+    await enter();
+    await choose("w2");
+    expect(textOf("device-policy-w2").includes("publishes directly")).toBe(said);
+    expect(textOf("device-policy-w2")).toContain("Up to 3 posts a day");
+  });
+});
+
 const LONG = "x".repeat(120);
 
 describe("very long names", () => {
@@ -244,11 +257,11 @@ describe("what choosing a workspace means", () => {
     await open({ asked: { reached: [REACHED] } });
     await enter();
     const line = textOf("device-policy-w1");
-    expect(line).toContain("A person approves before this app publishes anything");
-    expect(line).toContain("It can create drafts and schedule posts");
-    expect(line).not.toContain("only write drafts");
-    expect(line).not.toContain("agent");
-    expect(line.match(/Up to/g)).toHaveLength(1);
+    expect(line).toBe(
+      "Acme OneA person approves before this app publishes anything" +
+        "It can create drafts and schedule posts, but nothing is published until a person approves it. " +
+        "Up to 7 posts a day.",
+    );
   });
 
   it.each([
@@ -423,7 +436,9 @@ describe("a decision that does not go through", () => {
     await approveWith(() => refusal("step_up_required", 403));
     click(byText(document.body, '[role="dialog"] button', "Cancel"));
     await settle();
-    expect(alertText()).toContain("Nothing was changed");
+    expect(alertText()).toContain(
+      "Nothing was changed. Do it again and enter your password or sign-in code.",
+    );
     expect(byId("device-done")).toBeNull();
   });
 });

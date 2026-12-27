@@ -1,3 +1,4 @@
+import type { RequestAnswer } from "@shoutory/core/approval/view-model";
 import { json, roleOf } from "./app";
 import { type Call, stubComposerApi } from "./composer-api";
 
@@ -26,7 +27,9 @@ export const inboxRow = (n: number, change: Record<string, unknown> = {}) => ({
 export const inboxPage = (rows: unknown[], next: string | null = null) =>
   json({ data: { items: rows, next_cursor: next } });
 
-export const requestView = (change: Record<string, unknown> = {}) => ({
+export const requestView = (change: Record<string, unknown> = {}) => ({ ...REQUEST, ...change });
+
+const REQUEST = {
   request_id: REQ(1),
   post_id: POST,
   kind: "publish",
@@ -52,8 +55,11 @@ export const requestView = (change: Record<string, unknown> = {}) => ({
         { name: "Mona", former_member: false },
         { name: null, former_member: true },
       ],
+      contacts: [],
+      live_grant: null,
     },
   ],
+  lateness_tolerance_minutes: 120,
   decisions: [],
   can_decide: true,
   decide_reason: null,
@@ -80,8 +86,7 @@ export const requestView = (change: Record<string, unknown> = {}) => ({
       },
     },
   ],
-  ...change,
-});
+} satisfies RequestAnswer;
 
 interface Setup {
   role?: string;

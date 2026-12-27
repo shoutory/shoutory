@@ -148,6 +148,34 @@ describe("the client shell", () => {
     expect(host.querySelectorAll('a[href^="/w/"], a[href="/sign-in"]')).toHaveLength(0);
   });
 
+  it("keeps the language the client chose over the contact's stored one", async () => {
+    const speaks = (wanted: string) =>
+      new Promise<void>((resolve) => {
+        const off = i18n.on("change", () => {
+          if (i18n.locale !== wanted) return;
+          off();
+          resolve();
+        });
+      });
+    stubPortal();
+    const first = await openApp("/portal");
+    const chosen = speaks("ar");
+    click(first.host.querySelector('[data-testid="portal-language"]') as HTMLElement);
+    await act(async () => chosen);
+    // A reload keeps what the browser stored, which the teardown of a test empties.
+    const kept = Array.from({ length: localStorage.length }, (_, at) => {
+      const key = String(localStorage.key(at));
+      return [key, String(localStorage.getItem(key))] as const;
+    });
+    closeApp();
+    for (const [key, value] of kept) localStorage.setItem(key, value);
+    stubPortal();
+    const { host } = await openApp("/portal");
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))));
+    expect(document.documentElement.dir).toBe("rtl");
+    expect(host.textContent).toContain("بانتظارك");
+  });
+
   it("says plainly that the link is no longer active when the session has ended", async () => {
     stubPortal({ header: ended });
     const { host } = await openApp("/portal");

@@ -91,11 +91,13 @@ async function readEntries(deps: AccessReplayDeps, keys: string[]) {
   return { entries, unread };
 }
 
-// The account each keyed person of the entries is, for those the copy holds.
-async function accounts(deps: AccessReplayDeps, entries: AccessEntry[]): Promise<Map<string, string>> {
+// The account each keyed person of the entries is, for those the copy holds. Where one is not held, every page has
+// been read, so `workspaces` then holds each workspace of the copy.
+async function accounts(deps: AccessReplayDeps, entries: AccessEntry[]) {
   const peppers = peppersOf(deps);
   const wanted = new Set(entries.flatMap((entry) => (entry.person === null ? [] : [entry.person])));
   const found = new Map<string, string>();
+  const workspaces = new Set<string>();
   let after: string | null = null;
   while (wanted.size > found.size) {
     const page = await withSystem(deps.pool, "erasure", (tx) =>
@@ -107,15 +109,29 @@ async function accounts(deps: AccessReplayDeps, entries: AccessEntry[]): Promise
     const last = page.rows[page.rows.length - 1];
     if (!last) break;
     after = last.sort_key;
-    for (const row of page.rows.filter((one) => one.kind === "user")) {
-      for (const pepper of peppers) {
-        const person = pepperDigest(pepper, "access_person", row.subject_id);
-        if (wanted.has(person)) found.set(person, row.subject_id);
-      }
+    for (const row of page.rows) {
+      if (row.kind === "workspace") workspaces.add(row.subject_id);
+      if (row.kind === "user") keep(found, wanted, peppers, row.subject_id);
     }
   }
-  return found;
+  return { people: found, workspaces };
 }
+
+function keep(
+  found: Map<string, string>,
+  wanted: Set<string>,
+  peppers: ReturnType<typeof peppersOf>,
+  user: string,
+) {
+  for (const pepper of peppers) {
+    const person = pepperDigest(pepper, "access_person", user);
+    if (wanted.has(person)) found.set(person, user);
+  }
+}
+
+const notHandedOn = (workspace: string) =>
+  `workspace ${workspace} was handed to another Owner after the backup, to an account this copy does not hold, so ` +
+  "its Owner here is the one from the backup";
 
 const where = (entry: AccessEntry): string => entry.workspace_id ?? entry.organization_id ?? "the instance";
 
@@ -131,20 +147,28 @@ async function doAgain(
   entry: AccessEntry,
   user: string | null,
 ): Promise<string | null> {
+  const contact = entry.action === "portal.contact_disabled" || entry.action === "portal.contact_enabled";
   const done = await withSystem(deps.pool, "restore", (tx) =>
-    tx.query<{ note: string | null }>(
-      "SELECT app.restore_access($1, $2, $3, $4, $5, $6, $7, $8::jsonb) AS note",
-      [
-        entry.id,
-        entry.action,
-        entry.organization_id,
-        entry.workspace_id,
-        entry.kind,
-        entry.target,
-        user,
-        replayData(deps, entry),
-      ],
-    ),
+    contact
+      ? tx.query<{ note: string | null }>("SELECT app.restore_access_contact($1, $2, $3, $4) AS note", [
+          entry.id,
+          entry.action,
+          entry.workspace_id,
+          entry.target,
+        ])
+      : tx.query<{ note: string | null }>(
+          "SELECT app.restore_access($1, $2, $3, $4, $5, $6, $7, $8::jsonb) AS note",
+          [
+            entry.id,
+            entry.action,
+            entry.organization_id,
+            entry.workspace_id,
+            entry.kind,
+            entry.target,
+            user,
+            replayData(deps, entry),
+          ],
+        ),
   );
   return done.rows[0]?.note ?? null;
 }
@@ -172,15 +196,22 @@ async function replayOne(
 
 /**
  * Takes away again, in the order it was taken, the access the restored copy still gives. An entry about a person the
- * copy does not hold is passed over: they were erased, or had no account yet.
+ * copy does not hold is passed over: they were erased, or had no account yet. A handover to such a person is named,
+ * unless a later one to a person the copy holds settles the workspace.
  */
 export async function replayAccess(deps: AccessReplayDeps): Promise<AccessReport> {
   const { entries, unread } = await readEntries(deps, await missing(deps));
-  const people = await accounts(deps, entries);
+  const { people, workspaces } = await accounts(deps, entries);
   const report = { replayed: 0, notes: [] as string[], failed: unread };
+  const unheld = new Set<string>();
   for (const entry of entries) {
     const user = entry.person === null ? null : people.get(entry.person);
-    if (user !== undefined) await replayOne(deps, entry, user, report);
+    const handed = entry.action === "workspace.owner_transferred" ? entry.workspace_id : null;
+    if (user !== undefined) {
+      if (handed !== null) unheld.delete(handed);
+      await replayOne(deps, entry, user, report);
+    } else if (handed !== null && workspaces.has(handed)) unheld.add(handed);
   }
+  report.notes.push(...[...unheld].map(notHandedOn));
   return report;
 }

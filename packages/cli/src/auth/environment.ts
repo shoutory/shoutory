@@ -15,7 +15,7 @@ export function environmentOf(env: Readonly<Record<string, string | undefined>>)
   const server = env[SERVER_VARIABLE]?.trim();
   // The value is never repeated: it may be a secret typed into the wrong variable.
   if (key && !/^shy_\S+$/.test(key)) {
-    throw new CliError(EXIT.usage, `${KEY_VARIABLE} does not hold an API key`);
+    throw new CliError(EXIT.usage, `${KEY_VARIABLE} holds something that is not an API key`);
   }
   return { ...(key ? { key } : {}), ...(server ? { server } : {}) };
 }

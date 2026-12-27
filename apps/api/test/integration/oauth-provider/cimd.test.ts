@@ -72,7 +72,10 @@ beforeAll(async () => {
 }, 90_000);
 beforeEach(async () => {
   await w.fx.admin((a) =>
-    a.query("DELETE FROM app.rate_buckets WHERE scope IN ('cimd_fetch_host', 'cimd_fetch_global')"),
+    a.query(
+      `DELETE FROM app.rate_buckets
+       WHERE scope IN ('cimd_fetch_host', 'cimd_fetch_global', 'oauth_authorize_user')`,
+    ),
   );
 });
 afterAll(async () => {
@@ -331,6 +334,17 @@ describe("a refused document", () => {
       expect(text).not.toContain(form);
       expect(logs).not.toContain(form);
     }
+  });
+});
+
+describe("a metadata fetch that fails", () => {
+  it("is logged with the host and the class of the error, and never the address's query", async () => {
+    await proven();
+    const host = "private-name.example.test";
+    expect(await consentFor(`https://${host}/oauth/client.json?token=${CANARY}`)).toBe(false);
+    const line = w.fx.logged.find((one) => one.includes(`"host":"${host}"`));
+    expect(line).toContain('"errorClass":');
+    expect(line).not.toContain(CANARY);
   });
 });
 

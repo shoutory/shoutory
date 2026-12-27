@@ -1,7 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { approvalDb, FACTS, LEDGER } from "../support/approval-db.js";
-import { markAsked, plantOperation, plantPolicy, seat } from "../support/approval-seed.js";
+import {
+  markAsked,
+  markNeedsApproval,
+  plantChannel,
+  plantOperation,
+  plantPolicy,
+  seat,
+} from "../support/approval-seed.js";
 import { force, markHeld, operationsOf, queuedBehind, said } from "../support/hold-seed.js";
 import { U } from "../support/members-seed.js";
 import {
@@ -258,9 +265,62 @@ describe("a covered post that moves", () => {
     expect(said(asked)).toContain("approval_reset_needs_confirm");
     expect((asked.error as { detail?: string } | undefined)?.detail).toBe("1");
     expect(await standing(t, w)).toEqual(untouched(w));
+    const [queue] = await t.rows("SELECT version FROM app.queues WHERE id = $1", [w.queue]);
+    expect(queue?.version).toBe(w.version);
     const done = await arrange(t, w, swap(w, 0, 1), { confirm: true });
     expect(done.error?.message).toBeUndefined();
     expect(await standing(t, w)).toEqual([at(post(w, 1).slot, "needs_approval"), at(post(w, 0).slot)]);
+  });
+});
+
+// Two queued posts by someone who needs approval to move them, the first also going out on a channel the queue does not
+// hold, at a time of its own.
+const staysBehind = async () => {
+  const w = await queueWorld(t, 2);
+  await t.admin(async (admin) => {
+    await plantPolicy(admin, w.ws, {
+      steps: [{ step_no: 1, kind: "members", min_approvals: 1, approvers: [U.approver] }],
+    });
+    await markNeedsApproval(admin, w.ws, U.editor);
+  });
+  // Written by someone who needs nobody's approval, so only the marked person's move would hold it.
+  const ids = w.posts.map((one) => one.post);
+  await force(t, "UPDATE app.posts SET author_id = $2, origin_principal = $2 WHERE id = ANY ($1)", [
+    ids,
+    U.admin,
+  ]);
+  await force(t, "UPDATE app.post_versions SET created_by = $2 WHERE post_id = ANY ($1)", [ids, U.admin]);
+  const channel = await t.admin((admin) => plantChannel(admin, w.ws));
+  await force(
+    t,
+    `INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state, due_at, due_tz, local_due)
+     SELECT workspace_id, post_id, $2, schedule_state, due_at + interval '3 hours', 'UTC',
+       local_due + interval '3 hours' FROM app.post_variants WHERE id = $1`,
+    [post(w, 0).variant, channel],
+  );
+  return w;
+};
+// Every time, slot and state of the workspace, and the queue's version.
+const everything = (w: QueueWorld) =>
+  t.rows(
+    `SELECT v.id, v.due_at, v.schedule_state, p.queue_slot_at, k.slot_at, q.version
+       FROM app.post_variants AS v JOIN app.posts AS p ON p.id = v.post_id
+       LEFT JOIN app.queue_slot_claims AS k ON k.post_id = p.id
+       LEFT JOIN app.queues AS q ON q.id = p.queue_id
+     WHERE v.workspace_id = $1 ORDER BY v.id`,
+    [w.ws],
+  );
+
+describe("a move that leaves another channel of the post behind", () => {
+  it.each([
+    { said: "without the confirmation", confirm: false },
+    { said: "with it", confirm: true },
+  ])("is refused for the whole post, $said, and nothing moves", async ({ confirm }) => {
+    const w = await staysBehind();
+    const before = await everything(w);
+    const answer = await arrange(t, w, swap(w, 0, 1), { confirm });
+    expect(said(answer)).toContain("approval_whole_post");
+    expect(await everything(w)).toEqual(before);
   });
 });
 

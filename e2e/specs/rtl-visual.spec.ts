@@ -2,7 +2,8 @@ import { expect, type Page, test } from "@playwright/test";
 import { inPage, openScreen, qualityRun } from "../support/quality";
 import { ERROR_PAGES, FIXED_NOW, LOCALES, openErrorPage, SCREENS, THEMES } from "../support/screens";
 import {
-  expectNarrowLayoutFits,
+  expectLayoutFits,
+  expectNoErrorPanel,
   expectSameTwice,
   fixWorkspaceId,
   freezeVolatileValues,
@@ -37,7 +38,7 @@ async function shot(page: Page, name: string, masks: ReturnType<typeof masksFor>
     await test.info().attach(`${name}-draw-1.png`, { body: first, contentType: "image/png" });
     await test.info().attach(`${name}-draw-2.png`, { body: second, contentType: "image/png" });
   });
-  if (page.viewportSize()?.width === 390) await expectNarrowLayoutFits(page, name, masks);
+  await expectLayoutFits(page, name, masks);
   await expect(page).toHaveScreenshot(`${name}.png`, { animations: "disabled", caret: "hide", mask: masks });
 }
 
@@ -54,6 +55,7 @@ for (const locale of LOCALES) {
             await openScreen(page, screen, browser);
             await settleLoaded(page);
             if (screen.id === "developers") await fixWorkspaceId(page);
+            if (!screen.asksForErrorPanel) await expectNoErrorPanel(page, name(screen.id));
             await shot(page, name(screen.id), masksFor(page, screen.id, screen.audience === "founder"));
           });
         });

@@ -6,10 +6,16 @@ import { z } from "zod";
 import { adminLinkDigest } from "../../auth/admin-link.js";
 import type { AuthService } from "../../auth/auth.js";
 import { SOCIAL_PROVIDERS, sealClientSecret, socialRedirectUri } from "../../auth/social-credentials.js";
+import { callDefiner } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
 import { loadFlags } from "../../flags/load.js";
-import { type App, type AppEnv, defineRoute, type InUserTx, type RouteAuth } from "../define-route.js";
-import { callDefiner } from "../definer-refusal.js";
+import {
+  type App,
+  type AppEnv,
+  defineRoute,
+  type InUserTx,
+  type RouteAuth,
+} from "../../http/define-route.js";
 
 const flagParams = z.strictObject({
   key: z
@@ -93,13 +99,17 @@ function registerPasswordLink(app: App, auth: AuthService): void {
         }
         // The first letter only tells the page which words to show; the server decides by what it stored.
         const token = `p.${randomBytes(32).toString("base64url")}`;
-        await callDefiner(tx, "SELECT app.password_link_create($1, $2, $3, $4)", [
-          params.user_id,
-          adminLinkDigest(auth.mail.pepper, token),
-          c.get("requestId"),
-          auth.ipHmac(clientAddress),
-        ]);
-        return { link: `${auth.publicOrigin}/auth/admin#${token}` };
+        const made = await callDefiner<{ seconds: number }>(
+          tx,
+          "SELECT app.password_link_create($1, $2, $3, $4) AS seconds",
+          [
+            params.user_id,
+            adminLinkDigest(auth.mail.pepper, token),
+            c.get("requestId"),
+            auth.ipHmac(clientAddress),
+          ],
+        );
+        return { link: `${auth.publicOrigin}/auth/admin#${token}`, expires_in_seconds: made.seconds };
       }),
   });
 }

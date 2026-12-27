@@ -1,31 +1,21 @@
 import { expect, type Page, test } from "@playwright/test";
 import { loadFounder } from "../support/journey";
 import { APP_ORIGIN } from "../support/stack";
+import { answerStepUpIfAsked } from "../support/step-up";
 
 const WEB_CLIENT = { origin: APP_ORIGIN, "x-shoutory-client": "web" };
 
 // Journey: an Owner deletes a workspace by typing its name, sees the grace banner on another screen, and restores it, all
 // with the keyboard. The API, the database and the pages are the real ones; nothing is purged because the 30 days have
 // not passed.
-// The password check comes only when the last one is older than ten minutes: answer it if it appears, or move on when
-// the call finished without it.
-async function answerStepUp(page: Page, password: string, finished: () => Promise<boolean>): Promise<void> {
-  const asked = page.getByTestId("stepup-password");
-  await expect.poll(async () => (await asked.isVisible()) || (await finished())).toBe(true);
-  if (await asked.isVisible()) {
-    await asked.fill(password);
-    await page.keyboard.press("Enter");
-  }
-}
-
 test("T-09 delete a workspace by typing its name, see the grace on another screen, then restore it", async ({
   page,
 }) => {
   // The founder's own workspace, not a new one: a person may make ten workspaces a day and the other specs use them.
   // It is restored in the end, and by the cleanup below when the walk stops half way, so no later spec meets it deleted.
-  const { account, workspace: made } = await loadFounder();
+  const { account, secret, workspace: made } = await loadFounder();
   try {
-    await walkDeleteAndRestore(page, account.password, made);
+    await walkDeleteAndRestore(page, secret, made);
   } finally {
     await page.request.post(`/api/v1/workspaces/${made.id}/deletion/restore`, {
       headers: { ...WEB_CLIENT, "idempotency-key": `cleanup-${account.tag}` },
@@ -35,7 +25,7 @@ test("T-09 delete a workspace by typing its name, see the grace on another scree
 
 async function walkDeleteAndRestore(
   page: Page,
-  password: string,
+  secret: string,
   made: { id: string; name: string },
 ): Promise<void> {
   await page.goto(`/w/${made.id}/settings/danger`);
@@ -55,7 +45,7 @@ async function walkDeleteAndRestore(
   await page.keyboard.press("Enter");
 
   const banner = page.getByTestId("deletion-banner");
-  await answerStepUp(page, password, () => dialog.isHidden());
+  await answerStepUpIfAsked(page, secret, () => dialog.isHidden());
   await expect(dialog).toBeHidden();
   await expect(page.getByTestId("deletion-state")).toBeVisible();
 
@@ -66,7 +56,7 @@ async function walkDeleteAndRestore(
 
   await page.getByTestId("deletion-restore").focus();
   await page.keyboard.press("Enter");
-  await answerStepUp(page, password, () => banner.isHidden());
+  await answerStepUpIfAsked(page, secret, () => banner.isHidden());
   await expect(banner).toBeHidden();
   await page.goto(`/w/${made.id}/settings/danger`);
   await expect(page.getByTestId("deletion-open")).toBeVisible();

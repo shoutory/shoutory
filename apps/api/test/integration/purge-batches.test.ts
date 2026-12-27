@@ -28,7 +28,7 @@ const worker = () => fx.db.pool("worker");
 const rows = <R = Record<string, unknown>>(sql: string, params: unknown[] = []) =>
   fx.admin(async (a) => (await a.query(sql, params)).rows as R[]);
 const run = (extra: Partial<PurgeDeps> = {}) =>
-  runPurges({ pool: worker(), storage: store.storage, now: new Date(), ...extra });
+  runPurges({ pool: worker(), storage: store.storage, ledger: store.storage, now: new Date(), ...extra });
 
 const ASKED = "deletion_requested_at = now() - interval '31 days', archived_at = now() - interval '31 days'";
 

@@ -7,6 +7,7 @@ import { useLoad } from "../../account/use-load";
 import { useAction } from "../../auth/auth-frame";
 import { ApiError, keyedPost, outcomeUnknown, request } from "../../http/client";
 import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
+import { useSignIn } from "../../session/use-sign-in";
 import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { DirText, isolate } from "../../ui/dir-text";
@@ -14,7 +15,6 @@ import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime } from "../../ui/localized";
-import { useSignIn } from "../channels/channels-hub";
 import { accepted, EffectButton, LINK } from "./post-effects";
 
 const comingSchema = z.object({
@@ -25,7 +25,7 @@ const comingSchema = z.object({
   excerpt: z.string().nullable(),
 });
 const makers = z.array(z.object({ id: z.string(), name: z.string() }));
-const pageSchema = z.object({
+export const pageSchema = z.object({
   data: z.array(comingSchema),
   meta: z.object({ next_cursor: z.string().nullable(), series: makers, pools: makers, feeds: makers }),
 });
@@ -145,7 +145,6 @@ function MoreRows({ more, showMore }: Pick<Coming, "more" | "showMore">) {
         <ErrorPanel
           error={more}
           what={<Trans id="restore.more_failed.what">We could not load more posts</Trans>}
-          meaning={<Trans id="restore.more_failed.meaning">The ones above are still here.</Trans>}
         />
       ) : null}
       <Button data-testid="restore-more" busy={more === "busy"} onPress={() => void showMore()}>
@@ -195,9 +194,7 @@ function StartFailed({ error }: { error: ApiError }) {
         meaning={
           lost ? (
             <Trans id="restore.start.unknown.meaning">Reload this page before you try again.</Trans>
-          ) : (
-            <Trans id="restore.start.failed.meaning">Nothing was changed. Try again.</Trans>
-          )
+          ) : undefined
         }
       />
     </div>
@@ -210,13 +207,19 @@ function ListFailed({ error, retry }: { error: ApiError; retry: () => void }) {
       <ErrorPanel
         error={error}
         what={<Trans id="restore.failed.what">We could not load the coming posts</Trans>}
-        meaning={<Trans id="restore.failed.meaning">Nothing was changed. Try again.</Trans>}
       />
       <Button data-testid="restore-retry" onPress={retry}>
         <Trans id="posts.retry">Try again</Trans>
       </Button>
     </div>
   );
+}
+
+// A held post may have gone out: the person vouches for none of them by starting the rest.
+function StartWords({ rows }: { rows: Page["data"] }) {
+  if (rows.length === 0) return <Trans id="restore.start_empty">Start posting</Trans>;
+  if (rows.some((row) => row.held)) return <Trans id="restore.start_others">Start posting the others</Trans>;
+  return <Trans id="restore.start">None of these has gone out. Start posting</Trans>;
 }
 
 // The button answers for every post, so it is offered only once the last one is on the screen.
@@ -231,11 +234,7 @@ function Confirm({ page, start }: { page: Page; start: ReturnType<typeof useStar
   return (
     <div className="flex flex-col items-start gap-3">
       <EffectButton call={start.call} testId="restore-confirm">
-        {page.data.length === 0 ? (
-          <Trans id="restore.start_empty">Start posting</Trans>
-        ) : (
-          <Trans id="restore.start">None of these has gone out. Start posting</Trans>
-        )}
+        <StartWords rows={page.data} />
       </EffectButton>
       {start.call.failure ? <StartFailed error={start.call.failure} /> : null}
     </div>
@@ -249,8 +248,8 @@ function Review({ ws, coming, start }: { ws: string; coming: Coming; start: Retu
     <>
       <p className="max-w-prose">
         <Trans id="restore.intro">
-          Check that none of these posts has gone out already. Once you start, each one is posted at its time.
-          A held post is not posted until you say what happened to it.
+          Check whether any of these posts has already gone out. Once you start, each post that is not held
+          goes out at its time. A held post waits until you say what happened to it.
         </Trans>
       </p>
       {state.status === "loading" ? (

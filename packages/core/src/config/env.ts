@@ -77,8 +77,7 @@ function assertMailPair(url: string | undefined, from: string | undefined): void
 
 const URL_ROLES: Readonly<Record<"api" | "worker" | "all", readonly Role[]>> = {
   api: ["app", "auth"],
-  // The worker ends a removed member's sessions, which live in the auth role's schema.
-  worker: ["worker", "auth"],
+  worker: ["worker"],
   all: ["app", "auth", "worker"],
 };
 

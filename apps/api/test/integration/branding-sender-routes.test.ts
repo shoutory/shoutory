@@ -164,7 +164,7 @@ describe("when a check cannot settle", () => {
 
   it("is refused for an organization with no sender address", async () => {
     await call(who.owner, "PUT", path(), body(null));
-    expect((await check()).status).toBe(400);
+    expect((await check()).status).toBe(422);
   });
 
   it("is throttled: ten checks fill the window, the save counts as one, and the next waits", async () => {

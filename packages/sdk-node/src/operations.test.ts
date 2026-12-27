@@ -41,10 +41,10 @@ const callable = operations.filter(({ path, method }) => !(method === "PUT" && B
 const NAMES =
   `getMe getAgentBudget decideApprovalRequest listChannels getChannel updateChannel createMedia getMedia
   completeMedia uploadMediaOriginal listMediaParts createMediaPartUrls uploadMediaPart importMedia listPosts createPost
-  validatePost getPost updatePost deletePost publishPost editPublishedPost schedulePost unschedulePost resumeThread listRequests
+  validatePost getPost updatePost deletePost publishPost editPublishedPost schedulePost unschedulePost queuePost resumeThread listRequests
   listWebhookEndpoints createWebhookEndpoint getWebhookEndpoint updateWebhookEndpoint deleteWebhookEndpoint
   listWebhookDeliveries redeliverWebhook rotateWebhookSecret testWebhookEndpoint listWebhookEventTypes
-  readLinkCard`.split(/\s+/);
+  readLinkCard bulkDeletePosts bulkLabelPosts bulkReschedulePosts arrangeQueue`.split(/\s+/);
 
 function scalar(type: string | undefined, schema: Schema, label: string): unknown {
   if (type === "integer" || type === "number") return Math.max(schema.minimum ?? 0, label.length + 1);

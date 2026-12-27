@@ -1,0 +1,16 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "composite": false,
+    "declaration": false,
+    "noEmit": true,
+    "rootDir": "..",
+    "types": ["node", "../apps/web/node_modules/vite/client"],
+    "jsx": "react-jsx",
+    "customConditions": []
+  },
+  "include": ["**/*.ts"]
+}

@@ -55,6 +55,7 @@ for (const outcome of ["scheduled", "needs_approval"]) {
 const UNSURE = [
   ["no answer", (_request, response) => response.destroy()],
   ["a 502", (_request, response) => response.writeHead(502).end("{}")],
+  ["a 200 that is not JSON", (_request, response) => response.writeHead(200).end("<html></html>")],
 ];
 for (const [name, fail] of UNSURE) {
   for (const step of ["draft", "publish"]) {

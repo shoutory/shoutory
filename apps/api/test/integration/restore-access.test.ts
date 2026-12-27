@@ -148,6 +148,72 @@ async function install(env: Record<string, string> = {}) {
   return { world, workspace, owner };
 }
 
+const statusesOf = async (world: World, workspace: string) =>
+  (
+    await world.rows(
+      `SELECT c.status FROM app.portal_grants g JOIN app.portal_contacts c
+         ON c.workspace_id = g.workspace_id AND c.id = g.portal_contact_id
+       WHERE g.workspace_id = $1 ORDER BY g.created_at, g.id`,
+      [workspace],
+    )
+  ).map((row) => row.status);
+
+// Two contacts whose links only expired; after the backup one is disabled, and one disabled and enabled again.
+async function disabledAfterBackup(world: World, workspace: string, owner: Member): Promise<string> {
+  const off = await plantPortalLink(world, workspace, owner.userId);
+  await plantPortalLink(world, workspace, owner.userId);
+  await world.rows(
+    "UPDATE app.portal_grants SET expires_at = now() - interval '1 second' WHERE workspace_id = $1",
+    [workspace],
+  );
+  const [first, second] = (
+    await world.rows(
+      "SELECT portal_contact_id AS id FROM app.portal_grants WHERE workspace_id = $1 ORDER BY created_at, id",
+      [workspace],
+    )
+  ).map((row) => String(row.id));
+  await world.backup();
+  const live = await startApi(world);
+  const { cookie } = await signIn(live, owner.email);
+  for (const [contact, action] of [
+    [first, "disable"],
+    [second, "disable"],
+    [second, "enable"],
+  ]) {
+    const path = `/api/v1/workspaces/${workspace}/portal/contacts/${contact}/${action}`;
+    const answer = await ask(live, path, { cookie, method: "POST" });
+    if (answer.status >= 400) throw new Error(`${action}: ${answer.status}`);
+  }
+  await live.stop();
+  await relayAll(world);
+  await world.putBack();
+  return off;
+}
+
+it(
+  "a contact disabled after the backup is disabled again and gets no new link, and one enabled again ends active",
+  async () => {
+    const { world, workspace, owner } = await install(MAIL);
+    try {
+      const token = await disabledAfterBackup(world, workspace, owner);
+      const restored = await world.restore();
+      expect(restored.exitCode, restored.err.join("\n")).toBe(0);
+      expect(await statusesOf(world, workspace)).toEqual(["disabled", "active"]);
+      const grants = "SELECT count(*)::int AS n FROM app.portal_grants WHERE workspace_id = $1";
+      const before = await world.rows(grants, [workspace]);
+      const api = await startApi(world);
+      const page = await ask(api, "/api/portal/page");
+      const nonce = (page.body.data as { nonce?: string } | undefined)?.nonce;
+      const answer = await ask(api, "/api/portal/new-link", { cookie: page.cookie, body: { token, nonce } });
+      expect(answer.status).toBe(200);
+      expect(await world.rows(grants, [workspace])).toEqual(before);
+    } finally {
+      await world.close();
+    }
+  },
+  SETUP_MS,
+);
+
 const loggedOf = async (world: World, userId: string) =>
   (
     await world.rows(
@@ -428,6 +494,92 @@ describe("two runs of `restore`", () => {
     ROW_MS,
   );
 });
+
+describe("the replay of a contact's access", () => {
+  let one: Awaited<ReturnType<typeof install>>;
+  beforeAll(async () => {
+    one = await install();
+  }, SETUP_MS);
+  afterAll(() => one.world.close(), ROW_MS);
+
+  it(
+    "a contact's entry replayed once is not done again, so a contact enabled in between stays active",
+    async () => {
+      const contact = await plantContact(one.world, one.workspace);
+      const entry = randomUUID();
+      await asRestore(one.world, async (replay) => {
+        expect(await replay(entry, one.workspace, contact)).toBeNull();
+        expect(await contactStatus(one.world, contact)).toBe("disabled");
+        await one.world.rows("UPDATE app.portal_contacts SET status = 'active' WHERE id = $1", [contact]);
+        expect(await replay(entry, one.workspace, contact)).toBe("");
+      });
+      expect(await contactStatus(one.world, contact)).toBe("active");
+    },
+    ROW_MS,
+  );
+
+  it(
+    "a contact's entry in a workspace the copy does not hold answers nothing",
+    async () => {
+      await asRestore(one.world, async (replay) => {
+        expect(await replay(randomUUID(), randomUUID(), randomUUID())).toBe("");
+      });
+    },
+    ROW_MS,
+  );
+
+  it(
+    "a contact's replay is refused outside the restore job",
+    async () => {
+      const contact = await plantContact(one.world, one.workspace);
+      await expect(
+        asRestore(one.world, (replay) => replay(randomUUID(), one.workspace, contact), "erasure"),
+      ).rejects.toMatchObject({ code: "42501" });
+      expect(await contactStatus(one.world, contact)).toBe("active");
+    },
+    ROW_MS,
+  );
+});
+
+async function plantContact(world: World, workspace: string): Promise<string> {
+  const [row] = await world.rows(
+    `INSERT INTO app.portal_contacts (workspace_id, email, display_name, locale)
+     VALUES ($1, $2, 'reviewer', 'en') RETURNING id`,
+    [workspace, `${randomUUID()}@example.test`],
+  );
+  return String(row?.id);
+}
+
+const contactStatus = async (world: World, contact: string) =>
+  (await world.rows("SELECT status FROM app.portal_contacts WHERE id = $1", [contact]))[0]?.status;
+
+type ContactReplay = (
+  entry: string,
+  workspace: string,
+  contact: string,
+) => Promise<string | null | undefined>;
+
+async function asRestore(
+  world: World,
+  act: (replay: ContactReplay) => Promise<unknown>,
+  purpose: "restore" | "erasure" = "restore",
+): Promise<void> {
+  const pool = createAppPool(world.workerUrl(), () => undefined);
+  const replay: ContactReplay = async (entry, workspace, contact) => {
+    const done = await withSystem(pool, purpose, (tx) =>
+      tx.query<{ note: string | null }>(
+        "SELECT app.restore_access_contact($1, 'portal.contact_disabled', $2, $3) AS note",
+        [entry, workspace, contact],
+      ),
+    );
+    return done.rows[0]?.note;
+  };
+  try {
+    await act(replay);
+  } finally {
+    await pool.end();
+  }
+}
 
 // One install, one backup, and everything taken away after it: the rows below only look.
 let world: World;

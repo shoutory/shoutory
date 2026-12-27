@@ -184,6 +184,34 @@ const SENTENCES: [string, string, Record<string, unknown>, RegExp, string][] = [
     /^A post to .*Acme Page.* was not accepted before its time passed, so it was not published\.$/,
     `${home}/posts/p9`,
   ],
+  [
+    "operation_failed",
+    "failed",
+    { name: "Acme Page", post_id: "p9", operation_kind: "edit" },
+    /^A change to a post on .*Acme Page.* could not be made\.$/,
+    `${home}/posts/p9`,
+  ],
+  [
+    "operation_failed",
+    "failed",
+    { name: "Acme Page", post_id: "p9", operation_kind: "delete" },
+    /^A post on .*Acme Page.* could not be deleted\. It is still there\.$/,
+    `${home}/posts/p9`,
+  ],
+  [
+    "operation_missed",
+    "missed",
+    { name: "Acme Page", post_id: "p9", operation_kind: "edit" },
+    /^A change to a post on .*Acme Page.* was not tried in time\.$/,
+    `${home}/posts/p9`,
+  ],
+  [
+    "operation_missed",
+    "missed",
+    { name: "Acme Page", post_id: "p9", operation_kind: "delete" },
+    /^A post on .*Acme Page.* was not deleted in time\. It is still there\.$/,
+    `${home}/posts/p9`,
+  ],
   ["webhook_disabled", "v5", {}, /webhook endpoint was turned off/, `${home}/settings/webhooks`],
   [
     "client_hold",
@@ -260,6 +288,17 @@ describe("reminders and links", () => {
       },
       "ar",
     );
+    expect(rows(host)[0]?.querySelector("p")?.textContent).toContain(words);
+  });
+
+  it.each([
+    ["operation_failed", "edit", "تعذّر تعديل منشور على ⁨Acme Page⁩."],
+    ["operation_failed", "delete", "تعذّر حذف منشور على ⁨Acme Page⁩، وما زال هناك."],
+    ["operation_missed", "edit", "فات وقت تعديل منشور على ⁨Acme Page⁩ قبل محاولة تنفيذه."],
+    ["operation_missed", "delete", "لم يُحذف منشور على ⁨Acme Page⁩ في وقته، وما زال هناك."],
+  ])("says in Arabic what %s means for the %s", async (kind, operation_kind, words) => {
+    const vars = { name: "Acme Page", operation_kind };
+    const { host } = await visit({ notices: () => page([notice(1, { kind, vars })]) }, "ar");
     expect(rows(host)[0]?.querySelector("p")?.textContent).toContain(words);
   });
 

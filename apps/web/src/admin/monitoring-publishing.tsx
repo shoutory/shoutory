@@ -14,8 +14,10 @@ const Network = () => <Trans id="admin.monitoring.col.network">Network</Trans>;
 
 function NetworkCell({ id }: { id: string }) {
   return (
-    <th scope="row" className="min-w-28 py-2 pe-3 text-start font-normal wrap-anywhere">
-      <ProviderName id={id} />
+    <th scope="row" className="min-w-28 py-2 pe-3 text-start font-normal">
+      <div className="max-w-80 break-words">
+        <ProviderName id={id} />
+      </div>
     </th>
   );
 }

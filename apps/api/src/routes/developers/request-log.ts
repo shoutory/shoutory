@@ -1,9 +1,9 @@
 import { cleanName } from "@shoutory/core/names/clean-name";
 import { z } from "zod";
+import { type App, defineRoute, registeredRoutes } from "../../http/define-route.js";
+import { signedPageQuery } from "../../http/input.js";
 import { loggedDeprecation } from "../../public/v1/deprecation.js";
 import { PageResult } from "../../public/v1/envelope.js";
-import { type App, defineRoute, registeredRoutes } from "../define-route.js";
-import { signedPageQuery } from "../input.js";
 
 // The calls keys and connected apps made to one workspace. A person needs developers.manage; a key or an app needs the
 // scope that reads requests as well, within that person's permission.

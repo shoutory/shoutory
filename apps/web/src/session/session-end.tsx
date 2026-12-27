@@ -7,6 +7,7 @@ import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { ErrorPanel } from "../ui/error-panel";
 import { LocalizedDateTime } from "../ui/localized";
+import { signInPath } from "./return-to";
 import { peekSession, readSession, SESSION_ROUTE_ID, type Session } from "./session";
 
 const LEAD_MS = 5 * 60_000;
@@ -159,8 +160,8 @@ function SessionEndActions({
     <div className="flex flex-wrap gap-3">
       {capped ? (
         <Link
-          to={`/sign-in?return-to=${encodeURIComponent(here)}`}
-          className="inline-flex min-h-10 items-center text-link underline"
+          to={signInPath(here)}
+          className="inline-flex min-h-10 pointer-coarse:min-h-11 items-center text-link underline"
         >
           <Trans id="session.end.sign_in">Sign in again</Trans>
         </Link>

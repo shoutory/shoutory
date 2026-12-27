@@ -264,11 +264,13 @@ describe("what the server refuses in a save", () => {
     expect(host.querySelector('main [role="alert"]')?.textContent).toContain(
       "The focus ring in the dark theme",
     );
-    expect(host.textContent).toContain("Nothing was changed");
+    expect(host.textContent).toContain("Choose colours with more contrast");
   });
 
   it("says what a logo must be when the server refuses the file", async () => {
-    const { host } = await openPage("owner", { orgBrandingSave: () => refusal("validation_failed", 400) });
+    const { host } = await openPage("owner", {
+      orgBrandingSave: () => refusal("unprocessable_content", 422, { reason: "logo_unsuitable" }),
+    });
     click(byText(host, "button", "Save branding"));
     await settle();
     expect(host.querySelector('main [role="alert"]')?.textContent).toContain("PNG or JPEG");

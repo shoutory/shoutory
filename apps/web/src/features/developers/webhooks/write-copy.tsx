@@ -1,11 +1,11 @@
 import { Trans } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import type { ApiError } from "../../../http/client";
-import { changeCopy } from "../../../settings/member-actions";
+import { changeCopy } from "../../../ui/change-actions";
 
 interface Words {
   what: ReactNode;
-  meaning: ReactNode;
+  meaning?: ReactNode;
 }
 
 /** What a member without the permission reads on any webhook page. */
@@ -20,8 +20,8 @@ const ADDRESS_NOT_ALLOWED: Words = {
   what: <Trans id="webhooks.address.what">This address is not allowed</Trans>,
   meaning: (
     <Trans id="webhooks.address.meaning">
-      Use a public https address on port 443, with no user name or password in it. Nothing was saved. Change
-      the address and try again.
+      Use a public https address on port 443, with no user name or password in it. Change the address and try
+      again.
     </Trans>
   ),
 };
@@ -40,8 +40,7 @@ const BY_REASON: Record<string, Words> = {
     what: <Trans id="webhooks.cap.what">We could not add the endpoint</Trans>,
     meaning: (
       <Trans id="webhooks.cap.meaning">
-        This workspace already has 20 endpoints, the most it can hold. Delete one first. No endpoint was
-        added.
+        This workspace already has 20 endpoints, the most it can hold. Delete one first.
       </Trans>
     ),
   },
@@ -96,14 +95,7 @@ export function writeCopy(
     };
   }
   if (error.code === "precondition_failed") {
-    return {
-      what: <Trans id="webhooks.stale.what">This endpoint changed elsewhere</Trans>,
-      meaning: (
-        <Trans id="webhooks.stale.meaning">
-          Nothing was changed. Close this, check the list and try again.
-        </Trans>
-      ),
-    };
+    return { what: <Trans id="webhooks.stale.what">This endpoint changed elsewhere</Trans> };
   }
   return changeCopy(error);
 }

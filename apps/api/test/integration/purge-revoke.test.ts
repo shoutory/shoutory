@@ -70,7 +70,13 @@ const revoke = (ws: string, closing?: AbortSignal) =>
     ws,
   );
 const purge = () =>
-  runPurges({ pool: fx.db.pool("worker"), storage: store.storage, now: new Date(), revoke });
+  runPurges({
+    pool: fx.db.pool("worker"),
+    storage: store.storage,
+    ledger: store.storage,
+    now: new Date(),
+    revoke,
+  });
 
 beforeAll(async () => {
   store = await headStore();
@@ -202,6 +208,7 @@ describe("a purge that is stopped", () => {
       await runPurges({
         pool: fx.db.pool("worker"),
         storage: store.storage,
+        ledger: store.storage,
         now: new Date(),
         closing: closing.signal,
         revoke: (ws) => revoke(ws, closing.signal),

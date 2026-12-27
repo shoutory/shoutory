@@ -12,6 +12,7 @@ import { AdminCommand } from "./admin-command";
 import { authCopy } from "./auth-copy";
 import { AuthFrame, SubmitButton, useAction } from "./auth-frame";
 import { useInstanceMode } from "./instance-mode";
+import { keptInvitationToken } from "./invitation-token";
 import { NewPasswordField, useNewPassword } from "./new-password";
 
 // The answer is alike for a new, a known and a closed address, so only its shape is checked.
@@ -92,7 +93,13 @@ function SignUpForm({ onSent }: { onSent: () => void }) {
   const [email, setEmail] = useState("");
   const password = useNewPassword();
   const signUp = useAction(async () => {
-    const body = { name, email, password: password.value };
+    const invitation = keptInvitationToken();
+    const body = {
+      name,
+      email,
+      password: password.value,
+      ...(invitation === undefined ? {} : { invitation_token: invitation }),
+    };
     await request(created, "/api/auth/sign-up/email", { method: "POST", body, envelope: false });
     onSent();
   }, password.clearIfRefused);

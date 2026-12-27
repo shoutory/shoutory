@@ -25,6 +25,8 @@ describe("ErrorPanel", () => {
   it("names what happened and what it means, as an alert, and keeps the request id behind Details", () => {
     const host = render(new ApiError("internal_error", 500, "req-42"), vi.fn());
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("We could not load your workspaces");
+    // The browser pictures look for a panel by this mark.
+    expect(host.querySelector('[data-error-panel][role="alert"]')).not.toBeNull();
     expect(host.textContent).toContain("Nothing was changed.");
     expect(host.querySelector("details summary")?.textContent).toBe("Details");
     expect(host.querySelector("details")?.textContent).toContain("req-42");

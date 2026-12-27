@@ -392,6 +392,29 @@ describe("the media and the queue of a covered post that is sent again (floor)",
   });
 });
 
+describe("a variant sent now beside one that waits at a paused queue's slot", () => {
+  it("goes out after the approval while another channel still holds the slot", async () => {
+    const h = await stuckHome("publish_late", "missed");
+    await t.rows(
+      `WITH queue AS (INSERT INTO app.queues (workspace_id, name, tz, paused_at)
+         VALUES ($1, 'paused', 'UTC', now()) RETURNING id)
+       UPDATE app.posts SET queue_id = queue.id, queue_slot_at = now() + interval '1 day'
+       FROM queue WHERE app.posts.id = $2`,
+      [h.ws, h.post],
+    );
+    await t.rows(
+      `INSERT INTO app.post_variants (workspace_id, post_id, channel_id, locale, schedule_state, due_at)
+       SELECT p.workspace_id, p.id, v.channel_id, 'ar', 'scheduled', p.queue_slot_at
+       FROM app.posts AS p JOIN app.post_variants AS v ON v.post_id = p.id WHERE p.id = $1`,
+      [h.post],
+    );
+    expect((await settle(h, "publish_late", true)).error?.message).toBeUndefined();
+    expect((await approve(h.ws, await openRequest(h.ws))).error?.message).toBeUndefined();
+    await t.admit();
+    expect((await operationsOf(h)).map((o) => o.state)).toEqual(["missed", "pending"]);
+  });
+});
+
 const openRequest = async (ws: string): Promise<string> =>
   String(
     (await t.rows("SELECT id FROM app.approval_requests WHERE workspace_id = $1 AND state = 'open'", [ws]))[0]

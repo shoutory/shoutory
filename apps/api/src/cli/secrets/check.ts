@@ -9,6 +9,7 @@ import { closeEgress } from "@shoutory/provider-sdk/egress";
 import { type LoadedRing, loadKeyRing } from "../../keys/loader.js";
 import type { Composition } from "../../main.js";
 import type { CliIo } from "../main.js";
+import { closedKinds } from "./unopenable.js";
 
 export interface Custody {
   readonly pool: AppPool;
@@ -64,9 +65,10 @@ async function unloadedPeppers(pool: AppPool, env: NodeJS.ProcessEnv): Promise<s
 }
 
 /**
- * `shoutory secrets check`: exits 0 only when every key id that sealed rows hold is loaded and is the active one, and
- * every pepper that a stored digest names is loaded. Otherwise it names the key ids, those with no loaded key apart
- * from those that are loaded but not active, and the names of the peppers that are not loaded.
+ * `shoutory secrets check`: exits 0 only when every key id that sealed rows hold is loaded and is the active one, its
+ * loaded value opens every row sealed under it, and every pepper that a stored digest names is loaded. Otherwise it
+ * names the key ids with no loaded key and those loaded but not active, each on their own line; for each key with a
+ * row it does not open, how many of each kind stay closed; and the names of the peppers that are not loaded.
  */
 export async function checkCommand(
   env: NodeJS.ProcessEnv,
@@ -81,10 +83,14 @@ export async function checkCommand(
     const retired = held.filter((id) => keys.has(id) && id !== keys.activeKeyId());
     if (missing.length > 0) io.stderr(`not loaded: ${missing.join(", ")}`);
     if (retired.length > 0) io.stderr(`not active: ${retired.join(", ")}`);
+    const loaded = held.filter((id) => keys.has(id));
+    const closed = await closedKinds(pool, keys, loaded);
+    for (const [id, kinds] of closed)
+      io.stderr(`cannot be opened with the loaded key: ${id} (${kinds.join(", ")})`);
     const peppers = await unloadedPeppers(pool, env);
     if (peppers.length > 0)
       io.stderr(`stored values name a pepper that is not loaded: ${peppers.join(", ")}`);
-    if (missing.length + retired.length + peppers.length > 0) return 1;
+    if (missing.length + retired.length + closed.size + peppers.length > 0) return 1;
     io.stdout(`ok: every sealed row is under the active key ${keys.activeKeyId()}`);
     return 0;
   } finally {

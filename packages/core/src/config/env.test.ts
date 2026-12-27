@@ -649,7 +649,7 @@ describe("database URLs per process role", () => {
   };
   it.each([
     ["api", ["APP", "AUTH"]],
-    ["worker", ["WORKER", "AUTH"]],
+    ["worker", ["WORKER"]],
     ["all", ["APP", "AUTH", "WORKER"]],
   ])("a %s process needs exactly its role URLs and holds no owner or readonly URL", (role, names) => {
     expect(Object.keys(parseEnv(onlyUrls(role, names)).databaseUrls).sort()).toEqual(
@@ -659,7 +659,6 @@ describe("database URLs per process role", () => {
   it.each([
     ["api", ["APP"], "SHOUTORY_DATABASE_URL_AUTH"],
     ["worker", [], "SHOUTORY_DATABASE_URL_WORKER"],
-    ["worker", ["WORKER"], "SHOUTORY_DATABASE_URL_AUTH"],
     ["all", ["APP", "AUTH"], "SHOUTORY_DATABASE_URL_WORKER"],
   ])("a %s process with a missing URL is refused and names it", (role, names, missing) => {
     expect(refusedVariable(onlyUrls(role, names))).toBe(missing);

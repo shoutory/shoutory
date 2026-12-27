@@ -8,11 +8,13 @@ import { subscribePublish } from "../../src/jobs/ledger/subscribe.js";
 import { runTurn } from "../../src/jobs/ledger/turn.js";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
 import {
+  admin,
   appPool,
   called,
   type Env,
   holdFirst,
   isCommit,
+  ledger,
   logger,
   makeEnv,
   newWorkspace,
@@ -537,6 +539,284 @@ describe("a post the network refuses for its rate", () => {
     await e.tick();
     expect(await row(head)).toMatchObject({ state: "missed", reason_code: "provider_not_accepting" });
   }, 30_000);
+});
+
+// Turns until nothing is claimable.
+async function drain(e: Env, owner = "line") {
+  while ((await turn(e, { owner })).kind !== "idle");
+}
+const claimsOf = async (ids: string[]) =>
+  Number(
+    (
+      await rows(
+        `SELECT count(*)::int AS n FROM app.outbox WHERE type = 'operation.claimed'
+           AND payload ->> 'operation_id' = ANY ($1::text[])`,
+        [ids],
+      )
+    )[0]?.n,
+  );
+// Each waiting post's place in seconds after the first place, in the order of the ids given.
+const placesOf = async (ids: string[]) => {
+  const found = await rows(
+    `SELECT extract(epoch FROM o.next_attempt_at - min(o.next_attempt_at) OVER ())::float8 AS after
+       FROM app.operations o JOIN unnest($1::uuid[]) WITH ORDINALITY AS a (id, n) ON a.id = o.id
+      WHERE o.state = 'pending' AND o.next_attempt_at > o.due_at ORDER BY a.n`,
+    [ids],
+  );
+  return found.map((one) => Math.round(Number(one.after)));
+};
+const spaced = (count: number, step = 100) => Array.from({ length: count }, (_, n) => n * step);
+// The places come, their order kept.
+const comeDue = (ids: string[]) =>
+  rows(
+    `UPDATE app.operations SET next_attempt_at = next_attempt_at - interval '1 day'
+      WHERE id = ANY ($1) AND state = 'pending'`,
+    [ids],
+  );
+// A token every 100 s and a burst that holds a whole line, so that the test says when the bucket has one.
+const wide = () => network(864, 86_400);
+// Every one of them due already, one second apart.
+async function allDue(e: Env, count: number) {
+  const first = await post(e, -900);
+  const channel = await channelOf(first);
+  const ids: [string, ...string[]] = [first];
+  for (let n = 1; n < count; n++) ids.push(await post(e, -900 + n, { channel }));
+  return ids;
+}
+
+describe("the places of a whole line, given by its first held post", () => {
+  it("135 posts take one claim each beyond the first pass, and go out by their time, then id", async () => {
+    const e = await wide();
+    const ids = await allDue(e, 135);
+    await setTokens(e, ids[0], 1);
+    await drain(e);
+    expect(await claimsOf(ids)).toBe(2);
+    expect(await placesOf(ids.slice(1))).toEqual(spaced(134));
+    expect(await wakeUps(e)).toHaveLength(134);
+    await setTokens(e, ids[0], 1000);
+    await comeDue(ids);
+    await drain(e);
+    expect(await claimsOf(ids)).toBe(136);
+    expect((await sendsOf(ids)).map((one) => one.id)).toEqual(ids);
+  }, 120_000);
+
+  it("two workers at once give each post the place of its turn, and it goes out in it", async () => {
+    const e = await wide();
+    const ids = await together(e, 20);
+    await setTokens(e, ids[0], 0);
+    await Promise.all([drain(e, "one"), drain(e, "two")]);
+    const claimed = await claimsOf(ids);
+    expect(claimed).toBeLessThanOrEqual(2);
+    expect(await placesOf(ids)).toEqual(spaced(20));
+    await setTokens(e, ids[0], 1000);
+    await comeDue(ids);
+    await drain(e);
+    expect(await claimsOf(ids)).toBe(claimed + 20);
+    expect((await sendsOf(ids)).map((one) => one.id)).toEqual(ids);
+  }, 30_000);
+
+  it("a row another transaction holds keeps its turn free, and is not waited for", async () => {
+    const e = await wide();
+    const ids = await together(e, 4);
+    await setTokens(e, ids[0], 0);
+    const before = await standing(ids[2] as string);
+    await admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SELECT 1 FROM app.operations WHERE id = $1 FOR UPDATE", [ids[2]]);
+      await turn(e);
+      await client.query("ROLLBACK");
+    });
+    expect(await standing(ids[2] as string)).toEqual(before);
+    expect(await placesOf(ids)).toEqual([0, 100, 300]);
+  }, 30_000);
+
+  it("past the bound of 500 the rest are placed by the next one held, at the end of the line", async () => {
+    const e = await wide();
+    const ids = await allDue(e, 503);
+    await setTokens(e, ids[0], 0);
+    await turn(e);
+    expect(await placesOf(ids)).toEqual(spaced(501));
+    await turn(e);
+    expect(await placesOf(ids)).toEqual(spaced(503));
+    expect(await claimsOf(ids)).toBe(2);
+  }, 120_000);
+});
+
+// [what it is, how it is planted, what is then done to it]: each falls due between the head and the follower.
+const KEPT: [string, Plant, string][] = [
+  ["a post published at once", {}, "priority = true, queue = 'publish.elsewhere'"],
+  ["a later part of a post", {}, "part_index = 1"],
+  ["a post a person holds", { state: "cancelled" }, "reason_code = NULL"],
+  ["a post paused for the network", { state: "paused" }, "reason_code = 'provider_cooldown'"],
+  [
+    "a post not yet due",
+    {},
+    "due_at = now() + interval '1 hour', next_attempt_at = now() + interval '1 hour'",
+  ],
+];
+const standing = (id: string) =>
+  rows(
+    "SELECT state, next_attempt_at::text AS place, fencing_token::text AS token FROM app.operations WHERE id = $1",
+    [id],
+  );
+// A head with no token, the other post, and a follower that must be placed.
+async function around(how: Plant, set: string) {
+  const e = await wide();
+  const [head] = await together(e, 1);
+  const channel = await channelOf(head);
+  const other = await post(e, -50, { ...how, channel });
+  await rows(`UPDATE app.operations SET ${set} WHERE id = $1`, [other]);
+  const follower = await post(e, -40, { channel });
+  await setTokens(e, head, 0);
+  return { e, head, other, follower };
+}
+
+// A claimed post goes back as a turn that ends without a send leaves it.
+const released = (id: string) =>
+  rows(
+    "UPDATE app.operations SET state = 'pending', last_actor = 'W', next_attempt_at = due_at WHERE id = $1",
+    [id],
+  );
+
+describe("the turn a claimed post keeps", () => {
+  it("one claimed after the head finds its own turn free, and nobody is claimed again for it", async () => {
+    const { e, head, other, follower } = await around({ state: "claimed" }, "reason_code = NULL");
+    const before = await standing(other);
+    await turn(e);
+    expect(await standing(other)).toEqual(before);
+    expect(await placesOf([head, follower])).toEqual([0, 200]);
+    await released(other);
+    await turn(e);
+    expect(await placesOf([head, other, follower])).toEqual([0, 100, 200]);
+    expect(await claimsOf([head, other, follower])).toBe(2);
+  });
+
+  it("one claimed before the head keeps the first turn, and the head stands behind it", async () => {
+    const e = await wide();
+    const [head] = await together(e, 1);
+    const channel = await channelOf(head);
+    const earlier = await post(e, -70, { state: "claimed", channel });
+    const follower = await post(e, -40, { channel });
+    await setTokens(e, head, 0);
+    await turn(e);
+    near((await row(head)).wait, 200);
+    await released(earlier);
+    await turn(e);
+    expect(await placesOf([earlier, head, follower])).toEqual([0, 100, 200]);
+    expect(await claimsOf([earlier, head, follower])).toBe(2);
+  });
+
+  it("a post stands behind a placed post that fell due before it", async () => {
+    const { e, head, other, follower } = await around({}, "next_attempt_at = now() + interval '900 seconds'");
+    const before = await standing(other);
+    await turn(e);
+    expect(await standing(other)).toEqual(before);
+    const [, placed, behind] = (await placesOf([head, other, follower])) as [number, number, number];
+    expect(placed).toBeGreaterThan(700);
+    expect(behind - placed).toBe(100);
+  });
+});
+
+describe("what the first held post leaves alone", () => {
+  it("a post of another workspace keeps what it has", async () => {
+    const e = await wide();
+    const [head, follower] = (await together(e, 2)) as unknown as [string, string];
+    const other = await post(e, -50, { workspace: await newWorkspace() });
+    await setTokens(e, head, 0);
+    const before = await standing(other);
+    await turn(e);
+    expect(await standing(other)).toEqual(before);
+    expect(await placesOf([head, follower])).toEqual([0, 100]);
+  });
+
+  it("a job of one workspace cannot place the line of another", async () => {
+    const e = await wide();
+    const [head] = await together(e, 1);
+    const [found] = await rows("SELECT workspace_id FROM app.operations WHERE id = $1", [head]);
+    const elsewhere = {
+      principalKind: "job" as const,
+      jobPurpose: "ledger",
+      workspaceIds: [await newWorkspace()],
+    };
+    await expect(
+      withTenant(workerPool(), elsewhere, (tx) =>
+        tx.query("SELECT * FROM app.operation_line_place($1, $2, 100, 500)", [found?.workspace_id, head]),
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
+  });
+
+  it.each(KEPT)("%s keeps what it has", async (_name, how, set) => {
+    const { e, head, other, follower } = await around(how, set);
+    const before = await standing(other);
+    await turn(e);
+    expect(await standing(other)).toEqual(before);
+    expect(await placesOf([head, follower])).toEqual([0, 100]);
+  });
+
+  it("a post of another channel keeps what it has", async () => {
+    const e = await wide();
+    const [head, follower] = (await together(e, 2)) as unknown as [string, string];
+    const other = await post(e, -50);
+    await setTokens(e, head, 0);
+    const before = await standing(other);
+    await turn(e);
+    expect(await standing(other)).toEqual(before);
+    expect(await placesOf([head, follower])).toEqual([0, 100]);
+  });
+});
+
+describe("a placed line that does not stay as it was", () => {
+  // A move and a discard end the old send this way too.
+  it("a placed post that is then cancelled sends nothing for its old place", async () => {
+    const e = await wide();
+    const ids = await together(e, 4);
+    await setTokens(e, ids[0], 0);
+    await turn(e);
+    expect(await placesOf(ids)).toEqual(spaced(4));
+    const gone = ids[2] as string;
+    await rows("UPDATE app.operations SET state = 'cancelled', last_actor = 'U' WHERE id = $1", [gone]);
+    await setTokens(e, ids[0], 1000);
+    await comeDue(ids);
+    await drain(e);
+    expect((await sendsOf(ids)).map((one) => one.id)).toEqual(ids.filter((id) => id !== gone));
+  }, 30_000);
+
+  // Past its window a post goes to the sweep's verdict, placed by the line as one that placed itself.
+  it("a place past the window for late posts ends missed, with nothing sent", async () => {
+    const e = await wide();
+    const ids = await together(e, 2);
+    const [, late] = ids as unknown as [string, string];
+    await rows("UPDATE app.operations SET lateness_deadline = now() + interval '50 seconds' WHERE id = $1", [
+      late,
+    ]);
+    await setTokens(e, ids[0], 0);
+    await turn(e);
+    expect(await placesOf(ids)).toEqual([0, 100]);
+    await rows(
+      `UPDATE app.operations SET next_attempt_at = next_attempt_at - interval '200 seconds',
+         lateness_deadline = lateness_deadline - interval '200 seconds' WHERE id = $1`,
+      [late],
+    );
+    await ledger("SELECT app.sweep_due_moves()");
+    expect(await row(late)).toMatchObject({ state: "missed", attempts: 0 });
+  });
+
+  it("a turn that dies after the placing leaves nothing placed", async () => {
+    const e = await wide();
+    const ids = await together(e, 4);
+    await setTokens(e, ids[0], 0);
+    let sends = 0;
+    const dies = {
+      send: async (...args: Parameters<PgBoss["send"]>) => {
+        if (++sends > 1) throw new Error("died");
+        return queueOf().send(...args);
+      },
+    } as unknown as PgBoss;
+    await expect(turn(e, { boss: dies })).rejects.toThrow("died");
+    expect(await placesOf(ids)).toEqual([]);
+    expect((await row(ids[0])).state).toBe("claimed");
+    expect(await wakeUps(e)).toEqual([]);
+  });
 });
 
 describe("what else the network refuses for its rate", () => {

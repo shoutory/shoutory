@@ -107,6 +107,15 @@ describe("a channel's signature and UTM preset", () => {
   });
 });
 
+describe("a choice whose answer is lost", () => {
+  it("is not said to be unsaved", async () => {
+    await visit({ defaults: () => Promise.reject(new TypeError("Failed to fetch")) });
+    await choose("channel-signature", SIGNATURE);
+    expect(byId("channel-defaults-error")?.textContent).toContain("We could not tell what happened");
+    expect(byId("channel-defaults-error")?.textContent).not.toContain("not saved");
+  });
+});
+
 describe("the two choices' states", () => {
   it("says where to make one when the workspace has none", async () => {
     await visit({ snippets: rows(snippet), presets: presets() });
@@ -144,7 +153,8 @@ describe("the two choices' states", () => {
   it("keeps the choice and says why when the person may not change it", async () => {
     await visit({ defaults: () => refusal("forbidden", 403) });
     await choose("channel-signature", SIGNATURE);
-    expect(byId("channel-defaults-error")?.textContent).toMatch(/You cannot change this channel/);
+    expect(byId("channel-defaults-error")?.textContent).toContain("Your choice was not saved");
+    expect(byId("channel-defaults-error")?.textContent).toContain("Ask a workspace Owner or Admin");
     expect(byId("channel-signature")?.textContent).toContain("None");
   });
 

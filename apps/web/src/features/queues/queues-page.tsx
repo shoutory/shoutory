@@ -5,7 +5,7 @@ import { z } from "zod";
 import { readZone } from "../../account/prefs";
 import { useLoad } from "../../account/use-load";
 import { requestPages } from "../../http/client";
-import { NotFoundPage } from "../../pages/system-pages";
+import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
 import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { EmptyState } from "../../ui/empty-state";
@@ -19,7 +19,7 @@ import { QueueEditor } from "./queue-editor";
 
 // The workspace's queues, their weekly slots and the next ten times each posts. A viewer reads; a member with
 // posts.edit also changes, pauses and resumes them.
-const queueList = z.array(queueSchema);
+export const queueList = z.array(queueSchema);
 const channelList = z.array(channelSchema);
 
 type Editing = { queue: Queue | null } | null;
@@ -157,12 +157,12 @@ export function QueuesPage() {
   ]);
   if (isUnknownWorkspace(shell, ws)) return <NotFoundPage />;
   if (queues.state.status === "failed") {
+    if (queues.state.error.state === "forbidden") return <ForbiddenPage />;
     return (
       <ErrorPanel
         focusOnMount
         error={queues.state.error}
         what={<Trans id="queues.load.what">We could not load the queues</Trans>}
-        meaning={<Trans id="queues.load.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={queues.reload}
       />
     );

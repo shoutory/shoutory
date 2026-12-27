@@ -329,7 +329,7 @@ BEGIN
          AND (btrim(create_api_key.never_expires_reason) = '' OR char_length(create_api_key.never_expires_reason) > 500))
      OR create_api_key.scopes IS NULL OR cardinality(create_api_key.scopes) NOT BETWEEN 1 AND 14
      OR create_api_key.workspace_ids IS NULL OR cardinality(create_api_key.workspace_ids) NOT BETWEEN 1 AND 50 THEN
-    RAISE EXCEPTION 'create_api_key: a field is outside its bounds' USING ERRCODE = '54000';
+    RAISE EXCEPTION 'create_api_key: api_key_field_out_of_range' USING ERRCODE = '54000';
   END IF;
   IF create_api_key.permissions IS NULL OR create_api_key.public_id IS NULL
      OR create_api_key.public_id !~ '^[A-Z0-9]{16}$' OR octet_length(create_api_key.secret_hmac) IS DISTINCT FROM 32
@@ -339,7 +339,7 @@ BEGIN
   IF expiry IS NULL AND create_api_key.never_expires_reason IS NULL THEN
     expiry := clock_timestamp() + interval '90 days';
   ELSIF expiry IS NOT NULL AND (expiry <= clock_timestamp() OR expiry > clock_timestamp() + interval '1 year') THEN
-    RAISE EXCEPTION 'create_api_key: the expiry is outside its bounds' USING ERRCODE = '54000';
+    RAISE EXCEPTION 'create_api_key: api_key_expiry_out_of_range' USING ERRCODE = '54000';
   END IF;
   SELECT array_agg(DISTINCT x ORDER BY x) INTO spaces FROM unnest(create_api_key.workspace_ids) AS x;
   IF (SELECT count(*) FROM app.workspaces AS w WHERE w.id = ANY (spaces) AND w.organization_id = org)
@@ -359,7 +359,7 @@ BEGIN
   END LOOP;
   IF (SELECT count(*) FROM app.api_keys AS k WHERE k.organization_id = org AND k.revoked_at IS NULL
         AND (k.expires_at IS NULL OR k.expires_at > clock_timestamp())) >= 50 THEN
-    RAISE EXCEPTION 'create_api_key: too many active keys' USING ERRCODE = '54000';
+    RAISE EXCEPTION 'create_api_key: api_key_cap' USING ERRCODE = '54000';
   END IF;
   BEGIN
     INSERT INTO app.api_keys (id, organization_id, public_id, secret_hmac, name, scopes, expires_at,
@@ -367,7 +367,7 @@ BEGIN
       VALUES (new_id, org, create_api_key.public_id, create_api_key.secret_hmac, create_api_key.name,
         create_api_key.scopes, expiry, create_api_key.never_expires_reason, caller);
   EXCEPTION WHEN check_violation THEN
-    RAISE EXCEPTION 'create_api_key: a field is outside its bounds' USING ERRCODE = '54000';
+    RAISE EXCEPTION 'create_api_key: api_key_field_out_of_range' USING ERRCODE = '54000';
   END;
   IF (SELECT coalesce(array_agg(DISTINCT p ORDER BY p), ARRAY[]::text[]) FROM unnest(create_api_key.permissions) AS p)
      IS DISTINCT FROM app.api_key_scope_permissions(create_api_key.scopes) THEN
@@ -404,12 +404,12 @@ BEGIN
   SELECT x.allowed_kinds INTO pol FROM app.agent_policies AS x
     WHERE x.workspace_id = p_ws AND (x.api_key_id = app.principal_id() OR x.oauth_grant_id = app.principal_id());
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'agent_policy_required' USING ERRCODE = 'SH403';
+    RAISE EXCEPTION 'agent_gate: agent_policy_required' USING ERRCODE = 'SH403';
   ELSIF p_kind = 'any' AND cardinality(pol.allowed_kinds) = 0 THEN
-    RAISE EXCEPTION 'agent_kind_not_allowed' USING ERRCODE = 'SH403';
+    RAISE EXCEPTION 'agent_gate: agent_kind_not_allowed' USING ERRCODE = 'SH403';
   ELSIF p_kind IS NOT NULL AND p_kind <> 'any' AND NOT (p_kind = ANY (pol.allowed_kinds)
       OR (p_kind = 'schedule' AND 'publish_now' = ANY (pol.allowed_kinds))) THEN
-    RAISE EXCEPTION 'agent_kind_not_allowed' USING ERRCODE = 'SH403';
+    RAISE EXCEPTION 'agent_gate: agent_kind_not_allowed' USING ERRCODE = 'SH403';
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
@@ -992,12 +992,11 @@ BEGIN
   END LOOP;
   SELECT a.* INTO k FROM app.api_keys AS a WHERE a.id = reassign_api_key.key_id FOR UPDATE;
   IF NOT FOUND OR k.revoked_at IS NOT NULL OR (k.expires_at IS NOT NULL AND k.expires_at <= clock_timestamp()) THEN
-    RAISE EXCEPTION 'reassign_api_key: the key is no longer active' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'reassign_api_key: key_not_active' USING ERRCODE = 'SH409';
   END IF;
   FOREACH ws IN ARRAY spaces LOOP
     IF app.tenancy_rank(ws, reassign_api_key.new_creator) = 0 THEN
-      RAISE EXCEPTION 'reassign_api_key: the new creator is not an active member of every reached workspace'
-        USING ERRCODE = '22023';
+      RAISE EXCEPTION 'reassign_api_key: new_owner_not_member' USING ERRCODE = 'SH422';
     END IF;
   END LOOP;
   UPDATE app.api_keys AS a SET created_by_actor_ref = reassign_api_key.new_creator WHERE a.id = k.id;
@@ -1365,6 +1364,8 @@ BEGIN
       WHERE 'developers.manage' = ANY (a.permissions))) THEN
     RAISE EXCEPTION 'oauth_grant_scopes_set: refused' USING ERRCODE = '42501';
   END IF;
+  -- A grant is read without what only a key holds, so the caller's picture of it never names that.
+  g.scopes := array_remove(g.scopes, 'webhooks:manage');
   wanted := ARRAY(SELECT DISTINCT s FROM unnest(p_scopes) AS s WHERE s <> 'offline_access' ORDER BY s)
     || ARRAY(SELECT s FROM unnest(g.scopes) AS s WHERE s = 'offline_access');
   -- Asking for what is already stored changes nothing, so a caller whose answer was lost may ask again.
@@ -1746,21 +1747,38 @@ BEGIN
   IF NOT ok THEN
     RAISE EXCEPTION 'request_log_list: refused' USING ERRCODE = '42501';
   END IF;
-  RETURN QUERY
-    SELECT l.id, l.at, l.at::text, l.request_id, l.method, l.route, l.status, l.duration_ms, l.tool,
-        CASE WHEN k.id IS NOT NULL THEN 'api_key' WHEN g.id IS NOT NULL THEN 'app' ELSE 'removed' END,
-        l.principal_id, coalesce(k.name, c.name)
-      FROM app.api_request_log AS l
-      LEFT JOIN app.api_keys AS k ON k.id = l.principal_id
-      LEFT JOIN app.oauth_workspace_grants AS g ON g.id = l.principal_id AND g.workspace_id = l.workspace_id
-      LEFT JOIN auth.oauth_client AS c ON c.client_id = g.client_id
-      WHERE l.workspace_id = p_ws AND l.principal_kind = 'service'
-        AND (p_principal IS NULL OR l.principal_id = p_principal)
-        AND (p_status IS NULL OR CASE p_status WHEN 'success' THEN l.status < 400
-          WHEN '4xx' THEN l.status BETWEEN 400 AND 499 ELSE l.status >= 500 END)
-        AND (before_at IS NULL OR (l.at, l.id) < (before_at, before_id))
-      ORDER BY l.at DESC, l.id DESC
-      LIMIT request_log_list.lim;
+  -- A statement for each choice of caller, and a cursor that is always a bound: a kept plan then walks the index.
+  IF p_principal IS NULL THEN
+    RETURN QUERY
+      SELECT l.id, l.at, l.at::text, l.request_id, l.method, l.route, l.status, l.duration_ms, l.tool,
+          CASE WHEN k.id IS NOT NULL THEN 'api_key' WHEN g.id IS NOT NULL THEN 'app' ELSE 'removed' END,
+          l.principal_id, coalesce(k.name, c.name)
+        FROM app.api_request_log AS l
+        LEFT JOIN app.api_keys AS k ON k.id = l.principal_id
+        LEFT JOIN app.oauth_workspace_grants AS g ON g.id = l.principal_id AND g.workspace_id = l.workspace_id
+        LEFT JOIN auth.oauth_client AS c ON c.client_id = g.client_id
+        WHERE l.workspace_id = p_ws AND l.principal_kind = 'service'
+          AND (p_status IS NULL OR CASE p_status WHEN 'success' THEN l.status < 400
+            WHEN '4xx' THEN l.status BETWEEN 400 AND 499 ELSE l.status >= 500 END)
+          AND (l.at, l.id) < (coalesce(before_at, 'infinity'), coalesce(before_id, 'ffffffff-ffff-ffff-ffff-ffffffffffff'))
+        ORDER BY l.at DESC, l.id DESC
+        LIMIT request_log_list.lim;
+  ELSE
+    RETURN QUERY
+      SELECT l.id, l.at, l.at::text, l.request_id, l.method, l.route, l.status, l.duration_ms, l.tool,
+          CASE WHEN k.id IS NOT NULL THEN 'api_key' WHEN g.id IS NOT NULL THEN 'app' ELSE 'removed' END,
+          l.principal_id, coalesce(k.name, c.name)
+        FROM app.api_request_log AS l
+        LEFT JOIN app.api_keys AS k ON k.id = l.principal_id
+        LEFT JOIN app.oauth_workspace_grants AS g ON g.id = l.principal_id AND g.workspace_id = l.workspace_id
+        LEFT JOIN auth.oauth_client AS c ON c.client_id = g.client_id
+        WHERE l.workspace_id = p_ws AND l.principal_kind = 'service' AND l.principal_id = p_principal
+          AND (p_status IS NULL OR CASE p_status WHEN 'success' THEN l.status < 400
+            WHEN '4xx' THEN l.status BETWEEN 400 AND 499 ELSE l.status >= 500 END)
+          AND (l.at, l.id) < (coalesce(before_at, 'infinity'), coalesce(before_id, 'ffffffff-ffff-ffff-ffff-ffffffffffff'))
+        ORDER BY l.at DESC, l.id DESC
+        LIMIT request_log_list.lim;
+  END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
@@ -1823,7 +1841,9 @@ BEGIN
         WHERE l.workspace_id = p_ws AND l.action IN ('approval.requested',
           'approval.decided', 'approval.undone', 'approval.withdrawn')
       UNION ALL
-      SELECT l.at, l.action, l.actor_kind, l.actor_ref, NULL::text, NULL::text
+      SELECT l.at, l.action, l.actor_kind, l.actor_ref,
+          -- A resolution's kind goes out in the decision column: what the person chose.
+          CASE WHEN l.action = 'operation.resolved' THEN l.metadata ->> 'kind' END, NULL::text
         FROM post
           JOIN app.post_variants AS t ON t.workspace_id = p_ws AND t.post_id = post.id
           JOIN app.operations AS o ON o.workspace_id = p_ws AND o.variant_id = t.id

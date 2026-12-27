@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { afterAll, describe, expect, it } from "vitest";
-import { writeCompressedCopies, writeEntryGraph } from "../../vite.config";
+import { catalogAddresses, writeCompressedCopies, writeEntryGraph } from "../../vite.config";
 
 const dir = mkdtempSync(join(tmpdir(), "web-precompress-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -49,5 +49,22 @@ describe("the entry graph file of the build", () => {
     const target = join(dir, "budget", "entry-graph.js");
     writeEntryGraph(site, target);
     expect(readFileSync(target, "utf8")).toBe("// entry-a\n// shared-b");
+  });
+});
+
+describe("the catalog addresses of the build", () => {
+  it("names the built file of each language's catalog, and nothing else", () => {
+    const chunk = (fileName: string, facadeModuleId: string | null) => ({
+      type: "chunk" as const,
+      fileName,
+      facadeModuleId,
+    });
+    const bundle = {
+      a: chunk("assets/en-a1.js", "/repo/apps/web/src/messages/en.po"),
+      b: chunk("assets/ar-b2.js", "C:\\repo\\apps\\web\\src\\messages\\ar.po"),
+      c: chunk("assets/en-c3.js", "/repo/packages/core/src/reasons/en.ts"),
+      d: chunk("assets/shared-d4.js", null),
+    };
+    expect(catalogAddresses(bundle)).toEqual({ en: "/assets/en-a1.js", ar: "/assets/ar-b2.js" });
   });
 });

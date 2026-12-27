@@ -9,7 +9,7 @@ import { openEndpoint } from "../webhooks/secret.js";
 import { type Attempt, sendWebhook } from "../webhooks/send.js";
 import { secretsAt, signatureHeader } from "../webhooks/sign.js";
 import { inJob } from "./ledger/held.js";
-import { intervalLoop, waitUpTo } from "./outbox-relay.js";
+import { AT_ONCE, intervalLoop, waitUpTo } from "./outbox-relay.js";
 
 export interface WebhookDeliveryOptions {
   readonly pool: AppPool;
@@ -113,7 +113,7 @@ export function createWebhookDelivery(options: WebhookDeliveryOptions): WebhookD
 
   // A failure leaves the lease to lapse, and the attempt is then recorded as one with no result. Only the kind of the
   // error is logged: its text could hold the address.
-  function start(row: Claimed): void {
+  function start(row: Claimed): Promise<void> {
     const sending: Promise<void> = attempt(options, row)
       .catch((error: unknown) =>
         logger.error(
@@ -123,26 +123,35 @@ export function createWebhookDelivery(options: WebhookDeliveryOptions): WebhookD
       )
       .finally(() => running.delete(sending));
     running.add(sending);
+    return sending;
   }
 
-  async function tick(): Promise<number> {
+  async function claim(): Promise<Promise<void>[]> {
     const room = MAX_IN_FLIGHT - running.size - reserved;
-    if (room <= 0) return 0;
+    if (room <= 0) return [];
     reserved += room;
     try {
       const claimed = await withSystem(pool, "ledger", (tx) =>
         tx.query<Claimed>("SELECT * FROM app.webhook_delivery_claim($1, $2)", [new Date(now()), room]),
       );
-      for (const row of claimed.rows) start(row);
-      return claimed.rows.length;
+      return claimed.rows.map(start);
     } finally {
       reserved -= room;
     }
   }
 
-  const loop = intervalLoop("webhook delivery", tick, logger, intervalMs, stopTimeoutMs);
+  // An endpoint gets its next sends when these have ended, so a backlog does not wait out the interval. A send that
+  // hangs holds the others back one interval at most.
+  async function draining() {
+    const sends = await claim();
+    if (sends.length === 0) return undefined;
+    await waitUpTo(Promise.all(sends), intervalMs);
+    return AT_ONCE;
+  }
+
+  const loop = intervalLoop("webhook delivery", draining, logger, intervalMs, stopTimeoutMs);
   return {
-    tick,
+    tick: async () => (await claim()).length,
     start: loop.start,
     async stop() {
       // One limit for the claim in hand and the requests it started.

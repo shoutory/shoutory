@@ -25,6 +25,7 @@ import {
 } from "../support/publishing";
 import { inPage } from "../support/quality";
 import { stackRun } from "../support/stack";
+import { answerStepUp } from "../support/step-up";
 import { nextTotp } from "../support/totp";
 
 // The provider callbacks the first test saw, for the secret scan at the end.
@@ -65,6 +66,16 @@ async function untilReadBack(page: Page) {
       { timeout: TICK_WAIT_MS, intervals: [3000] },
     )
     .toBe(false);
+}
+
+// A change to a live post, sent with one press of the mouse while the text box has the focus: nothing may move under
+// the pointer between the press and the release.
+async function sendChangeWithOneClick(page: Page, text: string): Promise<void> {
+  await page.goto(`${new URL(page.url()).pathname}/edit`);
+  await field(page, "composer-base").fill(text);
+  await expect(field(page, "edit-submit")).not.toHaveAttribute("aria-disabled", "true");
+  await field(page, "edit-submit").click();
+  await expect(field(page, "edit-live")).not.toBeEmpty();
 }
 
 // The first confirmed post happens once per organization, so a test that expects it signs a new person in to an
@@ -133,6 +144,7 @@ test("publish now to four providers, Bluesky connected through the wizard like t
     for (const provider of ALL_PROVIDERS) {
       expect(stored[provider].stored.map((post) => post.text)).toContain("One post, four networks");
     }
+    await sendChangeWithOneClick(mine, "One post, four networks, changed");
   });
 });
 
@@ -150,9 +162,8 @@ test("an unclear outcome is resolved by the user, and nothing is sent twice", as
   await field(page, "resolve-choice-attest_published").click();
   // Saying it was posted asks for no sentence: only the choices that could create a duplicate do.
   await expect(field(page, "resolve-ack-sentence")).toHaveCount(0);
-  // The founder has two-factor on, so a step-up asks for a code; it is asked once ten minutes have passed since the
-  // last proof, which the specs that run before this one can make happen. The answer to the resolve says whether it was
-  // asked (`isVisible` takes no timeout, so it would read the page before the answer drew the prompt).
+  // The answer to the resolve says whether a step-up was asked (`isVisible` takes no timeout, so it would read the page
+  // before the answer drew the prompt).
   const answered = page.waitForResponse(
     (response) => response.request().method() === "POST" && response.url().includes("/resolutions/"),
   );
@@ -163,8 +174,7 @@ test("an unclear outcome is resolved by the user, and nothing is sent twice", as
       (response) =>
         response.request().method() === "POST" && response.url().includes("/resolutions/") && response.ok(),
     );
-    await field(page, "stepup-code").fill(await nextTotp(secret));
-    await field(page, "stepup-submit").click();
+    await answerStepUp(page, secret);
     await sentAgain;
   }
   await untilTargets(page, (words) => words.includes("published"), RESOLVE_WAIT_MS);

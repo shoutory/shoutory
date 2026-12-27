@@ -138,12 +138,7 @@ export function TodayCard(props: { ws: string; list: "next" | "recent"; canCompo
       <h2 className="font-heading text-lg">{copy.title}</h2>
       {state.status === "loading" ? <LoadingStatus shape="rows" label={copy.loading} retry={reload} /> : null}
       {state.status === "failed" ? (
-        <ErrorPanel
-          what={copy.failed}
-          meaning={<Trans id="today.failed.meaning">Nothing was changed. Try again.</Trans>}
-          error={state.error}
-          onRetry={reload}
-        />
+        <ErrorPanel what={copy.failed} error={state.error} onRetry={reload} />
       ) : null}
       {state.status === "done" && state.data.items.length === 0 ? (
         <div data-kind="first-use" className="flex flex-col items-start gap-1">

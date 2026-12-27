@@ -113,6 +113,36 @@ describe("the grid after the first read", () => {
   });
 });
 
+const DAY_VIEW = "/w/w1/calendar?view=day&date=2026-12-02";
+
+describe("the day on a small screen", () => {
+  it.each([
+    ["narrow", true],
+    ["wide", false],
+  ])("draws a %s day view as the matching shape", async (_title, narrow) => {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query) =>
+        ({
+          matches: narrow && query.includes("max-width"),
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        }) as unknown as MediaQueryList,
+    );
+    await openCalendar(DAY_VIEW);
+    await waitForCards();
+    // Only the time grid has a header cell for each row of hours; the list has none.
+    expect(byId("calendar-grid")?.querySelector('[role="rowheader"]') === null).toBe(narrow);
+  });
+
+  it("names the timed part of the day in the reader's language", async () => {
+    await openCalendar(DAY_VIEW, () => answerOf(SEEDED), {}, "ar");
+    await waitForCards();
+    expect(byId("calendar-grid")?.textContent).toContain("بمواعيد محددة");
+    expect(byId("calendar-grid")?.textContent).not.toContain("Timed");
+  });
+});
+
 describe("the cards", () => {
   it("shows a channel that must be connected again, and rings a post that needs a person", async () => {
     await openCalendar(
@@ -129,6 +159,23 @@ describe("the cards", () => {
     const card = byId("calendar-card") as HTMLElement;
     expect(card.className).toContain("ring-attention");
     expect(card.textContent).toContain("Reconnect the channel");
+  });
+
+  it.each([
+    ["published", 0],
+    ["failed", 0],
+    ["missed", 0],
+    ["scheduled", 1],
+    ["blocked_reconnect", 1],
+  ])("asks for the reconnection on a %s post only while it has yet to go out", async (state, asked) => {
+    const broken = channelRow({ id: CHANNEL, connection_state: "needs_reconnect", actions: ["reconnect"] });
+    await openCalendar(
+      WEEK,
+      () => answerOf([item("a", "2026-12-02T09:00:00.000Z", "Morning launch", { state })]),
+      { channelList: () => channelPage([broken]) },
+    );
+    await waitForCards();
+    expect(document.querySelectorAll('[data-testid="card-plug"]')).toHaveLength(asked);
   });
 
   it("strikes a missed post through and says it was missed in words", async () => {

@@ -50,6 +50,43 @@ describe("a command line that cannot be read", () => {
   });
 });
 
+describe("what the command line says to a person who is stuck", () => {
+  it.each([[["posts", "schedule", "--help"]], [["login", "--help"]]])(
+    "gives the command's usage and ends well: %j",
+    async (argv) => {
+      const { deps, written } = terminal();
+      await expect(runCli(argv, deps)).resolves.toBe(0);
+      expect(written.stdout).toContain(`usage: shoutory-cli ${argv.slice(0, -1).join(" ")}`);
+    },
+  );
+
+  const list = ["channels", "list", "--workspace", workspace];
+
+  it("says a malformed key on standard input is not an API key, and repeats none of it", async () => {
+    const { deps, written } = terminal({ stdin: () => Promise.resolve("canary-key\n") });
+    await expect(runCli(["login", "--server", server, "--key"], deps)).resolves.toBe(2);
+    expect(written.stderr).toContain("not an API key");
+    expect(written.both).not.toContain("canary-key");
+  });
+
+  it("says a malformed key in the environment is not an API key, naming the variable", async () => {
+    const { deps, written } = terminal({ env: { SHOUTORY_API_KEY: "canary-key", SHOUTORY_SERVER: server } });
+    await expect(runCli(list, deps)).resolves.toBe(2);
+    expect(written.stderr).toMatch(/SHOUTORY_API_KEY.*not an API key/);
+    expect(written.both).not.toContain("canary-key");
+  });
+
+  it("names the variable when the refused key came from it, and never says to sign in", async () => {
+    const error = { code: "unauthorized", message: "refused", requestId: "req-1" };
+    const { transport } = fakeTransport(() => json({ error }, 401));
+    const env = { SHOUTORY_API_KEY: "shy_canary1", SHOUTORY_SERVER: server };
+    const { deps, written } = terminal({ transport, env });
+    await expect(runCli(list, deps)).resolves.toBe(3);
+    expect(written.stderr).toContain("SHOUTORY_API_KEY");
+    expect(written.stderr).not.toContain("shoutory-cli login");
+  });
+});
+
 describe("signing in with a code", () => {
   const login = ["login", "--server", server];
 

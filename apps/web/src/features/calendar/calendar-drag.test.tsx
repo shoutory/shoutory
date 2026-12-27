@@ -86,8 +86,8 @@ describe("a drop on the grid", () => {
 
   it.each([
     ["post_in_flight", "being sent right now"],
-    ["post_unknown_state", "could not confirm"],
-    ["use_edit", "already published"],
+    ["post_unknown_state", "cannot tell whether this post was published"],
+    ["use_edit", "already on the network"],
     ["held_by_restore", "held after a restore"],
   ])("rolls back a drop the server refuses (%s) and says why", async (reason, words) => {
     const { calls } = await open(() => refusal("conflict", 409, { reason }));

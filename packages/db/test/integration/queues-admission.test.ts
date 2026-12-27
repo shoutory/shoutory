@@ -80,6 +80,11 @@ async function planted(queue: string | null, dueIn: number): Promise<string> {
      VALUES ($1, $2, $3, 'scheduled', now() + make_interval(secs => $4::float8)) RETURNING id`,
     [WA, post?.id, channel, dueIn],
   );
+  if (queue !== null)
+    await rows(
+      "UPDATE app.posts SET queue_slot_at = (SELECT due_at FROM app.post_variants WHERE id = $2) WHERE id = $1",
+      [post?.id, variant?.id],
+    );
   return variant?.id as string;
 }
 
@@ -122,7 +127,29 @@ describe("a paused queue holds the first admission of its posts", () => {
     expect((await operationsOf(inQueue)).length).toBe(1);
     expect((await operationsOf(alone)).length).toBe(1);
   });
+});
 
+describe("a paused queue and a variant sent away from its slot", () => {
+  it("holds only what is still due at the slot: a variant sent now goes, the one at the slot waits", async () => {
+    const waiting = await planted(await makeQueue(true), -5);
+    await rows(
+      `UPDATE app.posts AS p SET queue_slot_at = v.due_at FROM app.post_variants AS v
+       WHERE v.id = $1 AND p.id = v.post_id`,
+      [waiting],
+    );
+    const [sentNow] = await rows(
+      `INSERT INTO app.post_variants (workspace_id, post_id, channel_id, locale, schedule_state, due_at)
+       SELECT workspace_id, post_id, channel_id, 'ar', 'scheduled', now() - interval '1 second'
+       FROM app.post_variants WHERE id = $1 RETURNING id`,
+      [waiting],
+    );
+    await admit();
+    expect((await operationsOf(sentNow?.id as string)).map((op) => op.state)).toEqual(["pending"]);
+    expect(await operationsOf(waiting)).toEqual([]);
+  });
+});
+
+describe("a paused queue and a thread that already started", () => {
   it("does not hold the follow-up parts of a thread that already started", async () => {
     const queue = await makeQueue(true);
     const variant = await plantStartedThread(queue);

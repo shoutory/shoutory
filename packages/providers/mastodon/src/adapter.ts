@@ -5,6 +5,7 @@ import { measureText } from "@shoutory/core/posts/validate";
 import {
   type AccountAccess,
   type AdapterContext,
+  type AppCredentials,
   type AuthorizeInput,
   type AuthorizeResult,
   type CommitInput,
@@ -108,8 +109,7 @@ type Reply =
   | { readonly ok: false; readonly status: number | undefined; readonly result: ProviderResult };
 
 type Found<T> =
-  | { readonly found: true; readonly value: T }
-  | { readonly found: false; readonly result: ProviderResult };
+  { readonly found: true; readonly value: T } | { readonly found: false; readonly result: ProviderResult };
 
 const MAX_ANSWER_BYTES = 512 * 1024;
 
@@ -173,15 +173,16 @@ function networkFailure(error: unknown, sent: boolean): ProviderResult {
   throw error;
 }
 
-// Retry-After (seconds or an HTTP date) when a proxy or instance sends one, else the documented X-RateLimit-Reset, an ISO
-// time (docs.joinmastodon.org/api/rate-limits, accessed 2026-11-24).
+// Retry-After (seconds or an HTTP date), which a proxy or instance may send, and the documented X-RateLimit-Reset, an ISO
+// time (docs.joinmastodon.org/api/rate-limits, accessed 2026-11-24). The later of the two is waited for.
 function delayMs(headers: Headers, now: Date): number | undefined {
   const after = headers.get("retry-after");
-  if (after !== null && /^\d+$/.test(after)) return Number(after) * 1000;
-  const at = [after, headers.get("x-ratelimit-reset")]
-    .map((value) => (value === null ? Number.NaN : Date.parse(value)))
-    .find((time) => !Number.isNaN(time));
-  return at === undefined ? undefined : Math.max(0, at - now.getTime());
+  const reset = headers.get("x-ratelimit-reset");
+  const delays = [
+    after !== null && /^\d+$/.test(after) ? Number(after) * 1000 : Date.parse(after ?? "") - now.getTime(),
+    Date.parse(reset ?? "") - now.getTime(),
+  ].filter((delay) => !Number.isNaN(delay));
+  return delays.length === 0 ? undefined : Math.max(0, ...delays);
 }
 
 function rateLimited(headers: Headers, now: Date): ProviderResult {
@@ -320,10 +321,38 @@ async function registerApp(context: AdapterContext, input: RegisterAppInput): Pr
   };
 }
 
-async function authorize(_context: AdapterContext, input: AuthorizeInput): Promise<AuthorizeResult> {
+// A server older than 4.3 deletes an app that holds no token after a day, and shows a person sent there with it an
+// error page. A token of the app's own keeps it, and the answer to that request says when the app is already gone
+// (https://docs.joinmastodon.org/methods/apps/). The token is not read. Any other answer, or none, holds nothing up.
+async function forgotten(
+  context: AdapterContext,
+  host: string,
+  app: AppCredentials,
+  redirectUri: string,
+): Promise<ProviderResult | undefined> {
+  const answer = await call(
+    context,
+    host,
+    "/oauth/token",
+    form({
+      grant_type: "client_credentials",
+      client_id: app.clientId,
+      client_secret: app.clientSecret.expose(),
+      redirect_uri: redirectUri,
+    }),
+  );
+  return !answer.ok && answer.result.providerCode === "invalid_client" ? answer.result : undefined;
+}
+
+async function authorize(
+  context: AdapterContext,
+  input: AuthorizeInput,
+): Promise<AuthorizeResult | ProviderResult> {
   if (input.instanceHost === undefined || input.app === undefined) {
     throw new Error("an authorization needs the instance host and its app");
   }
+  const gone = await forgotten(context, input.instanceHost, input.app, input.redirectUri);
+  if (gone) return gone;
   const query = new URLSearchParams({
     response_type: "code",
     client_id: input.app.clientId,

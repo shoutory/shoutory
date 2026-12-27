@@ -1,18 +1,17 @@
-import type { AuthorizedScope } from "@shoutory/core/authz/scope";
 import { POST_STATUSES } from "@shoutory/core/board";
-import { type Draft, draftSchema, sentMediaIds, targetOf } from "@shoutory/core/content";
+import { type Draft, draftSchema, targetOf } from "@shoutory/core/content";
 import { providersArgument } from "@shoutory/core/ledger/client";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import type { HealthProvider } from "../../channels/health.js";
+import { isPast, workspaceDue } from "../../context/workspace-time.js";
+import { callDefiner, definerRefusal } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
+import { type App, defineRoute, EDIT } from "../../http/define-route.js";
+import { type LinkDeps, type LinkWarning, post, withShortLinks } from "../../links/short-links.js";
+import { expectedVersion, livePost, sentVersion, staleRefusal } from "../../posts/preconditions.js";
+import { checkVariants, resolveDraft, timeFields } from "../../posts/resolve.js";
 import { Answered } from "../../public/v1/envelope.js";
-import { type App, defineRoute, EDIT } from "../define-route.js";
-import { callDefiner, definerRefusal } from "../definer-refusal.js";
-import { isPast, workspaceDue } from "../operations/operations.js";
-import { expectedVersion, livePost, sentVersion, staleRefusal } from "./preconditions.js";
-import { checkVariants, resolveDraft, timeFields } from "./resolve.js";
-import { type LinkDeps, type LinkWarning, post, withShortLinks } from "./short-links.js";
 
 // Schedule, Update schedule, publish now, unschedule (the Undo), edit and delete. The permission is posts.edit for all
 // of them; the definers check the post, its targets and their channels under the post lock.
@@ -201,7 +200,7 @@ async function writeSchedule(
 
 const postState = z.enum(POST_STATUSES);
 const outcome = z.enum(["scheduled", "needs_approval"]);
-const warningsOutput = z
+export const warningsOutput = z
   .array(z.object({ reason: z.literal("shortener_failed"), variant: z.string(), count: z.number().int() }))
   .optional();
 const scheduledOutput = z.object({
@@ -421,15 +420,13 @@ const resumeBody = z.strictObject({
 });
 const resumedOutput = z.object({
   post_id: z.string(),
-  outcome: z.enum(["resumed", "needs_approval"]),
+  outcome: z.enum(["resumed"]),
   variants: z.array(
     z.object({ variant_id: z.string(), locale: z.string().nullable(), next_part_index: z.number().int() }),
   ),
   state: postState,
-  reason: z.enum(["needs_approval"]).nullable(),
 });
 interface Resumed {
-  outcome: "resumed" | "needs_approval";
   variant_id: string;
   locale: string | null;
   next_part_index: number;
@@ -447,7 +444,6 @@ function registerResume(app: App): void {
     idempotent: "store",
     output: resumedOutput,
     status: 202,
-    responses: { 200: "An approval no longer matches: nothing was sent, the state is in_review" },
     access: EDIT,
     params: postParams,
     body: resumeBody,
@@ -473,14 +469,8 @@ function registerResume(app: App): void {
         locale: row.locale,
         next_part_index: row.next_part_index,
       }));
-      const held = done.rows[0]?.outcome === "needs_approval";
-      return new Answered(held ? 200 : 202, {
-        post_id: params.post_id,
-        outcome: done.rows[0]?.outcome ?? "resumed",
-        variants,
-        state: held ? "in_review" : await statusOf(tx, scope.workspaceId, params.post_id),
-        reason: held ? "needs_approval" : null,
-      });
+      const state = await statusOf(tx, scope.workspaceId, params.post_id);
+      return { post_id: params.post_id, outcome: "resumed" as const, variants, state };
     },
   });
 }
@@ -528,30 +518,6 @@ async function resolveEdit(
   const changed = await changedTargets(tx, at, resolved.snapshot.draft, resolved.snapshot);
   await checkVariants(tx, at.workspaceId, changed, deps.providers);
   return resolved;
-}
-
-// A picture first added in an edit has no smaller copy yet, and a refused edit would roll its queueing back, so the
-// copy is asked for in a transaction of its own.
-async function copiesPending(
-  tx: TenantTx,
-  deps: Deps,
-  scope: AuthorizedScope,
-  postId: string,
-  draft: Draft,
-): Promise<boolean> {
-  await livePost(tx, scope, postId);
-  const { snapshot } = await resolveDraft(tx, scope.workspaceId, draft, deps.providers, deps.now(), {
-    postId,
-  });
-  const found = await tx
-    .query<{ waiting: boolean }>("SELECT app.post_media_fits_queue($1, $2::jsonb) AS waiting", [
-      scope.workspaceId,
-      JSON.stringify(snapshot),
-    ])
-    .catch((error: unknown) => {
-      throw definerRefusal(error) ?? error;
-    });
-  return found.rows[0]?.waiting === true;
 }
 
 // An edit writes the new version of a published post and admits one edit operation per changed target; the path and
@@ -608,16 +574,6 @@ function registerEdit(app: App, deps: Deps, ipHmac: IpHmac): void {
     body: draftBody,
     handler: async ({ c, scoped, params, body, clientAddress }) => {
       const expected = expectedVersion(c);
-      const withFiles = body.draft.variants.some((variant) => sentMediaIds(variant).length > 0);
-      const waiting =
-        withFiles &&
-        (await scoped(true, (tx, scope) => copiesPending(tx, deps, scope, params.post_id, body.draft), {
-          writesNothing: true,
-        }));
-      if (waiting)
-        throw new Refusal("unprocessable_content", "a smaller copy is still being made", {
-          details: { reason: "media_preparing" },
-        });
       return scoped(
         true,
         async (tx, scope) => {
@@ -719,8 +675,11 @@ interface Standing {
 async function standingOf(tx: TenantTx, workspace: string, post: string): Promise<Standing> {
   const found = await tx.query<Standing>(
     `SELECT p.deleted_at IS NOT NULL AS deleted, p.current_version_id AS version,
+         -- A send nobody has taken yet leaves the post unpublished, and the discard cancels it.
          EXISTS (SELECT 1 FROM app.post_variants AS v WHERE v.workspace_id = p.workspace_id AND v.post_id = p.id
-           AND (v.published_at IS NOT NULL OR v.schedule_state IN ('held', 'in_progress'))) AS published
+           AND (v.published_at IS NOT NULL OR v.schedule_state = 'held' OR (v.schedule_state = 'in_progress'
+             AND EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = v.workspace_id
+               AND o.variant_id = v.id AND (o.state = 'published' OR o.effect = 'confirmed'))))) AS published
        FROM app.posts AS p WHERE p.workspace_id = $1 AND p.id = $2`,
     [workspace, post],
   );

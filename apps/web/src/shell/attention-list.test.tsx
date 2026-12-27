@@ -108,9 +108,10 @@ describe("the date of an attention item", () => {
     expect(rows.every((row) => row?.includes("Pacific/Auckland"))).toBe(true);
   });
 
-  it("shows an instant with its time zone", async () => {
+  it("shows an instant in the reader's own zone, and names it", async () => {
+    localStorage.setItem("shoutory.zone", "Asia/Riyadh");
     stubApi({ attention: list([{ ...channelItem, at: "2026-03-10T09:00:00.000Z" }]) });
     const { host } = await openApp("/w/w1");
-    expect(card(host)?.textContent).toMatch(/March 10, 2026.*9:00.*UTC/);
+    expect(card(host)?.textContent).toMatch(/March 10, 2026.*12:00.*GMT\+3/);
   });
 });

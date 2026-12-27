@@ -75,17 +75,22 @@ async function loop(options: PublishSubscription, queue: string, job: Job): Prom
   let turns = 0;
   while (!job.over.signal.aborted) {
     if (performance.now() >= job.takesUntil) return true;
-    const result = await countedTurn(options, queue, job);
+    const result = await turnOf(options, queue, job);
     if (result.kind === "closed") return false;
-    if (result.kind === "idle") {
-      if (job.inTurn === 0 || options.closing.aborted) job.over.abort();
-      else await nap(LOOK_AGAIN_MS, job.over.signal);
-    } else if (++turns >= MAX_TURNS_PER_JOB && job.inTurn === 0) {
+    if (result.kind === "failed") await nap(LOOK_AGAIN_MS, job.over.signal);
+    else if (result.kind === "idle") await endOrWait(options, job);
+    else if (++turns >= MAX_TURNS_PER_JOB && job.inTurn === 0) {
       job.over.abort();
       return true;
     }
   }
   return false;
+}
+
+// What a sender that found nothing does: beside a turn in flight it looks again, else the job is over.
+async function endOrWait(options: PublishSubscription, job: Job): Promise<void> {
+  if (job.inTurn === 0 || options.closing.aborted) job.over.abort();
+  else await nap(LOOK_AGAIN_MS, job.over.signal);
 }
 
 // A wait that ends early when the signal fires.
@@ -100,6 +105,18 @@ function nap(ms: number, signal: AbortSignal): Promise<void> {
     signal.addEventListener("abort", done);
     if (signal.aborted) done();
   });
+}
+
+// A turn that threw beside one in flight is logged and looked past: no new job starts until that one ends, so a sender
+// lost here would stay lost until then. With none in a turn the job fails.
+async function turnOf(options: PublishSubscription, queue: string, job: Job) {
+  try {
+    return await countedTurn(options, queue, job);
+  } catch (error) {
+    if (job.inTurn === 0) throw error;
+    options.logger.error({ err: error, queue }, "a publish turn failed; its sender looks again");
+    return { kind: "failed" } as const;
+  }
 }
 
 async function countedTurn(options: PublishSubscription, queue: string, job: Job) {

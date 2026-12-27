@@ -9,7 +9,7 @@ afterEach(() => closeApp());
 describe("the expired-registration page", () => {
   it.each([
     ["en", "This app's link to Shoutory has expired", "remove Shoutory and add it again"],
-    ["ar", "انتهت صلاحية ارتباط هذا التطبيق بـ Shoutory", "أزل Shoutory ثم أضفه من جديد"],
+    ["ar", "انتهت صلاحية ارتباط هذا التطبيق بـ\u00a0Shoutory", "أزل Shoutory ثم أضفه من جديد"],
   ] as const)(
     "tells a person in %s to add the app again, without a session",
     async (locale, title, words) => {

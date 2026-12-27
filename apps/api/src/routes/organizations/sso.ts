@@ -7,7 +7,7 @@ import type { AuthService } from "../../auth/auth.js";
 import { challengeValue, foldDomain, provingPepper } from "../../auth/sso/domains.js";
 import { SsoRefusal } from "../../auth/sso/refusal.js";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, defineRoute } from "../define-route.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 
 const uuid = z.uuid().transform((id) => id.toLowerCase());
 const organizationParams = z.strictObject({ organization_id: uuid });
@@ -203,9 +203,9 @@ async function checkDomain(
     return await provingPepper({ organizationId, domain, peppers, resolveTxt });
   } catch (error) {
     if (error instanceof SsoRefusal) {
-      throw new Refusal("unprocessable_content", "the domain check failed", {
-        details: { reason: error.reason },
-      });
+      // The domain look-up gives one of two words; the other names of its errors belong to sign-in.
+      const reason = error.reason === "too_large" ? "domain_records_too_large" : "lookup_failed";
+      throw new Refusal("unprocessable_content", "the domain check failed", { details: { reason } });
     }
     throw error;
   }

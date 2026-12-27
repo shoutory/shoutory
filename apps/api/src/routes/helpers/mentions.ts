@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
+import { definerRefusal } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import type { ChannelCheck } from "../channels/channels.js";
-import { type App, defineRoute } from "../define-route.js";
-import { definerRefusal } from "../definer-refusal.js";
 
 // The mention picker's lookup of one connected channel. Cached rows answer it when they hold ten fresh ones for the
 // prefix; otherwise the provider is asked, through the egress policy, with the query encoded by the adapter, no
@@ -62,7 +62,7 @@ type Plan =
 const failed = (why: string) =>
   new Refusal("service_unavailable", "the provider could not look accounts up", {
     cause: new Error(why),
-    details: { reason: "lookup_failed" },
+    details: { reason: "mention_lookup_failed" },
   });
 
 // What the request needs: nothing, the cache, or the provider (with the cached rows to merge the answer into).

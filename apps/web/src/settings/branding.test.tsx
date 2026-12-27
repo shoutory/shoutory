@@ -318,7 +318,8 @@ describe("what the brand screen says about its logo", () => {
 
 describe("a logo the server refuses", () => {
   it("says why, with the limits a logo has", async () => {
-    const stub = serverOfTheLogo({ width: 2048 }, () => refusal("validation_failed", 400));
+    const refused = () => refusal("unprocessable_content", 422, { reason: "logo_unsuitable" });
+    const stub = serverOfTheLogo({ width: 2048 }, refused);
     await chooseLogo(stub);
     await press("brand-save");
     await until(() => byTestId("brand-logo-refused") !== null);

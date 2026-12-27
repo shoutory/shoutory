@@ -129,11 +129,12 @@ describe("the pages the server sends the browser back to", () => {
   it.each([
     ["unverified", "Your company account has not verified this email"],
     ["no_access", "This sign-in does not give you access"],
-    ["expired", "Your sign-in expired"],
+    ["link_expired", "Your sign-in expired"],
     ["unavailable", "Shoutory is not reachable right now"],
     ["provider_refused", "Your company account did not accept the sign-in"],
     ["address_refused", "Your company account's email address cannot be used here"],
     ["anything-else", "Your company account did not accept the sign-in"],
+    ["account_suspended", "This account is suspended"],
   ])("the error page for %s says it in words, never the server's text", async (reason, words) => {
     stubApi();
     const { host } = await openApp(`/sso/error?reason=${reason}`);

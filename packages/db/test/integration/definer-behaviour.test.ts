@@ -130,9 +130,17 @@ describe("user_avatar_set (floor)", () => {
 describe("every rate bucket and step-up definer restores the caller's job purpose", () => {
   const t = useUser();
   const key = "c".repeat(64);
+  const session = randomUUID();
+  beforeAll(async () => {
+    await t.auth().query(
+      `INSERT INTO auth.session (id, user_id, token, expires_at)
+         VALUES ($1, $2, 'behaviour-step-up-session', now() + interval '1 hour')`,
+      [session, t.user],
+    );
+  });
   const calls = (user: string): [string, string, unknown[]][] => [
     ["bucket_take", "SELECT * FROM app.bucket_take($1, 'login_ip', 1)", [key]],
-    ["step_up_record", "SELECT app.step_up_record($1, $2, 'password')", [randomUUID(), user]],
+    ["step_up_record", "SELECT app.step_up_record($1, $2, 'password')", [session, user]],
     ["step_up_read", "SELECT * FROM app.step_up_read($1, $2)", [randomUUID(), user]],
     ["password_recheck_set", "SELECT app.password_recheck_set($1, now())", [user]],
     ["admin_link_claim", "SELECT * FROM app.admin_link_claim($1)", [key]],
@@ -268,17 +276,16 @@ describe("every invitation definer restores the caller's job purpose", () => {
     ],
   ];
 
-  it.each(calls.flatMap((call) => [[...call, "x"] as const, [...call, undefined] as const]))(
-    "%s (prior %s)",
-    async (_name, caller, sql, args, prior) => {
-      const ctx = { ...asUser(caller), ...(prior ? { jobPurpose: prior } : {}) };
-      const result = await attempt(db.pool("app"), ctx, sql, args(), [
-        "SELECT current_setting('app.job_purpose', true) AS purpose",
-      ]);
-      expect(result.error).toBeUndefined();
-      expect(result.after?.[0]?.purpose || undefined).toBe(prior);
-    },
-  );
+  it.each(
+    calls.flatMap(([name, ...call]) => [[name, "x", ...call] as const, [name, undefined, ...call] as const]),
+  )("%s (prior %s)", async (_name, prior, caller, sql, args) => {
+    const ctx = { ...asUser(caller), ...(prior ? { jobPurpose: prior } : {}) };
+    const result = await attempt(db.pool("app"), ctx, sql, args(), [
+      "SELECT current_setting('app.job_purpose', true) AS purpose",
+    ]);
+    expect(result.error).toBeUndefined();
+    expect(result.after?.[0]?.purpose || undefined).toBe(prior);
+  });
 });
 
 type Principal = { id?: string; kind?: string };

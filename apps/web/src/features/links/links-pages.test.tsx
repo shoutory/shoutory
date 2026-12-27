@@ -168,7 +168,9 @@ describe("a failed save and a delete of a preset", () => {
     await press("preset-edit");
     typeInto(byId("preset-name") as HTMLInputElement, "Other");
     await press("preset-save");
-    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      "A preset with this name already exists. Use another name.",
+    );
     expect(byId("preset-form")).not.toBeNull();
   });
 

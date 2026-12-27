@@ -4,6 +4,7 @@ import { Form } from "react-aria-components";
 import { Link, useNavigate } from "react-router";
 import { z } from "zod";
 import { type ApiError, request } from "../http/client";
+import { signInPath } from "../session/return-to";
 import { ErrorPanel } from "../ui/error-panel";
 import { TextField } from "../ui/text-field";
 import { authCopy } from "./auth-copy";
@@ -103,7 +104,7 @@ export function JoinForm({
         </SubmitButton>
       </Form>
       {join.failure ? <JoinFailure error={join.failure} /> : null}
-      <SignInLink to={`/sign-in?return-to=${encodeURIComponent(path)}`} />
+      <SignInLink to={signInPath(path)} />
     </>
   );
 }

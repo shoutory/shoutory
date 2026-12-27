@@ -137,38 +137,18 @@ function CardReading() {
   );
 }
 
-function failureWords(error: ApiError) {
+function failureTitle(error: ApiError) {
   if (error.code === "too_many_requests") {
-    return {
-      what: <Trans id="composer.card.limit.what">Too many cards were asked for</Trans>,
-      meaning: (
-        <Trans id="composer.card.limit.meaning">Your post did not change. Wait, then try again.</Trans>
-      ),
-    };
+    return <Trans id="composer.card.limit.what">Too many cards were asked for</Trans>;
   }
   if (error.state === "forbidden") {
-    return {
-      what: <Trans id="composer.card.forbidden.what">You cannot add a card here</Trans>,
-      meaning: (
-        <Trans id="composer.card.forbidden.meaning">
-          Your post did not change. Ask an owner of this workspace.
-        </Trans>
-      ),
-    };
+    return <Trans id="composer.card.forbidden.what">You cannot add a card here</Trans>;
   }
-  return {
-    what: <Trans id="composer.card.failed.what">We could not read the link</Trans>,
-    meaning: (
-      <Trans id="composer.card.failed.meaning">
-        Your post did not change. Try again, or publish without a card.
-      </Trans>
-    ),
-  };
+  return <Trans id="composer.card.failed.what">We could not read the link</Trans>;
 }
 
 function CardFailure({ error }: { error: ApiError }) {
-  const { what, meaning } = failureWords(error);
-  return <ErrorPanel error={error} what={what} meaning={meaning} />;
+  return <ErrorPanel error={error} what={failureTitle(error)} />;
 }
 
 // Reading, removing and undoing unmount the button that was pressed. Focus then goes to Undo, or to the card's

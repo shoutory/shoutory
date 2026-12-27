@@ -9,7 +9,13 @@ import { collectMedia } from "../../src/jobs/media/gc.js";
 import { createLogger } from "../../src/logging/logger.js";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
 import { bearer, mintKey } from "../support/public-posts-world.js";
-import { addWorkspaceMember, seedOrganization, seedWorkspace, signedUser } from "../support/tenancy.js";
+import {
+  addWorkspaceMember,
+  seedChannel,
+  seedOrganization,
+  seedWorkspace,
+  signedUser,
+} from "../support/tenancy.js";
 import { type Fixture, startFixture } from "./auth/harness.js";
 
 type User = { id: string; cookie: string };
@@ -30,7 +36,7 @@ const user = (name: string): User => {
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), "shoutory-media-library-"));
   storage = createFsDriver(root);
-  fx = await startFixture({ storage });
+  fx = await startFixture({ storage, mediaWorkspaceMaxBytes: 1_000_000 });
   const founder = await signedUser(fx, "library-org");
   org = await seedOrganization(fx, founder.id);
   ws = await seedWorkspace(fx, org);
@@ -188,6 +194,33 @@ describe("GET .../media/{media_id} with a key or token (floor)", () => {
     const id = await plantReady(ws);
     const answer = await read(await keyWith(["media:read"]), path(id));
     expect(answer.status).toBe(401);
+  });
+});
+
+describe("how many posts use a file", () => {
+  it("counts each post that holds it once, however many of its channels do", async () => {
+    const id = await plantReady(ws);
+    const channels = [await seedChannel(fx, ws), await seedChannel(fx, ws)];
+    await fx.admin(async (client) => {
+      for (const attached of [channels, channels.slice(0, 1)]) {
+        const post = await client.query(
+          "INSERT INTO app.posts (workspace_id, author_kind, author_id) VALUES ($1, 'user', $2) RETURNING id",
+          [ws, user("editor").id],
+        );
+        for (const channel of attached) {
+          const variant = await client.query(
+            "INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state) VALUES ($1, $2, $3, 'draft') RETURNING id",
+            [ws, post.rows[0].id, channel],
+          );
+          await client.query(
+            "INSERT INTO app.post_media (workspace_id, variant_id, position, media_id) VALUES ($1, $2, 0, $3)",
+            [ws, variant.rows[0].id, id],
+          );
+        }
+      }
+    });
+    const answer = await send(user("viewer"), "GET", `${base(ws)}/${id}`);
+    expect(await dataOf(answer)).toMatchObject({ post_count: 2 });
   });
 });
 
@@ -359,8 +392,8 @@ describe("one medium", () => {
   it.each([
     ["parts", "deleted", 404, undefined],
     ["fit", "deleted", 404, undefined],
-    ["fit", "processing", 409, "not_ready"],
-    ["fit", "rejected", 409, "not_ready"],
+    ["fit", "processing", 409, "media_not_ready"],
+    ["fit", "rejected", 409, "media_unavailable"],
   ])("%s of a medium in state %s answers %i", async (route, state, status, reason) => {
     const id = await plant({ state });
     const answer = await send(user("editor"), "GET", `${base(ws)}/${id}/${route}`);
@@ -559,7 +592,7 @@ describe("changing one medium", () => {
       { state: "rejected" },
       { in_library: true },
       409,
-      "not_ready",
+      "media_unavailable",
     ],
     ["never edits a deleted medium", { state: "deleted" }, { tags: ["late"] }, 404, undefined],
     ["refuses a tag longer than 64 characters", {}, { tags: ["t".repeat(65)] }, 400, undefined],
@@ -596,7 +629,7 @@ describe("what the caller may do with one medium", () => {
     ["admin", "rejected", ["edit", "delete"]],
     ["editor", "ready", ["edit", "delete"]],
     ["editor", "processing", ["edit"]],
-    ["editor", "pending_upload", ["edit"]],
+    ["editor", "pending_upload", ["edit", "delete"]],
     ["approver", "ready", []],
     ["viewer", "ready", []],
   ])(
@@ -635,8 +668,20 @@ describe("a ready file in the workspace is answered as a duplicate, and deleting
     expect(await dataOf(fresh)).toMatchObject({ duplicate: false, url: expect.any(String) });
   });
 
+  it("an upload still waiting is removed by an editor; a stranger and another workspace's owner are refused", async () => {
+    const id = await plant({ state: "pending_upload" });
+    const refused = [
+      await send(user("outsider"), "DELETE", `${base(ws)}/${id}`),
+      await send(user("foreign"), "DELETE", `${base(ws)}/${id}`),
+      await send(user("foreign"), "DELETE", `${base(other)}/${id}`),
+    ];
+    expect(refused.map((answer) => answer.status)).toEqual([404, 404, 404]);
+    expect((await send(user("editor"), "DELETE", `${base(ws)}/${id}`)).status).toBe(204);
+    expect((await send(user("editor"), "GET", `${base(ws)}/${id}`)).status).toBe(404);
+  });
+
   it.each([
-    ["a medium the workspace avatar holds", {}, true, "in_use"],
+    ["a medium the workspace avatar holds", {}, true, "media_in_use"],
     ["a medium still processing", { state: "processing" }, false, "not_deletable"],
   ])("DELETE refuses %s with its reason", async (_what, shape, avatar, reason) => {
     const id = await plant(shape);
@@ -648,6 +693,45 @@ describe("a ready file in the workspace is answered as a duplicate, and deleting
       expect([answer.status, await reasonOf(answer)]).toEqual([409, reason]);
     } finally {
       if (avatar) await setAvatar(null);
+    }
+  });
+});
+
+describe("what a workspace's files use is read by whoever manages its settings (floor)", () => {
+  const storageOf = (workspace: string) => `/api/v1/workspaces/${workspace}/storage`;
+
+  it.each(["owner", "admin"])("answers the %s what the upload check adds up, and the cap", async (seat) => {
+    await plantReady(ws);
+    await plantReady(other);
+    const added = await fx.admin((client) => client.query("SELECT app.stored_bytes($1) AS bytes", [ws]));
+    const answer = await send(user(seat), "GET", storageOf(ws));
+    expect(answer.status).toBe(200);
+    expect(((await answer.json()) as { data: unknown }).data).toEqual({
+      used_bytes: Number(added.rows[0].bytes),
+      max_bytes: 1_000_000,
+    });
+  });
+
+  it.each([
+    ["editor", 403],
+    ["approver", 403],
+    ["viewer", 403],
+    ["outsider", 404],
+    ["foreign", 404],
+  ])("refuses the %s with %i", async (who, status) => {
+    expect((await send(user(who), "GET", storageOf(ws))).status).toBe(status);
+  });
+
+  it("answers no cap where the instance sets none", async () => {
+    const bare = await startFixture({ storage });
+    try {
+      const owner = await signedUser(bare, "library-uncapped");
+      const workspace = await seedWorkspace(bare, await seedOrganization(bare, owner.id));
+      await addWorkspaceMember(bare, workspace, owner.id, "owner");
+      const answer = await bare.request(storageOf(workspace), { headers: { cookie: owner.cookie } });
+      expect(((await answer.json()) as { data: unknown }).data).toEqual({ used_bytes: 0, max_bytes: null });
+    } finally {
+      await bare.close();
     }
   });
 });

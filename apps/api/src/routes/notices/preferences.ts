@@ -1,7 +1,7 @@
 import { z } from "zod";
+import { callDefinerRows } from "../../errors/definer-refusal.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import { PREFERENCE_GROUPS, TARGET_KIND_NAMES, TARGET_KINDS } from "../../notify/targets/kinds.js";
-import { type App, defineRoute } from "../define-route.js";
-import { callDefinerRows } from "../definer-refusal.js";
 
 // A member's own preferences: the matrix of event groups by channel with its defaults, and the schedule of their digest.
 // Every member may read and write their own, so a write asks for no permission; the definers find the caller's member

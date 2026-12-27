@@ -2,7 +2,7 @@ import type { Cells } from "@shoutory/core/import/columns";
 import { instantText, openSlots, QUEUE_LIMITS } from "@shoutory/core/queue";
 import { localOf } from "@shoutory/core/time";
 import type { TenantTx } from "@shoutory/db/context";
-import { type QueueRow, readQueues, slotsOfRow } from "../../routes/queues/queues.js";
+import { type QueueRow, readQueues, slotsOfRow } from "../../queue/queues.js";
 
 // A row with no written date and time takes a slot of the one queue that holds all of its channels. The proposal is made
 // at validation and kept on the row; a person may overwrite it by writing a time, and the commit claims the slot again.

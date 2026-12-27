@@ -1,6 +1,7 @@
 import type { Scope } from "@shoutory/core/authz/scopes";
 import { SealedSecret } from "@shoutory/core/crypto";
 import { pepperDigest } from "@shoutory/core/crypto/digest";
+import { TEXTS } from "@shoutory/core/reasons/en";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ipSubject } from "../../../src/auth/throttle.js";
 import {
@@ -41,14 +42,16 @@ describe("a key or token without the tool's scope", () => {
       );
       const answer = await call(w, key.key, tool, argsFor(tool, w.ws, w.channel));
       expect(answer.status).toBe(403);
+      expect(answer.error?.message).toBe(`${TEXTS.scope_missing.message} (${missing})`);
       expect(answer.challenge).toContain('error="insufficient_scope"');
       expect(answer.challenge).toContain(`scope="${missing}"`);
       expect(answer.challenge).toContain("resource_metadata=");
       // The same challenge in the result itself, which is what some clients read to ask for the scope.
       const said = JSON.parse(answer.body) as { result?: { _meta?: Record<string, unknown> } };
-      const challenge = [said.result?._meta?.["mcp/www_authenticate"]].flat().join(" ");
-      expect(challenge).toContain('error="insufficient_scope"');
-      expect(challenge).toContain("error_description=");
+      // One string in an array, the shape such a client looks for.
+      const carried = said.result?._meta?.["mcp/www_authenticate"];
+      expect(carried).toEqual([expect.stringContaining('error="insufficient_scope"')]);
+      expect(carried).toEqual([expect.stringContaining("error_description=")]);
     },
   );
 

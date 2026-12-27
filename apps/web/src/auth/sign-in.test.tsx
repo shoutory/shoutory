@@ -91,6 +91,19 @@ describe("the sign-in form (security floor)", () => {
   });
 });
 
+describe("the ways off the sign-in page", () => {
+  it.each([
+    ["open", true, 1],
+    ["closed", false, 0],
+  ])("offers a forgotten password always, and sign-up while it is %s", async (_name, open, signUps) => {
+    stubApi({ signUpMode: () => json({ data: { open, admin: true, mail: true } }) });
+    const { host } = await openApp("/sign-in");
+    await settle();
+    expect(host.querySelectorAll('a[href="/forgot"]')).toHaveLength(1);
+    expect(host.querySelectorAll('a[href="/sign-up"]')).toHaveLength(signUps);
+  });
+});
+
 describe("after a successful sign-in", () => {
   it.each([
     ["a path on this origin", "/w/w2", "/w/w2"],
@@ -131,8 +144,10 @@ describe("the sign-in failures", () => {
     ["a breached password", "password_reset_required", 403, /new password/, "Reset your password"],
     ["too many attempts", "too_many_requests", 429, /few minutes/, null],
     ["an unavailable server", "service_unavailable", 503, /not reachable/, "Retry"],
-  ])("%s has its own words and next step", async (_name, code, status, words, action) => {
-    const { host } = await submit("/sign-in", { signIn: () => refusal(code, status) });
+    ["a suspended account", "forbidden", 403, /This account is suspended/, null, "account_suspended"],
+  ])("%s has its own words and next step", async (_name, code, status, words, action, reason?) => {
+    const details = reason ? { reason } : undefined;
+    const { host } = await submit("/sign-in", { signIn: () => refusal(code, status, details) });
     const alert = host.querySelector('[role="alert"]');
     expect(alert?.textContent).toMatch(words);
     expect(alert?.textContent).not.toMatch(/words the user must never see/);

@@ -4,6 +4,9 @@ import { useLingui } from "@lingui/react/macro";
 export function useSettingWords() {
   const { t } = useLingui();
   const names: Record<string, string> = {
+    embed_link: t({ id: "composer.setting.embed_link", message: "Embed link" }),
+    embed_text: t({ id: "composer.setting.embed_text", message: "Embed text" }),
+    embed_title: t({ id: "composer.setting.embed_title", message: "Embed title" }),
     sensitive: t({ id: "composer.setting.sensitive", message: "Mark files as sensitive" }),
     spoiler_text: t({ id: "composer.setting.spoiler_text", message: "Content warning" }),
     visibility: t({ id: "composer.setting.visibility", message: "Who can see it" }),

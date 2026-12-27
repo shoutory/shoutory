@@ -57,8 +57,11 @@ function Done({
 }) {
   const { t } = useLingui();
   const prefs = useFormatPrefs();
-  const { imported, failed } = result;
+  const { imported, failed, waiting } = result;
   const importedShown = formatNumber(imported, prefs);
+  const scheduled = result.scheduled ?? imported;
+  const scheduledShown = formatNumber(scheduled, prefs);
+  const waitingShown = formatNumber(waiting, prefs);
   const skipped = job.invalid + failed;
   const skippedShown = formatNumber(skipped, prefs);
   return (
@@ -75,13 +78,24 @@ function Done({
             })
           : t({
               id: "import.done.imported",
-              message: plural(imported, {
-                0: "No post was made",
+              message: plural(scheduled, {
+                0: "No post was scheduled",
                 one: "1 post was scheduled",
-                other: `${importedShown} posts were scheduled`,
+                other: `${scheduledShown} posts were scheduled`,
               }),
             })}
       </h2>
+      {waiting === 0 ? null : (
+        <p data-testid="import-waiting">
+          {t({
+            id: "import.done.waiting",
+            message: plural(waiting, {
+              one: "1 post waits for approval",
+              other: `${waitingShown} posts wait for approval`,
+            }),
+          })}
+        </p>
+      )}
       {skipped === 0 ? null : (
         <p data-testid="import-skipped">
           {t({

@@ -2,8 +2,8 @@ import { Trans } from "@lingui/react/macro";
 import { useState } from "react";
 import { z } from "zod";
 import { keyedPost } from "../http/client";
-import { changeCopy, useChange } from "../settings/member-actions";
 import { Button } from "../ui/button";
+import { changeCopy, useChange } from "../ui/change-actions";
 import { SrName } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 

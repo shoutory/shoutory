@@ -21,6 +21,7 @@ const noticeSchema = z.object({
       published: z.number().optional(),
       channels: z.number().optional(),
       replacement_stopped: z.boolean().optional(),
+      operation_kind: z.enum(["edit", "delete"]).optional(),
       reason: z.string().optional(),
     })
     .catch({}),
@@ -231,11 +232,40 @@ function useRequestSentence() {
   };
 }
 
+/** A change or a removal that did not happen leaves the post on the channel, so it has its own words. */
+function useChangeSentence() {
+  const { t } = useLingui();
+  return (notice: Notice, who: string): string | undefined => {
+    const edit = notice.vars.operation_kind === "edit";
+    if (notice.vars.operation_kind === undefined) return undefined;
+    if (notice.kind === "operation_failed") {
+      return edit
+        ? t({ id: "notices.edit_failed", message: `A change to a post on ${who} could not be made.` })
+        : t({
+            id: "notices.delete_failed",
+            message: `A post on ${who} could not be deleted. It is still there.`,
+          });
+    }
+    if (notice.kind === "operation_missed") {
+      return edit
+        ? t({ id: "notices.edit_missed", message: `A change to a post on ${who} was not tried in time.` })
+        : t({
+            id: "notices.delete_missed",
+            message: `A post on ${who} was not deleted in time. It is still there.`,
+          });
+    }
+    return undefined;
+  };
+}
+
 function usePostSentence() {
   const { t } = useLingui();
+  const change = useChangeSentence();
   const fallback = t({ id: "notices.a_channel", message: "a channel" });
   return (notice: Notice): string | undefined => {
     const who = notice.vars.name === undefined ? fallback : isolate(notice.vars.name);
+    const changed = change(notice, who);
+    if (changed !== undefined) return changed;
     switch (notice.kind) {
       case "client_hold":
         return t({

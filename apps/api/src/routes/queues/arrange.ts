@@ -1,20 +1,26 @@
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
+import { definerRefusal } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, defineRoute, EDIT } from "../define-route.js";
-import { definerRefusal } from "../definer-refusal.js";
+import { type App, defineRoute, EDIT } from "../../http/define-route.js";
+import { POST_TEXT } from "../../posts/page.js";
 
 // Moves posts of a queue to other slots. The definer makes every move of the call or none of them; a refusal that is
 // about one post, or about approvals, says which post or how many.
 const uuid = z.uuid().transform((id) => id.toLowerCase());
 const params = z.strictObject({ workspace_id: uuid, queue_id: uuid });
 const body = z.strictObject({
-  version: z.int().positive(),
+  version: z.int().min(1),
   moves: z
     .array(z.strictObject({ post_id: uuid, slot_at: z.iso.datetime() }))
     .min(1)
     .max(100),
   confirm_approval_reset: z.boolean().optional(),
+});
+
+const arranged = z.object({
+  version: z.int().optional(),
+  moved: z.array(z.object({ post_id: z.string(), slot_at: z.string(), outcome: z.string() })),
 });
 
 interface Moved {
@@ -41,7 +47,8 @@ function withDetail(error: unknown): unknown {
   const reason = refused?.details?.reason;
   const key = typeof reason === "string" ? DETAIL_KEYS[reason] : undefined;
   const detail = (error as { detail?: unknown }).detail;
-  if (refused === undefined || key === undefined || typeof detail !== "string") return error;
+  if (refused === undefined) return error;
+  if (key === undefined || typeof detail !== "string") return refused;
   return new Refusal(refused.code, refused.message, {
     cause: error,
     // Details are text: the web client keeps no other kind.
@@ -74,8 +81,7 @@ async function auditMoves(tx: TenantTx, moved: readonly Moved[], audit: Audit): 
 // The coming slots of a queue with their posts. A post a client or a restore holds cannot be moved, and neither can one
 // that has gone on to be sent.
 const QUEUED = `SELECT c.post_id, c.slot_at,
-    (SELECT left(ver.snapshot -> 'draft' -> 'variants' -> 0 ->> 'text', 140) FROM app.post_versions AS ver
-      WHERE ver.workspace_id = p.workspace_id AND ver.id = p.current_version_id) AS excerpt,
+    left(${POST_TEXT}, 140) AS excerpt,
     CASE
       WHEN EXISTS (SELECT 1 FROM app.post_variants AS v WHERE v.workspace_id = c.workspace_id
         AND v.post_id = c.post_id AND (v.held_at IS NOT NULL OR v.restore_held_at IS NOT NULL)) THEN 'held'
@@ -127,7 +133,10 @@ export function registerArrange(app: App, ipHmac: (address: string) => Buffer): 
   defineRoute(app, {
     method: "post",
     path: "/api/v1/workspaces/{workspace_id}/queues/{queue_id}/arrange",
-    policy: "session",
+    policy: "either",
+    scope: "posts:schedule",
+    publicApi: true,
+    output: arranged,
     access: EDIT,
     params,
     body,

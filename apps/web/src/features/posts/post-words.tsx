@@ -125,6 +125,8 @@ function endLabel({ word, provider }: LabelProps): ReactNode {
   switch (word) {
     case "published":
       return <Trans id="posts.target.published">Published</Trans>;
+    case "sending_parts":
+      return <Trans id="posts.target.sending_parts">Publishing</Trans>;
     case "published_draft_delivered":
       return <Trans id="posts.target.draft_delivered">Delivered as a draft on {platform}</Trans>;
     case "published_scheduled":
@@ -141,6 +143,12 @@ function endLabel({ word, provider }: LabelProps): ReactNode {
       return <Trans id="posts.target.edit_pending">Applying your edit</Trans>;
     case "edit_failed":
       return <Trans id="posts.target.edit_failed">Edit not applied</Trans>;
+    case "edit_missed":
+      return <Trans id="posts.target.edit_missed">Edit not tried in time</Trans>;
+    case "delete_failed":
+      return <Trans id="posts.target.delete_failed">Not removed from {platform}</Trans>;
+    case "delete_missed":
+      return <Trans id="posts.target.delete_missed">Removal not tried in time</Trans>;
     case "removal_pending":
       return <Trans id="posts.target.removal_pending">Removing from {platform}</Trans>;
     case "removed_at_provider":
@@ -406,6 +414,8 @@ function endMeaning({ word, provider, channel, partIndex, effect, reason, kind }
   const platform = <DirText>{provider}</DirText>;
   const place = <DirText>{channel}</DirText>;
   switch (word) {
+    case "sending_parts":
+      return <Trans id="posts.meaning.sending_parts">The first part is out; the rest are still to go</Trans>;
     case "published_draft_delivered":
       return <Trans id="posts.meaning.draft_delivered">Finish posting there</Trans>;
     case "published_scheduled":
@@ -430,6 +440,9 @@ function endMeaning({ word, provider, channel, partIndex, effect, reason, kind }
             it, and change its files if it has any.
           </Trans>
         );
+      }
+      if (reason === "send_refused" && partIndex === 0) {
+        return <Trans id="posts.meaning.send_refused">{place} could not take the post</Trans>;
       }
       return <FailedMeaning place={place} partIndex={partIndex} effect={effect} />;
     case "cancelled":
@@ -473,6 +486,22 @@ function editMeaning(word: WordKey, platform: ReactNode): ReactNode {
       return (
         <Trans id="posts.meaning.edit_failed">
           The change was not applied. The post may still show the earlier text.
+        </Trans>
+      );
+    case "edit_missed":
+      return (
+        <Trans id="posts.meaning.edit_missed">
+          The change was not tried in time. The post is still live as it was; edit it again.
+        </Trans>
+      );
+    case "delete_failed":
+      return (
+        <Trans id="posts.meaning.delete_failed">The post is still on {platform}. Delete it again.</Trans>
+      );
+    case "delete_missed":
+      return (
+        <Trans id="posts.meaning.delete_missed">
+          The removal was not tried in time, so the post is still on {platform}. Delete it again.
         </Trans>
       );
     case "removal_pending":
@@ -523,228 +552,109 @@ export function EvidenceWords({ line, provider }: { line: EvidenceLine; provider
   );
 }
 
-// The refusals that come from a hold.
-function holdWords(reason: string | undefined): { what: ReactNode; meaning: ReactNode } | undefined {
+// The titles of the refusals that come from a hold; what to do about one comes from the catalogue.
+function holdTitle(reason: string | undefined): ReactNode | undefined {
   switch (reason) {
     case "held_by_restore":
-      return {
-        what: <Trans id="posts.refused.restore.what">This post is held after a restore</Trans>,
-        meaning: (
-          <Trans id="posts.refused.restore.meaning">
-            Check the channel, then say on the post page whether it was posted. Nothing was changed.
-          </Trans>
-        ),
-      };
+      return <Trans id="posts.refused.restore.what">This post is held after a restore</Trans>;
     case "held_by_client":
-      return {
-        what: <Trans id="posts.refused.held.what">A client put this post on hold</Trans>,
-        meaning: (
-          <Trans id="posts.refused.held.meaning">
-            Release the hold on the post page, or schedule the post again. Nothing was changed.
-          </Trans>
-        ),
-      };
+      return <Trans id="posts.refused.held.what">A client put this post on hold</Trans>;
     case "held_has_changes":
-      return {
-        what: (
-          <Trans id="posts.refused.held_changed.what">The post changed after the client approved it</Trans>
-        ),
-        meaning: (
-          <Trans id="posts.refused.held_changed.meaning">
-            Schedule the post again so the change can be approved. Nothing was changed.
-          </Trans>
-        ),
-      };
+      return (
+        <Trans id="posts.refused.held_changed.what">The post changed after the client approved it</Trans>
+      );
     case "pick_new_time":
-      return {
-        what: (
-          <Trans id="posts.refused.pick_time.what">This post needs a new time before it can go out.</Trans>
-        ),
-        meaning: (
-          <Trans id="posts.refused.pick_time.meaning">
-            Pick a new time and schedule the post again. Nothing was changed.
-          </Trans>
-        ),
-      };
+      return (
+        <Trans id="posts.refused.pick_time.what">This post needs a new time before it can go out.</Trans>
+      );
     default:
       return undefined;
   }
 }
 
-// The refusals of a write to a post that have words of their own, by the reason the server gives.
-function reasonWords(reason: string | undefined): { what: ReactNode; meaning: ReactNode } | undefined {
+// The titles of the refusals of a write to a post, by the reason the server gives.
+function writeTitle(reason: string | undefined): ReactNode | undefined {
   switch (reason) {
     case "post_in_flight":
-      return {
-        what: <Trans id="posts.refused.in_flight.what">This channel is being posted right now</Trans>,
-        meaning: (
-          <Trans id="posts.refused.in_flight.meaning">
-            Wait until it finishes, then try again. Nothing was changed.
-          </Trans>
-        ),
-      };
+      return <Trans id="posts.refused.in_flight.what">This channel is being posted right now</Trans>;
     case "use_edit":
-      return {
-        what: <Trans id="composer.refused.use_edit.what">This post is already live</Trans>,
-        meaning: (
-          <Trans id="composer.refused.use_edit.meaning">
-            Changing it here would not change what people see.
-          </Trans>
-        ),
-      };
+      return <Trans id="composer.refused.use_edit.what">This post is already live</Trans>;
     case "variant_has_history":
-      return {
-        what: <Trans id="composer.refused.history.what">A channel already has a posting record</Trans>,
-        meaning: (
-          <Trans id="composer.refused.history.meaning">
-            Remove it from the post with Delete instead, so the record stays clear.
-          </Trans>
-        ),
-      };
+      return <Trans id="composer.refused.history.what">A channel already has a posting record</Trans>;
     case "post_archived":
-      return {
-        what: <Trans id="composer.refused.archived.what">This post is archived</Trans>,
-        meaning: <Trans id="composer.refused.archived.meaning">Restore it to make changes.</Trans>,
-      };
+      return <Trans id="composer.refused.archived.what">This post is archived</Trans>;
     case "post_removed":
-      return {
-        what: <Trans id="posts.refused.removed.what">The first post was removed</Trans>,
-        meaning: (
-          <Trans id="posts.refused.removed.meaning">
-            The rest of the thread was not posted. Nothing was changed. To send the rest, copy its text into a
-            new post.
-          </Trans>
-        ),
-      };
-    case "already_published":
-      return {
-        what: <Trans id="posts.refused.published.what">This was already published</Trans>,
-        meaning: (
-          <Trans id="posts.refused.published.meaning">
-            An earlier send was confirmed, so it was not sent again. Open the post to see it. Nothing was
-            changed.
-          </Trans>
-        ),
-      };
-    case "no_channel_left":
-      return {
-        what: <Trans id="posts.refused.no_channel.what">No channel of this post can take a copy</Trans>,
-        meaning: (
-          <Trans id="posts.refused.no_channel.meaning">
-            Every channel is turned off or disconnected. Reconnect one, then copy again. Nothing was made.
-          </Trans>
-        ),
-      };
+      return <Trans id="posts.refused.removed.what">The first post was removed</Trans>;
     default:
-      return contentWords(reason) ?? approvalWords(reason);
+      return publishedTitle(reason) ?? contentTitle(reason) ?? approvalTitle(reason);
+  }
+}
+
+// What is refused because part of the post is already out, or because no channel is left for a copy.
+function publishedTitle(reason: string | undefined): ReactNode | undefined {
+  switch (reason) {
+    case "already_published":
+      return <Trans id="posts.refused.published.what">This was already published</Trans>;
+    case "publish_resolve_needed":
+      return <Trans id="posts.refused.resolve.what">This post is about to go out</Trans>;
+    case "unsent_unreachable":
+      return <Trans id="posts.refused.unreachable.what">The channels left to copy are disconnected</Trans>;
+    case "not_editable_after_publish":
+      return <Trans id="posts.refused.not_editable.what">This cannot be changed on a published post</Trans>;
+    case "no_channel_left":
+      return <Trans id="posts.refused.no_channel.what">No channel of this post can take a copy</Trans>;
+    default:
+      return undefined;
   }
 }
 
 // The refusals about something the post uses: a channel, a file, the network's edit window.
-function contentWords(reason: string | undefined): { what: ReactNode; meaning: ReactNode } | undefined {
+function contentTitle(reason: string | undefined): ReactNode | undefined {
   switch (reason) {
     case "channel_not_connected":
-      return {
-        what: <Trans id="composer.refused.channel.what">A channel needs to be reconnected</Trans>,
-        meaning: (
-          <Trans id="composer.refused.channel.meaning">
-            Reconnect it or take it out of this post. Nothing was scheduled.
-          </Trans>
-        ),
-      };
+      return <Trans id="composer.refused.channel.what">A channel needs to be reconnected</Trans>;
     case "media_preparing":
-      return {
-        what: <Trans id="posts.refused.preparing.what">A picture is still being prepared</Trans>,
-        meaning: (
-          <Trans id="posts.refused.preparing.meaning">Try again in a moment. Nothing was changed.</Trans>
-        ),
-      };
+      return <Trans id="posts.refused.preparing.what">A picture is still being prepared</Trans>;
     case "media_unavailable":
-      return {
-        what: <Trans id="composer.refused.media.what">A file cannot be used</Trans>,
-        meaning: (
-          <Trans id="composer.refused.media.meaning">
-            Remove it or choose another. Nothing was scheduled.
-          </Trans>
-        ),
-      };
+      return <Trans id="composer.refused.media.what">A file cannot be used</Trans>;
     case "edit_window_closed":
-      return {
-        what: <Trans id="composer.refused.window.what">The time for editing this post has ended</Trans>,
-        meaning: (
-          <Trans id="composer.refused.window.meaning">
-            The network no longer lets this post be edited. Make a copy instead.
-          </Trans>
-        ),
-      };
+      return <Trans id="composer.refused.window.what">The time for editing this post has ended</Trans>;
     default:
       return undefined;
   }
 }
 
 // The refusals that come from an approval policy when a post is scheduled, published or moved.
-function approvalWords(reason: string | undefined): { what: ReactNode; meaning: ReactNode } | undefined {
+function approvalTitle(reason: string | undefined): ReactNode | undefined {
   switch (reason) {
     case "no_eligible_approver":
-      return {
-        what: <Trans id="composer.refused.no_approver.what">No one else can approve this post</Trans>,
-        meaning: (
-          <Trans id="composer.refused.no_approver.meaning">
-            The approval policy has no approver besides whoever wrote this post or sent it for approval. Add
-            another approver in the approval policy, then try again. Nothing was scheduled.
-          </Trans>
-        ),
-      };
+      return <Trans id="composer.refused.no_approver.what">No one else can approve this post</Trans>;
     case "request_already_open":
-      return {
-        what: (
-          <Trans id="composer.refused.request_open.what">This post is already waiting for approval</Trans>
-        ),
-        meaning: (
-          <Trans id="composer.refused.request_open.meaning">
-            Another request for it is open. Reload to see its state. Withdraw it, or have it decided, then try
-            again. Nothing was changed.
-          </Trans>
-        ),
-      };
+      return <Trans id="composer.refused.request_open.what">This post is already waiting for approval</Trans>;
     case "no_approval_policy":
-      return {
-        what: <Trans id="composer.refused.no_policy.what">Approval is not turned on</Trans>,
-        meaning: (
-          <Trans id="composer.refused.no_policy.meaning">
-            This workspace has no approval steps any more. Reload, then try again without approval. Nothing
-            was changed.
-          </Trans>
-        ),
-      };
+      return <Trans id="composer.refused.no_policy.what">Approval is not turned on</Trans>;
     case "not_asked":
-      return {
-        what: <Trans id="composer.refused.not_asked.what">This request was already cancelled.</Trans>,
-        meaning: <Trans id="composer.refused.not_asked.meaning">Nothing was changed.</Trans>,
-      };
+      return <Trans id="composer.refused.not_asked.what">This request was already cancelled.</Trans>;
     case "approval_whole_post":
-      return {
-        what: <Trans id="composer.refused.whole.what">Approval is asked for the whole post</Trans>,
-        meaning: (
-          <Trans id="composer.refused.whole.meaning">
-            A channel that is still to go out was left out. Choose every one of them, then try again. Nothing
-            was changed.
-          </Trans>
-        ),
-      };
+      return <Trans id="composer.refused.whole.what">Approval is asked for the whole post</Trans>;
     default:
       return undefined;
   }
 }
 
-/** The words of a refused save that has words of its own; a refused file is said with its name instead. */
-export const savedRefusalWords = (reason: string | undefined) =>
-  reason === "media_unavailable" ? undefined : reasonWords(reason);
+/** A title, and the screen's own words only where the catalogue's would be wrong. */
+export type PostRefusal = { what: ReactNode; meaning?: ReactNode };
 
-/** What a refused write says: what happened and what it means for the post, never the server's own words. */
-export function refusalWords(error: ApiError): { what: ReactNode; meaning: ReactNode } {
-  const known = holdWords(error.details?.reason) ?? reasonWords(error.details?.reason);
-  if (known) return known;
+/** The title of a refused save that has one of its own; a refused file is said with its name instead. */
+export function savedRefusalWords(reason: string | undefined): PostRefusal | undefined {
+  const what = reason === "media_unavailable" ? undefined : writeTitle(reason);
+  return what === undefined ? undefined : { what };
+}
+
+/** What a refused write says, never the server's own words. */
+export function refusalWords(error: ApiError): PostRefusal {
+  const known = holdTitle(error.details?.reason) ?? writeTitle(error.details?.reason);
+  if (known) return { what: known };
   if (error.details?.reason === "not_requester") {
     return {
       what: (
@@ -752,37 +662,22 @@ export function refusalWords(error: ApiError): { what: ReactNode; meaning: React
           Only the person who asked for the request can do this
         </Trans>
       ),
-      meaning: (
-        <Trans id="board.refused.not_requester.meaning">
-          An Owner or an Admin can too. The post is as it was. Nothing was changed.
-        </Trans>
-      ),
     };
   }
-  if (error.state === "forbidden") {
+  if (error.state === "forbidden" && error.details?.reason === undefined) {
     return {
       what: <Trans id="posts.refused.forbidden.what">You cannot do this</Trans>,
       meaning: (
         <Trans id="posts.refused.forbidden.meaning">
-          Only the author of the post, an admin or the owner can. Nothing was changed.
+          Only the author of the post, an admin or the owner can.
         </Trans>
       ),
     };
   }
   if (error.status === 409 || error.status === 412 || error.status === 428) {
-    return {
-      what: <Trans id="posts.refused.moved.what">This post changed while you were looking</Trans>,
-      meaning: (
-        <Trans id="posts.refused.moved.meaning">
-          The page now shows the latest state. Check it, then try again. Nothing was changed.
-        </Trans>
-      ),
-    };
+    return { what: <Trans id="posts.refused.moved.what">This post changed while you were looking</Trans> };
   }
-  return {
-    what: <Trans id="posts.refused.failed.what">We could not do that</Trans>,
-    meaning: <Trans id="posts.refused.failed.meaning">Nothing was changed. Try again.</Trans>,
-  };
+  return { what: <Trans id="posts.refused.failed.what">We could not do that</Trans> };
 }
 
 /** The words for a save held back by a waiting change, for the places that otherwise say only that they failed. */

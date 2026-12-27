@@ -43,7 +43,7 @@ describe("starting an organization deletion", () => {
     const { org, owner } = await t.admin((client) => plantOrganization(client, { type }));
     const ws = await t.admin((client) => plantClient(client, org, "deletion-refused"));
     const answer = await ask(org, owner, typed ?? (await nameOf(org)));
-    expect(answer.error?.code).toBe("22023");
+    expect(answer.error?.code).toBe("SH422");
     expect(await requestedOf(org)).toBeNull();
     expect((await workspaceRow(ws)).deletion_requested_at).toBeNull();
   });

@@ -4,12 +4,20 @@ import { manifestSchema } from "@shoutory/provider-sdk/manifest";
 const WEBHOOK_DOCS = "https://docs.discord.com/developers/resources/webhook";
 const MESSAGE_DOCS = "https://docs.discord.com/developers/resources/message";
 const CHECKED = "2026-11-27";
+const EMBED_DOCS = `${MESSAGE_DOCS}#embed-object-embed-limits`;
 
 export const discordManifest = manifestSchema.parse({
   id: "discord",
   displayName: "Discord",
   lifecycle: "beta",
-  auth: { method: "webhook_url" },
+  auth: {
+    method: "webhook_url",
+    // The menu and button names: https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks
+    secretSource: {
+      en: 'In Discord, edit the channel, open Integrations, then Webhooks. Make a webhook and press "Copy Webhook URL".',
+      ar: "في Discord، عدّل القناة وافتح Integrations ثم Webhooks. أنشئ ويبهوك واضغط «Copy Webhook URL».",
+    },
+  },
   scopes: [],
   capabilities: ["text", "image", "video", "edit", "delete", "thread"],
   // A send has no id to look for after a lost answer, so an unknown outcome is never sent again.
@@ -30,6 +38,14 @@ export const discordManifest = manifestSchema.parse({
   leaseSeconds: { prepare: 30, commit: 180, readBack: 30, edit: 60, delete: 60 },
   callTimeoutSeconds: 100,
   uploadTimeoutSeconds: 120,
+  // One embed, read from the settings of the post; an empty one is left out.
+  providerDefault: { embed_title: "", embed_text: "", embed_link: "" },
+  settingsText: {
+    embed_title: { max: 256 },
+    embed_text: { max: 4096 },
+    // Our own bound: the page states none for a URL.
+    embed_link: { max: 2048, link: true },
+  },
   retryAfterMaxSeconds: 900,
   dispatchMarginSeconds: 300,
   dailyCheck: true,
@@ -48,9 +64,10 @@ export const discordManifest = manifestSchema.parse({
   apiVersions: [],
   limits: {
     textLength: { value: 2000, source: `${WEBHOOK_DOCS}#execute-webhook`, checked: CHECKED },
-    // Declared for the composer; this provider publishes no embeds yet.
-    embedMaxCount: { value: 10, source: `${WEBHOOK_DOCS}#execute-webhook`, checked: CHECKED },
-    embedTextMax: { value: 6000, source: MESSAGE_DOCS, checked: CHECKED },
+    embedTitleMax: { value: 256, source: EMBED_DOCS, checked: "2026-12-27" },
+    embedDescriptionMax: { value: 4096, source: EMBED_DOCS, checked: "2026-12-27" },
+    // The sum of every text of every embed of one message.
+    embedTextMax: { value: 6000, source: EMBED_DOCS, checked: "2026-12-27" },
     imageMaxBytes: {
       value: 20_971_520,
       source: "https://docs.discord.com/developers/reference",

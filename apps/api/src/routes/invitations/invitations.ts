@@ -2,12 +2,13 @@ import { createHash, randomBytes } from "node:crypto";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
+import { callDefiner } from "../../errors/definer-refusal.js";
+import { type App, defineRoute } from "../../http/define-route.js";
+import { pageAnswer, pageQuery } from "../../http/input.js";
 import { requireMail } from "../../mail/configured.js";
 import { enqueueMail } from "../../mail/enqueue.js";
-import { type MailLocale, requestLocale } from "../../mail/templates.js";
-import { type App, defineRoute } from "../define-route.js";
-import { callDefiner } from "../definer-refusal.js";
-import { pageAnswer, pageQuery } from "../input.js";
+import { inviterVars, type MailLocale, requestLocale } from "../../mail/templates.js";
+import { registerOwnInvitations } from "./mine.js";
 
 const workspaceId = z.uuid().transform((id) => id.toLowerCase());
 const params = z.strictObject({ workspace_id: workspaceId });
@@ -32,10 +33,6 @@ const OLD_INVITATION = `SELECT i.email, r.key AS role_key,
 
 const accept = z.strictObject({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
 
-const PAGE = 100;
-
-// The caller's own workspace is not readable in a user-only transaction, so its name for the mail comes from the
-// switcher definer, page by page (it lists the caller's reachable workspaces by id).
 // A custom role of the workspace is named in the mail by the name the workspace gave it; a built-in one by its label.
 async function customRoleName(tx: TenantTx, workspace: string, key: string): Promise<string | undefined> {
   const found = await tx.query<{ name: string }>(
@@ -46,18 +43,10 @@ async function customRoleName(tx: TenantTx, workspace: string, key: string): Pro
 }
 
 async function workspaceName(tx: TenantTx, id: string): Promise<string> {
-  let after: string | null = null;
-  for (;;) {
-    const page: { rows: Array<{ workspace_id: string; name: string }> } = await tx.query(
-      "SELECT workspace_id, name FROM app.my_workspaces($1, $2)",
-      [PAGE, after],
-    );
-    const hit = page.rows.find((row) => row.workspace_id === id);
-    if (hit) return hit.name;
-    const last = page.rows[page.rows.length - 1];
-    if (page.rows.length < PAGE || !last) throw new Error("workspace missing from the caller's list");
-    after = last.workspace_id;
-  }
+  const found = await tx.query<{ name: string }>("SELECT name FROM app.workspaces WHERE id = $1", [id]);
+  const name = found.rows[0]?.name;
+  if (name === undefined) throw new Error("the workspace of an invitation is not readable");
+  return name;
 }
 
 interface Created {
@@ -65,6 +54,7 @@ interface Created {
   readonly body: z.infer<typeof create>;
   readonly requestId: string;
   readonly ipHmac: Buffer;
+  readonly inviter: string;
   // The inviter's language: the invited person has no account, or one whose language this instance cannot know.
   readonly locale: MailLocale;
 }
@@ -109,6 +99,7 @@ async function mailInvitation(auth: AuthService, tx: TenantTx, input: Created, l
   const { workspace, body, locale } = input;
   const customName = await customRoleName(tx, workspace, body.role_key);
   const vars = {
+    ...inviterVars(input.inviter),
     workspaceName: await workspaceName(tx, workspace),
     role: body.role_key,
     ...(customName === undefined ? {} : { roleName: customName }),
@@ -124,6 +115,7 @@ export function registerInvitations(app: App, auth: AuthService): void {
   registerCreate(app, auth);
   registerNewLink(app, auth);
   registerAccept(app, auth);
+  registerOwnInvitations(app, auth);
   registerListAndRevoke(app, auth);
 }
 
@@ -145,6 +137,7 @@ function registerCreate(app: App, auth: AuthService): void {
         body,
         requestId: c.get("requestId"),
         ipHmac: auth.ipHmac(clientAddress),
+        inviter: c.get("session").name,
         locale: requestLocale(c.req.raw.headers),
       });
     },
@@ -179,6 +172,7 @@ function registerNewLink(app: App, auth: AuthService): void {
         body: { ...old, send_mail: false },
         requestId: c.get("requestId"),
         ipHmac,
+        inviter: c.get("session").name,
         locale: requestLocale(c.req.raw.headers),
       });
     },

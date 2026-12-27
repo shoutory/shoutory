@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { ApiError, request } from "../../http/client";
 import { useLiveStream } from "../../live/live-stream";
-import { useSignIn } from "../channels/channels-hub";
+import { useSignIn } from "../../session/use-sign-in";
 import { type Notice, noticePageSchema, type Shown } from "./notice-items";
 
 type Page = z.infer<typeof noticePageSchema>;
@@ -104,7 +104,7 @@ export function useNotices(ws: string, limit: number, active = true) {
   return { state, loadMore, retry, refresh };
 }
 
-const countSchema = z.object({ unread: z.number().int().min(0) });
+export const countSchema = z.object({ unread: z.number().int().min(0) });
 
 /** How many items the reader has not read, from the server; null until the first answer, and kept when a read fails. */
 export function useUnreadCount(ws: string) {

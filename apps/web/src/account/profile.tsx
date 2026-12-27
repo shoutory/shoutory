@@ -3,14 +3,15 @@ import { useRef, useState } from "react";
 import { FileTrigger, Form } from "react-aria-components";
 import { useNavigate, useRevalidator, useRouteLoaderData } from "react-router";
 import { z } from "zod";
-import { authCopy, type Words } from "../auth/auth-copy";
+import { type ShellWords, shellCopy, type Words } from "../auth/auth-copy";
 import { SubmitButton, useAction } from "../auth/auth-frame";
 import { type ApiError, request } from "../http/client";
 import { activateLocale, applyLocale, type Digits, type Locale, storeLocale } from "../i18n/i18n";
+import { signInPath } from "../session/return-to";
 import { SESSION_ROUTE_ID, type Session } from "../session/session";
-import { useChange } from "../settings/member-actions";
 import { initialOf } from "../settings/workspace-avatar";
 import { Button } from "../ui/button";
+import { useChange } from "../ui/change-actions";
 import { Choice, Choices } from "../ui/choices";
 import { ErrorPanel } from "../ui/error-panel";
 import { LocalizedNumber } from "../ui/localized";
@@ -40,7 +41,7 @@ function NameForm({ current }: { current: string }) {
       await revalidator.revalidate();
     },
     (error) => {
-      if (error.state === "session_expired") void navigate("/sign-in?return-to=%2Faccount%2Fprofile");
+      if (error.state === "session_expired") void navigate(signInPath("/account/profile"));
     },
   );
   // The same unit as the server's limit: the length of the string.
@@ -75,7 +76,7 @@ function NameForm({ current }: { current: string }) {
       </SubmitButton>
       <p role="status">{done ? <Trans id="account.profile.saved">Saved</Trans> : null}</p>
       {save.failure ? (
-        <ErrorPanel focusOnMount error={save.failure} {...authCopy("link", save.failure)} />
+        <ErrorPanel focusOnMount error={save.failure} {...shellCopy("link", save.failure)} />
       ) : null}
     </Form>
   );
@@ -219,11 +220,11 @@ const PICTURE_COPY: Record<PictureRefusal, Words> = {
   corrupt: UNUSABLE,
 };
 
-function pictureCopy(error: ApiError): Words {
+function pictureCopy(error: ApiError): ShellWords {
   const reason = error.code === "payload_too_large" ? "too_large" : (error.details?.reason ?? "");
   return Object.hasOwn(PICTURE_COPY, reason)
     ? PICTURE_COPY[reason as PictureRefusal]
-    : authCopy("link", error);
+    : shellCopy("link", error);
 }
 
 /** The person's picture, or the first letter of their name when there is none or it cannot be shown. */

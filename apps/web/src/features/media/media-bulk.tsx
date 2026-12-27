@@ -6,13 +6,13 @@ import type { Selection } from "react-aria-components";
 import { z } from "zod";
 import { type ApiError, request } from "../../http/client";
 import { formatNumber } from "../../i18n/i18n";
+import { useSignIn } from "../../session/use-sign-in";
 import { useOnline } from "../../shell/offline-banner";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { useFormatPrefs } from "../../ui/localized";
 import { TextField } from "../../ui/text-field";
 import { type ToastMessage, toasts } from "../../ui/toast";
-import { useSignIn } from "../channels/channels-hub";
 import {
   asApiError,
   CONTROL,

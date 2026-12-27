@@ -118,6 +118,7 @@ describe("where the provider sends the browser back", () => {
     ["unavailable", /not reachable/i],
     ["address_refused", /this email address cannot be used here/i],
     ["a-word-nobody-sent", /did not accept the sign-in/i],
+    ["account_suspended", /This account is suspended/],
   ])("reason %s shows its own words and a way back", async (reason, words) => {
     stubApi();
     const { host } = await openApp(`/auth/social/error?reason=${reason}`);

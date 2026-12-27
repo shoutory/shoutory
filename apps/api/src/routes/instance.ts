@@ -1,5 +1,5 @@
 import type { AppPool } from "@shoutory/db/pool";
-import { type App, defineRoute } from "./define-route.js";
+import { type App, defineRoute } from "../http/define-route.js";
 
 // Cached for at most 5 s, so the database sees at most one call per 5 s per process whatever the request rate (flood
 // protection beyond that is the operator's proxy, as for every public read).

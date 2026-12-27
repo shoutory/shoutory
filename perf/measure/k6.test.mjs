@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { dataFrom, gaveUp, latencyOf } from "./k6/answer.js";
 import { personOf, signInRequest } from "./k6/sign-in.js";
-import { endsOf, stageFigures, withDrops } from "./k6/stages.js";
+import { endsOf, figureOf, stageFigures, thresholdsFor, withShortfall } from "./k6/stages.js";
 import {
   breakpointOf,
   breakpointRow,
@@ -20,11 +20,15 @@ import {
   SCENARIOS,
   scenarioRows,
   stagesFor,
+  uploadSizesRow,
+  writeBurstPlan,
+  writeBurstRows,
 } from "./k6.mjs";
 
 const stage = (target, p95, failureRate, requests = 50, dropped = 0) => ({
   target,
   p95,
+  median: p95,
   failureRate,
   requests,
   dropped,
@@ -57,9 +61,16 @@ const ROWS = [
     want: { heldRate: 5, failedRate: 10, reachedBreakpoint: true },
   },
   {
-    why: "a stage with dropped iterations and a good p95 is a breakpoint",
+    why: "a short stage with a good p95 is the generator's limit, however few users were in use",
     stages: [stage(5, 40, 0), stage(10, 50, 0, 50, 7)],
-    want: { heldRate: 5, failedRate: 10, reachedBreakpoint: true },
+    vus: { vusMax: 140, vusCap: 380 },
+    want: { heldRate: 5, failedRate: null, reachedBreakpoint: false, generatorLimited: true },
+  },
+  {
+    why: "a stage that was slow and short stays the app's breakpoint",
+    stages: [stage(5, 40, 0), stage(10, 900, 0, 50, 7)],
+    vus: { vusMax: 140, vusCap: 380 },
+    want: { heldRate: 5, failedRate: 10, reachedBreakpoint: true, generatorLimited: false },
   },
   {
     why: "drops where the generator had no VUs left are the generator's limit, not a breakpoint",
@@ -204,7 +215,7 @@ const ROW_CASES = [
       pass: true,
       reachedBreakpoint: false,
       stopped: "generator",
-      note: "generator-limited after 40/s: the load generator ran out of VUs, not a breakpoint",
+      note: "generator-limited after 40/s: the load generator started fewer sessions than planned, not a breakpoint",
     },
   },
   {
@@ -303,13 +314,16 @@ test("signing in is run, and runs last of the scenarios that run alone", () => {
 
 const MIX_NAMES = ["browsing", "scheduling", "publishing", "uploads", "signingIn"];
 const SHARE_ROWS = [
-  { total: 10, want: [7, 1, 1, 1, 1] },
+  { total: 0.5, want: [0.34, 0.04, 0.04, 0.04, 0.04] },
+  { total: 0.62, want: [0.42, 0.05, 0.05, 0.05, 0.05] },
+  { total: 1.25, want: [0.85, 0.1, 0.1, 0.1, 0.1] },
+  { total: 10, want: [6.8, 0.8, 0.8, 0.8, 0.8] },
   { total: 100, want: [68, 8, 8, 8, 8] },
-  { total: 1280, want: [870, 102, 102, 102, 102] },
+  { total: 1280, want: [870.4, 102.4, 102.4, 102.4, 102.4] },
 ];
 
 for (const row of SHARE_ROWS) {
-  test(`mixed plan: a total of ${row.total}/s is split by share, each at least 1/s, in whole numbers`, () => {
+  test(`mixed plan: a total of ${row.total}/s is split by share, in hundredths that add up to it`, () => {
     const plan = mixedPlan({ stages: [{ duration: "10s", target: row.total }] });
     assert.deepEqual(
       MIX_NAMES.map((name) => plan[name].stages[0].target),
@@ -331,6 +345,7 @@ function mixed(stages, extra = {}) {
           total,
           requests: 50,
           p95: each[name]?.[0] ?? 40,
+          median: each[name]?.[0] ?? 40,
           failureRate: each[name]?.[1] ?? 0,
           dropped: each[name]?.[2] ?? 0,
           limited: each[name]?.[3] ?? 0,
@@ -349,9 +364,9 @@ const MIXED_ROWS = [
     want: { heldRate: 20, failedRate: 40, reachedBreakpoint: true, failedScenarios: ["publishing"] },
   },
   {
-    why: "drops in one scenario name that scenario",
+    why: "drops in one scenario name that scenario, and are the generator's",
     result: mixed([{ total: 10 }, { total: 20, uploads: [40, 0, 4] }]),
-    want: { heldRate: 10, failedRate: 20, reachedBreakpoint: true, failedScenarios: ["uploads"] },
+    want: { heldRate: 10, failedRate: null, reachedBreakpoint: false, failedScenarios: ["uploads"] },
   },
   {
     why: "all held gives no breakpoint and no scenario",
@@ -496,6 +511,65 @@ for (const row of ANSWERS) {
   });
 }
 
+test("stages: a ramp stops where the runner holds no more users, and says so", () => {
+  const full = { start: 5, ceiling: 1280, seconds: 60, minutes: 15 };
+  const made = stagesFor({ ...full, usersAt: (rate) => maxVusFor("browsing", rate) });
+  assert.deepEqual(
+    made.stages.map((one) => one.target),
+    [5, 10, 20, 40],
+  );
+  assert.equal(made.limitedBy, "memory");
+  const row = breakpointRow("browsing", { heldRate: 40, stopped: "memory" });
+  assert.equal(row.note, "no breakpoint up to 40/s (stopped where the runner's memory holds no more users)");
+});
+
+test("every user a scenario may need is allocated before the run starts", async () => {
+  const stages = [{ duration: "60s", target: 40 }];
+  const plan = mixedPlan({ stages });
+  const script = await loadScript(plan);
+  for (const [name, one] of Object.entries(script.options.scenarios))
+    assert.deepEqual([one.preAllocatedVUs, one.maxVUs], [plan[name].maxVus, plan[name].maxVus], name);
+});
+
+// What the mixed run of 2026-12-26 recorded for its two busiest scenarios, at 10, 20 and 40 sessions a second in all.
+const RECORDED = [
+  [
+    "browsing",
+    [
+      [7, 83, 18.2, 39],
+      [14, 274, 31.1, 104],
+      [27, 591, 28.8, 173],
+    ],
+  ],
+  [
+    "scheduling",
+    [
+      [1, 18, 70.8, 9],
+      [2, 30, 68, 15],
+      [3, 50, 72, 25],
+    ],
+  ],
+];
+
+test("breakpoint: the recorded mixed run, short of 32 browsing sessions, was the generator's limit", () => {
+  const scenarios = Object.fromEntries(
+    RECORDED.map(([name, rows]) => {
+      const stages = rows.map(([target, requests, p95, iterations], at) => ({
+        ...stage(target, p95, 0, requests),
+        total: [10, 20, 40][at],
+        duration: "10s",
+        iterations,
+      }));
+      return [name, { stages: withShortfall(stages, 35.4) }];
+    }),
+  );
+  const found = mixedBreakpointOf({ scenarios, dropped: 34, vusMax: 140, vusCap: 380 }, "ceiling");
+  assert.deepEqual(
+    [found.heldRate, found.failedRate, found.reachedBreakpoint, found.stopped, found.failedScenarios],
+    [20, null, false, "generator", ["browsing"]],
+  );
+});
+
 test("no two virtual users share a person up to the number of people, and above it they start again", () => {
   const people = Array.from({ length: 200 }, (_, at) => at);
   const taken = Array.from({ length: 200 }, (_, at) => personOf(people, at + 1));
@@ -539,28 +613,189 @@ test("a stage the load was stopped before is one with no request", () => {
   );
 });
 
-const DROPS = [
-  { why: "drops at 23 s are the third stage's", elapsed: 23, dropped: 5, at: 2 },
-  { why: "an end exactly on a boundary belongs to the next stage", elapsed: 20, dropped: 5, at: 2 },
-  { why: "a run past its end puts them on the last stage", elapsed: 90, dropped: 5, at: 3 },
+// A stage from 1 to 5 a second in 60 s plans 180 iterations and one at 5 a second 300, of which 1 percent is 3.
+const SHORTFALLS = [
+  { why: "a stage short of under 1 percent of its plan holds", made: [179, 298], ran: 120, want: [0, 0] },
   {
-    why: "drops in the first stage stay there, whatever stage last had requests",
-    elapsed: 4,
-    dropped: 2,
-    at: 0,
+    why: "one short of 1 percent is short by what it did not make",
+    made: [178, 297],
+    ran: 120,
+    want: [2, 3],
   },
+  { why: "a stage the run was stopped in is not judged", made: [180, 20], ran: 70, want: [0, 0] },
 ];
 
-for (const row of DROPS) {
-  test(`drops are put on the stage the run was in: ${row.why}`, () => {
-    const stages = Array.from({ length: 4 }, (_, at) => ({ target: at, duration: "10s", requests: 50 }));
-    const found = withDrops(stages, endsOf(stages), row.dropped, row.elapsed).map((one) => one.dropped);
+for (const row of SHORTFALLS) {
+  test(`planned iterations: ${row.why}`, () => {
+    const stages = row.made.map((iterations) => ({ target: 5, duration: "60s", iterations }));
     assert.deepEqual(
-      found,
-      stages.map((_, at) => (at === row.at ? row.dropped : 0)),
+      withShortfall(stages, row.ran).map((one) => one.dropped),
+      row.want,
     );
   });
 }
+
+test("planned iterations: a plan of users has none to fall short of", () => {
+  const stages = [{ target: 200, duration: "10s", iterations: 0 }];
+  assert.equal(withShortfall(stages, 10, { users: true })[0].dropped, 0);
+});
+
+const P95 = "p(95)<300";
+const RATE = "rate<0.01";
+const rule = (threshold, delay) => [{ threshold, abortOnFail: true, delayAbortEval: delay }];
+const MINUTE = (target) => ({ duration: "60s", target });
+
+// The first stage climbs from 1 a second to its rate. The delay is the stage's start, the time the rate needs to start the
+// iterations of 100 requests, and one session's length for them to be answered.
+const DELAYS = [
+  { why: "two requests an iteration", name: "scheduling", stages: [MINUTE(5)], want: ["30s"] },
+  { why: "three, and a session with pauses", name: "browsing", stages: [MINUTE(5)], want: ["28s"] },
+  { why: "one", name: "signingIn", stages: [MINUTE(5)], want: ["45s"] },
+  {
+    why: "a later stage starts where the one before it ended",
+    name: "scheduling",
+    stages: [MINUTE(5), MINUTE(10)],
+    want: ["30s", "73s"],
+  },
+];
+
+for (const row of DELAYS) {
+  test(`abort delay: ${row.why}`, () => {
+    const rules = thresholdsFor(row.name, row.stages, { p95Ms: 300, errorRate: 0.01 });
+    row.want.forEach((delay, at) => {
+      assert.deepEqual(rules[`${row.name}_latency_stage_${at}`], rule(P95, delay));
+      assert.deepEqual(rules[`${row.name}_failure_stage_${at}`], rule(RATE, delay));
+    });
+  });
+}
+
+test("abort delay: a stage that plans under 100 requests is never stopped for its latency", () => {
+  const rules = thresholdsFor("signingIn", [MINUTE(1), MINUTE(1)], { p95Ms: 300, errorRate: 0.01 });
+  assert.equal(rules.signingIn_latency_stage_0, undefined);
+  assert.equal(rules.signingIn_latency_stage_1, undefined);
+  // Its failures still stop it, once the stage has had all its requests.
+  assert.deepEqual(rules.signingIn_failure_stage_1, rule(RATE, "120s"));
+});
+
+test("abort delay: the script stops nothing on dropped iterations, and still asks k6 to count them", async () => {
+  const script = await loadScript({ x: { stages: [{ duration: "60s", target: 5 }], maxVus: 1 } });
+  assert.deepEqual(script.options.thresholds["dropped_iterations{scenario:x}"], ["count>=0"]);
+  assert.equal(script.options.thresholds.x_latency_stage_0[0].delayAbortEval, "45s");
+});
+
+test("each iteration of the load is counted in the stage it starts in", async () => {
+  globalThis.k6Request = () => ({ status: 503, body: "", timings: { duration: 1, blocked: 0 } });
+  const stages = [{ duration: "60s", target: 1 }];
+  const script = await loadScript({ x: { stages, maxVus: 3 } });
+  const added = [];
+  globalThis.k6Add = (metric) => added.push(metric);
+  script.publishing();
+  globalThis.k6Add = undefined;
+  assert.equal(added.filter((metric) => metric === "x_iterations_stage_0").length, 1);
+  const metrics = { x_iterations_stage_0: { values: { count: 7 } } };
+  assert.equal(stageFigures(metrics, "x", { stages })[0].iterations, 7);
+});
+
+// k6 takes whole iterations per time unit, so a rate under one a second is told to it per 100 s.
+test("the script tells k6 each rate as a whole count per 100 s, starting no higher than the first stage", async () => {
+  const slow = { stages: [{ duration: "10s", target: 0.04 }], maxVus: 1 };
+  const fast = { stages: [{ duration: "10s", target: 6.8 }], maxVus: 1 };
+  const users = { stages: [{ duration: "10s", target: 30 }], maxVus: 30, users: true };
+  const { scenarios } = (await loadScript({ slow, fast, users })).options;
+  const arrival = (one) => [one.startRate, one.timeUnit, one.stages.map((stage) => stage.target)];
+  assert.deepEqual(arrival(scenarios.slow), [4, "100s", [4]]);
+  assert.deepEqual(arrival(scenarios.fast), [100, "100s", [680]]);
+  assert.deepEqual([scenarios.users.startVUs, scenarios.users.stages[0].target], [30, 30]);
+});
+
+test("a rate under one a second is held from the start, not reached by falling from one", () => {
+  const stages = [{ duration: "100s", target: 0.25 }];
+  assert.equal(withShortfall([{ ...stages[0], iterations: 0 }], 100)[0].dropped, 25);
+});
+
+test("a stage under 100 requests is judged on its median, one with 100 on its p95", () => {
+  assert.deepEqual([figureOf({ requests: 99 }), figureOf({ requests: 100 })], ["median", "p95"]);
+});
+
+const FIGURES = [
+  { why: "a slow tail of a small stage holds", at: { requests: 99, p95: 900, median: 40 }, held: 10 },
+  { why: "a slow median of a small stage breaks", at: { requests: 99, p95: 900, median: 300 }, held: 5 },
+  { why: "a slow tail of 100 requests breaks", at: { requests: 100, p95: 300, median: 40 }, held: 5 },
+];
+
+for (const row of FIGURES) {
+  test(`breakpoint: ${row.why}`, () => {
+    const stages = [stage(5, 40, 0), { ...stage(10, 0, 0), ...row.at }];
+    assert.equal(breakpointOf({ stages, dropped: 0 }).heldRate, row.held);
+  });
+}
+
+// What k6 left of the scheduling run: it stopped after 6 s of a 60 s stage, and the figures of its end pass.
+const stoppedRun = (crossed, ranMs) => ({
+  crossed,
+  raw: { state: { testRunDurationMs: ranMs } },
+  stages: [
+    { ...stage(5, 299.1, 0, 13), median: 139.6, duration: "60s" },
+    { ...stage(10, null, null, 0), duration: "60s" },
+  ],
+  dropped: 0,
+});
+
+const STOPS = [
+  {
+    why: "a step k6 stopped is the failed one, though its own figures pass",
+    result: stoppedRun(true, 5906),
+    want: { heldRate: null, failedRate: 5, reachedBreakpoint: true, stopped: "breakpoint" },
+  },
+  {
+    why: "a run that reached the end of its plan was not stopped, whatever k6 found at the end",
+    result: stoppedRun(true, 120_500),
+    want: { heldRate: 5, failedRate: null, reachedBreakpoint: false, stopped: "ceiling" },
+  },
+  {
+    why: "a short run that crossed no threshold was not stopped by k6",
+    result: stoppedRun(false, 5906),
+    want: { heldRate: 5, failedRate: null, reachedBreakpoint: false, stopped: "ceiling" },
+  },
+];
+
+for (const row of STOPS) {
+  test(`breakpoint: ${row.why}`, () => {
+    const found = breakpointOf(row.result);
+    assert.deepEqual(Object.fromEntries(Object.keys(row.want).map((key) => [key, found[key]])), row.want);
+  });
+}
+
+test("breakpoint: a mixed run k6 stopped breaks at the stage it was in", () => {
+  const made = mixed([{ total: 10 }, { total: 20 }]);
+  for (const one of Object.values(made.scenarios))
+    one.stages = one.stages.map((at) => ({ ...at, duration: "60s" }));
+  const found = mixedBreakpointOf({ ...made, crossed: true, raw: { state: { testRunDurationMs: 70_000 } } });
+  assert.deepEqual([found.heldRate, found.failedRate, found.stopped], [10, 20, "breakpoint"]);
+});
+
+test("runScenario: a threshold k6 crossed reaches the judge, and the metric it named is noted", async () => {
+  const seen = [];
+  const says = `process.stderr.write('level=error msg="thresholds on metrics \\'browsing_latency_stage_0\\' were crossed; at least one has abortOnFail enabled, stopping test prematurely"\\n'); process.exitCode = 99;`;
+  const result = await runScenario({
+    command: process.execPath,
+    args: ["-e", says],
+    name: "measure-k6-test",
+    read: () => MIXED_RESULT,
+    judge: (one) => {
+      seen.push(one.crossed);
+      return { heldRate: null, failedRate: 5, stopped: "breakpoint", failedScenarios: [] };
+    },
+  });
+  assert.deepEqual(seen, [true]);
+  // A mix whose end figures all pass still says whose rule stopped it.
+  assert.deepEqual(result.breakpoint.failedScenarios, ["browsing"]);
+  assert.equal(result.breakpoint.stoppedOn, "browsing_latency_stage_0");
+  assert.equal(
+    breakpointRow("browsing", result.breakpoint).note,
+    "k6 stopped it on browsing_latency_stage_0",
+  );
+});
 
 test("stage ends add up the durations in seconds and minutes", () => {
   assert.deepEqual(endsOf([{ duration: "10s" }, { duration: "1m" }, { duration: "30s" }]), [10, 70, 100]);
@@ -604,6 +839,30 @@ for (const row of RUN_ENDS) {
   });
 }
 
+test("the bytes of an upload are sent as bytes, and its register and complete as JSON", async () => {
+  const sent = [];
+  globalThis.k6Request = (method, _url, body) => {
+    sent.push({ method, body });
+    return { status: 201, body: '{"data":{"id":"i","url":"/put"}}', timings: { duration: 1, blocked: 0 } };
+  };
+  (await loadScript(WITH_UPLOADS)).uploads();
+  const [register, put] = sent;
+  assert.equal(put.method, "PUT");
+  assert.ok(put.body instanceof ArrayBuffer, "the file is not turned into text");
+  assert.equal(put.body.byteLength, JSON.parse(register.body).byte_size);
+});
+
+test("the files of the uploads phase are all stored, or the run misses", () => {
+  for (const [made, stored, pass] of [
+    [12, 12, true],
+    [12, 11, false],
+    [0, 0, false],
+  ]) {
+    const row = uploadSizesRow({ made, stored });
+    assert.deepEqual([row.value, row.pass], [made - stored, pass], `${made} made, ${stored} stored`);
+  }
+});
+
 // k6's own modules, which exist only inside k6, stood in for so that the script's requests can be read here.
 const K6_STANDINS = {
   k6: "export const sleep = () => {};",
@@ -612,10 +871,15 @@ const K6_STANDINS = {
   "k6/execution":
     "export default { scenario: { name: 'x', iterationInTest: 0, startTime: 0 }, vu: { idInTest: 1 } };",
   "k6/http": "export default { request: (...args) => globalThis.k6Request(...args) };",
-  "k6/metrics": "export class Trend { add() {} } export { Trend as Counter, Trend as Rate };",
+  "k6/metrics":
+    "export class Trend { constructor(name) { this.name = name; } add() { globalThis.k6Add?.(this.name); } } export { Trend as Counter, Trend as Rate };",
 };
 
-async function loadScript(plan = { x: { stages: [{ duration: "10s", target: 1 }], maxVus: 1 } }) {
+const ONE_STAGE = { stages: [{ duration: "10s", target: 1 }], maxVus: 1 };
+// The stand-in's scenario is `x`; a run that uploads names `uploads` in its plan.
+const WITH_UPLOADS = { x: ONE_STAGE, uploads: ONE_STAGE };
+
+async function loadScript(plan = { x: ONE_STAGE }) {
   const hooks = registerHooks({
     resolve: (specifier, context, next) =>
       specifier in K6_STANDINS
@@ -734,13 +998,84 @@ test("the failure lines of a run are asked of k6 and kept, however much it says 
   }
 });
 
+// The write burst is a fixed rate of the scheduling session (a post made, then scheduled: two commits that each wake the
+// stream readers), measured in its second stage so the ramp up from one a second is not in the numbers.
+test("the write burst warms up for ten seconds and then holds one rate as its own scenario", () => {
+  const plan = writeBurstPlan({ rate: 30, seconds: 45 });
+  assert.deepEqual(Object.keys(plan), ["writeBurst"]);
+  assert.deepEqual(plan.writeBurst.stages, [
+    { duration: "10s", target: 30 },
+    { duration: "45s", target: 30 },
+  ]);
+  assert.equal(plan.writeBurst.maxVus, maxVusFor("writeBurst", 30));
+  assert.ok(!RUNNABLE.some((one) => one.name === "writeBurst"), "the capacity ramps do not run it");
+});
+
+const BURST_RESULT = {
+  stages: [
+    { requests: 100, p95: 900, failureRate: 0.5 },
+    { requests: 2700, p95: 41.5, failureRate: 0.002 },
+  ],
+  raw: { metrics: { writeBurst_latency_stage_1: { values: { med: 12.25, "p(95)": 41.5, max: 380 } } } },
+};
+const BURST_WAITS = {
+  waits: {
+    "api|Lock|object": 4,
+    "worker|Lock|object": 3,
+    "api|IO|DataFileRead": 9,
+    "api|Lock|transactionid": 5,
+  },
+};
+const BURST_NAMES = [
+  "write burst request p50",
+  "write burst request p95",
+  "write burst request max",
+  "write burst failure rate",
+  "write burst requests per second",
+  "write burst NOTIFY lock samples",
+  "write burst notification queue peak",
+];
+
+const BURST_ROWS = [
+  {
+    why: "a complete hold stage gives its median, p95, maximum, failure rate and request rate",
+    given: { result: BURST_RESULT, sampled: { ...BURST_WAITS, notificationQueuePeak: 0.5 }, seconds: 45 },
+    want: [12.25, 41.5, 380, 0.002, 60, 7, 0.5],
+  },
+  {
+    why: "a result with no hold stage is not measured, with the reason, for every k6 row",
+    given: { result: { stages: [BURST_RESULT.stages[0]], raw: { metrics: {} } }, sampled: null, seconds: 45 },
+    want: BURST_NAMES.map(() => null),
+  },
+];
+
+for (const row of BURST_ROWS) {
+  test(`writeBurstRows: ${row.why}`, () => {
+    const rows = writeBurstRows(row.given);
+    for (const [at, name] of BURST_NAMES.entries()) {
+      const found = rows.find((one) => one.name === name);
+      assert.ok(found, `${name} has a row`);
+      assert.equal(found.value, row.want[at], name);
+      assert.equal(found.info, true, `${name} is measured, not judged`);
+      assert.equal(typeof found.notRun === "string", row.want[at] === null, `${name} says why it has none`);
+    }
+  });
+}
+
+test("the write burst without NOTIFY is not run, and the row says how it could be", () => {
+  const row = writeBurstRows(BURST_ROWS[0].given).find((one) => one.name === "write burst without NOTIFY");
+  assert.equal(row.value, null);
+  assert.match(row.notRun, /outbox_notify_trigger/);
+  assert.match(row.notRun, /notifications_notify_trigger/);
+});
+
 test("every write of the load that the API keys carries an Idempotency-Key", async () => {
   const sent = [];
   globalThis.k6Request = (method, url, _body, { headers }) => {
     sent.push({ method, path: url.replace("undefined", ""), key: headers["idempotency-key"] });
     return { status: 201, body: '{"data":{"id":"i","url":"/put"}}', timings: { duration: 1, blocked: 0 } };
   };
-  const script = await loadScript();
+  const script = await loadScript(WITH_UPLOADS);
   for (const scenario of [script.publishing, script.scheduling, script.uploads]) scenario();
   const posts = sent.filter((one) => one.method === "POST");
   assert.equal(posts.length, 6, "a create and a publish, a create and a schedule, a register and a complete");

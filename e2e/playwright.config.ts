@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
-import { APP_HOST, BROWSER_ARGS_VARIABLE } from "./fixtures/simulators-plan";
+import { AGENT_CALLBACK, APP_HOST, BROWSER_ARGS_VARIABLE } from "./fixtures/simulators-plan";
+import { otherBrowser } from "./support/browser";
+import { PROXY_PORT } from "./support/browser-proxy";
 import { FOUNDER_STATE } from "./support/journey";
 import { routeAppNameToLoopback } from "./support/lookup-probe";
 import { APP_ORIGIN } from "./support/stack";
@@ -53,6 +55,7 @@ const JOURNEYS_B = [
   "evergreen-journey.spec.ts",
   "feed-journey.spec.ts",
   "import-journey.spec.ts",
+  "mcp-agent-journey.spec.ts",
   "publish-journey.spec.ts",
   "schedule-journey.spec.ts",
   "share-journey.spec.ts",
@@ -226,7 +229,23 @@ const SHARDS = JSON.parse(readFileSync(new URL("./shards.json", import.meta.url)
 >;
 const NO_MAIL_PROJECTS = [{ name: "no-mail", testMatch: NO_MAIL, use: from(19) }];
 
+const OTHER = otherBrowser();
+const REPORT = process.env.SHOUTORY_E2E_REPORT;
+
+// Another engine runs the main journeys and what they need first: the pictures are Chromium's, and the scans of a
+// run's traffic run in every gate.
+function mainJourneys(projects: typeof FULL): typeof FULL {
+  const names = new Set([JOURNEY.name, SEED.name, "journeys-a", "journeys-b"]);
+  return projects.filter((project) => names.has(project.name));
+}
+
 function shardOf(projects: typeof FULL, shard: string | undefined): typeof FULL {
+  if (OTHER && !shard) throw new Error("another browser needs SHOUTORY_E2E_SHARD");
+  const cut = cutTo(projects, shard);
+  return OTHER ? mainJourneys(cut) : cut;
+}
+
+function cutTo(projects: typeof FULL, shard: string | undefined): typeof FULL {
   if (!shard) return projects;
   const chosen = SHARDS[shard];
   if (!chosen) {
@@ -246,6 +265,19 @@ function shardOf(projects: typeof FULL, shard: string | undefined): typeof FULL 
     });
 }
 
+// The browser reaches the app's simulators by name. Chromium takes resolver rules, which exist once the stack is up, so
+// the setup passes them in the environment and every worker reads them from here; the others reach the simulators through
+// the proxy. The app and the loopback, where the agent's client waits for the person, go around it, for the pages and for
+// the runner's own calls.
+const DIRECT = [APP_HOST, new URL(AGENT_CALLBACK).hostname].join(",");
+const reach = OTHER
+  ? {
+      browserName: OTHER.name,
+      connectOptions: { wsEndpoint: OTHER.wsEndpoint },
+      proxy: { server: `http://127.0.0.1:${PROXY_PORT}`, bypass: DIRECT },
+    }
+  : { launchOptions: { args: JSON.parse(process.env[BROWSER_ARGS_VARIABLE] ?? "[]") as string[] } };
+
 export default defineConfig({
   testDir: "./specs",
   globalSetup: "./global-setup.ts",
@@ -253,18 +285,18 @@ export default defineConfig({
   workers: 1,
   forbidOnly: true,
   retries: 0,
-  // On CI a shard stops after ten failures: enough to show the pattern, and a red run ends in minutes.
-  maxFailures: process.env.CI ? 10 : 0,
-  reporter: [["list"]],
+  // On CI a shard stops after ten failures: enough to show the pattern, and a red run ends in minutes. A picture shard
+  // runs to its end: every picture that differs is wanted from one run.
+  maxFailures: process.env.CI && !process.env.SHOUTORY_E2E_SHARD?.startsWith("visual-") ? 10 : 0,
+  // The repeat run compares the JSON of its passes.
+  reporter: REPORT ? [["list"], ["json", { outputFile: REPORT }]] : [["list"]],
   updateSnapshots: process.env.SHOUTORY_E2E_UPDATE_VISUAL === "true" ? "changed" : "missing",
   use: {
     baseURL: APP_ORIGIN,
     // The stack's certificate comes from a run-local test CA that Node does not trust, and Node makes the runner's own
     // calls (`page.request`, `route.fetch`); the browser accepts the run's test certificates and does not pin them.
     ignoreHTTPSErrors: true,
-    // The browser reaches the app's simulators by name; the arguments exist once the stack is up, so the setup passes
-    // them in the environment and every worker reads them from here.
-    launchOptions: { args: JSON.parse(process.env[BROWSER_ARGS_VARIABLE] ?? "[]") as string[] },
+    ...reach,
     // A trace holds cookies and typed values, which here are the run's own random test values in a stack that is deleted
     // with the job; a failed CI job uploads them for a few days.
     trace: "retain-on-failure",

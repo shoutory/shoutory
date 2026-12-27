@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, defineRoute } from "../define-route.js";
-import { pageAnswer, pageQuery } from "../input.js";
+import { type App, defineRoute } from "../../http/define-route.js";
+import { pageAnswer, pageQuery } from "../../http/input.js";
 
 const workspace = z.uuid().transform((id) => id.toLowerCase());
 const params = z.strictObject({ workspace_id: workspace });

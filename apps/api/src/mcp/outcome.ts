@@ -1,4 +1,5 @@
-import type { Outcome } from "./result.js";
+import type { ReasonCode } from "@shoutory/core/reasons/catalog";
+import { type Outcome, wordsOf } from "./result.js";
 
 export interface OutcomeTarget {
   readonly state: string;
@@ -6,7 +7,26 @@ export interface OutcomeTarget {
   readonly verified: boolean;
   /** Whether the post is still on the network, as the ledger knows it. */
   readonly presence: string;
+  readonly restoreHeld?: boolean;
+  /** A change or a removal that was not carried out. */
+  readonly lapsed?: "edit" | "delete" | undefined;
+  readonly partsSent?: number;
+  readonly parts?: number;
 }
+
+const LAPSED = {
+  delete:
+    "A removal did not happen: the post is still on the network. Ask the person to open it in Shoutory and delete it again.",
+  edit: "A change was not made: the post is live with its old words. Ask the person to open it in Shoutory and edit it again.",
+} as const;
+
+const spoken = (code: ReasonCode): string => {
+  const { message, nextStep } = wordsOf(code);
+  return `${message} ${nextStep}`;
+};
+
+const partsLeft = (target: OutcomeTarget): boolean =>
+  (target.partsSent ?? 0) > 0 && (target.partsSent ?? 0) < (target.parts ?? 0);
 
 export const REMOVED: ReadonlySet<string> = new Set(["removed_at_provider", "removal_reported"]);
 
@@ -20,6 +40,8 @@ function published(targets: readonly OutcomeTarget[]): { outcome: Outcome; next_
       next_step: "Shoutory could not confirm the removal. Ask the person to check the network.",
     };
   const outcome = "published";
+  const lapsed = targets.find((target) => target.lapsed !== undefined)?.lapsed;
+  if (lapsed !== undefined) return { outcome, next_step: LAPSED[lapsed] };
   if (targets.some((target) => target.presence === "removal_pending"))
     return { outcome, next_step: "A removal is under way. Check again in a minute." };
   if (removed > 0)
@@ -56,9 +78,6 @@ export const titleOf = (text: unknown, max: number): string => {
   return line ? Array.from(line.trim().replaceAll(/\s+/g, " ")).slice(0, max).join("") : "(no text)";
 };
 
-const NOBODY_CAN_APPROVE =
-  "Nobody can approve it, so it will not go out. Ask the person to check the approval policy in Shoutory, then send it for approval again.";
-
 /**
  * What a post's state and its sends mean for an agent; "published" means the network accepted it. `unapprovable` says
  * that its request ended because nobody may decide it.
@@ -79,9 +98,24 @@ export function outcomeOfPost(
       next_step:
         "Shoutory could not confirm whether it went out. Do not send it again; ask the person to check the network.",
     };
+  if (targets.some((target) => target.restoreHeld))
+    return { outcome: "needs_a_person", next_step: spoken("held_by_restore") };
   if (status === "published") return published(targets);
+  const started = status === "scheduled" || status === "publishing" ? targets.filter(partsLeft) : [];
+  // The part being checked may already be on the network.
+  if (started.some((target) => target.state === "reconciling"))
+    return {
+      outcome: "unknown",
+      next_step:
+        "Some parts are out and Shoutory is checking whether another one is. Do not send it again; check again in a few minutes.",
+    };
+  if (started.length > 0)
+    return {
+      outcome: "scheduled",
+      next_step: "Some parts are out and the other parts are still to go. Do not send it again.",
+    };
   if (status === "in_review" && unapprovable)
-    return { outcome: "waiting_for_approval", next_step: NOBODY_CAN_APPROVE };
+    return { outcome: "waiting_for_approval", next_step: spoken("no_eligible_approver") };
   const [outcome, next_step] =
     STATUS_OUTCOME[status] ?? (["unknown", "Check the post in Shoutory."] as const);
   return { outcome, next_step };

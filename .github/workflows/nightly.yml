@@ -19,7 +19,7 @@ jobs:
     name: nightly image
     # A manual run may pick any branch; only main is published. The weekly cron of the restore drill publishes nothing.
     needs: green
-    if: ${{ github.ref == 'refs/heads/main' && github.event.schedule != '43 4 * * 0' && needs.green.outputs.green == 'true' }}
+    if: ${{ github.ref == 'refs/heads/main' && github.event.schedule != '43 4 * * 0' && needs.green.outputs.green == 'true' && needs.green.outputs.moved == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -52,6 +52,8 @@ jobs:
             SHOUTORY_RELEASE_CHANNEL=nightly
             SHOUTORY_SOURCE_COMMIT=${{ github.sha }}
           tags: ${{ steps.tags.outputs.tags }}
+          # What the next night compares, so that a commit is published once.
+          labels: org.opencontainers.image.revision=${{ github.sha }}
           push: true
 
   # A commit whose ci run is not green gives no image that night: a notice says so and the image job is skipped.
@@ -63,8 +65,10 @@ jobs:
     permissions:
       contents: read # check out the repository
       checks: read # read the commit's ci check run
+      packages: read # read the revision label of the published nightly
     outputs:
       green: ${{ steps.ci.outputs.green }}
+      moved: ${{ steps.published.outputs.moved }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,6 +82,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/require-green-ci.mjs
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: published
+        name: main moved since the published nightly
+        run: node scripts/nightly-moved.mjs
 
   # Weekly (Sundays) and on request from any ref, so a release candidate can be drilled before its tag. It reads the
   # repository and builds its own throwaway stack: it pushes nothing and holds no token beyond reading.

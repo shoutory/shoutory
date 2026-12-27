@@ -94,6 +94,14 @@ const CASES: [string, ActionFacts, string[]][] = [
     ["resolve", "duplicate"],
   ],
   [
+    "a missed deletion, which has nothing left to choose",
+    base("admin", {
+      scheduleState: "settled",
+      operation: { state: "missed", effect: "none", kind: "delete" },
+    }),
+    ["duplicate"],
+  ],
+  [
     "a missed operation whose channel now waits for approval",
     base("admin", { scheduleState: "needs_approval", operation: { state: "missed", effect: "none" } }),
     ["edit", "schedule", "unschedule", "duplicate"],
@@ -194,18 +202,8 @@ const RESOLUTIONS: [string, ResolutionFacts, boolean, { kind: string; step_up: b
     true,
     [PLAIN("publish_late"), PLAIN("reschedule"), PLAIN("drop")],
   ],
-  [
-    "a past-due edit",
-    op("needs_human", { ...PAST_DUE, kind: "edit" }),
-    true,
-    [PLAIN("publish_late"), PLAIN("drop")],
-  ],
-  [
-    "a past-due delete",
-    op("needs_human", { ...PAST_DUE, kind: "delete" }),
-    true,
-    [PLAIN("publish_late"), PLAIN("drop")],
-  ],
+  ["a past-due edit", op("needs_human", { ...PAST_DUE, kind: "edit" }), true, [PLAIN("drop")]],
+  ["a past-due delete", op("needs_human", { ...PAST_DUE, kind: "delete" }), true, [PLAIN("drop")]],
   [
     "a missed second part of a thread",
     op("missed", { effect: "none", part_index: 1 }),

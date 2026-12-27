@@ -18,7 +18,7 @@ const rowSchema = z.object({
 });
 export type AuditRow = z.infer<typeof rowSchema>;
 
-const pageSchema = z.object({
+export const pageSchema = z.object({
   data: z.array(rowSchema),
   meta: z.object({ next_cursor: z.string().nullable() }),
 });
@@ -115,7 +115,7 @@ export const exportBase = (ws: string) => `/api/v1/workspaces/${ws}/audit-export
 export const requestExport = (ws: string, from: string, to: string) =>
   request(exportSchema, exportBase(ws), { method: "POST", body: { from, to } });
 export const readExport = (ws: string, id: string) => request(exportSchema, `${exportBase(ws)}/${id}`);
-const exportPageSchema = z.object({
+export const exportPageSchema = z.object({
   data: z.array(exportSchema),
   meta: z.object({ next_cursor: z.string().nullable() }),
 });
@@ -129,7 +129,7 @@ export const readFloor = (org: string) => request(z.object({ floor_months: z.num
 export const saveFloor = (org: string, months: number) =>
   request(z.object({ months: z.number() }), floorPath(org), { method: "PUT", body: { months } });
 
-const retentionSchema = z.object({
+export const retentionSchema = z.object({
   months: z.number(),
   floor_months: z.number(),
   effective_months: z.number(),

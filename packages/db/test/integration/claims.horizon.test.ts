@@ -102,8 +102,9 @@ describe("purge limits", () => {
   // links of the old address and the other sessions. After a restore of an older copy, restore_revoke_access ends every
   // session and mailed link, restore_access_account, restore_access_handover and restore_access_suspend end what a
   // changed account could sign in with, and restore_access_key removes an app's registration again. account_handover ends
-  // every way in of an account nobody had confirmed, and choose_password_confirm spends the link that asked for it. No
-  // other definer-owned function may delete from an auth table.
+  // every way in of an account nobody had confirmed, and choose_password_confirm spends the link that asked for it.
+  // session_end and sessions_end_user end sessions for the worker, which has no right on that schema. No other
+  // definer-owned function may delete from an auth table.
   it("only the named definer-owned functions delete from an auth table", async () => {
     const found = await rows(
       `SELECT proname FROM pg_proc WHERE pronamespace = 'app'::regnamespace
@@ -125,6 +126,8 @@ describe("purge limits", () => {
       { proname: "restore_access_key" },
       { proname: "restore_access_suspend" },
       { proname: "restore_revoke_access" },
+      { proname: "session_end" },
+      { proname: "sessions_end_user" },
     ]);
   });
 });

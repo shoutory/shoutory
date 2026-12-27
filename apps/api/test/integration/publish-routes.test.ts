@@ -9,6 +9,7 @@ import { ahead } from "../support/ahead.js";
 import { leaks } from "../support/canary.js";
 import { probeWhileHeld, rowLock } from "../support/lock-probe.js";
 import { mintKey, type World } from "../support/public-posts-world.js";
+import { refuseSend, sendAgainThenProve } from "../support/stopped-send.js";
 import {
   addWorkspaceMember,
   seedChannel,
@@ -25,6 +26,8 @@ const manifest = manifestSchema.parse({
   ...fixtureOAuthManifest,
   providerDefault: { max_length: 280, sensitive: false, tag: "x" },
   actionWindows: { edit: 3600, delete: 3600 },
+  editSettings: ["sensitive"],
+  capabilities: [...fixtureOAuthManifest.capabilities, "link_card"],
 });
 let fx: Fixture;
 let org: string;
@@ -59,7 +62,7 @@ beforeAll(async () => {
         },
         fixture_blind: {
           adapter: createFixtureAdapter({ baseUrl: "http://127.0.0.1:1", clientId: "c" }),
-          manifest: { ...manifest, id: "fixture_blind", readBackMode: "E" },
+          manifest: { ...manifest, id: "fixture_blind", readBackMode: "E", editSettings: undefined },
         },
       },
       fetch,
@@ -693,22 +696,28 @@ describe("a foreign variant or operation id", () => {
   });
 });
 
+const REQUIRED = "idempotency_key_required";
+const INVALID = "idempotency_key_invalid";
+const BAD_KEYS: [string, Record<string, string>, string][] = [
+  ["a missing key", {}, REQUIRED],
+  ["an empty key", { "idempotency-key": "" }, REQUIRED],
+  ["a key of 256 characters", { "idempotency-key": "k".repeat(256) }, "idempotency_key_too_long"],
+  ["a key with a character beyond ASCII", { "idempotency-key": "café" }, INVALID],
+  ["a key with a control character", { "idempotency-key": "a\u007fb" }, INVALID],
+  ["a key of spaces only", { "idempotency-key": "   " }, REQUIRED],
+  ["a key with a space inside", { "idempotency-key": "two words" }, INVALID],
+];
+
 describe("the Idempotency-Key check", () => {
-  const BAD_KEYS: [string, Record<string, string>][] = [
-    ["a missing key", {}],
-    ["an empty key", { "idempotency-key": "" }],
-    ["a key of 256 characters", { "idempotency-key": "k".repeat(256) }],
-    ["a key with a character beyond ASCII", { "idempotency-key": "café" }],
-    ["a key with a control character", { "idempotency-key": "a\u007fb" }],
-    ["a key of spaces only", { "idempotency-key": "   " }],
-    ["a key with a space inside", { "idempotency-key": "two words" }],
-  ];
   const withoutKey = (route: Route, p: Planted, headers: Record<string, string>) =>
     send(user("owner"), route.method, route.path(p), route.body?.(p), { ...route.headers?.(p), ...headers });
 
-  it.each(ROUTES.flatMap((route) => BAD_KEYS.map(([name, headers]) => [route.name, name, headers] as const)))(
-    "%s: %s is 400 validation_failed idempotency_key_required and changes nothing",
-    async (routeName, _name, headers) => {
+  const CASES = ROUTES.flatMap((route) =>
+    BAD_KEYS.map(([name, headers, reason]) => [route.name, name, reason, headers] as const),
+  );
+  it.each(CASES)(
+    "%s: %s is 400 validation_failed %s and changes nothing",
+    async (routeName, _name, reason, headers) => {
       const route = routeNamed(routeName);
       const p = await plant(route.stage);
       const before = await stateOf(p);
@@ -717,7 +726,7 @@ describe("the Idempotency-Key check", () => {
       expect([refused.status, error?.code, error?.details?.reason]).toEqual([
         400,
         "validation_failed",
-        "idempotency_key_required",
+        reason,
       ]);
       expect(await stateOf(p)).toEqual(before);
     },
@@ -748,6 +757,28 @@ describe("the Idempotency-Key check", () => {
     });
     expect([refused.status, (await errorOf(refused))?.code]).toEqual([428, "precondition_required"]);
     expect((await operationsOf(p, "delete")).length).toBe(0);
+  });
+});
+
+describe("a delete after the send was made ready and before anyone took it", () => {
+  it("cancels the send and removes the post", async () => {
+    const p = await plant("scheduled");
+    await fx.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query("UPDATE app.post_variants SET due_at = now() + interval '1 minute' WHERE id = $1", [
+        p.variant,
+      ]);
+      await client.query("COMMIT");
+    });
+    await admit();
+    expect((await operationsOf(p, "publish")).map((op) => op.state)).toEqual(["pending"]);
+    const answered = await send(user("owner"), "DELETE", `${base(ws)}/${p.post}`, undefined, {
+      "idempotency-key": key(),
+      ...ifMatch(p),
+    });
+    expect(answered.status).toBe(204);
+    expect((await operationsOf(p, "publish")).map((op) => op.state)).toEqual(["cancelled"]);
   });
 });
 
@@ -982,7 +1013,7 @@ describe("an edit of a published post", () => {
       { draft: { variants: [variantOf(p.channel, "hello")] } },
       { "idempotency-key": key(), ...ifMatch(p) },
     );
-    expect(answered.status).toBe(400);
+    expect(answered.status).toBe(422);
     expect((await stateOf(p)).versions).toHaveLength(1);
   });
 
@@ -994,6 +1025,78 @@ describe("an edit of a published post", () => {
     expect((await operationsOf(p, "edit")).length).toBe(1);
   });
 });
+
+// An edit sends the network the first part's text and settings, so anything else would be kept here and never there.
+const editOf = async (p: Planted, change: object) =>
+  send(
+    user("owner"),
+    "POST",
+    routeNamed("edit").path(p),
+    { draft: { variants: [{ ...variantOf(p.channel, "edited"), ...change }] } },
+    { "idempotency-key": key(), ...ifMatch(p) },
+  );
+const refusedWith = async (p: Planted, change: object, fields: string[]) => {
+  const answered = await editOf(p, change);
+  const error = await errorOf(answered);
+  expect([answered.status, error?.code, error?.details]).toEqual([
+    409,
+    "conflict",
+    { reason: "not_editable_after_publish", fields, actions: ["duplicate"] },
+  ]);
+  expect((await stateOf(p)).versions).toHaveLength(1);
+  expect(await operationsOf(p, "edit")).toEqual([]);
+};
+const pictures = async (count: number) => ({
+  post_type: "image",
+  media: await Promise.all(Array.from({ length: count }, pictureRef)),
+});
+
+describe("an edit that changes what the network's edit does not send", () => {
+  const reply = { kind: "thread_reply", text: "more" };
+
+  it.each<[string, () => Promise<object>, () => Promise<object>, string[]]>([
+    ["a new part", async () => ({}), async () => ({ parts: [reply] }), ["parts"]],
+    [
+      "a new first comment",
+      async () => ({}),
+      async () => ({ parts: [{ ...reply, kind: "first_comment" }] }),
+      ["parts"],
+    ],
+    ["a removed part", async () => ({ parts: [reply] }), async () => ({ parts: [] }), ["parts"]],
+    ["a new picture and its type", async () => ({}), () => pictures(1), ["media", "post_type"]],
+    ["a removed picture and its type", () => pictures(1), async () => ({}), ["media", "post_type"]],
+    [
+      "a link card",
+      async () => ({}),
+      async () => ({ card: { uri: "https://example.com/a", title: "A", description: "" } }),
+      ["card"],
+    ],
+    [
+      "a setting the network's edit does not take",
+      async () => ({}),
+      async () => ({ settings: { tag: "y" } }),
+      ["settings.tag"],
+    ],
+  ])("%s is refused, and nothing is written or sent", async (_what, before, change, fields) => {
+    const p = await plant("published", { variant: { ...variantOf(channel), ...(await before()) } });
+    await refusedWith(p, await change(), fields);
+  });
+
+  it("a picture left off one that keeps another is refused", async () => {
+    const two = await pictures(2);
+    const p = await plant("published", { variant: { ...variantOf(channel), ...two } });
+    await refusedWith(p, { ...two, media: two.media.slice(0, 1) }, ["media"]);
+  });
+
+  it("a setting goes where the network's edit takes it and is refused where it does not", async () => {
+    const taken = await plant("published");
+    expect((await editOf(taken, { settings: { sensitive: true } })).status).toBe(200);
+    expect(await operationsOf(taken, "edit")).toHaveLength(1);
+    const blind = await plant("published", { channel: blindChannel });
+    await refusedWith(blind, { settings: { sensitive: true } }, ["settings.sensitive"]);
+  });
+});
+const pictureRef = async () => ({ media_id: await plantPicture(1000), alt_text: null, crop: null });
 
 describe("an edit of a published post that leaves a file's alt text out", () => {
   it("keeps the post's own text although the file's default says something else", async () => {
@@ -1021,9 +1124,6 @@ describe("an edit of a published post that leaves a file's alt text out", () => 
   });
 });
 
-// A ready picture over the fixture's image limit, so a channel is sent a smaller copy of it.
-const plantLarge = () => plantPicture(5242881);
-
 async function plantPicture(bytes: number): Promise<string> {
   const id = randomUUID();
   await fx.admin(async (client) => {
@@ -1043,79 +1143,6 @@ async function plantPicture(bytes: number): Promise<string> {
   });
   return id;
 }
-
-const editWith = (p: Planted, medium: string) =>
-  send(
-    user("owner"),
-    "POST",
-    routeNamed("edit").path(p),
-    {
-      draft: {
-        variants: [
-          {
-            ...variantOf(p.channel, "edited"),
-            post_type: "image",
-            media: [{ media_id: medium, alt_text: null, crop: null }],
-          },
-        ],
-      },
-    },
-    { "idempotency-key": key(), ...ifMatch(p) },
-  );
-const copyOf = (medium: string) =>
-  rowsOf("SELECT profile, state FROM app.media_derivatives WHERE media_id = $1 AND profile LIKE 'fit-%'", [
-    medium,
-  ]);
-const queuedFor = async (medium: string) =>
-  (
-    await rowsOf("SELECT 1 FROM app.outbox WHERE type = 'media.fit' AND payload ->> 'media_id' = $1", [
-      medium,
-    ])
-  ).length;
-
-describe("an edit that adds a picture whose smaller copy is not made yet", () => {
-  it("is told to wait, keeps the copy queued and writes nothing else, until the copy is there", async () => {
-    const p = await plant("published");
-    const medium = await plantLarge();
-    for (const _try of [1, 2]) {
-      const refused = await editWith(p, medium);
-      expect([refused.status, (await errorOf(refused))?.details]).toEqual([
-        422,
-        { reason: "media_preparing" },
-      ]);
-    }
-    expect(await copyOf(medium)).toEqual([expect.objectContaining({ state: "pending" })]);
-    expect(await queuedFor(medium)).toBe(1);
-    expect((await stateOf(p)).versions).toHaveLength(1);
-    await fx.admin((client) =>
-      client.query(
-        `UPDATE app.media_derivatives SET state = 'ready', sha256 = sha256('x'), byte_size = 4
-          WHERE media_id = $1 AND profile LIKE 'fit-%'`,
-        [medium],
-      ),
-    );
-    expect((await editWith(p, medium)).status).toBe(200);
-    expect(await queuedFor(medium)).toBe(1);
-  });
-
-  it("is told the file cannot be used where its copy could not be made", async () => {
-    const p = await plant("published");
-    const medium = await plantLarge();
-    await editWith(p, medium);
-    await fx.admin((client) =>
-      client.query(
-        `UPDATE app.media_derivatives SET state = 'failed', error = 'too_large'
-          WHERE media_id = $1 AND profile LIKE 'fit-%'`,
-        [medium],
-      ),
-    );
-    const refused = await editWith(p, medium);
-    expect([refused.status, (await errorOf(refused))?.details]).toEqual([
-      422,
-      { reason: "media_unavailable" },
-    ]);
-  });
-});
 
 describe("a delete of a published post", () => {
   it("delete takes one operation per published target and marks the target as removal pending", async () => {
@@ -1752,6 +1779,212 @@ describe("the resolutions of an unclear operation come from the server", () => {
       operation: { resolutions: unknown };
     }[];
     expect(targets[0]?.operation.resolutions).toEqual(expected);
+  });
+});
+
+describe("what a target's latest operation says about itself", () => {
+  it("the list says what the latest operation of a target was doing", async () => {
+    const p = await plant("published");
+    await fx.admin((client) => plantOperation(client, p, "failed", "none", "delete"));
+    const list = (await (await send(user("owner"), "GET", base(ws))).json()) as {
+      data: { id: string; targets: Record<string, unknown>[] }[];
+    };
+    expect(list.data.find((one) => one.id === p.post)?.targets[0]).toMatchObject({
+      operation_state: "failed",
+      operation_kind: "delete",
+    });
+  });
+
+  // The page counts the parts sent, and an agent is told by them not to send again.
+  it("a thread's parts are listed with how each stands, to a session and to a key", async () => {
+    const reply = { kind: "thread_reply", text: "two" };
+    const p = await plant("scheduled", { variant: { ...variantOf(channel), parts: [reply] } });
+    const bearer = { authorization: `Bearer ${await keyFor()}` };
+    const answers = [
+      await send(user("owner"), "GET", `${base(ws)}/${p.post}`),
+      await fx.request(`${base(ws)}/${p.post}`, { headers: bearer, keyless: true }),
+    ];
+    for (const answer of answers) {
+      const targets = (await dataOf(answer)).targets as { parts?: unknown }[];
+      expect(targets[0]?.parts).toEqual([
+        { part_index: 0, state: "pending" },
+        { part_index: 1, state: "pending" },
+      ]);
+    }
+  });
+
+  it("the read says whether another send of the part is already out", async () => {
+    const p = await plant("in_flight");
+    const state = (op: string, value: string) =>
+      fx.admin(async (client) => {
+        await client.query("BEGIN");
+        await client.query("SET LOCAL session_replication_role = replica");
+        await client.query("UPDATE app.operations SET state = $2 WHERE id = $1", [op, value]);
+        await client.query("COMMIT");
+      });
+    const read = async () => {
+      const targets = (await dataOf(await send(user("owner"), "GET", `${base(ws)}/${p.post}`))).targets as {
+        operation: { already_published: boolean };
+      }[];
+      return targets[0]?.operation.already_published;
+    };
+    await state(p.op as string, "superseded_after_unknown_outcome");
+    await fx.admin(async (client) => {
+      const later = await plantOperation(client, p, "needs_human", "possible");
+      await client.query("UPDATE app.operations SET created_at = now() + interval '1 second' WHERE id = $1", [
+        later,
+      ]);
+    });
+    expect(await read()).toBe(false);
+    await rowsOf(
+      `INSERT INTO app.operation_evidence (workspace_id, operation_id, part_index, kind, level, outcome_kind,
+         external_id, source) VALUES ($1, $2, 0, 'accepted', 'receipt', 'post', 'ext-late', 'fixture')`,
+      [p.workspace, p.op],
+    );
+    expect(await read()).toBe(true);
+  });
+});
+
+// [case, how the target stands, the states of the sends made so far, how the three parts read]
+const PARTS: [string, string, string[], string[]][] = [
+  ["its first part failed", "schedule_state = 'settled'", ["failed"], ["failed", "cancelled", "cancelled"]],
+  ["it was dropped", "schedule_state = 'settled'", ["cancelled"], ["cancelled", "cancelled", "cancelled"]],
+  ["it missed its time", "schedule_state = 'settled'", ["missed"], ["missed", "cancelled", "cancelled"]],
+  [
+    "a middle part failed",
+    "schedule_state = 'settled'",
+    ["published", "failed"],
+    ["published", "failed", "cancelled"],
+  ],
+  ["it is a draft again", "schedule_state = 'draft'", ["cancelled"], ["cancelled", "cancelled", "cancelled"]],
+  ["it is being sent", "schedule_state = 'in_progress'", ["published"], ["published", "pending", "pending"]],
+  [
+    "a client holds it",
+    "schedule_state = 'settled', held_at = now()",
+    ["cancelled"],
+    ["cancelled", "pending", "pending"],
+  ],
+  [
+    "a restore holds it",
+    "schedule_state = 'settled', restore_held_at = now()",
+    ["published"],
+    ["published", "pending", "pending"],
+  ],
+];
+
+describe("a thread's part with no send says whether one is still to come", () => {
+  it.each(PARTS)("%s", async (_name, set, sent, read) => {
+    const reply = { kind: "thread_reply", text: "two" };
+    const p = await plant("scheduled", { variant: { ...variantOf(channel), parts: [reply, reply] } });
+    for (const [part, state] of sent.entries()) {
+      await fx.admin((client) => plantOperation(client, p, state, "none", "publish", part));
+    }
+    await fx.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query(`UPDATE app.post_variants SET ${set} WHERE id = $1`, [p.variant]);
+      await client.query("COMMIT");
+    });
+    const targets = (await dataOf(await send(user("owner"), "GET", `${base(ws)}/${p.post}`))).targets as {
+      parts: { state: string }[];
+    }[];
+    expect(targets[0]?.parts.map((part) => part.state)).toEqual(read);
+  });
+});
+
+// A first part that went out leaves its target saying so.
+const firstPartOut = (p: Planted) =>
+  fx.admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query("UPDATE app.operations SET state = 'published', effect = 'confirmed' WHERE id = $1", [
+      p.op,
+    ]);
+    await client.query(
+      "UPDATE app.post_variants SET published_at = now(), external_id = 'remote-1' WHERE id = $1",
+      [p.variant],
+    );
+    await client.query("COMMIT");
+  });
+
+// The post's last part is of unknown outcome, sent again by a person, then proved to have gone through.
+async function stoppedSend(parts: number, refused = false) {
+  const reply = { kind: "thread_reply", text: "two" };
+  const variant = { ...variantOf(channel), parts: [reply] };
+  const p = await plant("in_flight", parts > 1 ? { variant } : {});
+  let unknown = p.op as string;
+  if (parts > 1) {
+    await firstPartOut(p);
+    unknown = await fx.admin((client) => plantOperation(client, p, "needs_human", "possible", "publish", 1));
+  } else {
+    await rowsOf("UPDATE app.operations SET state = 'needs_human' WHERE id = $1 RETURNING id", [unknown]);
+  }
+  const again = await sendAgainThenProve(fx, user("owner").cookie, { workspace: ws, op: unknown }, refused);
+  return { p, proved: unknown, again };
+}
+
+const readTarget = async (p: Planted) =>
+  (
+    (await dataOf(await send(user("owner"), "GET", `${base(ws)}/${p.post}`))).targets as {
+      operation: { id: string; state: string; kind: string };
+      evidence: unknown[];
+      attempts: unknown[];
+      actions: string[];
+      parts?: { state: string }[];
+    }[]
+  )[0];
+const listedTarget = async (p: Planted) => {
+  const list = (await (await send(user("owner"), "GET", `${base(ws)}?limit=100`)).json()) as {
+    data: { id: string; targets: Record<string, unknown>[] }[];
+  };
+  return list.data.find((one) => one.id === p.post)?.targets[0];
+};
+const calendarItem = async (p: Planted) => {
+  const day = 86_400_000;
+  const [from, to] = [-day, day].map((offset) => new Date(Date.now() + offset).toISOString());
+  const answer = await send(user("owner"), "GET", `/api/v1/workspaces/${ws}/calendar?from=${from}&to=${to}`);
+  const found = (await answer.json()) as { data: { items: { variant_id: string }[] } };
+  return found.data.items.find((one) => one.variant_id === p.variant);
+};
+
+describe("a send made again beside the one that went out", () => {
+  const stopped = { state: "cancelled", reason_code: "already_published" };
+  const failed = { state: "failed", reason_code: null };
+  it.each([
+    ["a single post, the resend stopped", 1, false, stopped],
+    ["a thread's second part, the resend stopped", 2, false, stopped],
+    ["a single post, the resend refused", 1, true, failed],
+    ["a thread's second part, the resend refused", 2, true, failed],
+  ])("%s: the page, the list and the calendar name the send that went out", async (_name, parts, no, end) => {
+    const { p, proved, again } = await stoppedSend(parts, no);
+    const left = await rowsOf("SELECT state, reason_code FROM app.operations WHERE id = $1", [again]);
+    expect(left).toEqual([end]);
+    const read = await readTarget(p);
+    expect(read?.operation).toMatchObject({ id: proved, state: "published", kind: "publish" });
+    expect([read?.evidence.length, read?.attempts.length]).toEqual([1, 1]);
+    expect(read?.actions).toEqual(["edit", "delete", "duplicate"]);
+    const states = parts > 1 ? ["published", "published"] : undefined;
+    expect(read?.parts?.map((part) => part.state)).toEqual(states);
+    expect(await listedTarget(p)).toMatchObject({ operation_state: "published", operation_kind: "publish" });
+    expect(await calendarItem(p)).toMatchObject({
+      state: "published",
+      actions: ["edit", "delete", "duplicate"],
+      move_reason: "post_published",
+    });
+  });
+
+  it("an edit made after it is what the page names", async () => {
+    const { p } = await stoppedSend(1);
+    const route = routeNamed("edit");
+    expect((await call(user("owner"), route, p)).status).toBe(okOf(route));
+    expect((await readTarget(p))?.operation).toMatchObject({ kind: "edit" });
+    expect(await listedTarget(p)).toMatchObject({ operation_kind: "edit" });
+    // The edit still waits, so it is the one thing left to stop.
+    expect(await calendarItem(p)).toMatchObject({ state: "published", actions: ["cancel", "duplicate"] });
+    const edit = (await readTarget(p))?.operation.id as string;
+    await refuseSend(fx, ws, edit);
+    expect((await readTarget(p))?.operation).toMatchObject({ id: edit, kind: "edit", state: "failed" });
+    expect(await listedTarget(p)).toMatchObject({ operation_kind: "edit", operation_state: "failed" });
   });
 });
 

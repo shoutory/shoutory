@@ -1,4 +1,6 @@
 import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   byText,
@@ -27,6 +29,8 @@ import {
   VERSION_3,
   variantRow,
 } from "../../../test/support/composer-api";
+import type { Doc } from "./composer-data";
+import { useSaver } from "./composer-save";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -160,6 +164,117 @@ describe("the key of the create", () => {
     const keys = await afterLostCreate(["Draft one, changed"]);
     expect(keys.length).toBeGreaterThanOrEqual(2);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+describe("a save whose answer was lost", () => {
+  it("is sent again as it was before the newer words, so the writer meets no conflict with themself", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { stub } = await open((call) => {
+      if (call.method === "PATCH") return patched();
+      if (call.method === "GET" && call.path === `posts/${POST}`) return detailOf(SAVED);
+      return undefined;
+    }, `/w/w1/posts/${POST}/edit`);
+    const inner = globalThis.fetch;
+    let lost = true;
+    vi.stubGlobal("fetch", (path: string, init?: RequestInit) => {
+      if (!lost || init?.method !== "PATCH") return inner(path, init);
+      lost = false;
+      stub(path, init);
+      return Promise.reject(new TypeError("network"));
+    });
+    await write("First words");
+    await after(2000);
+    await write("Newer words");
+    await after(2000);
+    await settle();
+    const sent = callsOf(stub, "PATCH", `/posts/${POST}`);
+    expect(sent.map((call) => [call.body, call.headers["If-Match"]]).slice(0, 2)).toEqual([
+      [sent[0]?.body, `"${VERSION_1}"`],
+      [sent[0]?.body, `"${VERSION_1}"`],
+    ]);
+    expect(sent.at(-1)?.headers["If-Match"]).toBe(`"${VERSION_2}"`);
+    expect(JSON.stringify(sent.at(-1)?.body)).toContain("Newer words");
+  });
+});
+
+const SHOP_VARIANT = {
+  channelId: CH.short,
+  locale: null,
+  postType: "text" as const,
+  override: null,
+  threadParts: [],
+  firstComment: "",
+  mediaOverride: null,
+  settings: {},
+};
+const SHOP_DOC: Doc = { base: "Hi {{shop}}", baseMedia: [], variants: [SHOP_VARIANT] };
+const noop = () => undefined;
+let send: (resolve?: boolean) => Promise<boolean> = () => Promise.resolve(false);
+
+function Saver({ shop }: { shop: string }) {
+  const args = { userId: "u1", workspace: "w1", postId: POST, version: VERSION_1, doc: SHOP_DOC };
+  send = useSaver({
+    ...args,
+    canSave: true,
+    values: { shop },
+    onCreated: () => noop,
+    onReplace: noop,
+  }).saveNow;
+  return null;
+}
+
+// The saver alone: a publish button stays off while a change is unsaved, so the page cannot be driven to this.
+describe("a send with the variables written in, after one whose answer was lost", () => {
+  it("sends the lost one again first, although the words on the screen are the same", async () => {
+    const stub = stubComposerApi({ answer: (call) => (call.method === "PATCH" ? patched() : undefined) });
+    const inner = globalThis.fetch;
+    let down = true;
+    vi.stubGlobal("fetch", (path: string, init?: RequestInit) => {
+      if (!down) return inner(path, init);
+      stub(path, init);
+      return Promise.reject(new TypeError("network"));
+    });
+    const root = createRoot(document.createElement("div"));
+    const draw = (shop: string) =>
+      act(() => {
+        root.render(
+          <MemoryRouter>
+            <Saver shop={shop} />
+          </MemoryRouter>,
+        );
+      });
+    draw("Joe");
+    await act(async () => void (await send(true)));
+    down = false;
+    draw("Ann");
+    await act(async () => void (await send(true)));
+    act(() => root.unmount());
+    const sent = callsOf(stub, "PATCH", `/posts/${POST}`).map((call) => [
+      /Hi (\w+)/.exec(JSON.stringify(call.body))?.[1],
+      call.headers["If-Match"],
+    ]);
+    expect(sent).toEqual([
+      ["Joe", `"${VERSION_1}"`],
+      ["Joe", `"${VERSION_1}"`],
+      ["Ann", `"${VERSION_2}"`],
+    ]);
+  });
+});
+
+describe("a save refused because the post is already going out", () => {
+  it("says the post is on its way, and offers no save of the same again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await open((call) => {
+      if (call.method === "PATCH") return refusal("conflict", 409, { reason: "post_in_flight" });
+      if (call.method === "GET" && call.path === `posts/${POST}`) return detailOf(SAVED);
+      return undefined;
+    }, `/w/w1/posts/${POST}/edit`);
+    await write("Changed words");
+    await after(2000);
+    await settle();
+    expect(byId("save-failure")?.textContent).toContain("is being sent right now");
+    expect(byId("save-retry")).toBeNull();
   });
 });
 
@@ -481,7 +596,7 @@ describe("what clears a refused save", () => {
   it("says in general words what it cannot name, and offers no save of the same again", async () => {
     await edit(() => refusal("unprocessable_content", 422));
     unsaid();
-    expect(byId("save-failure")?.textContent).toContain("This post cannot be saved as it is.");
+    expect(byId("save-failure")?.textContent).toContain("This cannot be saved as it is.");
     expect(byId("save-retry")).toBeNull();
     await write("More words");
     unsaid();

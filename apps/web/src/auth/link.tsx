@@ -72,7 +72,7 @@ export function LinkPage() {
   if (dead) {
     return (
       <AuthFrame title={title} step="dead">
-        {otherBrowser ? <OtherBrowser /> : <BadLink action={<NewLink />} />}
+        {otherBrowser ? <OtherBrowser /> : <BadLink reloaded={token === null} action={<NewLink />} />}
       </AuthFrame>
     );
   }

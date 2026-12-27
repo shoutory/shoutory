@@ -246,9 +246,9 @@ describe("what the lookup stores and answers", () => {
 
 describe("a lookup that fails", () => {
   it.each([
-    ["a provider that is down", "error", 503, "service_unavailable", "lookup_failed"],
+    ["a provider that is down", "error", 503, "service_unavailable", "mention_lookup_failed"],
     ["a provider that limits the account", "rate", 429, "too_many_requests", undefined],
-    ["an instance that never answers", "stall", 503, "service_unavailable", "lookup_failed"],
+    ["an instance that never answers", "stall", 503, "service_unavailable", "mention_lookup_failed"],
   ] as const)(
     "%s is a refusal, never an empty list, and caches nothing",
     async (_what, how, status, code, reason) => {
@@ -271,7 +271,7 @@ describe("a lookup that fails", () => {
       expect([answer.status, error?.code, error?.details?.reason]).toEqual([
         503,
         "service_unavailable",
-        "lookup_failed",
+        "mention_lookup_failed",
       ]);
       expect(outbound).toEqual([]);
       expect(await cached()).toBe(0);

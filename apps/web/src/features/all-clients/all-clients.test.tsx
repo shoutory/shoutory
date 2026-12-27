@@ -266,6 +266,8 @@ describe("the channels that need a person", () => {
     expect(rows[1]?.querySelector('[data-testid="card-reconnect"]')).toBeNull();
     expect(rows[1]?.textContent).toContain("You cannot reconnect channels in Client 2.");
     expect(rows[2]?.textContent).toContain("Access ends");
+    // The column of a date is held open, so the date takes two lines at most.
+    expect(rows[2]?.querySelector("time")?.closest("td")?.classList).toContain("min-w-52");
     expect(
       rows[3]?.querySelector("a[href$='/channels/c0000000-0000-4000-8000-000000000004'] "),
     ).not.toBeNull();

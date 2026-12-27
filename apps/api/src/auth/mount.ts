@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { Refusal } from "../errors/refusal.js";
+import { type App, defineRoute } from "../http/define-route.js";
 import { requireMail } from "../mail/configured.js";
 import { requestLocale } from "../mail/templates.js";
-import { type App, defineRoute } from "../routes/define-route.js";
-import { avatarAtOf } from "../routes/me/avatar.js";
 import { ADMIN_LINK_HANDLERS } from "./admin-link.js";
 import type { AuthService } from "./auth.js";
+import { avatarAtOf } from "./avatar.js";
 import { CHOOSE_PASSWORD_HANDLERS } from "./choose-password.js";
 import { liveSessionCookie } from "./cookie.js";
 import { CREDENTIAL_HANDLERS } from "./credential-handlers.js";
@@ -22,7 +22,7 @@ import {
   text,
   userIdByEmail,
 } from "./forward.js";
-import { INVITATION_JOIN_HANDLERS } from "./invitation-join.js";
+import { INVITATION_JOIN_HANDLERS, standingInvitation } from "./invitation-join.js";
 import { INVITATION_PEEK_HANDLERS } from "./invitation-peek.js";
 import { LINK_HANDLERS } from "./link-handlers.js";
 import { registrationBody } from "./oauth-provider/dcr.js";
@@ -49,14 +49,25 @@ async function answerClosed(ctx: Ctx, email: string): Promise<Response> {
   return respond(ctx.c, { user: { name: text(ctx, "name"), email, emailVerified: false } }, []);
 }
 
+// An invited address has a limit of its own, so that others behind the same network cannot use up its sign-up.
+async function spendSignUp(ctx: Ctx, email: string, token: unknown): Promise<void> {
+  const invitation = typeof token === "string" ? await standingInvitation(ctx, token, email) : null;
+  if (invitation) {
+    await ctx.auth.throttle.spend("signup_invited", invitation.toString("hex"));
+    return;
+  }
+  await ctx.auth.throttle.spend("verification_resend", email);
+  await ctx.auth.throttle.spendIp("verification_resend", ctx.ip);
+}
+
 const signUp: Handler = async (ctx) => {
   requireMail(ctx.auth);
   const email = text(ctx, "email").toLowerCase();
-  await ctx.auth.throttle.spend("verification_resend", email);
-  await ctx.auth.throttle.spendIp("verification_resend", ctx.ip);
+  const { invitation_token: token, ...body } = ctx.body;
+  await spendSignUp(ctx, email, token);
   const outcome = await ctx.auth.passwords.screen(text(ctx, "password"));
   if (!(await ctx.auth.signupGate(email))) return answerClosed(ctx, email);
-  const answer = await allowSignup(email, () => pass(ctx));
+  const answer = await allowSignup(email, () => pass({ ...ctx, body }));
   // An outage marks the new user for a re-check at the next sign-in. An existing email has no new password and
   // is marked as well: the extra check costs it nothing.
   const userId = outcome === "unavailable" ? await userIdByEmail(ctx, email) : undefined;

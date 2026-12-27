@@ -3,14 +3,18 @@ import { I18nProvider } from "@lingui/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { activateLocale } from "../../i18n/i18n";
 import { CalendarGrid, type GridProps } from "./calendar-grid";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 afterEach(() => document.body.replaceChildren());
 
-function mount(over: Partial<GridProps>) {
-  i18n.load("en", {});
-  i18n.activate("en");
+function mount(over: Partial<GridProps>, locale: "en" | "ar" = "en") {
+  // An Arabic test loads its catalog first.
+  if (locale === "en") {
+    i18n.load("en", {});
+    i18n.activate("en");
+  }
   const host = document.body.appendChild(document.createElement("div"));
   const props: GridProps = {
     view: "month",
@@ -80,4 +84,59 @@ describe("what reaches the grid", () => {
       await vi.waitFor(() => expect(host.querySelector('[data-testid="seeded"]')).not.toBeNull());
     },
   );
+});
+
+const AT_ONE_TIME = ["a", "b", "c"].map((id) => ({
+  id,
+  title: id,
+  start: "2026-12-02T09:00:00.000Z",
+  end: "2026-12-02T10:00:00.000Z",
+}));
+// Its size is a rule of calendar.css: the library's own unlayered rules beat a utility class.
+const TARGET = "calendar-target";
+const cards = (root: ParentNode) => root.querySelectorAll('[data-testid="seeded"]').length;
+const press = (target: EventTarget, key: string) =>
+  act(async () => {
+    target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  });
+
+describe("posts at one time in the week", () => {
+  it.each([
+    ["en", "en-u-nu-latn-ca-gregory", "+2", "Show 2 more posts", "Close"],
+    ["ar", "ar-u-nu-arab-ca-gregory", "+٢", "عرض منشورَين آخرَين", "إغلاق"],
+  ] as const)(
+    "shows one card and the other two behind a named link, in %s",
+    async (locale, tag, shown, hint, close) => {
+      if (locale === "ar") await act(() => activateLocale("ar"));
+      const host = mount({ view: "week", events: AT_ONE_TIME, tag }, locale);
+      await vi.waitFor(() => expect(cards(host)).toBe(1));
+      const more = host.querySelector<HTMLElement>('[role="button"][aria-haspopup="dialog"]');
+      expect(more?.textContent).toBe(shown);
+      expect(more?.getAttribute("title")).toBe(hint);
+      expect(more?.getAttribute("tabindex")).toBe("0");
+      expect(more?.className.split(" ")).toContain(TARGET);
+      // The mark by which calendar.css ends the day's cards where the link starts.
+      expect(more?.className.split(" ")).toContain("calendar-column-more");
+
+      await press(more as HTMLElement, "Enter");
+      const dialog = await vi.waitFor(() => {
+        const found = document.querySelector('[role="dialog"]');
+        expect(found).not.toBeNull();
+        return found as HTMLElement;
+      });
+      expect(cards(dialog)).toBe(2);
+      const button = dialog.querySelector(`button[aria-label="${close}"]`);
+      expect(button?.className.split(" ")).toContain(TARGET);
+      // The theme places the button; ours only adds to its classes.
+      expect(button?.className).toMatch(/\bfc-classic-/);
+      await press(document, "Escape");
+      await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    },
+  );
+
+  it("shows every one of them in the day view", async () => {
+    const host = mount({ view: "day", events: AT_ONE_TIME });
+    await vi.waitFor(() => expect(cards(host)).toBe(3));
+    expect(host.querySelector('[role="button"][aria-haspopup="dialog"]')).toBeNull();
+  });
 });

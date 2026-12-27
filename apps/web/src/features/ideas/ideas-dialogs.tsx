@@ -14,53 +14,27 @@ import { type Channel, RECONNECTABLE } from "../channels/channel-facts";
 import { madeDraft } from "../composer/helpers/helpers-data";
 import { BODY_MAX, type Idea, ideaFull, savedIdea, TITLE_MAX } from "./ideas-data";
 
-type Words = Record<string, [string, string]>;
-
-function useWords(): Words {
+function useTitles(): Record<string, string> {
   const { t } = useLingui();
   return {
-    version_changed: [
-      t({ id: "ideas.refused.changed", message: "Someone changed this idea first" }),
-      t({
-        id: "ideas.refused.changed.meaning",
-        message: "Nothing was changed. Reload the page to see the idea as it is now.",
-      }),
-    ],
-    idea_cap: [
-      t({ id: "ideas.refused.cap", message: "This workspace has 1000 ideas" }),
-      t({
-        id: "ideas.refused.cap.meaning",
-        message:
-          "That is the most it can hold. Nothing was changed. Delete an idea you no longer need first.",
-      }),
-    ],
-    no_channel_left: [
-      t({ id: "ideas.refused.no_channel", message: "None of the channels you picked can be reached" }),
-      t({
-        id: "ideas.refused.no_channel.meaning",
-        message: "No draft was made. Pick a channel that is connected, or reconnect one.",
-      }),
-    ],
+    version_changed: t({ id: "ideas.refused.changed", message: "Someone changed this idea first" }),
+    idea_cap: t({ id: "ideas.refused.cap", message: "This workspace has 1000 ideas" }),
+    no_channel_left: t({
+      id: "ideas.refused.no_channel",
+      message: "None of the channels you picked can be reached",
+    }),
   };
 }
 
 function Refusal({ error }: { error: ApiError }) {
   const { t } = useLingui();
-  const words = useWords();
-  const gone = error.code === "not_found";
-  const [what, meaning] = gone
-    ? [
-        t({ id: "ideas.refused.gone", message: "This idea no longer exists" }),
-        t({
-          id: "ideas.refused.gone.meaning",
-          message: "Nothing was changed. Close this and reload the page.",
-        }),
-      ]
-    : (words[error.details?.reason ?? ""] ?? [
-        t({ id: "ideas.refused.failed", message: "We could not make this change" }),
-        t({ id: "ideas.refused.failed.meaning", message: "Nothing was changed. Try again." }),
-      ]);
-  return <ErrorPanel focusOnMount error={error} what={what} meaning={meaning} />;
+  const titles = useTitles();
+  const what =
+    error.code === "not_found"
+      ? t({ id: "ideas.refused.gone", message: "This idea no longer exists" })
+      : (titles[error.details?.reason ?? ""] ??
+        t({ id: "ideas.refused.failed", message: "We could not make this change" }));
+  return <ErrorPanel focusOnMount error={error} what={what} />;
 }
 
 // One write at a time: busy while it runs, and its refusal kept for the dialog to show.
@@ -252,7 +226,6 @@ export function ConvertDialog({
           <ErrorPanel
             error={failure}
             what={<Trans id="ideas.convert.load.what">We could not load the channels</Trans>}
-            meaning={<Trans id="ideas.convert.load.meaning">No draft was made. Try again.</Trans>}
             onRetry={onRetry}
           />
         ) : channels === null ? (

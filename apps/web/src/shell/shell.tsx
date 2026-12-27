@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useContext, useEffect } from "react";
+import { lazy, Suspense, useContext, useEffect, useState } from "react";
 import { Link as AriaLink } from "react-aria-components";
 import {
   Link,
@@ -8,6 +8,7 @@ import {
   NavLink,
   Outlet,
   UNSAFE_DataRouterContext,
+  useMatch,
   useParams,
   useRevalidator,
   useSearchParams,
@@ -15,14 +16,15 @@ import {
 import { NotificationBell } from "../features/notifications/bell";
 import { RestoreBanner } from "../features/posts/restore-banner";
 import { LiveStreamProvider } from "../live/live-stream";
-import { Onboarding } from "../onboarding/onboarding";
+import { MyInvitations } from "../onboarding/my-invitations";
 import { UnfinishedSteps } from "../onboarding/unfinished-steps";
 import { NotFoundPage } from "../pages/system-pages";
-import { WorkspaceBanners } from "../settings/danger-zone";
 import { isChunkFailure } from "../stale-chunk";
+import { BANNER_ROOM } from "../ui/banner";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
+import { LoadingStatus } from "../ui/loading-status";
 import { AccountMenu } from "./account-menu";
 import { AttentionDot, AttentionProvider } from "./attention";
 import { AttentionList } from "./attention-list";
@@ -35,6 +37,26 @@ import { Switchers } from "./switcher";
 import { TodayCard } from "./today-cards";
 
 const HELP_URL = "https://docs.shoutory.com";
+
+// Every signed-in page waits for this file and what it imports. These two are for a person with no workspace and for an
+// archived one, so their code is asked for only then.
+const Onboarding = lazy(async () => ({ default: (await import("../onboarding/onboarding")).Onboarding }));
+const WorkspaceBanners = lazy(async () => ({
+  default: (await import("../settings/danger-zone")).WorkspaceBanners,
+}));
+
+function ArchiveBanners() {
+  const { ws } = useParams();
+  const data = useShellData();
+  const archived = !("error" in data) && data.workspaces.some((one) => one.id === ws && one.archived_at);
+  if (!archived) return null;
+  const room = <div aria-hidden="true" data-testid="banner-room" className={BANNER_ROOM} />;
+  return (
+    <Suspense fallback={room}>
+      <WorkspaceBanners />
+    </Suspense>
+  );
+}
 
 // The skip link moves focus into main itself: a hash change alone does not focus it in every browser.
 const focusMain = () => document.getElementById("main")?.focus();
@@ -98,13 +120,11 @@ const own = (to: string, key: string, label: string, flags: Partial<RailLink> = 
   ...flags,
 });
 
-type Say = ReturnType<typeof useLingui>["t"];
-
-function workspaceLinks(
+function useWorkspaceLinks(
   ws: string,
   { canCompose, canAudit }: { canCompose: boolean; canAudit: boolean },
-  t: Say,
 ): RailLink[] {
+  const { t } = useLingui();
   const here = (path: string) => `/w/${ws}${path}`;
   return [
     own(here(""), "home", t({ id: "shell.nav.home", message: "Home" }), { bar: true, end: true }),
@@ -144,11 +164,11 @@ function workspaceLinks(
 
 // Approval is for workspaces of a shared organization: whoever can read posts sees the inbox, whoever manages settings
 // the policy and the roles, and whoever manages the portal or the client links the share links.
-function approvalLinks(
+function useApprovalLinks(
   ws: string,
   can: { canView: boolean; canManage: boolean; canShare: boolean },
-  t: Say,
 ): RailLink[] {
+  const { t } = useLingui();
   return [
     ...(can.canView
       ? [own(`/w/${ws}/approvals`, "approvals", t({ id: "approval.inbox.title", message: "Approvals" }))]
@@ -179,7 +199,8 @@ function approvalLinks(
 
 // The last links of a workspace: export for whoever holds the export code, deleting the workspace for its Owner, and
 // Settings for everyone.
-function useWorkspaceTailLinks(ws: string | undefined, t: Say): RailLink[] {
+function useWorkspaceTailLinks(ws: string | undefined): RailLink[] {
+  const { t } = useLingui();
   const canExport = useCan(ws ?? "", "data.export");
   const canDelete = useCan(ws ?? "", "workspace.danger");
   const canDevelop = useCan(ws ?? "", "developers.manage");
@@ -222,11 +243,11 @@ function useCanAudit(): boolean {
 // owns or administers it: the server answers not-found to anyone else. Clients, Billing and the audit log are for a
 // person with a seat in the organization (its owners and admins read the audit log); one who only holds a seat in a
 // workspace sees All clients alone.
-function organizationLinks(
+function useOrganizationLinks(
   lists: Extract<ShellData, { organizations: unknown }> | undefined,
   orgId: string | undefined,
-  t: Say,
 ): RailLink[] {
+  const { t } = useLingui();
   const org = lists?.organizations.find((candidate) => candidate.id === orgId);
   const type = org?.type ?? lists?.workspaces.find((w) => w.organization_id === orgId)?.organization_type;
   if (!lists || type === undefined || type === "personal") return [];
@@ -273,18 +294,23 @@ function useRailLinks(): RailLink[] {
   const { ws, org } = useParams();
   const { t } = useLingui();
   const data = useShellData();
-  const canCompose = useCanEditPosts(ws ?? "");
-  const canManage = useCan(ws ?? "", "settings.manage");
-  const canView = useCan(ws ?? "", "posts.view");
-  const canShare = useCanOpenShareLinks(ws ?? "");
+  // Every hook is asked on every page; outside a workspace what it answers is not shown.
+  const id = ws ?? "";
+  const canCompose = useCanEditPosts(id);
+  const canManage = useCan(id, "settings.manage");
+  const canView = useCan(id, "posts.view");
+  const canShare = useCanOpenShareLinks(id);
   const canAudit = useCanAudit();
-  const tail = useWorkspaceTailLinks(ws, t);
+  const tail = useWorkspaceTailLinks(ws);
   const lists = "error" in data ? undefined : data;
   const current = lists?.workspaces.find((workspace) => workspace.id === ws);
   const orgId = org ?? current?.organization_id;
+  const workspaceRail = useWorkspaceLinks(id, { canCompose, canAudit });
+  const organizationRail = useOrganizationLinks(lists, orgId);
+  const approvalRail = useApprovalLinks(id, { canView, canManage, canShare });
   return [
-    ...(ws ? workspaceLinks(ws, { canCompose, canAudit }, t) : []),
-    ...organizationLinks(lists, orgId, t),
+    ...(ws ? workspaceRail : []),
+    ...organizationRail,
     ...(current && current.organization_type !== "personal"
       ? [own(`/w/${ws}/settings/members`, "members", t({ id: "shell.nav.members", message: "Members" }))]
       : []),
@@ -300,9 +326,7 @@ function useRailLinks(): RailLink[] {
           ),
         ]
       : []),
-    ...(ws && current && current.organization_type !== "personal"
-      ? approvalLinks(ws, { canView, canManage, canShare }, t)
-      : []),
+    ...(ws && current && current.organization_type !== "personal" ? approvalRail : []),
     ...tail,
   ];
 }
@@ -357,6 +381,10 @@ export function Shell() {
   const { ws } = useParams();
   const canFollow = useCan(ws ?? "", "posts.view");
   const data = useShellData();
+  // The start address only picks where to go. A frame drawn here has no workspace, and everything in it would move
+  // when the destination's frame replaces it.
+  const leaving = useMatch("/") !== null && !("error" in data) && data.workspaces.length > 0;
+  if (leaving) return <Outlet />;
   return (
     <LiveStreamProvider workspace={ws} enabled={canFollow}>
       <AttentionProvider asked={!("error" in data) && data.admin === true}>
@@ -380,7 +408,7 @@ export function Shell() {
             >
               <NoticeLine />
               <OfflineBanner />
-              <WorkspaceBanners />
+              <ArchiveBanners />
               <RestoreBanner />
               <Outlet />
             </main>
@@ -430,6 +458,14 @@ function AskAnAdmin() {
   );
 }
 
+const StepsLoading = () => (
+  <LoadingStatus
+    shape="form"
+    label={<Trans id="system.loading">Loading</Trans>}
+    retry={() => window.location.reload()}
+  />
+);
+
 export function StartPage() {
   const data = useShellData();
   const [params] = useSearchParams();
@@ -453,15 +489,28 @@ export function StartPage() {
   // workspace call must not start a second organization.
   const own = data.organizations.find((org) => org.org_role === "owner" || org.org_role === "admin");
   if (own || params.has("new") || data.organizations.length === 0) {
-    return <Onboarding resume={own} focusHeading={params.has("new")} />;
+    return (
+      <>
+        <MyInvitations />
+        <Suspense fallback={<StepsLoading />}>
+          <Onboarding resume={own} focusHeading={params.has("new")} />
+        </Suspense>
+      </>
+    );
   }
-  return <AskAnAdmin />;
+  return (
+    <>
+      <MyInvitations />
+      <AskAnAdmin />
+    </>
+  );
 }
 
 export function WorkspaceHome() {
   const { ws } = useParams();
   const data = useShellData();
   const current = "error" in data ? undefined : data.workspaces.find((workspace) => workspace.id === ws);
+  const [answered, setAnswered] = useState<string>();
   useEffect(() => {
     if (current) rememberWorkspace(current.id);
   }, [current]);
@@ -473,22 +522,26 @@ export function WorkspaceHome() {
       <h1 className="font-heading text-2xl" data-testid="workspace-name">
         <DirText>{current.name}</DirText>
       </h1>
-      <AttentionList ws={current.id} />
-      <div key={current.id} className="grid gap-5 md:grid-cols-2">
-        {(["next", "recent"] as const).map((list) => (
-          <TodayCard
-            key={list}
-            ws={current.id}
-            list={list}
-            canCompose={!current.archived_at && current.permissions.includes("posts.edit")}
-          />
-        ))}
+      <AttentionList key={current.id} ws={current.id} onAnswered={setAnswered} />
+      {/* The list above is of unknown length until it answers: what follows loads beside it and waits, hidden, so
+          that it is never pushed down. */}
+      <div className="flex flex-col gap-5" hidden={answered !== current.id}>
+        <div key={current.id} className="grid gap-5 md:grid-cols-2">
+          {(["next", "recent"] as const).map((list) => (
+            <TodayCard
+              key={list}
+              ws={current.id}
+              list={list}
+              canCompose={!current.archived_at && current.permissions.includes("posts.edit")}
+            />
+          ))}
+        </div>
+        {/* Last, so that a card that turns out to have nothing left to say moves no other card. An archived workspace
+            is read-only, so nothing is left to set up in it. */}
+        {current.archived_at ? null : (
+          <UnfinishedSteps key={current.id} ws={current.id} permissions={current.permissions} />
+        )}
       </div>
-      {/* Last, so that a card that turns out to have nothing left to say moves no other card. An archived workspace
-          is read-only, so nothing is left to set up in it. */}
-      {current.archived_at ? null : (
-        <UnfinishedSteps key={current.id} ws={current.id} permissions={current.permissions} />
-      )}
     </>
   );
 }

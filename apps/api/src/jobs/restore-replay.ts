@@ -145,8 +145,12 @@ const classOf = (kind: Candidate["kind"]): Kind =>
 export interface ReplayResult {
   readonly replayed: number;
   readonly failed: { readonly ledgerId: string; readonly reason: string }[];
+}
+
+export interface Ownerless {
   /** The workspaces that have no Owner now, which a replay of a person's erasure can cause. */
   readonly ownerless: string[];
+  readonly ownerlessOrganizations: string[];
 }
 
 async function erasePerson(deps: ReplayDeps, one: Candidate, entry: Entry): Promise<void> {
@@ -219,6 +223,7 @@ async function purgeNamed(deps: ReplayDeps, named: readonly Named[]) {
     {
       pool: deps.pool,
       storage: deps.storage,
+      ledger: deps.ledger,
       now: deps.now,
       onFailure,
       ...(deps.logger ? { logger: deps.logger } : {}),
@@ -292,7 +297,7 @@ export async function replayLedger(deps: ReplayDeps): Promise<ReplayResult> {
   const { entries, unread } = await scanLedger(deps);
   const reason = "the object cannot be read or is not an entry";
   const unreadable = unread.map((key) => ({ ledgerId: key, reason }));
-  if (entries.length === 0) return { replayed: 0, failed: unreadable, ownerless: [] };
+  if (entries.length === 0) return { replayed: 0, failed: unreadable };
   const byHmac = new Map(entries.map((entry) => [entry.hmac, entry]));
   const { failed, labels, named } = await eraseNamed(deps, byHmac);
   failed.push(...(await purgeNamed(deps, named)));
@@ -302,17 +307,22 @@ export async function replayLedger(deps: ReplayDeps): Promise<ReplayResult> {
     const label = labels.get(entry.ledgerId);
     await record(deps, entry, label === undefined ? "" : label);
   }
-  return {
-    replayed: entries.length - failed.length,
-    failed: [...failed, ...unreadable],
-    ownerless: await ownerlessWorkspaces(deps),
-  };
+  return { replayed: entries.length - failed.length, failed: [...failed, ...unreadable] };
 }
 
-// A replayed erasure may leave a workspace without an Owner: the report names each one for the operator to assign.
-async function ownerlessWorkspaces(deps: ReplayDeps): Promise<string[]> {
-  const found = await withSystem(deps.pool, "erasure", (tx) =>
-    tx.query<{ workspace_id: string }>("SELECT workspace_id FROM app.replay_ownerless_workspaces()"),
-  );
-  return found.rows.map((row) => row.workspace_id);
+/**
+ * Who has no Owner now: the report names each for the operator to assign. Asked after the access changes too, since one
+ * of those may hand a workspace over.
+ */
+export async function ownerlessSubjects(pool: ReplayDeps["pool"]): Promise<Ownerless> {
+  const ids = async (sql: string): Promise<string[]> => {
+    const found = await withSystem(pool, "erasure", (tx) => tx.query<{ id: string }>(sql));
+    return found.rows.map((row) => row.id);
+  };
+  return {
+    ownerless: await ids("SELECT workspace_id AS id FROM app.replay_ownerless_workspaces()"),
+    ownerlessOrganizations: await ids(
+      "SELECT organization_id AS id FROM app.replay_ownerless_organizations()",
+    ),
+  };
 }

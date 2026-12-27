@@ -71,7 +71,6 @@ export function LibraryDialog({
           <ErrorPanel
             error={listed.error}
             what={<Trans id="composer.library.failed.what">We could not load your files</Trans>}
-            meaning={<Trans id="composer.library.failed.meaning">Nothing was changed.</Trans>}
           />
         ) : null}
         {listed.status === "ready" && listed.rows.length === 0 ? (

@@ -96,6 +96,36 @@ describe("an iPhone photo in the HEIC format", () => {
   });
 });
 
+describe("what may be registered for upload", () => {
+  const register = (name: string, mime: string) =>
+    fx.request(`/api/v1/workspaces/${ws}/media`, {
+      method: "POST",
+      headers: { cookie: user("editor").cookie, "idempotency-key": randomUUID() },
+      body: { file_name: name, mime, byte_size: 5, sha256: hexOf(name) },
+    });
+
+  it.each(["image/png", "video/webm", "", "application/octet-stream"])(
+    "a file of type %j is registered",
+    async (mime) => {
+      expect((await register(`taken-${randomUUID()}`, mime)).status).toBe(201);
+    },
+  );
+
+  it.each(["application/pdf", "text/plain", "audio/mpeg"])(
+    "a file of type %s is refused, and nothing is kept",
+    async (mime) => {
+      const name = `refused-${randomUUID()}`;
+      const answer = await register(name, mime);
+      const body = (await answer.json()) as { error?: { details?: unknown } };
+      expect([answer.status, body.error?.details]).toEqual([422, { reason: "unsupported_type" }]);
+      const kept = await fx.admin((client) =>
+        client.query("SELECT 1 FROM app.media_assets WHERE file_name = $1", [name]),
+      );
+      expect(kept.rowCount).toBe(0);
+    },
+  );
+});
+
 interface Sent {
   who?: User | null;
   workspace?: string;
@@ -195,6 +225,18 @@ describe("the PUT refuses", () => {
     expect(await stateOf(id)).toBe("pending_upload");
   });
 
+  it("an upload that was removed, and stores nothing", async () => {
+    const id = await plant();
+    const removed = await fx.request(`/api/v1/workspaces/${ws}/media/${id}`, {
+      method: "DELETE",
+      headers: { cookie: user("editor").cookie },
+    });
+    expect(removed.status).toBe(204);
+    const answer = await put(id);
+    expect([answer.status, await codeOf(answer)]).toEqual([409, "conflict"]);
+    expect(await real.head(keyOf(ws, id))).toBeNull();
+  });
+
   it("accepts an upload registered 14 minutes ago", async () => {
     expect((await put(await plant(ws, "pending_upload", 14))).status).toBe(200);
   });
@@ -285,7 +327,7 @@ const reasonOf = async (answer: Response) => {
 
 describe("register, PUT and complete on the filesystem driver", () => {
   it("records the size and sha256 of the stored bytes, never the declared ones, and complete is safe to repeat", async () => {
-    const answer = await registerFs("claimed-bytes");
+    const answer = await registerFs("claim-bytes!");
     expect(answer.status).toBe(201);
     const { id, url, headers } = (await dataOf(answer)) as {
       id: string;
@@ -329,9 +371,15 @@ describe("the bytes an upload may take (floor)", () => {
     expect(await stateOf(id)).toBe("pending_upload");
   });
 
-  it.each(["abc", "ab"])("a PUT of %j after registering 3 bytes is stored", async (sent) => {
+  it("a PUT shorter than the registered size answers 422 size_mismatch and stores nothing, then the whole file passes (floor)", async () => {
     const { id } = (await dataOf(await registerFs("abc"))) as { id: string };
-    expect((await put(id, { body: sent })).status).toBe(200);
+    const short = await put(id, { body: "ab" });
+    expect(short.status).toBe(422);
+    expect(await reasonOf(short)).toEqual(["unprocessable_content", "size_mismatch"]);
+    expect(await real.head(keyOf(ws, id))).toBeNull();
+    expect(await stateOf(id)).toBe("pending_upload");
+    expect((await put(id, { body: "abc" })).status).toBe(200);
+    expect((await completeFs(id)).status).toBe(200);
   });
 
   it("a register past the workspace byte cap answers 422 storage_full before any upload starts (floor)", async () => {

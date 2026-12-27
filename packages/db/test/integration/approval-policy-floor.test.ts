@@ -108,7 +108,7 @@ describe("who may save or turn off the approval policy", () => {
 describe("a policy stays inside its workspace", () => {
   it("a step naming a member of another workspace is refused and nothing is written", async () => {
     const answer = await save(seat(U.owner, WA), WA, [U.bOwner]);
-    expect(answer.error?.code).toBe("22023");
+    expect(answer.error?.code).toBe("SH422");
     expect(await policyCount()).toBe(0);
   });
 

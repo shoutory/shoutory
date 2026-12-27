@@ -1,12 +1,12 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useRef, useState } from "react";
 import { FileTrigger } from "react-aria-components";
-import { useSignIn } from "../features/channels/channels-hub";
 import { useMediaFacts, useUploader } from "../features/composer/media-state";
 import { Uploads } from "../features/composer/uploads";
 import { keepFile } from "../features/media/keep-file";
 import { asApiError, hasThumb, type Media } from "../features/media/media";
 import { formatNumber } from "../i18n/i18n";
+import { useSignIn } from "../session/use-sign-in";
 import { useCan } from "../shell/shell-data";
 import { Button } from "../ui/button";
 import { DirText } from "../ui/dir-text";

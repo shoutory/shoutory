@@ -33,7 +33,6 @@ function SaveFailure({ error }: { error: ApiError }) {
       focusOnMount
       error={error}
       what={<Trans id="settings.notifications.save.what">We could not save this setting</Trans>}
-      meaning={<Trans id="settings.notifications.save.meaning">Nothing was changed. Try again.</Trans>}
     />
   );
 }
@@ -126,14 +125,14 @@ function Matrix({ workspace, initial }: { workspace: string; initial: Preference
         </p>
       )}
       <div className="relative overflow-x-auto" data-testid="notification-matrix-scroll">
-        <table aria-labelledby={headingId} className="w-full min-w-96 text-start">
+        <table aria-labelledby={headingId} className="w-full text-start">
           <thead>
             <tr>
-              <th scope="col" className="py-2 text-start font-medium">
+              <th scope="col" className="py-2 pe-4 text-start font-medium">
                 <Trans id="settings.notifications.matrix.group">Event</Trans>
               </th>
               {channels.map(([channel, name]) => (
-                <th key={channel} scope="col" className="py-2 text-start font-medium">
+                <th key={channel} scope="col" className="py-2 pe-4 text-start font-medium">
                   {name}
                 </th>
               ))}
@@ -149,11 +148,11 @@ function Matrix({ workspace, initial }: { workspace: string; initial: Preference
                 data-testid={`group-${row.event_group}`}
                 className="border-t border-border"
               >
-                <th scope="row" className="py-2 text-start font-normal">
+                <th scope="row" className="py-2 pe-4 text-start font-normal">
                   {names[row.event_group]}
                 </th>
                 {channels.map(([channel, name]) => (
-                  <td key={channel} className="py-2">
+                  <td key={channel} className="py-2 pe-4">
                     <ChannelSwitch
                       workspace={workspace}
                       group={row.event_group}
@@ -369,7 +368,6 @@ export function NotificationsSettingsPage() {
         what={
           <Trans id="settings.notifications.load.what">We could not load your notification settings</Trans>
         }
-        meaning={<Trans id="settings.notifications.load.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={loaded.reload}
       />
     );

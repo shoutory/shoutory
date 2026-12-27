@@ -7,7 +7,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { generateApiKey, keyDigest } from "../../../src/auth/api-key.js";
 import { ipSubject } from "../../../src/auth/throttle.js";
-import { type RouteRegister, requestLogSettled } from "../../../src/routes/define-route.js";
+import { callDefiner } from "../../../src/errors/definer-refusal.js";
+import { type RouteRegister, requestLogSettled } from "../../../src/http/define-route.js";
 import { leaks as canaryLeaks } from "../../support/canary.js";
 import {
   handled,
@@ -49,6 +50,28 @@ function scopedRoutes({ defineRoute }: RouteRegister): void {
   }
 }
 
+// Names a smaller scope than the decision it asks the database for, so the database's own scope check answers.
+function decideRoute({ defineRoute }: RouteRegister): void {
+  defineRoute({
+    method: "get",
+    path: `${BEARER}/decide`,
+    policy: "bearer",
+    access: { workspace: "workspace_id", permission: "posts.view" },
+    scope: "posts:read",
+    params,
+    publicApi: true,
+    output: ITEM,
+    handler: async ({ tx, scope }) => {
+      await callDefiner(
+        tx,
+        "SELECT * FROM app.decide_approval_step($1, $2, 'approve', NULL, '{}', 'r', $3)",
+        [scope.workspaceId, KNOWN_ITEM, Buffer.alloc(32)],
+      );
+      return { id: "x", title: "y" };
+    },
+  });
+}
+
 // Routes of the bearer policy, registered in this test's app only, next to the session ones of the shared fixture.
 function bearerRoutes({ defineRoute }: RouteRegister): void {
   defineRoute({
@@ -66,6 +89,7 @@ function bearerRoutes({ defineRoute }: RouteRegister): void {
     },
   });
   scopedRoutes({ defineRoute });
+  decideRoute({ defineRoute });
   defineRoute({
     method: "post",
     path: `${BEARER}/write`,
@@ -201,10 +225,20 @@ const freeze = (scope: string, subject: string, tokens: number) =>
   );
 const errorOf = async (answer: Response) =>
   ((await answer.clone().json()) as { error: { code: string; requestId: string } }).error;
+const SCOPELESS = { code: "forbidden", details: { reason: "scope_missing" } };
 const shape = async (answer: Response) => {
   const { requestId: _drop, ...rest } = await errorOf(answer);
   return { status: answer.status, error: rest, names: [...answer.headers.keys()].sort() };
 };
+
+describe("the database's own check of a key's scopes", () => {
+  it("answers 403 with its reason through the route", async () => {
+    const { key } = await mint(owner.id);
+    const answer = await call(at(ws, "/decide"), bearer(key));
+    expect(answer.status).toBe(403);
+    expect(await errorOf(answer)).toMatchObject(SCOPELESS);
+  });
+});
 
 describe("a bearer route reads only the Authorization header", () => {
   it("authenticates a key in Bearer, and refuses the same key in a cookie, a custom header and the query string", async () => {
@@ -369,7 +403,7 @@ describe("what a key reaches", () => {
     const { key } = await mint(owner.id, ["posts:read"], [ws]);
     const missingScope = await call(at(ws, "/edit"), bearer(key));
     expect(missingScope.status).toBe(403);
-    expect((await errorOf(missingScope)).code).toBe("forbidden");
+    expect(await errorOf(missingScope)).toMatchObject(SCOPELESS);
     // The creator belongs to ws2 as well, but the key's list does not name it.
     const outside = await call(item(ws2), bearer(key));
     const foreignWorkspace = await call(item(other), bearer(key));

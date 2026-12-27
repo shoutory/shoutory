@@ -6,12 +6,12 @@ import { readZone } from "../../../account/prefs";
 import { useLoad } from "../../../account/use-load";
 import { request, requestPages } from "../../../http/client";
 import { formatNumber } from "../../../i18n/i18n";
-import { ConfirmChange, Listed, useHeadingFocus } from "../../../settings/member-actions";
 import { useShellData } from "../../../shell/shell-data";
 import { Button } from "../../../ui/button";
+import { ConfirmChange, Listed, useHeadingFocus } from "../../../ui/change-actions";
 import { DirText } from "../../../ui/dir-text";
 import { EmptyState } from "../../../ui/empty-state";
-import { LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
+import { DATE_CELL, LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
 import { scopeWords } from "../consent/consent-data";
 import { ConnectPanel } from "./connect-panel";
 import {
@@ -27,14 +27,12 @@ import {
 } from "./connected-apps-data";
 import { type Editing, EditPermissions } from "./edit-permissions";
 
-const listSchema = z.array(groupSchema);
+export const listSchema = z.array(groupSchema);
 const readApps = async (_schema: z.ZodType<AppGroup[]>, path: string) =>
   mergedByApp(await requestPages(listSchema, path));
 
 type Open =
-  | { mode: "grant"; app: AppGroup; grant: AppGrant; own: boolean }
-  | { mode: "app"; app: AppGroup }
-  | null;
+  { mode: "grant"; app: AppGroup; grant: AppGrant; own: boolean } | { mode: "app"; app: AppGroup } | null;
 
 const appName = (app: AppGroup) => app.name ?? app.client_id;
 
@@ -65,11 +63,11 @@ function Publisher({ app }: { app: AppGroup }) {
 }
 
 // Below the small breakpoint a grant is a block of label and value pairs; the column headings are then read from the labels.
-function Cell({ label, children }: { label: ReactNode; children: ReactNode }) {
+function Cell({ label, date, children }: { label: ReactNode; date?: true; children: ReactNode }) {
   return (
-    <td className="py-2 pe-5 wrap-anywhere max-sm:block max-sm:py-1 max-sm:pe-0">
+    <td className={`py-2 pe-5 max-sm:block max-sm:py-1 max-sm:pe-0 ${date ? DATE_CELL : ""}`}>
       <span className="block text-sm text-text-muted sm:hidden">{label}</span>
-      {children}
+      <div className="max-w-80 break-words">{children}</div>
     </td>
   );
 }
@@ -113,10 +111,10 @@ function GrantRow({
           </span>
         ) : null}
       </Cell>
-      <Cell label={<Trans id="connected_apps.col.granted">Connected</Trans>}>
+      <Cell label={<Trans id="connected_apps.col.granted">Connected</Trans>} date>
         <When at={grant.granted_at} zone={zone} />
       </Cell>
-      <Cell label={<Trans id="connected_apps.col.last_used">Last used</Trans>}>
+      <Cell label={<Trans id="connected_apps.col.last_used">Last used</Trans>} date>
         {grant.last_used_at === null ? (
           <Trans id="connected_apps.never_used">Never used</Trans>
         ) : (

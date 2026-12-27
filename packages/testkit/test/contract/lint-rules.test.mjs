@@ -1,6 +1,14 @@
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -92,6 +100,13 @@ const REFUSED = [
     `export const f = (el, range, x) => { ${body} };\n`,
     "noJsRestrictedProperties",
   ]),
+  ["a route imported by a shared module", src, imp("./routes/posts/posts.js"), "noRestrictedImports"],
+  [
+    "a route imported by a job",
+    "apps/api/src/jobs/import/fixture.ts",
+    imp("../../routes/media/media.js"),
+    "noRestrictedImports",
+  ],
   ["the better-auth browser client", web, imp("better-auth/client"), "noRestrictedImports"],
   ["the better-auth react client", web, imp("better-auth/react"), "noRestrictedImports"],
   ["a better-auth client subpath", web, imp("better-auth/client/plugins"), "noRestrictedImports"],
@@ -115,7 +130,20 @@ for (const [label, path, code, rule] of REFUSED) {
   });
 }
 
+// An override replaces a rule's options, so the one for the modules outside the routes has to repeat every ban.
+test("lint keeps every base import ban for the modules that may not import a route", () => {
+  const config = JSON.parse(readFileSync(join(root, "biome.json"), "utf8"));
+  const base = config.linter.rules.style.noRestrictedImports.options;
+  const outside = config.overrides.find((o) => o.linter?.rules?.style?.noRestrictedImports);
+  const { paths, patterns } = outside.linter.rules.style.noRestrictedImports.options;
+  assert.deepEqual(paths, base.paths);
+  assert.deepEqual(patterns.slice(0, -1), base.patterns);
+});
+
 const ALLOWED = [
+  ["a route imported by the app", "apps/api/src/app.ts", imp("./routes/posts/posts.js")],
+  ["a route imported by the entry point", "apps/api/src/main.ts", imp("./routes/posts/posts.js")],
+  ["one route module imported by another", "apps/api/src/routes/a/fixture.ts", imp("../../routes/b.js")],
   ["console in scripts", "scripts/fixture.mjs", 'console.log("x");\n'],
   ["Math.random outside src", "packages/testkit/test/fixture.mjs", "export const n = Math.random();\n"],
   ["the allowed better-auth two-factor plugin", src, imp("better-auth/plugins/two-factor")],

@@ -10,12 +10,12 @@ import {
   storedLimits,
   storedLimitsOf,
 } from "../../channels/stored-limits.js";
+import { definerRefusal } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
+import { type App, defineRoute } from "../../http/define-route.js";
+import { signedPageQuery } from "../../http/input.js";
 import { nameOf } from "../../names.js";
 import { PageResult } from "../../public/v1/envelope.js";
-import { type App, defineRoute } from "../define-route.js";
-import { definerRefusal } from "../definer-refusal.js";
-import { signedPageQuery } from "../input.js";
 import { composerLimits } from "../providers/providers.js";
 import { DEFAULT_COLUMNS, defaultsOutput, registerChannelDefaults } from "./defaults.js";
 import { registerChannelDetail } from "./detail.js";
@@ -191,7 +191,7 @@ function registerReads(app: App, check?: ChannelCheck): void {
   });
 }
 
-function registerRename(app: App, check?: ChannelCheck): void {
+function registerRename(app: App, ipHmac: IpHmac, check?: ChannelCheck): void {
   defineRoute(app, {
     method: "patch",
     path: "/api/v1/workspaces/{workspace_id}/channels/{channel_id}",
@@ -203,7 +203,7 @@ function registerRename(app: App, check?: ChannelCheck): void {
     access: { workspace: "workspace_id", permission: "channels.manage" },
     params: channelParams,
     body: rename,
-    handler: async ({ tx, scope, params, body }) => {
+    handler: async ({ c, tx, scope, params, body, clientAddress }) => {
       try {
         await tx.query("SELECT app.channel_rename($1, $2, $3)", [
           scope.workspaceId,
@@ -213,6 +213,11 @@ function registerRename(app: App, check?: ChannelCheck): void {
       } catch (error) {
         throw definerRefusal(error) ?? error;
       }
+      await tx.query("SELECT app.audit_insert('channel.renamed', 'channel', $1, $2, $3, '{}'::jsonb)", [
+        params.channel_id,
+        c.get("requestId"),
+        ipHmac(clientAddress),
+      ]);
       return read(tx, scope, params.channel_id, check);
     },
   });
@@ -251,7 +256,9 @@ function registerMoves(app: App, ipHmac: IpHmac, check?: ChannelCheck): void {
 
 function refuseUncheckable(found: { connection_state: string; wait_seconds: number | null }): void {
   if (found.connection_state !== "connected") {
-    throw new Refusal("conflict", "the channel is not connected", { details: { reason: "not_connected" } });
+    throw new Refusal("conflict", "the channel is not connected", {
+      details: { reason: "channel_not_connected" },
+    });
   }
   if (found.wait_seconds !== null) {
     const retryAfterSeconds = Math.max(1, Math.ceil(found.wait_seconds));
@@ -326,7 +333,7 @@ export interface ChannelCheck {
 export function registerChannels(app: App, ipHmac: IpHmac, check?: ChannelCheck): void {
   registerReads(app, check);
   registerChannelDetail(app, check);
-  registerRename(app, check);
+  registerRename(app, ipHmac, check);
   registerChannelDefaults(app, ipHmac, (tx, scope, channelId) => read(tx, scope, channelId, check));
   registerMoves(app, ipHmac, check);
   registerDisconnectRoutes(app, ipHmac, check);

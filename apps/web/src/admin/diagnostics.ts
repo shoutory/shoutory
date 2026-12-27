@@ -13,8 +13,9 @@ const code = shaped(/^[a-z][a-z0-9_-]{0,63}$/);
 const day = shaped(/^\d{4}-\d{2}-\d{2}$/);
 const shortId = shaped(/[0-9A-Za-z]{1,4}$/);
 
+// Two places are enough for a share of a processor or a time, and a longer tail reads as noise.
 const num = (value: number | null | undefined) =>
-  value === null || value === undefined ? "n/a" : String(value);
+  value === null || value === undefined ? "n/a" : String(Math.round(value * 100) / 100);
 const pairs = (values: Record<string, number | null | undefined>) =>
   Object.entries(values)
     .map(([key, value]) => `${key}=${num(value)}`)
@@ -69,7 +70,7 @@ function queueLines({ queue, work }: Monitoring): string[] {
   return [
     `queue: worker=${workerOf(queue)} jobs_installed=${queue.jobs_installed ?? "n/a"} ${figures}`,
     `under way: ${listed(queue.open_states, (one) => `${code(one.state)}=${one.total}`)}`,
-    `mail: ${waits(work.mail)} | webhooks: ${waits(work.webhooks)} | media: ${waits(work.media)}`,
+    `mail: ${work.mail_set_up ? waits(work.mail) : "not set up"} | webhooks: ${waits(work.webhooks)} | media: ${waits(work.media)}`,
     `channels to reconnect: ${listed(work.channels_to_reconnect, (one) => `${code(one.provider_id)}=${one.total}`)}`,
   ];
 }
@@ -119,6 +120,7 @@ function headLines(answer: Monitoring): string[] {
     `tight=${code(answer.grow.tight)}`,
     `requests last hour: ${spanOf(requests.last_hour)}`,
     `requests last 24h: ${spanOf(requests.last_day)}`,
+    "request figures count stopped servers too",
     ...publishingLines(answer),
     ...queueLines(answer),
     ...(databases.list?.map(databaseOf) ?? ["databases: n/a"]),

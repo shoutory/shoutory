@@ -62,6 +62,35 @@ function deferred() {
   return { answer: () => promise, release };
 }
 
+describe("the line that says what the workspace's files use", () => {
+  const MB = 1024 * 1024;
+  const usage = (used: number, max: number | null) => () =>
+    json({ data: { used_bytes: used * MB, max_bytes: max === null ? null : max * MB } });
+  const line = (host: ParentNode) => byId(host, "media-usage");
+
+  it.each([
+    ["under the cap", usage(10, 100), "ok", /10.*100/],
+    ["near the cap", usage(95, 100), "near", /95.*100/],
+    ["at the cap", usage(100, 100), "full", /full, so new files are refused/],
+    ["over the cap", usage(120, 100), "full", /full, so new files are refused/],
+    ["with no cap", usage(10, null), "no-cap", /10/],
+  ])("reads %s", async (_name, workspaceStorage, state, words) => {
+    const { host } = await visit({ ...listOf(row(1)), workspaceStorage });
+    expect(line(host)?.dataset.state).toBe(state);
+    expect(line(host)?.textContent).toMatch(words);
+  });
+
+  it("is not there for who may not manage the settings", async () => {
+    const { host, stub } = await visit({
+      ...listOf(row(1)),
+      workspaces: roleOf("editor"),
+      workspaceStorage: usage(10, 100),
+    });
+    expect(line(host)).toBeNull();
+    expect(stub.mock.calls.filter(([url]) => String(url).endsWith("/storage"))).toHaveLength(0);
+  });
+});
+
 describe("the media library tiles", () => {
   it.each<[string, Record<string, unknown>, "thumb" | "image" | "video", string]>([
     ["a ready image with a ready thumbnail", {}, "thumb", "ready"],
@@ -477,6 +506,95 @@ describe("uploading on the library screen", () => {
     ]);
     expect(tiles(host).map((one) => one.dataset.mediaId)).toEqual([idOf(1)]);
   });
+});
+
+describe("a thumbnail of the library that fails to load", () => {
+  it("gives its place to the file's icon", async () => {
+    const { host } = await visit({ mediaList: () => mediaPage([row(1)]) });
+    act(() => {
+      part(host, 1, "tile-thumb")?.dispatchEvent(new Event("error"));
+    });
+    expect(part(host, 1, "tile-thumb")).toBeNull();
+    expect(part(host, 1, "tile-icon")?.dataset.kind).toBe("image");
+  });
+});
+
+describe("leaving while a file is uploading", () => {
+  it("warns before the page is left while a file is being sent, and no longer once it is done", async () => {
+    const held = deferred();
+    const stub = serverOfUploads(held);
+    const { host, router } = await openApp(PATH);
+    await settle();
+    await choose(host, ["good.png"]);
+    await until(() => stub.mock.calls.some(([url]) => url.endsWith("/complete")));
+    const reload = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const leave = () => act(async () => void router.navigate(`/w/${CONNECT_WS}/channels`));
+    expect(reload()).toBe(true);
+
+    await leave();
+    await click(byId(document.body, "upload-leave-stay") as HTMLElement);
+    expect(router.state.location.pathname).toBe(PATH);
+
+    held.release(json({ data: { id: idOf(1), duplicate: false } }));
+    await until(() => all(host, "upload-entry")[0]?.dataset.status === "done");
+    await settle();
+    expect(reload()).toBe(false);
+    await leave();
+    await settle();
+    expect(router.state.location.pathname).toBe(`/w/${CONNECT_WS}/channels`);
+  });
+
+  it("goes where the person asked when the upload ends while the question is open", async () => {
+    const held = deferred();
+    const stub = serverOfUploads(held);
+    const { host, router } = await openApp(PATH);
+    await settle();
+    await choose(host, ["good.png"]);
+    await until(() => stub.mock.calls.some(([url]) => url.endsWith("/complete")));
+    await act(async () => void router.navigate(`/w/${CONNECT_WS}/channels`));
+    expect(byId(document.body, "upload-leave-stay")).not.toBeNull();
+
+    held.release(json({ data: { id: idOf(1), duplicate: false } }));
+    await until(() => router.state.location.pathname === `/w/${CONNECT_WS}/channels`);
+  });
+});
+
+describe("an upload that fails under the leave question", () => {
+  it("stays and shows the failure when the upload fails while the question is open", async () => {
+    const held = deferred();
+    const stub = serverOfUploads(held);
+    const { host, router } = await openApp(PATH);
+    await settle();
+    await choose(host, ["good.png"]);
+    await until(() => stub.mock.calls.some(([url]) => url.endsWith("/complete")));
+    await act(async () => void router.navigate(`/w/${CONNECT_WS}/channels`));
+
+    held.release(refusal("internal_error", 500));
+    await until(() => byId(document.body, "upload-leave-stay") === null);
+    await settle();
+    expect(router.state.location.pathname).toBe(PATH);
+    expect(all(host, "upload-entry")[0]?.dataset.status).toBe("failed");
+    expect(byId(host, "upload-retry")).not.toBeNull();
+  });
+});
+
+describe("what the library screen accepts to upload, and from whom", () => {
+  it("says a file of another kind cannot be uploaded, and offers no retry for it", async () => {
+    serverOfUploads(deferred(), (method, pathname) =>
+      method === "POST" && pathname.endsWith("/media")
+        ? Promise.resolve(refusal("unprocessable_content", 422, { reason: "unsupported_type" }))
+        : undefined,
+    );
+    const { host } = await openApp(PATH);
+    await settle();
+    await choose(host, ["notes.pdf"]);
+    await until(() => byId(host, "upload-type") !== null);
+    expect(byId(host, "upload-retry")).toBeNull();
+  });
 
   it.each([
     ["an editor", "editor", true],
@@ -550,7 +668,40 @@ describe("an upload on the library screen that does not end at once", () => {
     await until(() => tiles(host).length === 1);
     expect(statuses(host)).toEqual(["done"]);
   });
+});
 
+describe("an upload to a storage address the browser cannot reach", () => {
+  it.each([
+    ["offline", new TypeError("offline")],
+    ["timed out", new DOMException("the time ran out", "TimeoutError")],
+  ])(
+    "says a file was not sent when the storage address is %s, and goes on with it",
+    async (_how, failure) => {
+      const calls: string[] = [];
+      const storage = "https://storage.example.test/bucket/good.png";
+      let reachable = false;
+      const host = await uploadOne(arriving(), (method, pathname) => {
+        calls.push(`${method} ${pathname}`);
+        if (method === "POST" && pathname.endsWith("/media"))
+          return Promise.resolve(json({ data: { id: idOf(1), duplicate: false, url: storage } }, 201));
+        if (method !== "PUT") return undefined;
+        return reachable ? Promise.resolve(new Response(null)) : Promise.reject(failure);
+      });
+      await until(() => byId(host, "upload-retry") !== null);
+      expect(statuses(host)).toEqual(["failed"]);
+      reachable = true;
+      await click(byId(host, "upload-retry") as HTMLElement);
+      await until(() => tiles(host).length === 1);
+      expect(statuses(host)).toEqual(["done"]);
+      expect(
+        calls.filter((call) => call.startsWith("POST") && call.endsWith("/media")),
+        "one registration",
+      ).toHaveLength(1);
+    },
+  );
+});
+
+describe("an upload on the library screen that is still being worked on", () => {
   it("says a file is still being prepared, and then that it is ready", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     // A turn of the faked clock also lets the real digest of the file go on.

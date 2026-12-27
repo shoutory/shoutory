@@ -3,7 +3,7 @@ import type { StorageDriver } from "@shoutory/core/storage";
 import { z } from "zod";
 import { AuditVerifyRefusal, type DayAnswer, judgeDays, readDayFacts } from "../../audit/verify.js";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, defineRoute } from "../define-route.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 
 export interface VerifyRouteDeps {
   readonly storage: StorageDriver;

@@ -41,6 +41,36 @@ for (const row of DRAINS) {
   });
 }
 
+// A due retry is claimed by the first tick after its time, so a wait well over the tick's period is a late claim.
+test("each drain sample keeps how long the oldest due operation has waited unclaimed, by state", async () => {
+  const answers = [
+    [
+      ["pending", "5", "0", "0", "2"],
+      ["retry_wait", "11", "9", "9", "34"],
+      ["claimed", "1", "0", "0", ""],
+    ],
+    [],
+  ];
+  const asked = [];
+  const world = {
+    rows: (sql) => {
+      asked.push(sql);
+      return answers.shift() ?? [];
+    },
+    sleep: async () => undefined,
+  };
+  const samples = [];
+  await sampleDrain(world, Date.now(), samples);
+  assert.deepEqual(
+    samples.map((one) => one.oldestDueSeconds),
+    [{ pending: 2, retry_wait: 34 }, {}],
+  );
+  assert.match(
+    asked[0],
+    /min\(next_attempt_at\)\s+FILTER \(WHERE state IN \('pending', 'retry_wait'\) AND next_attempt_at <= /,
+  );
+});
+
 // A load that only a stop ends, as k6 does, and it then fails too: the work's error is the one to read.
 test("a run whose work fails stops its load at once and throws the work's error", {
   timeout: 2000,
@@ -383,6 +413,21 @@ test("recovery: a rate that holds for 30 s but not for the whole hold is halved,
   assert.equal(run.recoveryFound.rate, 20);
 });
 
+test("recovery: the halving goes under one a second, in hundredths, and stops at half of one", async () => {
+  const run = runOf(RECOVERY);
+  const world = worldOf({ world: { recoveryRate: 40 }, k6: k6By({}) });
+  await recoveryPhase(run, world);
+  assert.deepEqual(rateOf(world, "calibration"), [40, 20, 10, 5, 2.5, 1.25, 0.62, 0.5]);
+});
+
+test("recovery: a rate that holds only under 2 a second is found and used", async () => {
+  const run = runOf(RECOVERY);
+  const world = worldOf({ world: { recoveryRate: 40 }, k6: k6By({ 1.25: 100 }) });
+  await recoveryPhase(run, world);
+  assert.equal(run.recoveryFound.rate, 1.25);
+  assert.deepEqual(rateOf(world, "recovery"), [1.25]);
+});
+
 const BACK_ROWS = ["recovery worker back to normal", "recovery database back to normal"];
 const BASELINE = "recovery baseline held before the kill";
 
@@ -397,7 +442,7 @@ const NO_BASELINE = [
   {
     why: "no rate down to the floor that holds",
     broken: k6By({}),
-    reason: /no rate down to 1 a second held the limits/,
+    reason: /no rate down to 0\.5 a second held the limits/,
   },
 ];
 

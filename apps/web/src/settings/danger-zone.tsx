@@ -6,12 +6,13 @@ import { useLoad } from "../account/use-load";
 import { useStepUp } from "../auth/step-up";
 import { keyedPost } from "../http/client";
 import { useCan, useShellData } from "../shell/shell-data";
+import { BANNER_ROOM } from "../ui/banner";
 import { Button } from "../ui/button";
+import { changeCopy, Listed, useChange } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { LocalizedDateTime } from "../ui/localized";
-import { ArchivedBanner, BANNER_ROOM } from "./archive";
-import { changeCopy, Listed, useChange } from "./member-actions";
+import { ArchivedBanner } from "./archive";
 import { TypedConfirm } from "./typed-confirm";
 
 const graceSchema = z.object({ requested_at: z.string().nullable(), purge_after: z.string().nullable() });
@@ -32,7 +33,7 @@ function useGrace(workspace: string) {
   return load;
 }
 
-const GraceDay = ({ day }: { day: string }) => <LocalizedDateTime value={new Date(day)} timeZone="UTC" />;
+const GraceDay = ({ day }: { day: string }) => <LocalizedDateTime value={new Date(day)} />;
 
 function useRestore(workspace: string) {
   const stepUp = useStepUp();

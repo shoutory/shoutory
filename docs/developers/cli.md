@@ -81,6 +81,8 @@ marked as used, and you sign in again; if the server refuses the token, the copy
 | 6 | not valid, or a conflict |
 | 7 | too many requests |
 
+A refusal is printed with its code, its reason, what to do about it and, where one mends it, the address of the page.
+
 ## Checking and drafting from a file
 
 `posts validate` takes what `posts create` takes and saves nothing: it exits 0 when every channel accepts the draft
@@ -99,12 +101,17 @@ settings, and the files with their alternative text), asks you to type the post'
 the post is queued or waits for approval; `posts status` says when it is out.
 An agent may publish now only where an Owner or Admin has allowed it, under workspace Settings > Agents.
 
-`posts unschedule` takes a scheduled post off the schedule.
+`posts unschedule` takes a scheduled post off the schedule, also in the minutes before its time while nothing has
+left yet. Channels that are drafts or already published are left as they are. `posts status` names a change or a removal
+that failed or missed its time as `edit` or `delete`: the post is still on the network.
+
+`--help` after a command prints its usage.
 
 ## Editing
 
 `posts edit <id> --text "..."` or `--media <id>` changes every channel of the version the command has just read.
-To change more, take `posts status <id> --json`, edit its `variants` and pass the file with `--file` and
+A published post takes a new text, and the settings a network's edit sends. A change of files, parts, type or link
+card is refused with `not_editable_after_publish`: duplicate the post instead. To change more, take `posts status <id> --json`, edit its `variants` and pass the file with `--file` and
 `--if-version <current_version_id>`. The answer says what happened:
 
 - not published yet: saved, and nothing is sent; a scheduled post keeps the old text until you schedule it again;

@@ -452,7 +452,7 @@ describe("the state guard over the routes", () => {
 });
 
 describe("a double submit", () => {
-  it("of one autosave: one 200, one 412, one new version", async () => {
+  it("of one autosave: both are answered 200, one new version", async () => {
     const { post, version } = await plant();
     const send = () =>
       call(
@@ -463,7 +463,10 @@ describe("a double submit", () => {
         match(version),
       );
     const answers = await Promise.all([send(), send()]);
-    expect(answers.map((answer) => answer.status).sort()).toEqual([200, 412]);
+    expect(answers.map((answer) => answer.status)).toEqual([200, 200]);
+    expect(new Set(await Promise.all(answers.map(async (one) => (await dataOf(one)).version_id))).size).toBe(
+      1,
+    );
     expect(await versionsOf(post)).toHaveLength(2);
   });
 });
@@ -533,6 +536,9 @@ describe("restore of a draft whose medium the collection removed", () => {
   });
 });
 
+const restore = (url: string, of: string, head: string) =>
+  call(user("editor"), "POST", `${url}/versions/${of}/restore`, undefined, match(head));
+
 describe("restore", () => {
   it("answers 201 with a new version and its ETag, leaves old versions as they were, and refuses a stale head or another post's version", async () => {
     const { post, version } = await plant();
@@ -546,35 +552,20 @@ describe("restore", () => {
     );
     const head = (await dataOf(edited)).version_id as string;
     const before = await versionsOf(post);
-    const restored = await call(
-      user("editor"),
-      "POST",
-      `${url}/versions/${version}/restore`,
-      undefined,
-      match(head),
-    );
+    const restored = await restore(url, version, head);
     const made = (await dataOf(restored.clone())).version_id as string;
     expect(restored.status).toBe(201);
     expect(restored.headers.get("etag")).toBe(`"${made}"`);
     const after = await versionsOf(post);
     expect(after.slice(0, 2)).toEqual(before);
     expect(after).toHaveLength(3);
-    const stale = await call(
-      user("editor"),
-      "POST",
-      `${url}/versions/${version}/restore`,
-      undefined,
-      match(head),
-    );
+    const resent = await restore(url, version, head);
+    expect([resent.status, (await dataOf(resent)).version_id]).toEqual([201, made]);
+    expect(await versionsOf(post)).toHaveLength(3);
+    const stale = await restore(url, head, head);
     expect([stale.status, (await errorOf(stale)).code]).toEqual([412, "precondition_failed"]);
     const foreign = await plant();
-    const wrong = await call(
-      user("editor"),
-      "POST",
-      `${url}/versions/${foreign.version}/restore`,
-      undefined,
-      match(made),
-    );
+    const wrong = await restore(url, foreign.version, made);
     expect(wrong.status).toBe(404);
   });
 });

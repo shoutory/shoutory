@@ -141,6 +141,17 @@ describe("a post in two languages of one channel", () => {
   });
 });
 
+describe("a new post with nothing written", () => {
+  it("asks for the post, and claims nothing of what stops it", async () => {
+    stubComposerApi({ channelList: () => channelPage(CHANNELS, null, []) });
+    const { host } = await openApp("/w/w1/posts/new");
+    await settle();
+    expect(reasonOf("publish-now")).toBe("Write your post first.");
+    expect(host.textContent).not.toContain("Nothing stops this post");
+    expect(host.textContent).not.toContain("Wait for your changes to be saved");
+  });
+});
+
 describe("scheduling in the workspace zone", () => {
   it("names the zone, sends the wall time with a key and says when it is scheduled, staying on the page", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
@@ -229,7 +240,7 @@ describe("a post an approval covers", () => {
         }),
     });
     const line = byId("approval-reviewers")?.textContent ?? "";
-    expect(line).toContain("Step 1: Mona, Ali (2 approvals needed)");
+    expect(line).toContain("Step 1: \u2068Mona\u2069, \u2068Ali\u2069 (2 approvals needed)");
     expect(line).toContain("Step 2: The client, in the review portal");
     closeApp();
     await open({});
@@ -471,7 +482,7 @@ const OF_A_FILE: [string, () => Response, string, string][] = [
     "a picture whose smaller copy is still being made",
     () => refusal("unprocessable_content", 422, { reason: "media_preparing" }),
     "schedule-failure",
-    "Try again in a moment",
+    "Wait until it is ready",
   ],
 ];
 
@@ -500,7 +511,13 @@ describe("what the server refuses", () => {
       "an approval policy that only the author could satisfy",
       () => refusal("conflict", 409, { reason: "no_eligible_approver" }),
       "schedule-failure",
-      "no approver besides whoever wrote this post or sent it for approval",
+      "Add an approver who did not write the post or send it for approval.",
+    ],
+    [
+      "someone else's post that is about to go out",
+      () => refusal("forbidden", 403, { reason: "publish_resolve_needed" }),
+      "schedule-failure",
+      "Ask its author, an Admin or an Owner to stop it",
     ],
     [
       "a post that already waits for approval",
@@ -776,10 +793,12 @@ describe("an edited scheduled post after a reload", () => {
   });
 
   it.each([
-    ["waits for approval", "needs_approval"],
-    ["is held", "held"],
-  ])("claims nothing will go out for a channel that %s", async (_title, state) => {
-    await reopen({ schedule_state: state });
+    ["waits for approval", { schedule_state: "needs_approval" }],
+    ["is on hold by the client", { schedule_state: "scheduled", hold_reason: "held_client" }],
+    ["is held after a restore", { schedule_state: "scheduled", hold_reason: "held_restore" }],
+    ["sits in a paused queue", { schedule_state: "scheduled", hold_reason: "held_queue_paused" }],
+  ])("claims nothing will go out for a channel that %s", async (_title, target) => {
+    await reopen(target);
     expect(byId("unscheduled-changes")).toBeNull();
   });
 });

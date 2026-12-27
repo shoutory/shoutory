@@ -1,15 +1,16 @@
 import { createHash } from "node:crypto";
 import type { Cells } from "@shoutory/core/import/columns";
+import { cutByCodePoint } from "@shoutory/core/names/clean-name";
 import { z } from "zod";
 import type { ResolvedKey } from "../auth/api-key.js";
-import type { RouteAnswer } from "../routes/define-route.js";
-import { callDefiner } from "../routes/definer-refusal.js";
-import { checkCells } from "../routes/imports/check.js";
-import { zoneOf } from "../routes/operations/operations.js";
-import { activitySchema } from "../routes/posts/activity.js";
-import { APPROVAL_NOTICE } from "../routes/posts/post-detail.js";
-import { verdictOutput } from "../routes/posts/posts.js";
-import type { LinkWarning } from "../routes/posts/short-links.js";
+import { zoneOf } from "../context/workspace-time.js";
+import { callDefiner } from "../errors/definer-refusal.js";
+import type { RouteAnswer } from "../http/define-route.js";
+import { checkCells } from "../import/check.js";
+import type { LinkWarning } from "../links/short-links.js";
+import { activitySchema } from "../posts/activity.js";
+import { APPROVAL_NOTICE } from "../posts/page.js";
+import { verdictOutput } from "../posts/resolve.js";
 import { approvalRequest, openRequests } from "./approval-requests.js";
 import type { Call } from "./call.js";
 import { fitted, fittedPage, shorter } from "./fit.js";
@@ -36,7 +37,20 @@ import {
 } from "./result.js";
 import { scheduledOf, scheduledTimes } from "./scheduled.js";
 import { claimNextFree, queueFor } from "./slots.js";
-import { idempotencyKey, postId, type ToolDef, tool, workspaceId } from "./tool.js";
+import {
+  parts,
+  partsOf,
+  settings,
+  settingsChange,
+  settingsFit,
+  settingsGivenTwice,
+  settingsWith,
+  type Threaded,
+  threadOf,
+  threadPrint,
+  valuesOf,
+} from "./thread-settings.js";
+import { idempotencyKey, pageCursor, postId, type ToolDef, tool, workspaceId } from "./tool.js";
 
 // Adds to the post's labels and removes none.
 const SET_LABELS = "SELECT app.post_labels_set($1, $2, $3::uuid[], true)";
@@ -65,7 +79,7 @@ const mediaIds = z
 const postsPath = (workspace: string) => `/api/v1/workspaces/${workspace}/posts`;
 const lower = (id: string) => id.toLowerCase();
 
-interface Draftable {
+interface Draftable extends Threaded {
   readonly channel_ids: string[];
   readonly text: string;
   readonly media_ids?: string[] | undefined;
@@ -114,8 +128,8 @@ async function draftOf(
         locale: null,
         post_type: kind,
         text: input.text,
-        parts: [],
-        settings: {},
+        parts: partsOf(input.parts),
+        settings: valuesOf(input, channel) ?? {},
         media: media.map((id) => ({ media_id: id, crop: null })),
       })),
     },
@@ -145,10 +159,17 @@ function targetsOf(post: Record<string, unknown>): Target[] {
     const operation = asRecord(target.operation);
     const evidence = Array.isArray(target.evidence) ? target.evidence.map(asRecord) : [];
     const state = typeof operation.state === "string" ? operation.state : String(target.schedule_state);
+    const parts = Array.isArray(target.parts) ? target.parts.map(asRecord) : [];
+    const kind = operation.kind;
+    const ended = state === "failed" || state === "missed";
     return {
       state,
       verified: state === "published" && evidence.some((entry) => entry.level === "read_back"),
       presence: String(target.presence ?? "present"),
+      restoreHeld: target.hold_reason === "held_restore",
+      lapsed: ended && (kind === "edit" || kind === "delete") ? kind : undefined,
+      partsSent: parts.filter((part) => part.state === "published").length,
+      parts: parts.length,
       record: target,
     };
   });
@@ -267,14 +288,24 @@ const draftInput = {
   idempotency_key: idempotencyKey,
   channel_ids: channelIds,
   text,
+  parts,
+  settings,
   media_ids: mediaIds,
   ...naming,
 };
 
-const draftShape = z.strictObject({ ...draftInput, media_urls: mediaUrls, files }).refine(...itemLimit);
+const draftShape = z
+  .strictObject({ ...draftInput, media_urls: mediaUrls, files })
+  .refine(...itemLimit)
+  .refine(...settingsFit);
 
 const FOLLOW_HINTS = "Do as each item's fix_hint says.";
 const NOT_READY = `${FOLLOW_HINTS} Nothing was created.`;
+
+const heldReason = z.enum(["media_not_ready", "media_unavailable"]);
+// A rejected file never becomes ready, so it is not answered as one to wait for.
+const heldBy = (items: readonly { state: string }[]): z.infer<typeof heldReason> =>
+  items.some((item) => item.state === "rejected") ? "media_unavailable" : "media_not_ready";
 
 async function draftWith(
   call: Call,
@@ -285,7 +316,7 @@ async function draftWith(
 ): Promise<Record<string, unknown>> {
   const items = await importItems(call, key, workspace, args.idempotency_key, wantedOf(args));
   if (items.some((item) => item.state !== "ready")) {
-    return { outcome: "refused", reason: "media_not_ready", items, next_step: NOT_READY };
+    return { outcome: "refused", reason: heldBy(items), items, next_step: NOT_READY };
   }
   const media_ids = [...(args.media_ids ?? []), ...items.flatMap((item) => item.media_id ?? [])];
   const answer = await call.rest(key, {
@@ -310,14 +341,14 @@ const createDraft = tool({
   fileParams: ["files"],
   title: "Create a draft",
   description:
-    "Creates a draft post for one or more channels, with optional media (media_ids, media_urls to import, or files from the chat, at most 4 of the last two), existing labels and an existing campaign by name. A path on the person's computer never works: upload such a file with create_upload_link or `shoutory-cli media upload`, then pass its media id. The draft is not scheduled. Send the same idempotency_key to repeat a call safely. Use schedule_post next to give it a time. Not for publishing at once and not for editing a post (use update_post). Each file takes its default alt text from the library.",
+    "Creates a draft post for one or more channels, with optional media (media_ids, media_urls to import, or files from the chat, at most 4 of the last two), existing labels and an existing campaign by name. A path on the person's computer never works: upload such a file with create_upload_link or `shoutory-cli media upload`, then pass its media id. The draft is not scheduled. Send the same idempotency_key to repeat a call safely. Use schedule_post next to give it a time. Not for publishing at once and not for editing a post (use update_post). Use create_posts instead for two or more posts, or to draft and schedule in one call. Each file takes its default alt text from the library.",
   scope: "drafts:create",
   kind: "create",
   input: draftShape,
   output: z.object({
     post_id: z.string().optional(),
     outcome: z.enum(["drafted", "refused"]),
-    reason: z.literal("media_not_ready").optional(),
+    reason: heldReason.optional(),
     items: itemsOutput,
     deduplicated: z.boolean().optional(),
     next_step: z.string(),
@@ -334,6 +365,7 @@ const createDraft = tool({
       args.media_ids ?? [],
       args.labels ?? [],
       args.campaign ?? null,
+      ...threadPrint(args),
       ...wantedOf(args).map((one) => [one.identity, one.tags]),
     );
     return call.once(
@@ -492,7 +524,7 @@ const schedulePost = tool({
   findWith: FIND_POST,
   title: "Schedule a post",
   description:
-    "Gives a draft its publish time: either at (a local wall time) or slot next_free, the next free slot of the workspace queue that holds the post's channels, whose time zone the answer names. Use next_free when the person gave no time. The answer says scheduled, or waiting_for_approval when the workspace's approval policy covers it, in which case an approver decides in Shoutory. Use it after create_draft. Not for creating a post, and not for sending at once: the time must be in the future.",
+    "Gives a draft its publish time: either at (a local wall time) or slot next_free, the next free slot of the workspace queue that holds the post's channels, whose time zone the answer names. Use next_free when the person gave no time. The answer says scheduled, or waiting_for_approval when the workspace's approval policy covers it, in which case an approver decides in Shoutory. Use it after create_draft. Not for creating a post, not for sending the missing parts of a post that partly went out (use resume_post_parts), and not for sending at once: the time must be in the future.",
   scope: "posts:schedule",
   kind: "write",
   input: z.strictObject(scheduleInput).refine(oneTime, "Give exactly one of at and slot."),
@@ -527,7 +559,7 @@ const getPostStatus = tool({
   name: "get_post_status",
   title: "Get a post's status",
   description:
-    "Reads where one post stands: draft, scheduled, waiting for approval, published, removed, unknown or in need of a person. Use it to follow up after scheduling. Not for changing a post, and not for finding posts (use list_posts or search).",
+    "Reads where one post stands: draft, scheduled, waiting for approval, published, removed, unknown or in need of a person. Use it to follow up after scheduling, and to get the version_id an edit needs. Not for changing a post, not for finding posts (use list_posts or search), and not for the full text (use fetch).",
   scope: "posts:read",
   kind: "read",
   input: z.strictObject({ workspace_id: workspaceId, post_id: postId }),
@@ -589,10 +621,19 @@ const postsQuery = z.strictObject({
       "archived",
     ])
     .optional(),
-  q: z.string().trim().min(1).max(64).optional(),
-  changed_since: z.iso.datetime({ offset: true }).optional(),
+  q: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .optional()
+    .describe("Words a post's text must hold, such as spring sale."),
+  changed_since: z.iso
+    .datetime({ offset: true })
+    .optional()
+    .describe("Only posts changed after this instant, with its offset, such as 2026-03-05T09:30:00Z."),
   limit: z.number().int().min(1).max(50).default(20),
-  cursor: z.string().min(1).max(512).optional(),
+  cursor: pageCursor,
 });
 
 async function postsPage(call: Call, key: ResolvedKey, args: z.infer<typeof postsQuery>, limit: number) {
@@ -616,7 +657,7 @@ async function postsPage(call: Call, key: ResolvedKey, args: z.infer<typeof post
     id: String(row.id),
     status: String(row.status),
     ...(requests.has(String(row.id)) ? { approval_request: requests.get(String(row.id)) } : {}),
-    excerpt: typeof row.excerpt === "string" ? row.excerpt.slice(0, EXCERPT_CHARS) : null,
+    excerpt: typeof row.excerpt === "string" ? cutByCodePoint(row.excerpt, EXCERPT_CHARS) : null,
     updated_at: row.updated_at,
     channels: Array.isArray(row.targets) ? row.targets.map((target) => asRecord(target).channel_id) : [],
   }));
@@ -635,7 +676,7 @@ const listPosts = tool({
   name: "list_posts",
   title: "List posts",
   description:
-    "Lists the workspace's posts, newest change first, with their status and a short excerpt. Filter by status, by text, or by changed_since to see only what moved after an instant. Use it to find a post's id. Not for the full text of a post (use fetch or get_post_status).",
+    "Lists the workspace's posts, newest change first, with their status and a short excerpt. Filter by status, by text, or by changed_since to see only what moved after an instant. Use it to find a post's id. Not for the full text of a post (use fetch), and not for looking across every workspace at once (use search).",
   scope: "posts:read",
   kind: "read",
   input: postsQuery,
@@ -681,7 +722,16 @@ const validatePost = tool({
     "Checks text and media against each channel's rules (length, media, formats) and lists every problem with a fix, without saving anything. Use it before create_draft when a channel's limit is in doubt. Not for creating a post.",
   scope: "posts:read",
   kind: "read",
-  input: z.strictObject({ workspace_id: workspaceId, channel_ids: channelIds, text, media_ids: mediaIds }),
+  input: z
+    .strictObject({
+      workspace_id: workspaceId,
+      channel_ids: channelIds,
+      text,
+      parts,
+      settings,
+      media_ids: mediaIds,
+    })
+    .refine(...settingsFit),
   output: verdictOutput.extend({
     channels: z.array(verdictOutput.shape.channels.element.extend({ preview: previewOutput })),
     next_step: z.string(),
@@ -722,7 +772,11 @@ const resumePostParts = tool({
     workspace_id: workspaceId,
     idempotency_key: idempotencyKey,
     post_id: postId,
-    channel_id: z.uuid(),
+    channel_id: z
+      .uuid()
+      .describe(
+        "The channel whose missing parts to send, an id from list_channels, such as 0190b8e2-7c1a-7f3e-9a10-2b6c1d4e5f60.",
+      ),
   }),
   output: z.object({ ...standingOutput, hold_reason: holdReason }),
   run: async (args, call) => {
@@ -745,8 +799,16 @@ const revision = z
     workspace_id: workspaceId,
     idempotency_key: idempotencyKey,
     post_id: postId,
-    version_id: z.uuid(),
+    version_id: z
+      .uuid()
+      .describe(
+        "The post's current version, from get_post_status, such as 0190b8e2-7c1a-7f3e-9a10-2b6c1d4e5f60.",
+      ),
     text,
+    parts: parts.describe(
+      "Replaces the later posts; an empty list removes them; left out, they stay. A first comment stays.",
+    ),
+    settings: settingsChange,
     media_ids: mediaIds,
     media_urls: mediaUrls,
     files,
@@ -757,11 +819,11 @@ type Revision = z.infer<typeof revision>;
 
 const recordsOf = (value: unknown) => (Array.isArray(value) ? value.map(asRecord) : []);
 
-// The variants as they stand with the new text. New media replaces each variant's own; a file that stays on a variant
-// keeps its description and crop there.
+// The variants as they stand with the new text, and with the parts and settings given. New media replaces each
+// variant's own; a file that stays on a variant keeps its description and crop there.
 function revised(
   current: Record<string, unknown>,
-  text: string,
+  given: Revision,
   replaced: { ids: string[]; postType: string } | undefined,
 ) {
   return recordsOf(current.variants).map((variant) => {
@@ -776,14 +838,26 @@ function revised(
       channel_id: variant.channel_id,
       locale: variant.locale,
       post_type: replaced?.postType ?? variant.post_type,
-      text,
-      parts: variant.parts,
-      settings: variant.settings,
+      text: given.text,
+      parts: given.parts ? threadOf(recordsOf(variant.parts), given.parts) : variant.parts,
+      settings: settingsWith(asRecord(variant.settings), given, lower(String(variant.channel_id))),
       media,
       // A link card stands only where there are no files; new files take its place.
       ...(variant.card && media.length === 0 ? { card: variant.card } : {}),
     };
   });
+}
+
+function namedChannels(current: Record<string, unknown>, given: Revision): void {
+  const listed = recordsOf(current.variants).map((variant) => String(variant.channel_id));
+  if (settingsFit[0]({ ...given, channel_ids: listed })) return;
+  throw new ToolFailure(
+    "validation_failed",
+    settingsGivenTwice(given)
+      ? "Give each channel's settings once."
+      : "settings names a channel this post does not have.",
+    "Give settings for the post's channels; get_post_status lists them.",
+  );
 }
 
 // Checked before the text is saved, so a label too many changes nothing.
@@ -807,12 +881,13 @@ async function revise(
   const path = `${postsPath(workspace)}/${lower(args.post_id)}`;
   const current = dataOf(await call.rest(key, { method: "GET", path }));
   capLabels(current, names.labelIds);
+  namedChannels(current, args);
   const items = await importItems(call, key, workspace, args.idempotency_key, wantedOf(args));
   if (items.some((item) => item.state !== "ready")) {
     return {
       post_id: args.post_id,
       outcome: "refused",
-      reason: "media_not_ready",
+      reason: heldBy(items),
       items,
       next_step: `${FOLLOW_HINTS} Nothing was changed.`,
     };
@@ -827,7 +902,7 @@ async function revise(
     await call.rest(key, {
       method: "PATCH",
       path,
-      body: { draft: { variants: revised(current, args.text, replaced) } },
+      body: { draft: { variants: revised(current, args, replaced) } },
       ifMatch: `"${lower(args.version_id)}"`,
       idempotencyKey: args.idempotency_key,
     }),
@@ -878,6 +953,7 @@ const updatePost = tool({
         args.media_ids ?? null,
         wantedOf(args).map((one) => [one.identity, one.tags]),
         names,
+        ...threadPrint(args),
       ),
       callKey: args.idempotency_key,
       fallback: false,
@@ -937,8 +1013,11 @@ const row = z
     slot: nextFree.optional(),
     labels: z.array(z.string().min(1).max(100)).max(MAX_LABELS).optional().describe("Existing label names."),
     campaign: z.string().min(1).max(200).optional().describe("An existing campaign's name."),
+    parts,
+    settings,
   })
-  .refine((entry) => entry.at === undefined || entry.slot === undefined, "Give at or slot, not both.");
+  .refine((entry) => entry.at === undefined || entry.slot === undefined, "Give at or slot, not both.")
+  .refine(...settingsFit);
 type Row = z.infer<typeof row>;
 
 interface Prepared {
@@ -1131,6 +1210,7 @@ const contentOf = (entry: Row): string =>
     entry.slot ?? null,
     (entry.labels ?? []).map((name) => name.toLowerCase()).sort(),
     entry.campaign?.toLowerCase() ?? null,
+    ...threadPrint(entry),
   );
 
 // Every row ends before this returns; a failure that is not a row's own is thrown after all rows have settled.
@@ -1187,7 +1267,7 @@ const createPosts = tool({
   openWorld: true,
   title: "Create many posts",
   description:
-    "Creates up to 50 posts in one call; each row has channel_ids and text, optional labels and campaign by name, and either an at time or slot next_free to schedule it (next_free gives each row its own slot of the queue that holds its channels). Valid rows are saved and invalid ones are refused with a reason, and the answer says which, so the result can be partial. Send the same idempotency_key to repeat a call safely. Not for more than 50 rows, and not for editing posts.",
+    "Creates up to 50 posts in one call; each row has channel_ids and text, optional labels and campaign by name, and either an at time or slot next_free to schedule it (next_free gives each row its own slot of the queue that holds its channels). Valid rows are saved and invalid ones are refused with a reason, and the answer says which, so the result can be partial. Send the same idempotency_key to repeat a call safely. Use it for two or more posts, or to draft and schedule in one call. Not for more than 50 rows, not for editing posts, and not for one post with media from addresses or files (use create_draft).",
   scope: "drafts:create",
   kind: "write",
   input: z.strictObject({

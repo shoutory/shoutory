@@ -1,6 +1,7 @@
 import { isAPIError } from "better-auth/api";
 import { Refusal } from "../../errors/refusal.js";
 import { authCookies, liveSessionCookie } from "../cookie.js";
+import { SUSPENDED_CODE } from "../error-map.js";
 import { audit, type Ctx, type Handler, libraryHeaders, respond, sessionAfter, text } from "../forward.js";
 import { AUTH_BASE } from "../paths.js";
 import { LINKED_ACCOUNT, revokeSession, sessionStands } from "../sessions.js";
@@ -16,14 +17,15 @@ const MFA_PATH = "/mfa";
 
 // The library's own error words, in the words the browser is sent back with; an unknown one is the provider's refusal.
 const LIBRARY_ERRORS: Readonly<Record<string, SsoFailure>> = {
-  state_mismatch: "expired",
-  state_not_found: "expired",
-  state_invalid: "expired",
+  state_mismatch: "link_expired",
+  state_not_found: "link_expired",
+  state_invalid: "link_expired",
   no_code: "provider_refused",
   account_not_linked: "no_access",
   unable_to_link_account: "no_access",
   unable_to_create_user: "no_access",
   email_does_not_match: "no_access",
+  [SUSPENDED_CODE]: "account_suspended",
 };
 
 const refuse = (ctx: Ctx, reason: SsoFailure, cookies: readonly string[] = []): Response =>

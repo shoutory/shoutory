@@ -6,12 +6,12 @@ import { builtInManifests } from "@shoutory/provider-registry";
 import type { Manifest as ProviderManifest } from "@shoutory/provider-sdk/manifest";
 import { createRegistry } from "@shoutory/provider-sdk/registry";
 import { z } from "zod";
+import { definerRefusal } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, defineRoute, EDIT } from "../define-route.js";
-import { definerRefusal } from "../definer-refusal.js";
-import { requireIdempotencyKey } from "../idempotency-key.js";
-import { expectedNumber } from "../posts/preconditions.js";
-import { requireNoVariables } from "../posts/resolve.js";
+import { type App, defineRoute, EDIT } from "../../http/define-route.js";
+import { requireIdempotencyKey } from "../../http/idempotency-key.js";
+import { expectedNumber } from "../../posts/preconditions.js";
+import { requireNoVariables } from "../../posts/resolve.js";
 
 /** The dispatch margin in seconds of each provider the registry lists; one that is not listed has none. */
 type Margins = Readonly<Record<string, number>>;

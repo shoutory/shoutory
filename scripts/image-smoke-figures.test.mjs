@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { disagreement } from "./image-smoke-figures.mjs";
+import { disagreement, sawAtTheKill } from "./image-smoke-figures.mjs";
 
 const MiB = 1024 * 1024;
 const SEEN = Date.parse("2026-01-01T00:01:02Z");
@@ -30,6 +30,36 @@ for (const [name, found, readings, expected] of ROWS)
     const said = disagreement(found, readings, SEEN);
     if (expected === null) assert.equal(said, null);
     else assert.match(said ?? "", expected);
+  });
+
+const EVENTS = "low 0\nhigh 0\nmax 20\noom 1\noom_kill 1";
+const MINUTES = `[{"minute":"2026-01-01T00:01:00+00:00","new_kills":0}]`;
+const running = { Status: "running", OOMKilled: true, ExitCode: 0 };
+const gone = { Status: "exited", OOMKilled: true, ExitCode: 137 };
+const hog = { status: 137, stderr: "" };
+
+const KILL_ROWS = [
+  [
+    "an app that lives",
+    { state: running, hog, events: EVENTS, minutes: MINUTES },
+    [/running, OOMKilled true, exit 0/, /hog ended 137/, /max 20, oom 1, oom_kill 1/, /"new_kills":0/],
+  ],
+  [
+    "a container that is gone",
+    { state: gone, hog, events: null, minutes: MINUTES },
+    [/exited, OOMKilled true, exit 137/, /memory\.events not readable/],
+  ],
+  [
+    "a hog that did not start, and no minute",
+    { state: running, hog: { status: 1, stderr: "Error: no such file" }, events: EVENTS, minutes: "" },
+    [/hog ended 1: Error: no such file/, /reported minutes: none/],
+  ],
+];
+
+for (const [name, saw, expected] of KILL_ROWS)
+  test(`a kill that is not counted says what was seen: ${name}`, () => {
+    const said = sawAtTheKill(saw);
+    for (const part of expected) assert.match(said, part);
   });
 
 test("a failure names both figures and both times", () => {

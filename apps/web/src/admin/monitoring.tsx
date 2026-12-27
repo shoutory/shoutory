@@ -4,7 +4,7 @@ import type { ZodType } from "zod";
 import { readZone } from "../account/prefs";
 import { useLoad } from "../account/use-load";
 import { request } from "../http/client";
-import { Listed } from "../settings/member-actions";
+import { Listed } from "../ui/change-actions";
 import { LocalizedDateTime } from "../ui/localized";
 import { BACKGROUND_READ } from "./causes";
 import { CopyDiagnostics } from "./copy-diagnostics";

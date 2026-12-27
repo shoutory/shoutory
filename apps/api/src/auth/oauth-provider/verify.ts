@@ -1,4 +1,4 @@
-import { SCOPES, type Scope } from "@shoutory/core/authz/scopes";
+import { APP_SCOPES, SCOPES, type Scope } from "@shoutory/core/authz/scopes";
 import type { AppPool } from "@shoutory/db/pool";
 import { Refusal } from "../../errors/refusal.js";
 import {
@@ -44,6 +44,9 @@ interface AccessRow {
 }
 
 const granted = (scopes: readonly string[]): Scope[] => SCOPES.filter((scope) => scopes.includes(scope));
+// A grant is read without what only a key holds, whenever it was made.
+const grantedToApp = (scopes: readonly string[]): Scope[] =>
+  APP_SCOPES.filter((scope) => scopes.includes(scope));
 
 /**
  * A token that matched and is live is a grant for this workspace: a token with no live grant here is refused as a
@@ -72,7 +75,8 @@ async function resolveToken(
   if (row.outcome === "no_grant" || row.grant_id === null) {
     throw new Refusal("forbidden", "the token has no grant in this workspace");
   }
-  return { kind: "oauth_client", keyId: row.grant_id, creatorId: row.user_id, scopes: granted(row.scopes) };
+  const scopes = grantedToApp(row.scopes);
+  return { kind: "oauth_client", keyId: row.grant_id, creatorId: row.user_id, scopes };
 }
 
 /** A credential that is live whatever workspace a request names. */
@@ -162,7 +166,12 @@ export function createDoorResolver(
     return grants.rows.map((row) => ({
       workspaceId: row.workspace_id,
       name: row.workspace_name,
-      key: { kind: "oauth_client", keyId: row.grant_id, creatorId: live.userId, scopes: granted(row.scopes) },
+      key: {
+        kind: "oauth_client",
+        keyId: row.grant_id,
+        creatorId: live.userId,
+        scopes: grantedToApp(row.scopes),
+      },
     }));
   };
   door.markUsed = async (live: Door, workspaceId: string): Promise<void> => {

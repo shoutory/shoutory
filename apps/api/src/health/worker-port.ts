@@ -3,8 +3,8 @@ import { serve } from "@hono/node-server";
 import type { AppPool } from "@shoutory/db/pool";
 import { Hono } from "hono";
 import { errorResponse, Refusal, toRefusal } from "../errors/refusal.js";
+import type { AppEnv } from "../http/define-route.js";
 import type { Logger } from "../logging/logger.js";
-import type { AppEnv } from "../routes/define-route.js";
 import { closeServer } from "../shutdown.js";
 import { type ReadinessDeps, readiness } from "./health.js";
 

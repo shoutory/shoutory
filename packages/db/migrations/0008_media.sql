@@ -28,6 +28,10 @@ BEGIN
   ) AS m (from_state, to_state, jobs_only)
     WHERE m.from_state = media_advance.from_state AND m.to_state = media_advance.to_state;
   IF NOT FOUND OR was <> media_advance.from_state THEN
+    -- A person's only move is giving up an upload, so what refuses one is an upload that is no longer open.
+    IF app.principal_kind() <> 'job' THEN
+      RAISE EXCEPTION 'media_advance: not_pending' USING ERRCODE = 'SH409';
+    END IF;
     RAISE EXCEPTION 'media_advance: that move is not allowed' USING ERRCODE = 'SH409';
   END IF;
   IF jobs_only AND app.principal_kind() <> 'job' THEN
@@ -76,7 +80,7 @@ BEGIN
     ok := app.service_kind() = ANY (ARRAY['api_key', 'oauth_client'])
       AND current_setting('app.job_purpose', true) = ANY (ARRAY['post_create', 'post_discard', 'post_delete',
         'first_post_confirmed', 'confirming_operations', 'post_schedule', 'post_unschedule', 'post_reschedule',
-        'post_autosave', 'media_register', 'media_upload_link_set', 'media_set_multipart', 'media_mark_uploaded', 'media_advance', 'resume_target_parts', 'post_labels_set', 'post_campaign_set', 'allocate_queue_slot', 'post_save', 'post_edit', 'media_set_metadata', 'short_link_record', 'link_shortener_key_open', 'workspace_channels_expiring'])
+        'post_autosave', 'post_bulk_discard', 'queue_arrange', 'media_register', 'media_upload_link_set', 'media_set_multipart', 'media_mark_uploaded', 'media_advance', 'resume_target_parts', 'post_labels_set', 'post_campaign_set', 'allocate_queue_slot', 'post_save', 'post_edit', 'media_set_metadata', 'short_link_record', 'link_shortener_key_open', 'workspace_channels_expiring'])
       AND media_caller.workspace_id = ANY (app.ws_ids())
       AND CASE app.service_kind()
         WHEN 'api_key' THEN app.api_key_tier(media_caller.workspace_id, app.principal_id())
@@ -91,7 +95,8 @@ BEGIN
     PERFORM app.agent_gate(media_caller.workspace_id, CASE current_setting('app.job_purpose', true)
       WHEN 'post_schedule' THEN 'schedule' WHEN 'post_unschedule' THEN 'schedule' WHEN 'post_reschedule' THEN 'schedule'
       WHEN 'allocate_queue_slot' THEN 'schedule' WHEN 'resume_target_parts' THEN 'schedule'
-      WHEN 'post_delete' THEN 'delete' WHEN 'post_discard' THEN 'delete'
+      WHEN 'queue_arrange' THEN 'schedule'
+      WHEN 'post_delete' THEN 'delete' WHEN 'post_discard' THEN 'delete' WHEN 'post_bulk_discard' THEN 'delete'
       -- An edit changes at once what the public sees, so it needs what publishing at once needs.
       WHEN 'post_edit' THEN 'publish_now'
       WHEN 'post_create' THEN 'create_draft' WHEN 'post_autosave' THEN 'create_draft'
@@ -119,13 +124,13 @@ BEGIN
   IF NOT FOUND OR was = 'deleted' THEN
     RAISE EXCEPTION 'media: refused' USING ERRCODE = '42501';
   END IF;
-  IF was NOT IN ('ready', 'rejected') THEN
+  IF was NOT IN ('pending_upload', 'ready', 'rejected') THEN
     RAISE EXCEPTION 'media_delete: not_deletable' USING ERRCODE = 'SH409';
   END IF;
   UPDATE app.media_assets AS a SET in_library = false
     WHERE a.workspace_id = media_delete.workspace_id AND a.id = media_delete.asset_id;
   IF NOT EXISTS (SELECT 1 FROM app.media_unused(ARRAY[media_delete.workspace_id], media_delete.asset_id)) THEN
-    RAISE EXCEPTION 'media_delete: in_use' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'media_delete: media_in_use' USING ERRCODE = 'SH409';
   END IF;
   UPDATE app.media_assets AS a SET state = 'deleted', deleted_at = clock_timestamp()
     WHERE a.workspace_id = media_delete.workspace_id AND a.id = media_delete.asset_id;
@@ -231,6 +236,11 @@ CREATE FUNCTION app.media_gc_due(workspaces uuid[], only_asset uuid) RETURNS TAB
       OR (u.state = 'ready' AND u.unreferenced_since <= clock_timestamp() - interval '30 days')
       OR (u.state = 'deleted' AND u.object_removed_at IS NULL
         AND u.deleted_at <= clock_timestamp() - interval '30 days')
+      -- An upload never finished goes a day after it was registered, removed by hand or not.
+      OR (u.state = 'deleted' AND u.object_removed_at IS NULL
+        AND u.created_at <= clock_timestamp() - interval '24 hours'
+        AND EXISTS (SELECT 1 FROM app.media_assets AS s
+          WHERE s.workspace_id = u.workspace_id AND s.id = u.asset_id AND s.sha256 IS NULL))
 $$;
 
 ALTER FUNCTION app.media_gc_due(workspaces uuid[], only_asset uuid) OWNER TO shoutory_definer;
@@ -297,11 +307,16 @@ CREATE FUNCTION app.media_held(p_ws uuid, p_version uuid) RETURNS boolean
     AS $_$
   SELECT EXISTS (
     SELECT 1 FROM app.post_versions AS pv
-      CROSS JOIN LATERAL jsonb_object_keys(CASE WHEN jsonb_typeof(pv.snapshot -> 'resolved' -> 'media') = 'object'
-        THEN pv.snapshot -> 'resolved' -> 'media' ELSE '{}'::jsonb END) AS m (media_id)
-      LEFT JOIN app.media_assets AS a ON a.workspace_id = p_ws
-        AND a.id = CASE WHEN m.media_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-          THEN m.media_id::uuid END
+      -- The id is made a uuid in a fenced step, since row security keeps a cast inside the match out of an index; the
+      -- file is then fenced too, or the planner may read all the workspace's files to join these few.
+      CROSS JOIN LATERAL (
+        SELECT CASE WHEN k.media_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            THEN k.media_id::uuid END AS id
+          FROM jsonb_object_keys(CASE WHEN jsonb_typeof(pv.snapshot -> 'resolved' -> 'media') = 'object'
+            THEN pv.snapshot -> 'resolved' -> 'media' ELSE '{}'::jsonb END) AS k (media_id)
+          OFFSET 0) AS m
+      LEFT JOIN LATERAL (SELECT x.state FROM app.media_assets AS x WHERE x.workspace_id = p_ws AND x.id = m.id
+        OFFSET 0) AS a ON true
       WHERE pv.workspace_id = p_ws AND pv.id = p_version AND a.state IS DISTINCT FROM 'ready')
 $_$;
 
@@ -362,7 +377,7 @@ BEGIN
     RAISE EXCEPTION 'media: refused' USING ERRCODE = '42501';
   END IF;
   IF was <> 'pending_upload' THEN
-    RAISE EXCEPTION 'media_mark_uploaded: the asset is not a pending upload' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'media_mark_uploaded: not_pending' USING ERRCODE = 'SH409';
   END IF;
   IF media_mark_uploaded.digest IS NULL OR octet_length(media_mark_uploaded.digest) <> 32 THEN
     RAISE EXCEPTION 'media_mark_uploaded: the hash must be 32 bytes' USING ERRCODE = '22023';
@@ -372,6 +387,9 @@ BEGIN
       AND u.completed_at IS NULL;
   IF media_mark_uploaded.byte_size > declared THEN
     RAISE EXCEPTION 'media_mark_uploaded: too_large' USING ERRCODE = 'SH422';
+  END IF;
+  IF media_mark_uploaded.byte_size < declared THEN
+    RAISE EXCEPTION 'media_mark_uploaded: size_mismatch' USING ERRCODE = 'SH422';
   END IF;
   BEGIN
     UPDATE app.media_assets AS a SET sha256 = media_mark_uploaded.digest, byte_size = media_mark_uploaded.byte_size,
@@ -385,7 +403,7 @@ BEGIN
         AND a.state IN ('uploaded', 'scanning', 'processing', 'ready') ORDER BY a.created_at LIMIT 1;
     -- The live asset was deleted between the violation and this read: the caller retries.
     IF NOT FOUND THEN
-      RAISE EXCEPTION 'media_mark_uploaded: the live asset is gone, try again' USING ERRCODE = 'SH409';
+      RAISE EXCEPTION 'media_mark_uploaded: upload_collided' USING ERRCODE = 'SH409';
     END IF;
     UPDATE app.media_assets AS a SET state = 'deleted', deleted_at = clock_timestamp()
       WHERE a.workspace_id = media_mark_uploaded.workspace_id AND a.id = media_mark_uploaded.asset_id;
@@ -444,17 +462,7 @@ DECLARE
   total bigint;
 BEGIN
   PERFORM set_config('app.job_purpose', 'stored_bytes', true);
-  -- A deleted duplicate keeps its object on disk with no stored size, so its declared size stands in.
-  SELECT (SELECT coalesce(sum(coalesce(a.byte_size, (SELECT max(u.declared_size) FROM app.media_uploads AS u
-            WHERE u.workspace_id = p_workspace AND u.media_id = a.id))), 0) FROM app.media_assets AS a
-          WHERE a.workspace_id = p_workspace AND (a.state IN ('uploaded', 'scanning', 'processing', 'ready')
-            OR (a.state = 'deleted' AND a.object_removed_at IS NULL)))
-       + (SELECT coalesce(sum(d.byte_size), 0) FROM app.media_derivatives AS d
-          WHERE d.workspace_id = p_workspace AND d.state = 'ready')
-       + (SELECT coalesce(sum(u.declared_size), 0) FROM app.media_uploads AS u
-          JOIN app.media_assets AS a ON a.workspace_id = u.workspace_id AND a.id = u.media_id
-          WHERE u.workspace_id = p_workspace AND a.state = 'pending_upload')
-    INTO total;
+  total := app.stored_bytes_sum(p_workspace);
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN total;
 END
@@ -479,7 +487,7 @@ BEGIN
   -- The workspace row lock orders concurrent registers, so each count sees the bytes the one before it promised.
   PERFORM 1 FROM app.workspaces AS w WHERE w.id = ws FOR NO KEY UPDATE;
   IF (SELECT count(*) FROM app.media_assets AS a WHERE a.workspace_id = ws AND a.state = 'pending_upload') >= 100 THEN
-    RAISE EXCEPTION 'media_register: at most 100 pending uploads' USING ERRCODE = '53400';
+    RAISE EXCEPTION 'media_register: pending_uploads_full' USING ERRCODE = '53400';
   END IF;
   IF media_register.workspace_max_bytes IS NOT NULL
      AND app.stored_bytes(ws) + media_register.declared_size > media_register.workspace_max_bytes THEN
@@ -567,7 +575,7 @@ BEGIN
     RAISE EXCEPTION 'media: refused' USING ERRCODE = '42501';
   END IF;
   IF was = 'rejected' AND media_set_metadata.in_library THEN
-    RAISE EXCEPTION 'media_set_metadata: not_ready' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'media_set_metadata: media_unavailable' USING ERRCODE = 'SH409';
   END IF;
   kept := coalesce(media_set_metadata.tags, held);
   IF media_set_metadata.add_tags IS NOT NULL THEN
@@ -610,13 +618,13 @@ BEGIN
     RAISE EXCEPTION 'media: refused' USING ERRCODE = '42501';
   END IF;
   IF was <> 'pending_upload' THEN
-    RAISE EXCEPTION 'media_set_multipart: the asset is not a pending upload' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'media_set_multipart: not_pending' USING ERRCODE = 'SH409';
   END IF;
   SELECT u.multipart_upload_id, u.declared_sha256, u.declared_size INTO have FROM app.media_uploads AS u
     WHERE u.workspace_id = media_set_multipart.workspace_id AND u.media_id = media_set_multipart.asset_id
       AND u.completed_at IS NULL FOR UPDATE;
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'media_set_multipart: there is no open upload session' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'media_set_multipart: no_upload' USING ERRCODE = 'SH409';
   END IF;
   IF have.multipart_upload_id IS NULL THEN
     UPDATE app.media_uploads AS u SET multipart_upload_id = media_set_multipart.upload_id,
@@ -625,7 +633,7 @@ BEGIN
   ELSIF have.multipart_upload_id <> media_set_multipart.upload_id
      OR have.declared_sha256 IS DISTINCT FROM media_set_multipart.digest
      OR have.declared_size IS DISTINCT FROM media_set_multipart.byte_size THEN
-    RAISE EXCEPTION 'media_set_multipart: the upload is already recorded with other values' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'media_set_multipart: upload_mismatch' USING ERRCODE = 'SH409';
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN media_set_multipart.upload_id;
@@ -1006,3 +1014,25 @@ GRANT UPDATE(declared_size) ON TABLE app.media_uploads TO shoutory_definer;
 GRANT SELECT,INSERT,DELETE ON TABLE app.media_upload_links TO shoutory_definer;
 
 GRANT UPDATE(consumed_at) ON TABLE app.media_upload_links TO shoutory_definer;
+
+-- The bytes a workspace holds or has been promised. It reads as whoever calls it: the app under row security for the
+-- workspace's own page, app.stored_bytes for the upload cap and the operator's workspace list.
+CREATE FUNCTION app.stored_bytes_sum(p_workspace uuid) RETURNS bigint
+    LANGUAGE sql
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+  -- A deleted duplicate keeps its object on disk with no stored size, so its declared size stands in.
+  SELECT ((SELECT coalesce(sum(coalesce(a.byte_size, (SELECT max(u.declared_size) FROM app.media_uploads AS u
+            WHERE u.workspace_id = p_workspace AND u.media_id = a.id))), 0) FROM app.media_assets AS a
+          WHERE a.workspace_id = p_workspace AND (a.state IN ('uploaded', 'scanning', 'processing', 'ready')
+            OR (a.state = 'deleted' AND a.object_removed_at IS NULL)))
+       + (SELECT coalesce(sum(d.byte_size), 0) FROM app.media_derivatives AS d
+          WHERE d.workspace_id = p_workspace AND d.state = 'ready')
+       + (SELECT coalesce(sum(u.declared_size), 0) FROM app.media_uploads AS u
+          JOIN app.media_assets AS a ON a.workspace_id = u.workspace_id AND a.id = u.media_id
+          WHERE u.workspace_id = p_workspace AND a.state = 'pending_upload'))::bigint
+$$;
+
+REVOKE ALL ON FUNCTION app.stored_bytes_sum(p_workspace uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.stored_bytes_sum(p_workspace uuid) TO shoutory_app;
+GRANT ALL ON FUNCTION app.stored_bytes_sum(p_workspace uuid) TO shoutory_definer;

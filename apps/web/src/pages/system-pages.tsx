@@ -1,8 +1,8 @@
 import { Trans } from "@lingui/react/macro";
 import type { ReactNode } from "react";
-import { Link, useRouteLoaderData, useSearchParams } from "react-router";
-import { safeReturnTo } from "../session/return-to";
-import { SHELL_ROUTE_ID } from "../shell/shell-data";
+import { Link, useParams, useRouteLoaderData, useSearchParams } from "react-router";
+import { safeReturnTo, signInPath } from "../session/return-to";
+import { isUnknownWorkspace, SHELL_ROUTE_ID, type ShellData } from "../shell/shell-data";
 import { Button } from "../ui/button";
 import { DirText } from "../ui/dir-text";
 
@@ -30,7 +30,24 @@ function HomeLink() {
   );
 }
 
+// The same words for a workspace one was removed from and one that never existed, so neither tells which it is.
+function NoAccessPage() {
+  return (
+    <Page title={<Trans id="system.no_access.title">You cannot open this workspace</Trans>}>
+      <p data-testid="not-found">
+        <Trans id="system.no_access.body">
+          Either you were removed from it, or it does not exist. An owner of the workspace can add you.
+        </Trans>
+      </p>
+      <HomeLink />
+    </Page>
+  );
+}
+
 export function NotFoundPage() {
+  const { ws } = useParams();
+  const shell = useRouteLoaderData(SHELL_ROUTE_ID) as ShellData | undefined;
+  if (shell && isUnknownWorkspace(shell, ws)) return <NoAccessPage />;
   return (
     <Page title={<Trans id="system.not_found.title">Page not found</Trans>}>
       <p data-testid="not-found">
@@ -56,7 +73,7 @@ export function ForbiddenPage() {
 
 export function SessionExpiredPage() {
   const [params] = useSearchParams();
-  const back = encodeURIComponent(safeReturnTo(params.get("return-to")));
+  const back = safeReturnTo(params.get("return-to"));
   return (
     <Page title={<Trans id="system.session_expired.title">Your session has ended</Trans>}>
       <p>
@@ -64,10 +81,20 @@ export function SessionExpiredPage() {
           Changes you had not saved are not kept. Sign in again to continue where you were.
         </Trans>
       </p>
-      <Link to={`/sign-in?return-to=${back}`} className={ACTION}>
+      <Link to={signInPath(back)} className={ACTION}>
         <Trans id="system.session_expired.action">Sign in again</Trans>
       </Link>
     </Page>
+  );
+}
+
+function ReloadButton() {
+  return (
+    <div>
+      <Button onPress={() => window.location.reload()}>
+        <Trans id="system.maintenance.action">Reload the page</Trans>
+      </Button>
+    </div>
   );
 }
 
@@ -79,11 +106,22 @@ export function MaintenancePage() {
           Content you already saved is not affected. Wait a moment, then reload the page.
         </Trans>
       </p>
-      <div>
-        <Button onPress={() => window.location.reload()}>
-          <Trans id="system.maintenance.action">Reload the page</Trans>
-        </Button>
-      </div>
+      <ReloadButton />
+    </Page>
+  );
+}
+
+/** A fault of the page in the browser: the server said nothing wrong. */
+export function PageFailurePage() {
+  return (
+    <Page title={<Trans id="system.page_failure.title">This page stopped working</Trans>}>
+      <p>
+        <Trans id="system.page_failure.body">
+          Something failed in the browser. What you saved is not affected. Reload the page; if it happens
+          again, update the browser.
+        </Trans>
+      </p>
+      <ReloadButton />
     </Page>
   );
 }
@@ -99,7 +137,7 @@ export function StartupFailurePage({ requestId }: { requestId?: string | undefin
       </p>
       {requestId ? (
         <details>
-          <summary>
+          <summary className="pointer-coarse:min-h-11">
             <Trans id="system.startup_failure.details">Details</Trans>
           </summary>
           <Trans id="system.startup_failure.reference">Reference</Trans>{" "}

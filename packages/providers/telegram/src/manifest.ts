@@ -8,7 +8,14 @@ export const telegramManifest = manifestSchema.parse({
   id: "telegram",
   displayName: "Telegram",
   lifecycle: "beta",
-  auth: { method: "bot_token" },
+  auth: {
+    method: "bot_token",
+    // core.telegram.org/bots/features#botfather (read 2026-12-27).
+    secretSource: {
+      en: "In Telegram, open a chat with @BotFather, send /newbot and follow its questions. It gives you the token.",
+      ar: "في Telegram، افتح محادثة مع ‎@BotFather‎ وأرسل ‎/newbot‎ وأجب عن أسئلته، فيعطيك رمز البوت.",
+    },
+  },
   scopes: [],
   capabilities: ["text", "image", "video", "edit", "delete", "thread", "first_comment"],
   // A mention is `@username`, a `mention` entity of a message (core.telegram.org/bots/api#messageentity, read

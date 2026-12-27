@@ -24,6 +24,8 @@ export interface Seen {
     embed?: string;
   }>;
   readonly requests: number;
+  /** Requests a hold is keeping from the simulator now. */
+  readonly held: number;
   readonly issued: readonly string[];
 }
 
@@ -46,6 +48,16 @@ async function call(body: Record<string, unknown>): Promise<unknown> {
 const arm = (provider: Provider, operation: Operation, fault: Fault) =>
   call({ do: "arm", provider, operation, fault });
 
+export const trustWebhookSecret = (secret: string) => call({ do: "trust", secret });
+
+/** The webhook events the sample receiver verified and handled, oldest first. */
+export const receivedEvents = async () =>
+  (
+    (await call({ do: "events" })) as {
+      events: ReadonlyArray<{ id: string; type: string; data: unknown }>;
+    }
+  ).events;
+
 /** The next answer of a provider is a failure whose effect already happened (an unclear outcome for the app). */
 export const armUnclearCommit = (provider: Provider) =>
   arm(provider, "commit", { kind: "respond", status: 502, afterEffect: true });
@@ -57,6 +69,14 @@ export const holdBlueskyReads = () =>
     rule: { host: "pds.example", method: "GET", path: "/xrpc/com.atproto.repo.getRecord" },
   });
 export const release = () => call({ do: "hold", rule: null });
+
+/** Lets `through` new statuses go and holds the next, so a fault armed then meets that one alone. */
+export const holdStatusAfter = (through: number) =>
+  call({
+    do: "hold",
+    rule: { host: "social.test", method: "POST", path: "/api/v1/statuses", skip: through },
+  });
+export const refuseStatus = () => arm("mastodon", "commit", { kind: "respond", status: 422 });
 
 // The worker signs a day only after a full UTC day has passed, so a spec that wants today signed runs the worker's own close
 // with a clock three days ahead. It runs inside the app's container, with that container's environment (the signing key

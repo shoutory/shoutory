@@ -13,7 +13,10 @@ const blobs = (page: Page) => page.evaluate(() => (window as unknown as { __blob
 async function download(page: Page): Promise<string> {
   const pending = page.waitForEvent("download");
   await page.getByTestId("codes-download").click();
-  return readFile(await (await pending).path(), "utf8");
+  // A browser that runs in a container gives a download no path here, so it is saved into the test's folder.
+  const saved = test.info().outputPath("recovery-codes.txt");
+  await (await pending).saveAs(saved);
+  return readFile(saved, "utf8");
 }
 
 // A member of its own, so the founder's one-use code is not spent here while another shard uses it.

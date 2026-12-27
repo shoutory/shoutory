@@ -66,6 +66,16 @@ async function variantIn(): Promise<string> {
 const ATTACH =
   "INSERT INTO app.post_media (workspace_id, variant_id, position, media_id) VALUES ($1, $2, 0, $3)";
 const attach = async (asset: string) => rows(ATTACH, [WA, await variantIn(), asset]);
+// No path attaches a medium that is not ready, so such a hold is planted past that guard: the delete looks for itself.
+async function attachPastTheGuard(asset: string): Promise<void> {
+  const variant = await variantIn();
+  await admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(ATTACH, [WA, variant, asset]);
+    await client.query("COMMIT");
+  });
+}
 async function pin(asset: string, state: string): Promise<void> {
   const variant = await variantIn();
   await admin(async (client) => {
@@ -123,15 +133,24 @@ describe("delete refuses a medium something still uses (floor)", () => {
       const asset = await plantAsset("ready", true);
       await hold(asset);
       const answer = await attempt(db.pool("app"), EDITOR, DELETE, [WA, asset]);
-      expect(answer.error).toMatchObject({ code: "SH409", message: "media_delete: in_use" });
+      expect(answer.error).toMatchObject({ code: "SH409", message: "media_delete: media_in_use" });
       expect(await assetOf(asset)).toMatchObject({ state: "ready", in_library: true, deleted_at: null });
     },
   );
+
+  it("an upload still waiting that a draft already holds is refused as in_use and keeps waiting", async () => {
+    const asset = await plantAsset("pending_upload");
+    await attachPastTheGuard(asset);
+    const answer = await attempt(db.pool("app"), EDITOR, DELETE, [WA, asset]);
+    expect(answer.error).toMatchObject({ code: "SH409", message: "media_delete: media_in_use" });
+    expect(await assetOf(asset)).toMatchObject({ state: "pending_upload", deleted_at: null });
+  });
 
   it.each([
     ["a ready medium in the library", "ready", true, null],
     ["a rejected medium", "rejected", false, null],
     ["a medium a published operation once sent", "ready", false, "published"],
+    ["an upload still waiting for its file", "pending_upload", false, null],
   ] as [string, string, boolean, string | null][])(
     "%s nothing else uses is deleted and leaves the library",
     async (_what, state, library, pinnedBy) => {
@@ -144,7 +163,6 @@ describe("delete refuses a medium something still uses (floor)", () => {
   );
 
   it.each([
-    ["pending_upload", "SH409"],
     ["uploaded", "SH409"],
     ["scanning", "SH409"],
     ["processing", "SH409"],
@@ -156,6 +174,44 @@ describe("delete refuses a medium something still uses (floor)", () => {
     expect(answer.error).toMatchObject({ code });
     if (code === "SH409") expect(answer.error).toMatchObject({ message: "media_delete: not_deletable" });
     expect(await assetOf(asset)).toEqual(before);
+  });
+});
+
+const COMPLETE = "SELECT * FROM app.media_mark_uploaded($1, $2, sha256('upload'), 6, 'image/png')";
+const toldOf = async (asset: string) =>
+  (await rows("SELECT 1 FROM app.outbox WHERE payload ->> 'media_id' = $1", [asset])).length;
+
+// Runs `first` and leaves it uncommitted, starts `second`, commits once it waits, and answers what it met.
+async function meeting(first: string, second: string, asset: string) {
+  const holder = await openTx(db.pool("app"), EDITOR);
+  try {
+    await holder.query(first, [WA, asset]);
+    const waiting = attempt(db.pool("app"), EDITOR, second, [WA, asset]);
+    await untilSomeoneWaits();
+    await holder.query("COMMIT");
+    return (await waiting).error;
+  } finally {
+    await holder.query("ROLLBACK");
+    holder.release();
+  }
+}
+
+describe("an upload completing as it is removed ends one way only (race, floor)", () => {
+  it("a completion that meets a removal still uncommitted is refused, and the asset stays removed", async () => {
+    const asset = await plantAsset("pending_upload");
+    const error = await meeting(DELETE, COMPLETE, asset);
+    expect(error).toMatchObject({
+      code: "SH409",
+      message: "media_mark_uploaded: not_pending",
+    });
+    expect([(await assetOf(asset))?.state, await toldOf(asset)]).toEqual(["deleted", 0]);
+  });
+
+  it("a removal that meets a completion still uncommitted is refused, and the upload stands", async () => {
+    const asset = await plantAsset("pending_upload");
+    const error = await meeting(COMPLETE, DELETE, asset);
+    expect(error).toMatchObject({ code: "SH409", message: "media_delete: not_deletable" });
+    expect([(await assetOf(asset))?.state, await toldOf(asset)]).toEqual(["uploaded", 1]);
   });
 });
 
@@ -171,7 +227,7 @@ describe("a delete racing an attach never leaves a deleted medium attached (race
       await writer.query("COMMIT");
       return deleting;
     });
-    expect(answer.error).toMatchObject({ code: "SH409", message: "media_delete: in_use" });
+    expect(answer.error).toMatchObject({ code: "SH409", message: "media_delete: media_in_use" });
     expect([(await assetOf(asset))?.state, await attachedTo(asset)]).toEqual(["ready", 1]);
   });
 

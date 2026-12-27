@@ -12,12 +12,12 @@ import { NotFoundPage } from "../../pages/system-pages";
 import { useShellData, type Workspace } from "../../shell/shell-data";
 import { Box } from "../../ui/box";
 import { Button } from "../../ui/button";
+import { ConfirmChange, Listed, useHeadingFocus } from "../../ui/change-actions";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { useFormatPrefs } from "../../ui/localized";
 import { Switch } from "../../ui/switch";
 import { TextField } from "../../ui/text-field";
-import { ConfirmChange, Listed, useHeadingFocus } from "../member-actions";
 import {
   KIND_NAMES,
   KINDS,
@@ -34,7 +34,7 @@ import {
 } from "./agents-data";
 import { useSupervisedBody } from "./supervised-body";
 
-const listSchema = z.array(policySchema);
+export const listSchema = z.array(policySchema);
 
 // What each agent key and connected app may do, and how many posts it has used today. A change is shown in words
 // first, then confirmed with a fresh step-up, and the screen shows it only after the server answered.
@@ -114,22 +114,31 @@ function Impact({ policy, draft, cap }: { policy: Policy; draft: Draft; cap: num
   );
 }
 
+const PUBLISHING_KINDS: ReadonlySet<string> = new Set(["schedule", "publish_now"]);
+
 function ModeLine({ policy }: { policy: Policy }) {
   const supervised = useSupervisedBody(policy.daily_post_cap);
+  const publishes = policy.allowed_kinds.some((kind) => PUBLISHING_KINDS.has(kind));
   return (
     <p data-testid="agent-mode" data-mode={policy.mode}>
       {policy.mode === "supervised" ? (
         <>
           <strong>
-            <Trans id="agents.policy.supervised.title">This agent can only write drafts</Trans>
+            <Trans id="agents.policy.supervised.title">
+              A person approves before anything this agent writes goes out
+            </Trans>
           </strong>{" "}
           {supervised}
         </>
       ) : (
         <strong>
-          <Trans id="agents.policy.bounded.title">
-            This agent publishes directly, within its daily limit
-          </Trans>
+          {publishes ? (
+            <Trans id="agents.policy.bounded.title">
+              This agent publishes directly, within its daily limit
+            </Trans>
+          ) : (
+            <Trans id="agents.policy.unpublishing.title">This agent does not publish</Trans>
+          )}
         </strong>
       )}
     </p>
@@ -217,11 +226,6 @@ function CapField(props: {
 
 const CHANGED_FIRST = {
   what: <Trans id="agents.policy.changed.what">Someone changed this agent first</Trans>,
-  meaning: (
-    <Trans id="agents.policy.changed.meaning">
-      Nothing was saved. Close this to see the settings as they are now.
-    </Trans>
-  ),
 };
 
 function PolicyCard({

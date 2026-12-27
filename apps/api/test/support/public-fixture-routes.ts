@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Refusal } from "../../src/errors/refusal.js";
-import type { RouteRegister } from "../../src/routes/define-route.js";
+import type { RouteRegister } from "../../src/http/define-route.js";
 
 // Fixture routes for the public API tests. They are registered only in a test app, over the framework, and never
 // shipped; they are flagged publicApi, so they get the envelope, the limits, the log and the output allowlist.

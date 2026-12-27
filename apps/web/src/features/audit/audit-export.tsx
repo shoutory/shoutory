@@ -135,9 +135,6 @@ function ExportList({ ws, version }: { ws: string; version: number }) {
       <div data-testid="audit-export-list-error">
         <ErrorPanel
           what={<Trans id="audit.export.list_failed.what">We could not list your exports</Trans>}
-          meaning={
-            <Trans id="audit.export.list_failed.meaning">Files you already made are not affected.</Trans>
-          }
           error={state.error}
         />
       </div>
@@ -248,9 +245,9 @@ export function ExportPanel({ ws }: { ws: string }) {
         <ErrorPanel
           what={<Trans id="audit.export.failed.what">We could not start the export</Trans>}
           meaning={
-            <Trans id="audit.export.failed.meaning">
-              Nothing was exported. One export runs at a time, for at most 366 days.
-            </Trans>
+            failed.code === "validation_failed" && !failed.details?.reason ? (
+              <Trans id="audit.export.failed.meaning">An export covers at most 366 days.</Trans>
+            ) : undefined
           }
           error={failed}
         />

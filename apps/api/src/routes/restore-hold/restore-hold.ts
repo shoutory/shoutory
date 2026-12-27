@@ -1,8 +1,9 @@
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
+import { definerRefusal } from "../../errors/definer-refusal.js";
+import { type App, defineRoute } from "../../http/define-route.js";
+import { POST_TEXT } from "../../posts/page.js";
 import { cursorOf, pageAnswer, pageLimitUpTo } from "../all-clients/paging.js";
-import { type App, defineRoute } from "../define-route.js";
-import { definerRefusal } from "../definer-refusal.js";
 
 // What a member does after a restore: look at what is coming, confirm that none of it has gone out, and say which held
 // posts did. All of it needs the permission that answers for a send.
@@ -25,9 +26,7 @@ const COMING = `WITH coming AS (
       AND v.schedule_state IN ('needs_approval', 'approved', 'scheduled', 'held', 'in_progress')
     GROUP BY v.post_id)
   SELECT c.post_id, c.due_at, c.held, c.missed,
-    (SELECT left(ver.snapshot -> 'draft' -> 'variants' -> 0 ->> 'text', 140) FROM app.post_versions AS ver
-      JOIN app.posts AS p ON p.workspace_id = ver.workspace_id AND p.current_version_id = ver.id
-      WHERE p.workspace_id = $1 AND p.id = c.post_id) AS excerpt
+    (SELECT left(${POST_TEXT}, 140) FROM app.posts AS p WHERE p.workspace_id = $1 AND p.id = c.post_id) AS excerpt
   FROM coming AS c
   WHERE $2::timestamptz IS NULL OR (c.due_at, c.post_id) > ($2::timestamptz, $3::uuid)
   ORDER BY c.due_at, c.post_id LIMIT $4`;

@@ -20,7 +20,7 @@ import { RecurrenceEditor, type Saved } from "./recurrence-editor";
 
 // The workspace's recurring posts: each rule with its next five dates, what a pause or an edit removes, and the form. A
 // viewer reads; a member with posts.edit also makes, changes, pauses and resumes them.
-const ruleList = z.array(ruleSchema);
+export const ruleList = z.array(ruleSchema);
 const draftList = z.array(draftRowSchema);
 
 type Editing = { rule: Rule | null } | null;
@@ -213,7 +213,6 @@ export function RecurrencePage() {
         focusOnMount
         error={rules.state.error}
         what={<Trans id="recurring.load.what">We could not load the recurring posts</Trans>}
-        meaning={<Trans id="recurring.load.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={rules.reload}
       />
     );

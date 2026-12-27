@@ -1,15 +1,17 @@
 import { createMcpHandler, McpServer, type StandardSchemaWithJSON } from "@modelcontextprotocol/server";
+import { KEY_ONLY_SCOPES } from "@shoutory/core/authz/scopes";
+import { TEXTS } from "@shoutory/core/reasons/en";
 import type { Context, MiddlewareHandler } from "hono";
 import type { StatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { challengesOf } from "../auth/oauth-provider/verify.js";
 import { Refusal, toRefusal } from "../errors/refusal.js";
-import { type App, type AppEnv, defineEndpoint, type Endpoint } from "../routes/define-route.js";
+import { type App, type AppEnv, defineEndpoint, type Endpoint } from "../http/define-route.js";
 import { originAllowed } from "../security/origin-policy.js";
 import { Call, failureOfRefusal, type McpDeps } from "./call.js";
 import { byDeadline, DEADLINE_MS } from "./deadline.js";
 import { registerPrompts } from "./prompts.js";
-import { failure, ok, ToolFailure } from "./result.js";
+import { failure, ok, said, ToolFailure } from "./result.js";
 import type { ToolDef } from "./tool.js";
 import { APPROVAL_TOOLS } from "./tools-approvals.js";
 import { CONTEXT_TOOLS } from "./tools-context.js";
@@ -24,7 +26,7 @@ const SERVER_VERSION = "1.0.0";
 
 const INSTRUCTIONS =
   "Shoutory schedules social posts for people and teams. You recommend; the person decides. Never schedule, change or send anything the person has not asked for. " +
-  "Start with get_workspace_context to see a workspace (channels with their network limits, free queue slots, approvals, what needs attention, the team's notes), then list_channels for channel ids, then create_draft and schedule_post. " +
+  "Start with get_workspace_context. Without workspace_id it lists the workspaces you were granted. With one it shows that workspace (channels with their network limits, free queue slots, approvals, what needs attention, the team's notes), then list_channels for channel ids, then create_draft and schedule_post. " +
   "Every channel's network has limits (text length, media size and count). They are listed per channel in get_workspace_context: keep every post within them, and never guess a limit that is not listed. " +
   "A write answers with an outcome: drafted (saved, not scheduled), scheduled (it will go out at its time), waiting_for_approval (an approver must decide in Shoutory; do not retry), " +
   "published (the network accepted it; never send it again), removed (it was taken off the network), " +
@@ -84,18 +86,8 @@ async function answerOf(def: ToolDef, raw: unknown, call: Call, endpoint: Endpoi
     }
     const refusal = toRefusal(error);
     endpoint.logger.error({ err: error, tool: def.name }, "an MCP tool failed");
-    if (refusal.code === "service_unavailable")
-      return failure(
-        new ToolFailure(
-          "unavailable",
-          "Shoutory could not answer just now.",
-          "Wait a little and call again.",
-          5,
-        ),
-      );
-    return failure(
-      new ToolFailure("unavailable", "Something went wrong on the server.", "Try again shortly."),
-    );
+    if (refusal.code === "service_unavailable") return failure(said("unavailable", "service_unavailable", 5));
+    return failure(said("unavailable", "internal_error"));
   }
 }
 
@@ -122,7 +114,7 @@ function buildServer(call: Call, endpoint: Endpoint): McpServer {
         outputSchema: advertised(def.output, "output"),
         annotations: def.annotations,
         _meta: {
-          securitySchemes: [{ type: "oauth2", scopes: [def.scope] }],
+          securitySchemes: [{ type: "oauth2", scopes: KEY_ONLY_SCOPES.has(def.scope) ? [] : [def.scope] }],
           ...(def.fileParams ? { "openai/fileParams": def.fileParams } : {}),
         },
       },
@@ -133,8 +125,11 @@ function buildServer(call: Call, endpoint: Endpoint): McpServer {
   return server;
 }
 
-const refused = (message: string): Response =>
-  Response.json({ error: { code: "forbidden", message } }, { status: 403 });
+// Answered before the server reads the call, so there is no page to point at.
+const body = (code: "forbidden" | "service_unavailable", message: string) => ({
+  error: { code, message, next_step: TEXTS[code].next_step, fix_url: null },
+});
+const refused = (message: string): Response => Response.json(body("forbidden", message), { status: 403 });
 
 // The exact origin of a Host header, with the scheme this server is served under; any other spelling is not an origin.
 function hostOrigin(host: string, publicOrigin: string): string | undefined {
@@ -168,10 +163,7 @@ async function guarded(request: Request, endpoint: Endpoint): Promise<Response |
       return refused("unknown origin");
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
-    return Response.json(
-      { error: { code: "service_unavailable", message: "The service is not available right now." } },
-      { status: 503 },
-    );
+    return Response.json(body("service_unavailable", TEXTS.service_unavailable.message), { status: 503 });
   }
   return undefined;
 }

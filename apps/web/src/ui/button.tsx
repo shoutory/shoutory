@@ -51,9 +51,10 @@ export function Button({
     <>
       <AriaButton
         ref={setRef}
-        {...(unavailable ? withoutHandlers(rest) : rest)}
+        {...(unavailable || busy ? withoutHandlers(rest) : rest)}
         className={withBase(className)}
-        {...(unavailable ? { type: "button" as const, "aria-disabled": true as const } : {})}
+        {...(unavailable || busy ? { type: "button" as const } : {})}
+        {...(unavailable ? { "aria-disabled": true as const } : {})}
         {...(explained ? { "aria-describedby": reasonId } : {})}
       />
       {explained ? (

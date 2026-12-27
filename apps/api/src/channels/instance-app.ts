@@ -1,4 +1,12 @@
-import { type Aad, FORMAT_VERSION, NIL_SCOPE, open, seal } from "@shoutory/core/crypto";
+import {
+  type Aad,
+  EnvelopeError,
+  FORMAT_VERSION,
+  NIL_SCOPE,
+  open,
+  type StoredSecret,
+  seal,
+} from "@shoutory/core/crypto";
 import type { KeyProvider } from "@shoutory/core/keys";
 import type { TenantTx } from "@shoutory/db/context";
 import type { AppCredentials } from "@shoutory/provider-sdk/adapter";
@@ -43,6 +51,26 @@ export interface AppKey {
   readonly scopes: string;
 }
 
+/** A stored app whose secret the loaded keys cannot open; the client id names it for the one that replaces it. */
+export class UnopenableApp extends Error {
+  constructor(
+    readonly clientId: string,
+    cause: EnvelopeError,
+  ) {
+    super("the stored app of the instance cannot be opened", { cause });
+    this.name = "UnopenableApp";
+  }
+}
+
+function secretOf(clientId: string, stored: StoredSecret, aad: Aad, keys: KeyProvider) {
+  try {
+    return open(stored, aad, keys);
+  } catch (error) {
+    if (!(error instanceof EnvelopeError)) throw error;
+    throw new UnopenableApp(clientId, error);
+  }
+}
+
 export async function readApp(
   tx: TenantTx,
   keys: KeyProvider,
@@ -61,7 +89,8 @@ export async function readApp(
     wrapTag: row.wrap_tag,
     wrappedDek: row.wrapped_dek,
   };
-  return { clientId: row.client_id, clientSecret: open(stored, aadOf(row.id, row.generation), keys) };
+  const aad = aadOf(row.id, row.generation);
+  return { clientId: row.client_id, clientSecret: secretOf(row.client_id, stored, aad, keys) };
 }
 
 // The first writer of an instance wins and a later one gets false (it rereads the winner); a replace changes nothing

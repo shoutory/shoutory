@@ -39,20 +39,13 @@ function deleteWords(error: Parameters<typeof refusalWords>[0], provider: string
       meaning: (
         <Trans id="posts.delete.window.meaning">
           <DirText>{provider}</DirText> no longer lets us delete it from here. Delete it on{" "}
-          <DirText>{provider}</DirText> itself. Nothing was changed.
+          <DirText>{provider}</DirText> itself.
         </Trans>
       ),
     };
   }
   if (reason === "not_published") {
-    return {
-      what: <Trans id="posts.delete.unpublished.what">This post was not published</Trans>,
-      meaning: (
-        <Trans id="posts.delete.unpublished.meaning">
-          There is nothing on the platform to remove. Nothing was changed.
-        </Trans>
-      ),
-    };
+    return { what: <Trans id="posts.delete.unpublished.what">This post was not published</Trans> };
   }
   return refusalWords(error);
 }

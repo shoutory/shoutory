@@ -2,10 +2,9 @@ import { randomBytes } from "node:crypto";
 import { MAX_UPLOAD_BYTES } from "@shoutory/core/media";
 import { z } from "zod";
 import type { ResolvedKey } from "../auth/api-key.js";
-import { list as listMedia } from "../routes/media/library.js";
-import { isHeic } from "../routes/media/shared.js";
-import { linkDigest } from "../routes/media/upload-link.js";
-import { readPostsPage } from "../routes/posts/posts.js";
+import { list as listMedia } from "../media/list.js";
+import { isHeic, isPictureOrVideo, linkDigest } from "../media/shared.js";
+import { readPostsPage } from "../posts/page.js";
 import type { Call } from "./call.js";
 import { fitted, fittedPage, shorter } from "./fit.js";
 import { titleOf } from "./outcome.js";
@@ -54,7 +53,7 @@ const listChannels = tool({
   name: "list_channels",
   title: "List channels",
   description:
-    "Lists the social channels connected in one workspace, 50 a page (next_cursor gives the next), each with its state, and links a person opens to connect another network or to reconnect a broken one. Use it first, to learn the channel ids other tools take. Not for posts, and not for connecting a channel: a person does that in Shoutory through the links.",
+    "Lists the social channels connected in one workspace, 50 a page (next_cursor gives the next), each with its state, and links a person opens to connect another network or to reconnect a broken one. Use it to learn the channel ids other tools take and for the connect links; for the networks' limits, queue slots and what needs attention use get_workspace_context. Not for posts, and not for connecting a channel: a person does that in Shoutory through the links.",
   scope: "channels:read",
   kind: "read",
   input: z.strictObject({ workspace_id: workspaceId, cursor: pageCursor }),
@@ -106,12 +105,15 @@ function channelsNext(shown: number, more: boolean): string {
 
 const mediaQuery = z.strictObject({
   workspace_id: workspaceId,
-  q: z.string().trim().min(1).max(255).optional(),
+  q: z.string().trim().min(1).max(255).optional().describe("Words in the file's name, such as launch."),
   type: z.enum(["image", "video"]).optional(),
-  state: z.enum(["pending_upload", "uploaded", "scanning", "processing", "ready", "rejected"]).optional(),
+  state: z
+    .enum(["pending_upload", "uploaded", "scanning", "processing", "ready", "rejected"])
+    .optional()
+    .describe("How far the file's processing is. Only a ready file can be attached."),
   tag: z.string().min(1).max(64).optional().describe("Only items with exactly this tag."),
   limit: z.number().int().min(1).max(50).default(20),
-  cursor: z.uuid().optional(),
+  cursor: z.uuid().optional().describe("The next_cursor of the previous page."),
 });
 
 async function mediaPage(call: Call, key: ResolvedKey, args: z.infer<typeof mediaQuery>, limit: number) {
@@ -190,7 +192,14 @@ const search = tool({
     "Searches the text of posts in every workspace this connection reaches and answers up to 20 matches, newest first, each with an id, a short title and a link. Use fetch with an id for the full post. Not for listing recent posts (use list_posts) and it never changes anything.",
   scope: "posts:read",
   kind: "read",
-  input: z.strictObject({ query: z.string().trim().min(2).max(200) }),
+  input: z.strictObject({
+    query: z
+      .string()
+      .trim()
+      .min(2)
+      .max(200)
+      .describe("Words to look for in the text of posts, such as spring sale."),
+  }),
   output: z.object({ results: z.array(z.object({ id: z.string(), title: z.string(), url: z.string() })) }),
   run: async ({ query }, call) => {
     const found: { id: string; title: string; url: string; at: number }[] = [];
@@ -226,10 +235,16 @@ const fetchPost = tool({
   name: "fetch",
   title: "Fetch a post",
   description:
-    "Reads one post by the id search or list_posts gave: its full text, status and channels. Use it after search. Not for finding posts (use search) and it never changes anything.",
+    "Reads one post by the id search or list_posts gave: its full text, status and channels. Use it after search. Not for finding posts (use search), not for where a post stands after scheduling or for its version_id (use get_post_status), and it never changes anything.",
   scope: "posts:read",
   kind: "read",
-  input: z.strictObject({ id: z.uuid() }),
+  input: z.strictObject({
+    id: z
+      .uuid()
+      .describe(
+        "A post's id, as search or list_posts gave it, such as 0190b8e2-7c1a-7f3e-9a10-2b6c1d4e5f60.",
+      ),
+  }),
   output: z.object({
     id: z.string(),
     title: z.string(),
@@ -251,9 +266,12 @@ const fetchPost = tool({
       if (read.status === 404 || read.status === 403) continue;
       const post = dataOf(read);
       const variants = Array.isArray(post.variants) ? post.variants.map(asRecord) : [];
+      // The title is the text that goes out, as in search; `text` below stays the post's text as written now.
+      const targets = Array.isArray(post.targets) ? post.targets.map(asRecord) : [];
+      const sent = targets.find((target) => target.sent)?.sent;
       const answer = {
         id: String(post.id),
-        title: titleOfPost(variants[0]?.text),
+        title: titleOfPost(sent ? asRecord(sent).text : variants[0]?.text),
         // Channels usually share one text: it is given once.
         text: [...new Set(variants.map((variant) => String(variant.text ?? "")))].join("\n\n"),
         url: pageUrl(call, grant.workspaceId, `posts/${String(post.id)}`),
@@ -287,13 +305,15 @@ const uploadLink = tool({
       .string()
       .min(1)
       .max(255)
-      .regex(/^[^\p{Cc}]+$/u),
+      .regex(/^[^\p{Cc}]+$/u)
+      .describe("The file's name with its extension, such as launch.png."),
     content_type: z
       .string()
       .min(3)
       .max(255)
-      .regex(/^[^\p{Cc}]+$/u),
-    size_bytes: z.number().int().min(1),
+      .regex(/^[^\p{Cc}]+$/u)
+      .describe("The file's media type, such as image/png."),
+    size_bytes: z.number().int().min(1).describe("The file's exact size in bytes, such as 482133."),
   }),
   output: z.object({
     media_id: z.string(),
@@ -311,6 +331,13 @@ const uploadLink = tool({
     }
     if (isHeic(args.content_type, args.filename)) {
       throw new ToolFailure("unprocessable", "A HEIC photo cannot be read.", "Send it as a JPEG or a PNG.");
+    }
+    if (!isPictureOrVideo(args.content_type)) {
+      throw new ToolFailure(
+        "unprocessable",
+        "Only a picture or a video can be uploaded.",
+        "Give content_type as the file's own type, such as image/png or video/mp4.",
+      );
     }
     const key = await call.keyFor(args.workspace_id);
     call.need(key, "drafts:create");

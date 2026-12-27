@@ -3,13 +3,13 @@ import { useMemo } from "react";
 import { ComboBox, Input, Label, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import type { Locale } from "../i18n/i18n";
 import cities from "./cities.json";
+import { browserKnowsZone } from "./known-zone";
 
 const zones: Record<string, { en: string; ar: string }> = cities.zones;
 const MINUTES_PER_HOUR = 60;
 const ZONE_IDS = Object.keys(zones);
 
-const isKnownZone = (zone: string | null | undefined): zone is string =>
-  typeof zone === "string" && Object.hasOwn(zones, zone);
+const isListed = (zone: string) => Object.hasOwn(zones, zone);
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
 function offsetMinutes(zone: string, at: Date): number {
@@ -60,7 +60,9 @@ export function ZonePicker({
   const at = useMemo(() => new Date(), []);
   const items = useMemo(() => {
     const order = new Intl.Collator(locale);
-    const ids = isKnownZone(value) ? ZONE_IDS : [...ZONE_IDS, value];
+    // Only zones this browser can draw are offered, and the one held, whatever it is.
+    const known = ZONE_IDS.filter((id) => id === value || browserKnowsZone(id));
+    const ids = isListed(value) ? known : [...known, value];
     return ids.map((id) => ({ id, city: cityOf(id, locale) })).sort((a, b) => order.compare(a.city, b.city));
   }, [locale, value]);
   return (
@@ -81,8 +83,14 @@ export function ZonePicker({
               textValue={item.city}
               className="min-h-6 pointer-coarse:min-h-11 cursor-default rounded-sm px-3 py-2 outline-none data-[focused]:bg-highlight"
             >
-              {item.city} (<bdi dir="ltr">{offsetLabel(item.id, at)}</bdi>)
-              {changesClock(item.id, at) ? ` · ${note}` : null}
+              {item.city}
+              {browserKnowsZone(item.id) ? (
+                <>
+                  {" "}
+                  (<bdi dir="ltr">{offsetLabel(item.id, at)}</bdi>)
+                  {changesClock(item.id, at) ? ` · ${note}` : null}
+                </>
+              ) : null}
             </ListBoxItem>
           )}
         </ListBox>

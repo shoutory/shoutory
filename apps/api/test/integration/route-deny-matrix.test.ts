@@ -1,9 +1,18 @@
 import { createHmac } from "node:crypto";
+import { tmpdir } from "node:os";
 import { WORKSPACE_ROLES } from "@shoutory/core/authz";
+import { expandScopes, SCOPES, type Scope } from "@shoutory/core/authz/scopes";
+import { SealedSecret } from "@shoutory/core/crypto";
+import { manifestSchema } from "@shoutory/provider-sdk/manifest";
+import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
+import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AUTH_PATHS } from "../../src/auth/paths.js";
-import { defineRoute, registeredRoutes } from "../../src/routes/define-route.js";
+import { defineRoute, type RegisteredRoute, registeredRoutes } from "../../src/http/define-route.js";
+import { createFsDriver } from "../../src/storage/fs-driver.js";
 import { type HeadStore, headStore } from "../support/audit-seed.js";
+import { bearer, mintKey } from "../support/public-posts-world.js";
+import { type Declared, type Probe, probeOf } from "../support/route-probe.js";
 import {
   addOrganizationMember,
   addWorkspaceMember,
@@ -15,6 +24,18 @@ import {
   workspaceRow,
 } from "../support/tenancy.js";
 import { type Fixture, PEPPER, SAMPLE, startFixture } from "./auth/harness.js";
+
+// What each route declares its inputs to be, kept as it is registered.
+const inputs = vi.hoisted(() => new Map<string, unknown>()) as Map<string, Declared>;
+vi.mock("@hono/zod-openapi", async (original) => {
+  const real = await original<typeof import("@hono/zod-openapi")>();
+  const { keepInputs } = await import("../support/route-probe.js");
+  const createRoute = (config: Parameters<typeof real.createRoute>[0]) => {
+    keepInputs(inputs, config as never);
+    return real.createRoute(config);
+  };
+  return { ...real, createRoute };
+});
 
 let fx: Fixture;
 let store: HeadStore;
@@ -202,11 +223,11 @@ describe("user routes", () => {
   it.each([
     ["42501", "my_workspaces refuses this caller", 404, "not_found"],
     ["22023", "workspace_create: unknown time zone", 400, "validation_failed"],
-    ["54000", "resolve_workspace_access: more than 500 reachable workspaces", 409, "limit_reached"],
-    ["53400", "organization_create: at most 20 owned organizations", 409, "limit_reached"],
+    ["54000", "resolve_workspace_access: workspace_cap", 409, "limit_reached"],
+    ["53400", "organization_create: owned_organization_cap", 409, "limit_reached"],
     ["22012", "my_workspaces refuses this caller", 500, "internal_error"],
     ["42501", "permission denied for table workspaces", 500, "internal_error"],
-    ["42501", "my_workspaces_other refuses this caller", 500, "internal_error"],
+    ["42501", "permission denied for function my_workspaces", 500, "internal_error"],
   ])(
     "inUserTx maps state %s with the message %j to %i %s; any other state or message stays an internal error",
     async (state, message, status, code) => {
@@ -270,8 +291,13 @@ describe("labels, campaigns, queues and recurrence route table", () => {
     expect(routes.length).toBeGreaterThanOrEqual(25);
     for (const route of routes) {
       const permission = route.method === "GET" ? "posts.view" : "posts.edit";
+      // Adding to a queue and arranging one are the two of them a key may also call.
+      const keyed = [
+        `${WORKSPACE_BASE}/posts/:post_id/queue`,
+        `${WORKSPACE_BASE}/queues/:queue_id/arrange`,
+      ].includes(route.path);
       expect(route, `${route.method} ${route.path}`).toMatchObject({
-        policy: "session",
+        policy: keyed ? "either" : "session",
         access: { workspace: "workspace_id", permission },
       });
     }
@@ -693,5 +719,209 @@ describe("CSRF, sessions and audit on the new routes", () => {
     // An independent computation of the `audit_ip` digest over the fixture's pepper.
     const expected = createHmac("sha256", Buffer.from(PEPPER)).update(`audit_ip:${peer}`).digest();
     expect(Buffer.from(row.ip_hmac).equals(expected)).toBe(true);
+  });
+});
+
+// One walk of the registry: every route is asked without a session, about another workspace, by a role that lacks its
+// permission and by a key that lacks its scope, from what the route itself declares. It boots its own app, with every
+// collaborator, so that every route is registered.
+const unused = () => Promise.reject(new Error("a probe never reaches a collaborator"));
+let walk: Fixture;
+let org: string;
+let own: string;
+let owner: { id: string; cookie: string };
+let narrow: { id: string; cookie: string };
+let foreign: { ws: string; org: string };
+
+// A provider a person connects by pasting a secret, so that route is probed past its own check.
+const probedProviders = () => ({
+  fixture_secret: {
+    adapter: {
+      ...createFixtureAdapter({ baseUrl: "http://127.0.0.1:1" }),
+      connect: {
+        verifySecret: async () => ({
+          ok: false as const,
+          errorClass: "permanent" as const,
+          effect: "none" as const,
+        }),
+      },
+    },
+    manifest: manifestSchema.parse({
+      ...fixtureOAuthManifest,
+      id: "fixture_secret",
+      auth: { method: "bot_token" },
+    }),
+  },
+  fixture_oauth: {
+    adapter: createFixtureAdapter({ baseUrl: "http://127.0.0.1:1", clientId: "c" }),
+    manifest: manifestSchema.parse(fixtureOAuthManifest),
+  },
+});
+
+const startWalk = () =>
+  startFixture({
+    storage: createFsDriver(tmpdir()),
+    scratchDir: tmpdir(),
+    mediaImportFetch: unused,
+    feedFetch: unused,
+    shortenerFetch: unused,
+    targetFetch: () => unused,
+    webhooks: { fetch: unused, lookup: unused },
+    channels: { providers: probedProviders(), fetch, pepper: new SealedSecret(PEPPER) },
+  });
+
+// The narrow member reads posts and holds nothing else, the least a role can be: no route that asks another code
+// admits them. The code every role holds cannot be taken from a member, so another workspace is its probe.
+const EVERY_ROLE = "posts.view";
+async function joinNarrow(): Promise<void> {
+  await walk.admin(async (client) => {
+    const role = await client.query(
+      "INSERT INTO app.roles (workspace_id, key, name, permissions) VALUES ($1, $2, 'probe', $3) RETURNING id",
+      [own, `custom_${crypto.randomUUID().replaceAll("-", "").slice(-25)}`, [EVERY_ROLE]],
+    );
+    await client.query(
+      "INSERT INTO app.workspace_members (workspace_id, user_id, role_id) VALUES ($1, $2, $3)",
+      [own, narrow.id, role.rows[0].id],
+    );
+  });
+}
+
+beforeAll(async () => {
+  walk = await startWalk();
+  owner = await signedUser(walk, "probe-owner");
+  narrow = await signedUser(walk, "probe-narrow");
+  org = await seedOrganization(walk, owner.id);
+  own = await seedWorkspace(walk, org);
+  await addWorkspaceMember(walk, own, owner.id, "owner");
+  const theirs = await signedUser(walk, "probe-foreign");
+  const theirOrg = await seedOrganization(walk, theirs.id);
+  foreign = { org: theirOrg, ws: await seedWorkspace(walk, theirOrg) };
+  await addWorkspaceMember(walk, foreign.ws, theirs.id, "owner");
+  await joinNarrow();
+});
+afterAll(() => walk.close());
+
+const nameOf = (route: RegisteredRoute) => `${route.method} ${route.path}`;
+const SIGNED = ["session", "step_up", "either", "bearer"];
+const workspaceOf = (route: RegisteredRoute) =>
+  typeof route.access === "object" && "workspace" in route.access ? route.access : undefined;
+
+let probes = 0;
+async function answerOf(probe: Probe, headers: Record<string, string>): Promise<[number, string]> {
+  const typed =
+    probe.body === undefined
+      ? {}
+      : { "content-type": probe.type ?? "", "content-length": String(Buffer.byteLength(probe.body)) };
+  const answer = await walk.app.request(
+    probe.path,
+    {
+      method: probe.method,
+      headers: { ...typed, "idempotency-key": `probe-${++probes}`, "if-match": '"1"', ...headers },
+      ...(probe.body === undefined ? {} : { body: probe.body }),
+    },
+    { incoming: { socket: { remoteAddress: `198.18.${(probes >> 8) % 250}.${probes % 250}` } } },
+  );
+  const text = await answer.text();
+  return [answer.status, /"code":"([a-z_]+)"/.exec(text)?.[1] ?? ""];
+}
+const web = (cookie: string) => ({
+  cookie,
+  "x-shoutory-client": "web",
+  origin: "https://app.example.test",
+});
+
+async function wrong(
+  routes: readonly RegisteredRoute[],
+  expected: string,
+  ask: (route: RegisteredRoute) => Promise<[number, string]>,
+): Promise<string[]> {
+  const found: string[] = [];
+  for (const route of routes) {
+    const got = (await ask(route)).join(" ");
+    if (got !== expected) found.push(`${nameOf(route)}: ${got}`);
+  }
+  return found;
+}
+const routes = () => registeredRoutes(walk.app);
+const probe = (route: RegisteredRoute, ids: Record<string, string> = {}) =>
+  probeOf(route, inputs.get(`${route.method} ${route.documentPath}`), ids);
+
+// The walks that reach the database go in slices, so each stays a short test; one row checks none is left out.
+const SIZE = 30;
+const SLICES = Array.from({ length: 12 }, (_, at) => at);
+const slice = <T>(all: readonly T[], at: number) => all.slice(at * SIZE, (at + 1) * SIZE);
+const scopeOf = (route: RegisteredRoute) => (route as { scope?: Scope }).scope;
+
+describe("every route asks what it declares", () => {
+  it("the slices hold every route", () => {
+    expect(routes().filter(workspaceOf).length).toBeLessThanOrEqual(SLICES.length * SIZE);
+  });
+
+  it("a route that takes a key declares the scope it asks", () => {
+    const unnamed = routes()
+      .filter((route) => route.policy === "either" || route.policy === "bearer")
+      .filter((route) => route.access !== "credential" && !scopeOf(route));
+    expect(unnamed.map(nameOf)).toEqual([]);
+  });
+});
+
+describe("every route refuses what it must", () => {
+  // A program that sends neither credential is told to prove itself, whatever else it sent.
+  it("a v1 route that needs one answers 401 to a call with no cookie and no Authorization", async () => {
+    const asked = routes().filter(
+      (route) => route.path.startsWith("/api/v1/") && SIGNED.includes(route.policy),
+    );
+    expect(asked.length).toBeGreaterThan(100);
+    expect(await wrong(asked, "401 unauthenticated", (route) => answerOf(probe(route), {}))).toEqual([]);
+  });
+
+  it("a v1 route with a cookie and no web-client header still answers 403", async () => {
+    const asked = routes().filter((route) => route.method !== "GET" && route.policy === "session");
+    const ask = (route: RegisteredRoute) =>
+      answerOf(probe(route, { workspace_id: own, organization_id: org }), { cookie: owner.cookie });
+    expect(await wrong(asked, "403 csrf_rejected", ask)).toEqual([]);
+  });
+
+  it.each(SLICES)("another workspace is not found (slice %i)", async (at) => {
+    const all = routes().filter((route) => workspaceOf(route) && route.policy !== "bearer");
+    const ask = (route: RegisteredRoute) =>
+      answerOf(probe(route, { workspace_id: foreign.ws }), web(owner.cookie));
+    expect(await wrong(slice(all, at), "404 not_found", ask)).toEqual([]);
+  });
+
+  it("another organization is not found", async () => {
+    const asked = routes().filter(
+      (route) => typeof route.access === "object" && "organization" in route.access,
+    );
+    const ask = (route: RegisteredRoute) =>
+      answerOf(probe(route, { organization_id: foreign.org }), web(owner.cookie));
+    expect(await wrong(asked, "404 not_found", ask)).toEqual([]);
+  });
+
+  it.each(SLICES)("a role without the route's permission is forbidden (slice %i)", async (at) => {
+    const all = routes().filter((route) => {
+      const permission = workspaceOf(route)?.permission;
+      return permission !== undefined && permission !== EVERY_ROLE && route.policy !== "bearer";
+    });
+    const ask = (route: RegisteredRoute) => answerOf(probe(route, { workspace_id: own }), web(narrow.cookie));
+    expect(await wrong(slice(all, at), "403 forbidden", ask)).toEqual([]);
+  });
+
+  it("a key without the route's scope is forbidden", async () => {
+    const keys = new Map<Scope, string>();
+    const keyWithout = async (scope: Scope) => {
+      const held = keys.get(scope);
+      if (held !== undefined) return held;
+      // A scope that stands for this one is left out with it.
+      const rest = SCOPES.filter((one) => !expandScopes([one]).has(scope));
+      const made = await mintKey({ fx: walk, org, ws: own, owner }, [...rest]);
+      keys.set(scope, made.key);
+      return made.key;
+    };
+    const asked = routes().filter((route) => scopeOf(route) !== undefined);
+    const ask = async (route: RegisteredRoute) =>
+      answerOf(probe(route, { workspace_id: own }), bearer(await keyWithout(scopeOf(route) as Scope)));
+    expect(await wrong(asked, "403 forbidden", ask)).toEqual([]);
+    expect(asked.length).toBeGreaterThan(20);
   });
 });

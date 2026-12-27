@@ -1,7 +1,7 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { Refusal } from "../../errors/refusal.js";
+import type { AppEnv } from "../../http/define-route.js";
 import { QUERY_KEYS } from "../../logging/redact-url.js";
-import type { AppEnv } from "../../routes/define-route.js";
 import { LimitRefusal, type RateLimiter, type Reading, rateLimitHeaders } from "./rate-limit.js";
 
 // A part that is not valid percent-encoding can only mean what it says.

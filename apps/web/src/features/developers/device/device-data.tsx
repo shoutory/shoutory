@@ -1,9 +1,9 @@
 import { Trans } from "@lingui/react/macro";
 import { z } from "zod";
-import type { Words } from "../../../auth/auth-copy";
+import type { ShellWords, Words } from "../../../auth/auth-copy";
 import { type ApiError, outcomeUnknown } from "../../../http/client";
-import { changeCopy } from "../../../settings/member-actions";
-import { DirText } from "../../../ui/dir-text";
+import { changeCopy } from "../../../ui/change-actions";
+import { DirText, nameList } from "../../../ui/dir-text";
 
 // What the command line login page sends, receives and says when something does not go through.
 export const LOOKUP_PATH = "/api/auth/device/lookup";
@@ -50,9 +50,8 @@ const TOO_MANY: Words = {
   what: <Trans id="device.too_many.what">Too many tries</Trans>,
   meaning: <Trans id="device.too_many.meaning">Wait half an hour, then run the login command again.</Trans>,
 };
-const NOT_CHECKED: Words = {
+const NOT_CHECKED: ShellWords = {
   what: <Trans id="device.not_checked.what">We could not check the code</Trans>,
-  meaning: <Trans id="device.not_checked.meaning">Nothing was shared. Try again in a moment.</Trans>,
 };
 const UNKNOWN_OUTCOME: Words = {
   what: <Trans id="device.unknown.what">We do not know whether that was done</Trans>,
@@ -74,12 +73,12 @@ function deleteBarred(names: string, alone: boolean): Words {
     what: DELETE_BARRED_WHAT,
     meaning: alone ? (
       <Trans id="device.delete_barred.meaning_one">
-        You are neither in: <DirText>{names}</DirText>. Nothing was shared. Deny this request, or run the
-        login command again without <DirText dir="ltr">--allow-delete</DirText>.
+        You are neither in: <span>{names}</span>. Nothing was shared. Deny this request, or run the login
+        command again without <DirText dir="ltr">--allow-delete</DirText>.
       </Trans>
     ) : (
       <Trans id="device.delete_barred.meaning">
-        You are neither in: <DirText>{names}</DirText>. Nothing was shared. Untick those workspaces, deny this
+        You are neither in: <span>{names}</span>. Nothing was shared. Untick those workspaces, deny this
         request, or run the login command again without <DirText dir="ltr">--allow-delete</DirText>.
       </Trans>
     ),
@@ -91,11 +90,11 @@ export function deviceCopy(
   deciding: boolean,
   nameOf: (workspaceId: unknown) => string,
   alone: boolean,
-): Words {
+): ShellWords {
   if (error.code === "not_found") return GONE;
   if (error.code === "too_many_requests") return TOO_MANY;
   const barred = error.lists?.workspaces;
-  if (error.code === "forbidden" && barred) return deleteBarred(barred.map(nameOf).join(", "), alone);
+  if (error.code === "forbidden" && barred) return deleteBarred(nameList(barred.map(nameOf)), alone);
   if (error.code === "step_up_required" || error.code === "forbidden") return changeCopy(error);
   return deciding ? (outcomeUnknown(error) ? UNKNOWN_OUTCOME : changeCopy(error)) : NOT_CHECKED;
 }

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { loadFounder } from "../support/journey";
 import { APP_ORIGIN } from "../support/stack";
+import { answerStepUpIfAsked } from "../support/step-up";
 
 // Journey: the founder's workspace log lists a real audited action, narrows to it by action code, and exports it. The
 // API, the worker that builds the file and the pages are the real ones.
@@ -30,7 +31,7 @@ test("the audit log filters by action and exports to a file that downloads as an
   page,
   request,
 }) => {
-  const { workspace, account } = await loadFounder();
+  const { workspace, account, secret } = await loadFounder();
   const invited = await request.post(`/api/v1/workspaces/${workspace.id}/invitations`, {
     headers: WEB_CLIENT,
     data: { email: `audit-journey-${account.tag}@example.test`, role_key: "viewer" },
@@ -50,12 +51,7 @@ test("the audit log filters by action and exports to a file that downloads as an
 
   await page.getByTestId("audit-export-run").click();
   const link = page.getByTestId("audit-export-download");
-  const password = page.getByTestId("stepup-password");
-  await link.or(password).waitFor();
-  if (await password.isVisible()) {
-    await password.fill(account.password);
-    await page.getByRole("button", { name: "Confirm" }).click();
-  }
+  await answerStepUpIfAsked(page, secret, () => link.isVisible());
   await expect(link).toBeVisible({ timeout: 30_000 });
 
   const file = await request.get((await link.getAttribute("href")) ?? "");

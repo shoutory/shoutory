@@ -55,6 +55,7 @@ export const mastodonManifest = manifestSchema.parse({
   settingsInTextLimit: ["spoiler_text"],
   warningSetting: "spoiler_text",
   sensitiveSetting: "sensitive",
+  editSettings: ["spoiler_text", "sensitive"],
   filesInPrepare: true,
   leaseSeconds: { prepare: 60, commit: 120, readBack: 60, edit: 60, delete: 60 },
   callTimeoutSeconds: 30,

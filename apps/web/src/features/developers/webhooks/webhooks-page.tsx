@@ -4,8 +4,8 @@ import { z } from "zod";
 import { useLoad } from "../../../account/use-load";
 import { useStepUp } from "../../../auth/step-up";
 import { request, requestPages } from "../../../http/client";
-import { ConfirmChange, Listed, useHeadingFocus, useSubmissionKey } from "../../../settings/member-actions";
 import { Button } from "../../../ui/button";
+import { ConfirmChange, Listed, useHeadingFocus, useSubmissionKey } from "../../../ui/change-actions";
 import { DirText } from "../../../ui/dir-text";
 import { EmptyState } from "../../../ui/empty-state";
 import { DeveloperGate } from "../developer-gate";
@@ -24,7 +24,7 @@ import {
 } from "./webhooks-data";
 import { OldestSecretStops, WEBHOOKS_REFUSED, writeCopy } from "./write-copy";
 
-const listSchema = z.array(endpointSchema);
+export const listSchema = z.array(endpointSchema);
 const readAll = (_schema: z.ZodType<Endpoint[]>, path: string) => requestPages(listSchema, path);
 
 type Open =

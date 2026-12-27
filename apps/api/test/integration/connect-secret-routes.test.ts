@@ -157,7 +157,7 @@ describe("what the paste step and the start route refuse", () => {
       expect([answer.status, location.pathname, location.searchParams.get("reason")]).toEqual([
         302,
         "/connect/result",
-        "refused",
+        "connect_refused",
       ]);
       expect([await flows(), outbound]).toEqual([before, calls]);
     },

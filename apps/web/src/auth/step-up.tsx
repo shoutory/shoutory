@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router";
 import { z } from "zod";
 import { ApiError, request } from "../http/client";
 import { cleanCode } from "../i18n/i18n";
+import { signInPath } from "../session/return-to";
 import { isChunkFailure } from "../stale-chunk";
 import { hasNoPassword } from "../ui/no-password";
 import { useAction } from "./auth-frame";
@@ -102,7 +103,7 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
       setValue("");
       if (error.state !== "session_expired") return;
       finish(false);
-      void navigate(`/sign-in?return-to=${encodeURIComponent(location.pathname + location.search)}`);
+      void navigate(signInPath(location.pathname + location.search));
     },
   );
   const stepUp: StepUp = (call) => replayOnce(call, confirm);

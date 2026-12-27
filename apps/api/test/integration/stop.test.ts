@@ -23,7 +23,6 @@ import { createFsDriver } from "../../src/storage/fs-driver.js";
 import { cuttable } from "../support/cut-link.js";
 import { connectChannel, ledgerCredentials, ledgerKeys } from "../support/ledger-credentials.js";
 import {
-  authPool,
   called,
   holdFirst,
   opOf,
@@ -162,7 +161,6 @@ async function world() {
     const defaults: WorkerOptions = {
       connectionString: db.url("worker"),
       pool: db.pool("worker"),
-      authPool: db.pool("auth"),
       logger: quiet,
       media: files.media,
       ledger: files.media.storage,
@@ -396,7 +394,6 @@ async function startOnNetwork(send?: typeof fetch) {
     await startWorker({
       connectionString: workerUrl(),
       pool: workerPool(),
-      authPool: authPool(),
       logger: quiet,
       media: files.media,
       ledger: files.media.storage,

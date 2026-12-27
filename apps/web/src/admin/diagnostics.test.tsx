@@ -72,6 +72,17 @@ describe("Copy diagnostics", () => {
     expect(text).toMatch(/published=41/);
     expect(text).toMatch(/^tight=none$/m);
     expect(text).toMatch(/up_since=2026-11-19T08:00:00\.000Z/);
+    expect(text).toMatch(/^request figures count stopped servers too$/m);
+  });
+
+  it("holds no long fraction, and says where mail is not set up", async () => {
+    const busy = { ...SERVER, cpu: { used: 0.123456789, allowed: 2 } };
+    const queue = { ...MONITORING.queue, job_lag_seconds: 12.000000000000002 };
+    const work = { ...MONITORING.work, mail_set_up: false };
+    const text = await copied({ ...servers(busy), queue, work });
+    expect(text).toMatch(/cores=0\.12\/2 /);
+    expect(text).toMatch(/job_lag_s=12 /);
+    expect(text).toMatch(/^mail: not set up \| webhooks: /m);
   });
 
   it("stays within 16 KB and says how many servers it left out", async () => {

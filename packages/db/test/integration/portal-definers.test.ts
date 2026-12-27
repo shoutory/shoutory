@@ -15,6 +15,7 @@ import {
   portalDecideParams,
   portalExec,
 } from "../support/portal-seed.js";
+import { holdThenRace, openTx } from "../support/race.js";
 
 const t = approvalDb();
 
@@ -558,5 +559,134 @@ describe("decision addresses", () => {
         [w.ws, IP],
       ),
     ).rejects.toMatchObject({ code: "23503" });
+  });
+});
+
+const DISABLE = "SELECT app.portal_contact_disable($1, $2)";
+const ENABLE = "SELECT app.portal_contact_enable($1, $2)";
+const manager = (ws: string) => seat(U.admin, ws);
+const stateOf = async (w: World) =>
+  (
+    await t.rows(
+      `SELECT c.status, g.revoked_at IS NOT NULL AS grant_ended,
+        (SELECT bool_and(i.revoked_at IS NOT NULL) FROM app.client_review_items i WHERE i.grant_id = g.id) AS items_ended,
+        (SELECT r.state FROM app.approval_requests r WHERE r.id = $3) AS request
+       FROM app.portal_contacts c JOIN app.portal_grants g ON g.portal_contact_id = c.id
+       WHERE c.id = $1 AND g.id = $2`,
+      [w.contact, w.grant, w.request],
+    )
+  )[0];
+const emailOf = async (w: World) =>
+  (await t.rows("SELECT email FROM app.portal_contacts WHERE id = $1", [w.contact]))[0]?.email;
+
+describe("a disabled portal contact", () => {
+  it("loses every grant, and the review that waited for them alone ends", async () => {
+    const w = await world();
+    expect((await t.exec(manager(w.ws), DISABLE, [w.ws, w.contact])).error).toBeUndefined();
+    expect(await stateOf(w)).toEqual({
+      status: "disabled",
+      grant_ended: true,
+      items_ended: true,
+      request: "no_eligible_approver",
+    });
+    const audit = "SELECT count(*)::int AS n FROM app.audit_logs WHERE action = $1 AND resource_id = $2";
+    expect(await t.rows(audit, ["portal.contact_disabled", w.contact])).toEqual([{ n: 1 }]);
+  });
+
+  it("finds nothing behind a session that was open", async () => {
+    const w = await world();
+    const open = () =>
+      portalExec(t.pool("app"), JOB("portal_context", w.ws), null, "SELECT * FROM app.portal_context($1)", [
+        w.device,
+      ]);
+    expect((await open()).rows).toHaveLength(1);
+    await t.exec(manager(w.ws), DISABLE, [w.ws, w.contact]);
+    expect((await open()).rows).toEqual([]);
+  });
+
+  it("cannot be sent a link, and is not added a second time", async () => {
+    const w = await world();
+    await t.exec(manager(w.ws), DISABLE, [w.ws, w.contact]);
+    const issue = `SELECT app.issue_portal_grant($1, $2, 'workspace_review_scope', NULL, $3,
+      now() + interval '1 day')`;
+    const issued = await t.exec(manager(w.ws), issue, [w.ws, w.contact, digest(`late-${w.ws}`)]);
+    expect(issued.error?.message).toMatch(/contact_disabled/);
+    const add = "SELECT app.add_portal_contact($1, $2, NULL, 'en')";
+    const again = await t.exec(manager(w.ws), add, [w.ws, await emailOf(w)]);
+    expect(again.error?.message).toMatch(/contact_exists/);
+  });
+
+  it("is let back by enabling, which gives no old grant back", async () => {
+    const w = await world();
+    await t.exec(manager(w.ws), DISABLE, [w.ws, w.contact]);
+    expect((await t.exec(manager(w.ws), ENABLE, [w.ws, w.contact])).error).toBeUndefined();
+    expect(await stateOf(w)).toMatchObject({ status: "active", grant_ended: true, items_ended: true });
+  });
+
+  it.each([
+    ["an editor", (w: World) => seat(U.editor, w.ws)],
+    ["a manager of another workspace", () => seat(U.admin, WB)],
+    ["an API key", (w: World) => SERVICE(w.ws)],
+    ["the client's own session", (w: World) => portalCtx(w.ws, w.grant)],
+  ])("is neither disabled nor enabled by %s", async (_who, ctxOf) => {
+    const w = await world();
+    for (const sql of [DISABLE, ENABLE]) {
+      expect((await t.exec(ctxOf(w), sql, [w.ws, w.contact])).error).toMatchObject({ code: "42501" });
+    }
+    expect(await stateOf(w)).toMatchObject({ status: "active", grant_ended: false });
+  });
+});
+
+describe("a decision and a disable at once", () => {
+  it.each(["decide", "disable"] as const)("end in one order, the %s first", async (first) => {
+    const w = await world();
+    const params = portalDecideParams(w.ws, w.request, FACTS, requestId(), IP);
+    const press = {
+      decide: {
+        open: () => openPortalTx(t.pool("app"), portalCtx(w.ws, w.grant), "review"),
+        sql: PORTAL_DECIDE,
+        params: params as unknown[],
+      },
+      disable: {
+        open: () => openTx(t.pool("app"), manager(w.ws)),
+        sql: DISABLE,
+        params: [w.ws, w.contact] as unknown[],
+      },
+    };
+    const second = first === "decide" ? "disable" : "decide";
+    const outcome = await holdThenRace(
+      (sql, values) => t.rows(sql, values),
+      await press[first].open(),
+      await press[second].open(),
+      (client, n) => {
+        const own = press[n === 1 ? first : second];
+        return client.query(own.sql, own.params);
+      },
+    );
+    expect((outcome.secondError as { code?: string } | undefined)?.code).not.toBe("40P01");
+    const disabled = "SELECT status FROM app.portal_contacts WHERE id = $1";
+    expect(await t.rows(disabled, [w.contact])).toEqual([{ status: "disabled" }]);
+  });
+});
+
+describe("a disabled contact who had already decided", () => {
+  it("keeps the decision, and the review goes on with who is left", async () => {
+    const made = await t.admin(async (client) => {
+      const ws = await freshWorkspace(client);
+      const [first, second] = [await plantContact(client, ws), await plantContact(client, ws)];
+      const planted = await plantPost(client, ws);
+      const { policy, plan } = await plantPortalPolicy(client, ws, [first, second], 2);
+      const request = await plantRequest(client, ws, { planted, policy, plan });
+      const items = [{ post: planted.post, version: planted.version }];
+      const { grant } = await plantGrant(client, ws, first, { items });
+      return { ws, contact: first, grant, request };
+    });
+    const params = portalDecideParams(made.ws, made.request, FACTS, requestId(), IP);
+    await portalExec(t.pool("app"), portalCtx(made.ws, made.grant), "review", PORTAL_DECIDE, params);
+    await t.exec(manager(made.ws), DISABLE, [made.ws, made.contact]);
+    const left = `SELECT (SELECT count(*)::int FROM app.approval_decisions WHERE request_id = $1) AS decisions,
+      (SELECT state FROM app.approval_requests WHERE id = $1) AS state`;
+    // One of two approvals is given, and the other contact can still give the second.
+    expect(await t.rows(left, [made.request])).toEqual([{ decisions: 1, state: "open" }]);
   });
 });

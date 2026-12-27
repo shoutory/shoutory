@@ -303,8 +303,9 @@ describe("share_preview", () => {
     expect(seen.error).toBeUndefined();
     const view = seen.rows[0]?.view as { targets: object[]; channels: Record<string, object> };
     expect(view.targets.map((target) => Object.keys(target).sort())).toEqual([
-      ["channel_id", "due_at", "due_tz", "local_due", "locale", "post_type"],
+      ["channel_id", "due_at", "due_tz", "local_due", "locale", "post_type", "published_at"],
     ]);
+    expect(view.targets).toEqual([expect.objectContaining({ published_at: null })]);
     expect(Object.values(view.channels).map((channel) => Object.keys(channel).sort())).toEqual(CHANNEL_KEYS);
   });
 

@@ -335,10 +335,12 @@ test("from a linked worktree the container also gets the repository the .git fil
   }
 });
 
-test("the message step runs lingui's check for missing texts when a catalog changes", () => {
+test("the message step checks for missing texts and that the catalogs are as the extractor writes them", () => {
   const step = STEPS.find((one) => one.name === "messages");
-  assert.deepEqual(step?.globs, ["apps/web/src/messages/*.po"]);
-  assert.deepEqual(step.command.slice(-5), ["@shoutory/web", "exec", "lingui", "check", "missing"]);
+  assert.deepEqual(step?.globs, ["apps/web/src/messages/*.po", "apps/web/src/**/*.{ts,tsx}"]);
+  assert.deepEqual(step.command.slice(-4), ["--filter", "@shoutory/web", "run", "messages"]);
+  const web = JSON.parse(readFileSync(new URL("../../../../apps/web/package.json", import.meta.url), "utf8"));
+  assert.equal(web.scripts.messages, "lingui check missing && lingui check sync --clean");
 });
 
 test("git's NUL-separated path lists keep a name with a space or a newline whole", () => {

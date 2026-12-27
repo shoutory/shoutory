@@ -4,6 +4,7 @@ import {
   channelRow,
   closeApp,
   openApp,
+  refusal,
   settle,
   uuidWorkspaces,
 } from "../../../test/support/app";
@@ -21,6 +22,17 @@ import {
 afterEach(closeApp);
 
 describe("the name of a channel on the post page", () => {
+  it("is the post's own answer where the channels cannot be read", async () => {
+    stubPostApi({
+      workspaces: uuidWorkspaces(),
+      channelList: () => refusal("forbidden", 403),
+      postDetail: () => detailAnswer([detailTarget({ channel_name: "Shop front" })]),
+    });
+    const { host } = await openApp(`/w/${POST_WS}/posts/${postId(1)}`);
+    await settle();
+    expect(host.querySelector('[data-testid="target-heading"]')?.textContent).toBe("Shop front");
+  });
+
   it("is its nickname when it has one and its own name when it has none", async () => {
     stubPostApi({
       workspaces: uuidWorkspaces(),

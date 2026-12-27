@@ -2,6 +2,7 @@ import { createHash, randomInt } from "node:crypto";
 import { type Aad, FORMAT_VERSION, open, SealedSecret, seal } from "@shoutory/core/crypto";
 import { pepperDigest } from "@shoutory/core/crypto/digest";
 import type { KeyProvider } from "@shoutory/core/keys";
+import type { ReasonCode } from "@shoutory/core/reasons/catalog";
 import { withTenant } from "@shoutory/db/context";
 import type { AppPool } from "@shoutory/db/pool";
 import type { AdapterContext, SecretKind } from "@shoutory/provider-sdk/adapter";
@@ -9,9 +10,9 @@ import type { Manifest } from "@shoutory/provider-sdk/manifest";
 import type { ProviderResult } from "@shoutory/provider-sdk/result";
 import { snapshotOf } from "@shoutory/provider-sdk/snapshot";
 import { z } from "zod";
+import { definerRefusal } from "../errors/definer-refusal.js";
 import { Refusal } from "../errors/refusal.js";
-import type { Scoped } from "../routes/define-route.js";
-import { definerRefusal } from "../routes/definer-refusal.js";
+import type { Scoped } from "../http/define-route.js";
 import type { ConnectService } from "./connect.js";
 import { type CredentialService, deadlineFetch, ensureSalt, sealedParams } from "./credentials.js";
 import type { HealthProvider } from "./health.js";
@@ -86,7 +87,7 @@ const statusSchema = z.object({
   reason: z.enum(["bot_cannot_post"]).nullable(),
 });
 
-const refused = (reason: string) =>
+const refused = (reason: ReasonCode) =>
   new Refusal("unprocessable_content", `secret refused: ${reason}`, { details: { reason } });
 
 // The raw text is checked as well as the parsed address: parsing drops a default port, an empty query or user, tabs and

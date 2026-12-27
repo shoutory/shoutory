@@ -113,7 +113,7 @@ describe("version history", () => {
     await open({ restore: () => refusal("conflict", 409, { reason: "post_archived" }) });
     await click(allById("version-restore")[1] as HTMLElement);
     await settle();
-    expect(byId("version-failure")?.textContent).toContain("Nothing was changed");
+    expect(byId("version-failure")?.textContent).toContain("Restore it to make changes.");
     expect(field("composer-base").value).toBe("Current words");
   });
 
@@ -123,7 +123,7 @@ describe("version history", () => {
     await settle();
     expect(byId("version-failure")?.textContent).toContain("already waiting for approval");
     expect(byId("version-failure")?.textContent).toContain(
-      "Withdraw it, or have it decided, then try again.",
+      "Wait for the decision, or take the request back.",
     );
   });
 });

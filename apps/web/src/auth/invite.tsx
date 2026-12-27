@@ -5,6 +5,7 @@ import { Link, useLoaderData, useNavigate } from "react-router";
 import { z } from "zod";
 import { forgetKeptWords } from "../features/composer/kept-words";
 import { ApiError, request } from "../http/client";
+import { signInPath } from "../session/return-to";
 import type { Session } from "../session/session";
 import { forgetWorkspace } from "../shell/last-workspace";
 import { Button } from "../ui/button";
@@ -105,7 +106,7 @@ function SignOutButton({ path }: { path: string }) {
     }
     forgetWorkspace();
     forgetKeptWords(session?.user.id);
-    await navigate(`/sign-in?return-to=${encodeURIComponent(path)}`);
+    await navigate(signInPath(path));
   });
   return (
     <div className="flex flex-col items-start gap-2">
@@ -199,7 +200,7 @@ function SignedOut({
         </p>
       ) : null}
       <div className="flex flex-wrap gap-5">
-        <Link to={`/sign-in?return-to=${encodeURIComponent(path)}`} className="text-link underline">
+        <Link to={signInPath(path)} className="text-link underline">
           <Trans id="system.sign_in.title">Sign in</Trans>
         </Link>
         {mail ? (
@@ -233,7 +234,7 @@ function AcceptForm({
       const outcome = outcomeOf(error);
       if (outcome) onEnded(outcome);
       if (error.state === "session_expired") {
-        void navigate(`/sign-in?return-to=${encodeURIComponent(prefix)}`);
+        void navigate(signInPath(prefix));
       }
     },
   );

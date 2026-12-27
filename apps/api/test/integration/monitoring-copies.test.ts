@@ -2,7 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { withTenant } from "@shoutory/db/context";
 import { createAppPool } from "@shoutory/db/pool";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { statusReport } from "../../src/health/status.js";
+import { evaluateCauses, statusReport } from "../../src/health/status.js";
 import { createLogger } from "../../src/logging/logger.js";
 import { copyName, createCopyReporter } from "../../src/telemetry/copy.js";
 import { makeInstanceAdmin } from "../support/instance-admin.js";
@@ -96,6 +96,21 @@ describe("dismissing a copy that vanished", () => {
     const answer = await dismiss(admin, "copy-live-1");
     expect(answer.status).toBe(409);
     expect([await dismissed("copy-live-1"), await audited("copy-live-1")]).toEqual([false, []]);
+  });
+});
+
+describe("a dismissal whose causes cannot be stored", () => {
+  it("is done, says so, and logs one line", async () => {
+    await plant("copy-vanished-4", "worker", "1 hour");
+    const lines = () => fx.logged.filter((line) => line.includes("after a dismissal")).length;
+    const store = "ON FUNCTION app.causes_store(timestamptz, jsonb)";
+    await q(`REVOKE EXECUTE ${store} FROM shoutory_app`);
+    try {
+      expect((await dismiss(admin, "copy-vanished-4")).status).toBe(200);
+    } finally {
+      await q(`GRANT EXECUTE ${store} TO shoutory_app`);
+    }
+    expect([await dismissed("copy-vanished-4"), lines()]).toEqual([true, 1]);
   });
 });
 
@@ -193,6 +208,28 @@ describe("a copy whose figures cannot be read or kept", () => {
 });
 
 describe("a report and the causes worked out after it", () => {
+  it("name a dismissed copy no more, without waiting for the stored answer to age", async () => {
+    await plant("copy-dismissed-cause", "api", "5 minutes");
+    const pool = createAppPool(fx.db.url("app"), () => undefined);
+    const logger = createLogger({ secrets: [], stream: { write: () => undefined } });
+    const causes = async () => {
+      const answer = await fx.request("/api/v1/admin/monitoring/attention", {
+        headers: { cookie: admin.cookie },
+      });
+      const { data } = (await answer.json()) as { data: { list: { cause: string }[] } };
+      return data.list.map(({ cause }) => cause);
+    };
+    try {
+      await q("UPDATE app.status_causes SET claimed_at = NULL, evaluated_at = NULL");
+      await evaluateCauses({ pool, logger });
+      expect(await causes()).toContain("copy_vanished");
+      expect((await dismiss(admin, "copy-dismissed-cause")).status).toBe(200);
+      expect(await causes()).not.toContain("copy_vanished");
+    } finally {
+      await pool.end();
+    }
+  });
+
   it("reports on where the causes cannot be worked out, and works none out once it stops", async () => {
     const lines: string[] = [];
     const said = createLogger({ secrets: [], stream: { write: (line) => void lines.push(line) } });

@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { totalmem } from "node:os";
+import type { Logger } from "../logging/logger.js";
 
 export interface ContainerFigures {
   /** Processors' worth of time used since the last sample; null on the first. */
@@ -16,7 +17,27 @@ export interface ContainerFigures {
 /** A file's text, or undefined where there is no such file. */
 type ReadText = (path: string) => Promise<string | undefined>;
 
-const readText: ReadText = (path) => readFile(path, "utf8").catch(() => undefined);
+const readText: ReadText = (path) => readFile(path, "utf8");
+
+// A file that is not there is how a host without that control group looks; anything else is worth a line. The figures
+// are read over and over, so a file is named once, and again only after it could be read in between.
+function orNothing(read: ReadText, logger: ContainerSources["logger"]): ReadText {
+  const named = new Set<string>();
+  return (path) =>
+    read(path).then(
+      (text) => {
+        named.delete(path);
+        return text;
+      },
+      (error: unknown) => {
+        if ((error as { code?: string }).code !== "ENOENT" && !named.has(path)) {
+          named.add(path);
+          logger?.warn({ err: error }, "a figure of the container could not be read");
+        }
+        return undefined;
+      },
+    );
+}
 
 const ROOT = "/sys/fs/cgroup";
 
@@ -147,6 +168,7 @@ async function reading(read: ReadText, machine: number): Promise<Reading> {
 
 export interface ContainerSources {
   readonly read?: ReadText;
+  readonly logger?: Pick<Logger, "warn">;
   /** Milliseconds on a clock that only goes forward. */
   readonly steady?: () => number;
   readonly machine?: number;
@@ -154,7 +176,8 @@ export interface ContainerSources {
 
 /** The container's own figures from its control group, on a host that is one; every figure it cannot read is null. */
 export function createContainerSampler(sources: ContainerSources = {}): () => Promise<ContainerFigures> {
-  const { read = readText, steady = () => performance.now(), machine = totalmem() } = sources;
+  const { steady = () => performance.now(), machine = totalmem() } = sources;
+  const read = orNothing(sources.read ?? readText, sources.logger);
   let last: { cpuSeconds: number | null; at: number; kills: number | null } | undefined;
 
   return async () => {

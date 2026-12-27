@@ -379,11 +379,11 @@ describe("archiving a custom role", () => {
   });
 
   it("answers a role still in use with the uses and keeps it, changing nothing", async () => {
-    const { stub } = await start({ archiveRole: () => refusal("conflict", 409, { reason: "in_use" }) });
+    const { stub } = await start({ archiveRole: () => refusal("conflict", 409, { reason: "role_in_use" }) });
     confirm();
     await settle();
     expect(dialog().textContent).toMatch(/still in use/i);
-    expect(dialog().textContent).toMatch(/nothing was changed/i);
+    expect(dialog().textContent).toMatch(/move them to another role first/i);
     expect(callsTo(stub, "GET", "/roles")).toHaveLength(1);
   });
 });
@@ -406,7 +406,7 @@ describe("the counts of the roles page with Arabic-Indic digits chosen", () => {
     localStorage.setItem("shoutory.digits", "arab");
     const { host } = await openRoles("owner", {
       roles: withLead,
-      archiveRole: () => refusal("conflict", 409, { reason: "in_use" }),
+      archiveRole: () => refusal("conflict", 409, { reason: "role_in_use" }),
     });
     click(byText(rowOf(host, "Social lead"), "button", "Archive"));
     await settle();

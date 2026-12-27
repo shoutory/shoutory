@@ -170,7 +170,13 @@ export function WorkSection({ work }: { work: Monitoring["work"] }) {
       <Trans key="m" id="admin.monitoring.mail">
         Mail
       </Trans>,
-      <Waiting key="m" waits={work.mail} />,
+      work.mail_set_up ? (
+        <Waiting key="m" waits={work.mail} />
+      ) : (
+        <Trans key="m" id="admin.monitoring.mail_not_set_up">
+          Mail is not set up
+        </Trans>
+      ),
     ],
     [
       "webhooks",

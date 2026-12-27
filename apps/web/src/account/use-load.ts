@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { ZodType } from "zod";
 import { ApiError, request } from "../http/client";
+import { signInPath } from "../session/return-to";
 
 export type Loaded<T> =
   | { readonly status: "loading" }
@@ -10,6 +11,15 @@ export type Loaded<T> =
 
 /** Reads nothing, for a block the person may not see and that is therefore never drawn. */
 export const unasked = <T>(): Promise<T> => new Promise<T>(() => undefined);
+
+// A public read never ends a session: a 401 there is a failed read, so the sign-in page is not sent to itself.
+export const asPublic = <T>(read: Promise<T>): Promise<T> =>
+  read.catch((error: unknown) => {
+    if (error instanceof ApiError && error.state === "session_expired") {
+      throw new ApiError("invalid_response", 200);
+    }
+    throw error;
+  });
 
 export function useLoad<T>(
   schema: ZodType<T>,
@@ -25,7 +35,10 @@ export function useLoad<T>(
   const [answered, setAnswered] = useState(path);
   const [missed, setMissed] = useState(false);
   const navigate = useNavigate();
+  // Read through a ref: a new filter or date in the address is no reason to ask for this again.
   const { pathname, search } = useLocation();
+  const here = useRef("");
+  here.current = pathname + search;
   useEffect(() => {
     let current = true;
     void stamp;
@@ -42,7 +55,7 @@ export function useLoad<T>(
         setAnswered(path);
         // A read on a timer takes nobody off their page, where they may be typing: their own next action does.
         if (error.state === "session_expired" && version.keep !== path) {
-          void navigate(`/sign-in?return-to=${encodeURIComponent(pathname + search)}`);
+          void navigate(signInPath(here.current));
         } else {
           setMissed(version.keep === path);
           setState((now) =>
@@ -54,7 +67,7 @@ export function useLoad<T>(
     return () => {
       current = false;
     };
-  }, [schema, path, version, stamp, read, navigate, pathname, search]);
+  }, [schema, path, version, stamp, read, navigate]);
   return {
     state,
     /** The path changed and its answer has not come: the data on screen is the answer to the one before. */

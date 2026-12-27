@@ -102,6 +102,32 @@ describe("the token", () => {
     expect(answer.status).toBe(201);
     expect((await fx.mails(email)).map((mail) => mail.locale)).toEqual(["ar"]);
   });
+});
+
+describe("what the invitation mail and accept take", () => {
+  it("the invitation mail names the person who invited", async () => {
+    const email = newEmail();
+    const [inviter] = await fx.admin(
+      async (client) =>
+        (
+          await client.query('UPDATE auth."user" SET name = $2 WHERE id = $1 RETURNING name', [
+            admin.id,
+            "Inviting Person",
+          ])
+        ).rows,
+    );
+    expect((await invite(admin, email)).status).toBe(201);
+    const queued = await fx.admin(
+      async (client) =>
+        (
+          await client.query(
+            "SELECT vars FROM app.email_outbox WHERE recipient = $1 AND template = 'invitation'",
+            [email],
+          )
+        ).rows,
+    );
+    expect(queued).toEqual([{ vars: expect.objectContaining({ inviterName: inviter.name }) }]);
+  });
 
   it.each([
     ["the token in the query string", `${ACCEPT}?token=abc`, { token: "abc" }],
@@ -308,5 +334,29 @@ describe("throttles", () => {
     await empty("link_confirm", ipSubject(peer));
     const answer = await send(admin, "POST", ACCEPT, { token: tokenText(9) }, peer);
     expect([answer.status, answer.headers.has("retry-after")]).toEqual([429, true]);
+  });
+});
+
+describe("the invitations to the signed-in person's own address", () => {
+  const MINE = "/api/v1/invitations";
+
+  it("are listed to them, and accepting one by its id joins the workspace", async () => {
+    const { who } = await invited();
+    const listed = await send(who, "GET", MINE);
+    expect(listed.status).toBe(200);
+    const { data } = (await listed.json()) as { data: { kind: string; id: string }[] };
+    expect(data.map((row) => row.kind)).toEqual(["workspace"]);
+    const joined = await send(who, "POST", `${MINE}/${data[0]?.id}/accept`, { kind: "workspace" });
+    expect(joined.status).toBe(200);
+  });
+
+  it("are accepted no more than the token door allows in 15 minutes", async () => {
+    const caller = await signedUser(fx, "inv-byid");
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) {
+      const answer = await send(caller, "POST", `${MINE}/${MISSING}/accept`, { kind: "workspace" });
+      statuses.push(answer.status);
+    }
+    expect(statuses).toEqual([...Array(10).fill(404), 429]);
   });
 });

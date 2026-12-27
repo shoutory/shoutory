@@ -4,10 +4,11 @@ import { Form } from "react-aria-components";
 import { Link, useNavigate, useParams, useRevalidator } from "react-router";
 import { z } from "zod";
 import { readZone } from "../account/prefs";
-import { authCopy } from "../auth/auth-copy";
+import { shellCopy } from "../auth/auth-copy";
 import { SubmitButton, useAction } from "../auth/auth-frame";
 import { type ApiError, keyedPost } from "../http/client";
 import { NotFoundPage } from "../pages/system-pages";
+import { signInPath } from "../session/return-to";
 import { ArchiveControl, ArchiveReason, archiveBlockedIn } from "../settings/archive";
 import { roleLabel } from "../settings/roles";
 import { WorkspaceAvatar } from "../settings/workspace-avatar";
@@ -31,18 +32,14 @@ function clientCopy(error: ApiError, template: string) {
   if (error.state === "not_found" && template !== "")
     return {
       what: <Trans id="org.clients.template_gone.what">That template client is no longer available</Trans>,
-      meaning: (
-        <Trans id="org.clients.template_gone.meaning">
-          Nothing was created. Choose another template or none.
-        </Trans>
-      ),
+      meaning: <Trans id="org.clients.template_gone.meaning">Choose another template or none.</Trans>,
     };
-  if (error.code !== "limit_reached") return authCopy("link", error);
+  if (error.code !== "limit_reached") return shellCopy("link", error);
   return {
     what: <Trans id="org.clients.limit.what">We could not add the client</Trans>,
     meaning: (
       <Trans id="org.clients.limit.meaning">
-        This organization already has 100 clients, the most it can hold. Nothing was changed.
+        This organization already has 100 clients, the most it can hold.
       </Trans>
     ),
   };
@@ -134,8 +131,7 @@ function AddClient({
       onDone();
     },
     (error) => {
-      if (error.state === "session_expired")
-        void navigate(`/sign-in?return-to=${encodeURIComponent(`/o/${orgId}/clients`)}`);
+      if (error.state === "session_expired") void navigate(signInPath(`/o/${orgId}/clients`));
     },
   );
   return (
@@ -183,8 +179,8 @@ function ClientRow({ client, noteId }: { client: Workspace; noteId: string | und
   const { i18n } = useLingui();
   return (
     <tr data-archived={client.archived_at ? "true" : undefined}>
-      <td className="py-2 pe-5 wrap-anywhere">
-        <span className="flex items-center gap-3">
+      <td className="py-2 pe-5">
+        <span className="flex min-w-40 max-w-80 items-center gap-3 break-words *:min-w-0">
           <WorkspaceAvatar workspace={client} />
           <Link to={`/w/${client.id}`} className={ROW_LINK}>
             <DirText>{client.name}</DirText>

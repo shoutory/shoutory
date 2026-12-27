@@ -12,6 +12,8 @@ import { type CauseReport, rows, statusReport } from "./status.js";
 export interface MonitoringDeps extends GrowDeps {
   readonly ledger?: StorageDriver | undefined;
   readonly providers: Readonly<Record<string, { readonly manifest: Manifest }>>;
+  /** Without a mail server nothing is ever sent, so "waiting" would promise what cannot happen. */
+  readonly mailSetUp: boolean;
 }
 
 // Each shape is also the list of what may be answered: a field it does not name is dropped.
@@ -90,7 +92,7 @@ async function requestsBlock(deps: MonitoringDeps) {
 }
 
 // The earlier of the day the whole network retires and the day the API version in use does; null when none is named.
-function expiryOf(manifest: Manifest, now: Date): string | null {
+export function expiryOf(manifest: Manifest, now: Date): string | null {
   const version = snapshotOf(manifest, now).sunsetAt?.toISOString().slice(0, 10);
   return [manifest.sunset, version].filter((day) => day !== undefined).sort()[0] ?? null;
 }
@@ -117,6 +119,7 @@ async function workBlock(deps: MonitoringDeps) {
   );
   return {
     ...readNow(deps.now, read),
+    mail_set_up: deps.mailSetUp,
     mail: read?.mail ?? null,
     webhooks: read?.webhooks ?? null,
     media: read?.media ?? null,

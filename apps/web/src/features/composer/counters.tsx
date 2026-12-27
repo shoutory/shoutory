@@ -3,6 +3,7 @@ import type { ReactNode, RefObject } from "react";
 import { Button as PlainButton } from "react-aria-components";
 import { DirText, isolate } from "../../ui/dir-text";
 import { LocalizedNumber } from "../../ui/localized";
+import { useSettingWords } from "../../ui/setting-words";
 import { type Counter, type Doc, type HashtagWarning, type Issue, overBy } from "./composer-data";
 
 function Warning() {
@@ -54,8 +55,16 @@ export function CounterLine({ counters, testId }: { counters: readonly Counter[]
 
 export function useIssueWords() {
   const { t } = useLingui();
+  const settings = useSettingWords();
   return (issue: Issue, channel: string): string => {
     switch (issue.reason) {
+      case "link_invalid": {
+        const name = settings.name(issue.key) ?? issue.key;
+        return t({
+          id: "composer.issue.link_invalid",
+          message: `Enter a full link in “${name}” for ${channel}`,
+        });
+      }
       case "too_long":
         return t({ id: "composer.issue.too_long", message: `The text is too long for ${channel}` });
       case "empty":
@@ -148,11 +157,14 @@ export function ValidationPanel({
   warnings,
   doc,
   unsaved,
+  unwritten,
   refusal,
   heading,
   channels,
   onGo,
 }: {
+  /** Nothing is written yet, so there is nothing to call fine. */
+  unwritten: boolean;
   issues: readonly Issue[];
   warnings: readonly HashtagWarning[];
   doc: Doc;
@@ -177,7 +189,7 @@ export function ValidationPanel({
         {unsaved}
         <OffLines names={off} />
         {issues.length === 0 ? (
-          off.length > 0 || unsaved ? null : (
+          off.length > 0 || unsaved || unwritten ? null : (
             <Trans id="composer.checks.ok">Nothing stops this post from being scheduled.</Trans>
           )
         ) : (

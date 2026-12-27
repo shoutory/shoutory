@@ -418,31 +418,19 @@ describe("all or nothing across the variants of a channel", () => {
     expect((await countsOf(w)).map((row) => row.resume_count).sort()).toEqual([0, 5]);
   });
 
-  it("changes nothing for any variant when one fingerprint changed, and admission still succeeds", async () => {
+  it("sends the parts left on the approval of the first part, and never the first part again", async () => {
     const w = await world([
       { locale: "ar", parts: [PUBLISHED, FAILED], covered: "equal" },
       { locale: "en", parts: [PUBLISHED, FAILED], covered: "changed" },
     ]);
-    const state = () =>
-      t.rows(
-        `SELECT v.locale, v.schedule_state, v.resume_count, g.revoked_at IS NOT NULL AS revoked
-         FROM app.post_variants v JOIN app.approval_grants g ON g.variant_id = v.id
-         WHERE v.workspace_id = $1 ORDER BY v.locale`,
-        [w.ws],
-      );
-    const outbox = () => t.rows("SELECT count(*)::int AS n FROM app.outbox WHERE workspace_id = $1", [w.ws]);
-    const [before, opsBefore, outboxBefore] = [await state(), await publishOps(w), await outbox()];
     const answer = await resume(w);
     expect(answer.error).toBeUndefined();
-    expect(answer.rows.map((row) => [row.outcome, row.locale])).toEqual([["needs_approval", "en"]]);
-    expect([await state(), await publishOps(w), await outbox()]).toEqual([before, opsBefore, outboxBefore]);
-    const admitted = await t.exec(
-      LEDGER,
-      "SELECT * FROM app.admit_due_targets(500, $1::jsonb)",
-      [FACTS],
-      "worker",
-    );
-    expect(admitted.error).toBeUndefined();
+    expect(answer.rows.map((row) => row.outcome)).toEqual(["resumed", "resumed"]);
+    const added = (await publishOps(w)).filter((op) => op.state === "pending");
+    expect(added.map((op) => op.part_index)).toEqual([1, 1]);
+    expect((await publishOps(w)).filter((op) => op.part_index === 0)).toHaveLength(2);
+    const admit = "SELECT * FROM app.admit_due_targets(500, $1::jsonb)";
+    expect((await t.exec(LEDGER, admit, [FACTS], "worker")).error).toBeUndefined();
   });
 
   it("needs no new approval while the fingerprint is the one the grant covered", async () => {

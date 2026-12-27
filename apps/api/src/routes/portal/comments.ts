@@ -5,11 +5,11 @@ import type { TenantTx } from "@shoutory/db/context";
 import type { AppPool } from "@shoutory/db/pool";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
+import { callDefiner, callDefinerRows } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
+import { type App, defineRoute } from "../../http/define-route.js";
+import { pageAnswer, pageQuery } from "../../http/input.js";
 import { type PortalSession, requirePortal, withPortal } from "../../portal/session.js";
-import { type App, defineRoute } from "../define-route.js";
-import { callDefiner, callDefinerRows } from "../definer-refusal.js";
-import { pageAnswer, pageQuery } from "../input.js";
 import { readView } from "./review.js";
 
 // The comments of a client on a request. The page names a variant by its number, the server turns it into the

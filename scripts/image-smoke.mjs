@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { disagreement } from "./image-smoke-figures.mjs";
+import { readExceptions, scanImage, todayUtc } from "./image-scan.mjs";
+import { disagreement, sawAtTheKill } from "./image-smoke-figures.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -324,6 +325,42 @@ function turnedVideo() {
   );
 }
 
+const WEBM_FIXTURE = join(root, "apps/api/test/fixtures/vp9.webm");
+const WEBM_SCRIPT = `
+import("/app/apps/api/dist/jobs/media/probe-run.js").then(async ({ runProbe, runRemux }) => {
+  const probe = (inputPath) => runProbe({ ffprobePath: "/usr/local/bin/ffprobe", inputPath, demuxer: "matroska" });
+  const [from, to] = ["/probe/input.webm", "/work/copy.webm"];
+  const copied = await runRemux({ ffmpegPath: "/usr/local/bin/ffmpeg", inputPath: from, outputPath: to, type: "video/webm" });
+  console.log(JSON.stringify({ before: await probe(from), copied, after: await probe(to) }));
+});`;
+
+function webmVideo() {
+  step(
+    "the shipped probe reads a tall webm upright, and its shipped copy is a webm of the same size, offline",
+  );
+  const run = docker(
+    [
+      "run",
+      "--rm",
+      "--read-only",
+      "--network",
+      "none",
+      "--tmpfs",
+      "/work:size=16m,uid=65532,gid=65532",
+    ].concat(["-v", `${WEBM_FIXTURE}:/probe/input.webm:ro`, "--entrypoint", NODE, IMAGE, "-e", WEBM_SCRIPT]),
+    { allowFailure: true },
+  );
+  expect(run.status === 0, `the webm was not read (exit ${run.status}): ${tail(run.stderr)}`);
+  const found = JSON.parse(run.stdout.trim().split("\n").at(-1) ?? "null");
+  const upright = (result) =>
+    result?.ok === true && result.width === 240 && result.height === 320 && result.family === "matroska";
+  expect(found?.copied?.ok === true, `the copy of the webm failed: ${JSON.stringify(found)}`);
+  expect(
+    upright(found.before) && upright(found.after),
+    `the webm is not read upright as a webm: ${JSON.stringify(found)}`,
+  );
+}
+
 function startDatabase() {
   step("start PostgreSQL on a network with no way out");
   docker(["network", "create", "--internal", NETWORK]);
@@ -395,7 +432,8 @@ async function startApp() {
   step("start the app read-only with a telemetry endpoint set; /readyz answers 200");
   docker([
     ...["run", "-d", "--name", `${id}-app`, "--network", NETWORK, "--read-only", "--tmpfs", "/tmp"],
-    ...["-v", `${id}-data:/data`],
+    // The kernel may take a second process while the first still lets go of its memory; only the hog may be taken.
+    ...["--oom-score-adj", "-1000", "-v", `${id}-data:/data`],
     ...envArgs(appEnv),
     IMAGE,
   ]);
@@ -531,12 +569,28 @@ async function containerFigures() {
   const apart = disagreement(found, stats.readings, seenAt);
   expect(apart === null, apart);
   docker(["exec", `${id}-app`, NODE, "-e", END_BURN]);
-  docker(["exec", `${id}-app`, NODE, "-e", HOG], { allowFailure: true });
-  await waitFor(
-    "the kill being counted",
-    35,
-    () => Number(sql("SELECT coalesce(sum(new_kills), 0) FROM app.copy_minutes")) >= 1,
-  );
+  await killIsCounted();
+}
+
+async function killIsCounted() {
+  const hog = docker(["exec", `${id}-app`, NODE, "-e", HOG], { allowFailure: true });
+  const counted = () => Number(sql("SELECT coalesce(sum(new_kills), 0) FROM app.copy_minutes")) >= 1;
+  try {
+    await waitFor("the kill being counted", 35, counted);
+  } catch (error) {
+    if (!(error instanceof SmokeFailure)) throw error;
+    throw new SmokeFailure(`${error.message}: ${sawAtTheKill(killScene(hog))}`);
+  }
+}
+
+function killScene(hog) {
+  const inspected = docker(["inspect", "--format", "{{json .State}}", `${id}-app`]).stdout;
+  const read = `process.stdout.write(require("node:fs").readFileSync("/sys/fs/cgroup/memory.events", "utf8"))`;
+  const events = docker(["exec", `${id}-app`, NODE, "-e", read], { allowFailure: true, timeout: 30_000 });
+  const minutes =
+    sql(`SELECT json_agg(json_build_object('minute', minute, 'new_kills', new_kills, 'mem_peak', mem_peak)
+    ORDER BY minute) FROM app.copy_minutes`);
+  return { state: JSON.parse(inspected), hog, events: events.status === 0 ? events.stdout : null, minutes };
 }
 
 function stop() {
@@ -576,6 +630,7 @@ try {
   videoTools();
   probeVideo();
   turnedVideo();
+  webmVideo();
   stripVideo();
   startDatabase();
   startCollector();
@@ -586,6 +641,9 @@ try {
   await containerFigures();
   stop();
   checkSpans();
+  step("no known vulnerability of 7.0 or above, or without a score");
+  const found = scanImage(IMAGE, { today: todayUtc(), exceptions: readExceptions() });
+  expect(found.length === 0, `${found.length} finding(s):\n${found.join("\n")}`);
   console.log("image-smoke: pass");
 } catch (error) {
   console.error(`image-smoke: FAIL: ${error instanceof SmokeFailure ? error.message : error}`);

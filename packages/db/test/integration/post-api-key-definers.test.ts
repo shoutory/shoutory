@@ -222,7 +222,7 @@ describe("the version writers under a key", () => {
   it.each([
     ["editor", U.editor, undefined, 2],
     ["viewer", U.viewer, "42501", 1],
-  ])("post_save under a key made by a %s answers %s", async (_role, creator, code, count) => {
+  ])("post_save under a key made by the %s", async (_role, creator, code, count) => {
     const s = await scene();
     const key = await t.admin((client) => plantKey(client, { createdBy: creator, workspaces: [s.ws] }));
     const answer = await t.exec(

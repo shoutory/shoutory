@@ -25,6 +25,15 @@ let skew = 0;
 const open: Stream[] = [];
 const path = () => `/api/v1/workspaces/${ws}/events`;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+// Where the reader starts is of no matter to the caps.
+const ANY = 1n;
+// A stream that starts now, as the route opens one.
+const joined = async () => {
+  const from = await fx.admin(async (client) =>
+    BigInt((await client.query("SELECT pg_snapshot_xmin(pg_current_snapshot())::text AS h")).rows[0].h),
+  );
+  return hub().subscribe(ws, randomUUID(), from);
+};
 const hub = () => {
   if (!fx.hub) throw new Error("the fixture has no hub");
   return fx.hub;
@@ -88,12 +97,12 @@ describe("the caps of the hub", () => {
     try {
       for (let at = 0; at < 200; at += 1) {
         const person = randomUUID();
-        for (let seat = 0; seat < 5; seat += 1) held.push(hub().subscribe(ws, person));
+        for (let seat = 0; seat < 5; seat += 1) held.push(hub().subscribe(ws, person, ANY));
       }
       expect(hub().streams()).toBe(1000);
       let refusal: unknown;
       try {
-        hub().subscribe(ws, randomUUID());
+        hub().subscribe(ws, randomUUID(), ANY);
       } catch (error) {
         refusal = error;
       }
@@ -101,7 +110,7 @@ describe("the caps of the hub", () => {
       expect((refusal as Refusal).code).toBe("too_many_requests");
       expect((refusal as Refusal).retryAfterSeconds).toBeGreaterThan(0);
       held.pop()?.release();
-      expect(() => hub().subscribe(ws, randomUUID()).release()).not.toThrow();
+      expect(() => hub().subscribe(ws, randomUUID(), ANY).release()).not.toThrow();
     } finally {
       for (const one of held) one.release();
     }
@@ -112,11 +121,11 @@ describe("the caps of the hub", () => {
     const held: Subscription[] = [];
     const person = randomUUID();
     try {
-      for (let seat = 0; seat < 5; seat += 1) held.push(hub().subscribe(randomUUID(), person));
-      for (let seat = 0; seat < 5; seat += 1) held.push(hub().subscribe(randomUUID(), person));
+      for (let seat = 0; seat < 5; seat += 1) held.push(hub().subscribe(randomUUID(), person, ANY));
+      for (let seat = 0; seat < 5; seat += 1) held.push(hub().subscribe(randomUUID(), person, ANY));
       let refusal: unknown;
       try {
-        held.push(hub().subscribe(randomUUID(), person));
+        held.push(hub().subscribe(randomUUID(), person, ANY));
       } catch (error) {
         refusal = error;
       }
@@ -124,7 +133,7 @@ describe("the caps of the hub", () => {
       expect((refusal as Refusal).code).toBe("too_many_requests");
       expect((refusal as Refusal).retryAfterSeconds).toBeGreaterThan(0);
       held.pop()?.release();
-      expect(() => hub().subscribe(randomUUID(), person).release()).not.toThrow();
+      expect(() => hub().subscribe(randomUUID(), person, ANY).release()).not.toThrow();
     } finally {
       for (const one of held) one.release();
     }
@@ -155,7 +164,7 @@ const readEvents = async (subscription: Subscription, count: number) => {
 describe("a stream that falls behind", () => {
   it("reaches two reading streams whole when one statement writes 300 events of 300 variants", async () => {
     const operations = await plantMany(fx, ws, channel, owner, 300);
-    const [one, two] = [hub().subscribe(ws, randomUUID()), hub().subscribe(ws, randomUUID())];
+    const [one, two] = [await joined(), await joined()];
     const reading = Promise.all([readEvents(one, 300), readEvents(two, 300)]);
     await emitEvents(fx, ws, operations);
     const [first, second] = await reading;
@@ -166,7 +175,7 @@ describe("a stream that falls behind", () => {
   });
 
   it("keeps one event for a variant however often it changes, so it is not cut off for that", async () => {
-    const stalled = hub().subscribe(ws, randomUUID());
+    const stalled = await joined();
     const { op } = await plantTarget(fx, ws, channel, owner);
     const from = fx.logged.length;
     await emitEvents(
@@ -187,8 +196,8 @@ describe("a stream that falls behind", () => {
   }, 40_000);
 
   it("is cut off at its 513th queued variant while a stream that keeps reading receives all of them", async () => {
-    const stalled = hub().subscribe(ws, randomUUID());
-    const healthy = hub().subscribe(ws, randomUUID());
+    const stalled = await joined();
+    const healthy = await joined();
     const operations = await plantMany(fx, ws, channel, owner, 600);
     const reading = readEvents(healthy, 600);
     for (let from = 0; from < 600; from += 100) {

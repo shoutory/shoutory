@@ -34,6 +34,7 @@ async function job() {
     },
     send: vi.fn(async () => "job"),
   };
+  const logger = { error: vi.fn() };
   await subscribePublish({
     boss,
     registry: {
@@ -41,14 +42,14 @@ async function job() {
       queueNames: () => ({ publish: "publish.net" }),
     },
     adapters: { net: {} },
-    logger: { error: vi.fn() },
+    logger,
     closing: new AbortController().signal,
   } as unknown as PublishSubscription);
   let ended = false;
   const done = run().then(() => {
     ended = true;
   });
-  return { boss, done, ended: () => ended, again: () => run() };
+  return { boss, logger, done, ended: () => ended, again: () => run() };
 }
 const seconds = (n: number) => vi.advanceTimersByTimeAsync(n * 1000);
 
@@ -111,6 +112,50 @@ describe("a publish job while one send hangs", () => {
     await seconds(2);
     await running.done;
     expect(running.boss.send).toHaveBeenCalledWith("publish.net", {}, expect.anything());
+  });
+});
+
+describe("a publish job when a turn throws beside a held send", () => {
+  it("is logged and its sender looks again, so the next posts do not wait for the held one", async () => {
+    const hung = hungCommit();
+    world.waiting.push(hung.post);
+    const running = await job();
+    const outcome = running.done.catch(() => undefined);
+    await seconds(10);
+    const broken = Promise.reject(new Error("turn failed"));
+    broken.catch(() => undefined);
+    world.waiting.push(broken);
+    await seconds(1);
+    // Three senders are free; each of them may be the one that takes the failing turn, and each must go on.
+    const more = Array.from({ length: 3 }, hungCommit);
+    world.waiting.push(...more.map((one) => one.post));
+    await seconds(2);
+    expect(world.waiting.length).toBe(0);
+    expect(running.logger.error).toHaveBeenCalledWith(expect.anything(), expect.any(String));
+    for (const one of more) one.release();
+    hung.release();
+    await seconds(5);
+    await outcome;
+  });
+});
+
+describe("a failed publish job whose wake-up is refused", () => {
+  it("fails with the turn's error and logs the refused wake-up", async () => {
+    const hung = hungCommit();
+    world.waiting.push(hung.post.then(() => Promise.reject(new Error("turn failed"))));
+    const running = await job();
+    running.boss.send.mockRejectedValue(new Error("wake send refused"));
+    const failed = expect(running.done).rejects.toThrow("turn failed");
+    // Past the job's time the free senders leave with work that may be left, which asks for the wake-up.
+    await seconds(301);
+    hung.release();
+    await seconds(2);
+    await failed;
+    expect(running.boss.send).toHaveBeenCalledOnce();
+    expect(running.logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ err: expect.objectContaining({ message: "wake send refused" }) }),
+      expect.any(String),
+    );
   });
 });
 

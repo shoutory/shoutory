@@ -1,3 +1,4 @@
+import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type Api,
@@ -102,6 +103,38 @@ describe("the posts cards on the workspace home", () => {
     const { host } = await home({}, {}, "ar");
     for (const id of ["today-next", "today-recent"])
       expect(card(host, id)?.querySelector("h2")?.textContent).toMatch(/[؀-ۿ]/);
+  });
+});
+
+describe("what moves while the workspace home arrives", () => {
+  it("asks for the cards beside the attention list and shows them once it has answered, so they never slide down", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const attention = () => new Promise<Response>((resolve) => (answer = resolve));
+    const { host, asked } = await home({}, { attention });
+    expect(asked).toEqual(expect.arrayContaining(["next", "recent"]));
+    expect(card(host, "today-next")?.closest("[hidden]")).not.toBeNull();
+    await act(async () => answer(json({ data: { items: [] } })));
+    await settle();
+    expect(card(host, "today-next")?.closest("[hidden]")).toBeNull();
+  });
+
+  it("draws no frame at the start address before it moves on to the workspace", async () => {
+    stubHome({ workspaces: uuidWorkspaces() });
+    // With one workspace the workspace switcher shows only while no workspace is open, which is that first frame.
+    // It is gone again on the workspace's own page, so having drawn it shows as taking it away.
+    const taken: Node[] = [];
+    const observer = new MutationObserver((changes) => {
+      for (const change of changes) taken.push(...change.removedNodes);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    const { router } = await openApp("/");
+    await settle();
+    observer.disconnect();
+    expect(router.state.location.pathname).toBe(`/w/${CONNECT_WS}`);
+    const switchers = taken.filter(
+      (node) => node instanceof Element && node.querySelector('[data-testid="switcher-workspace"]'),
+    );
+    expect(switchers).toEqual([]);
   });
 });
 

@@ -305,9 +305,15 @@ describe("what the link callback answers", () => {
         channel?.id,
       ]);
     expect(await events()).toEqual([]);
+    const renewedAt = () =>
+      q<{ at: Date | null }>("SELECT link_renewed_at AS at FROM app.channels WHERE id = $1", [channel?.id]);
+    expect((await renewedAt())[0]?.at).toBeNull();
     await q("UPDATE app.channels SET connection_state = 'needs_reconnect' WHERE id = $1", [channel?.id]);
-    await runFlow(await session());
+    const again = await runFlow(await session());
     expect(await events()).toEqual([{ type: "channel.connected", state: "connected" }]);
+    // The client is told the account is connected, and the channel remembers that a link renewed it.
+    expect(again.location.searchParams.get("reason")).toBe("renewed");
+    expect((await renewedAt())[0]?.at).toBeInstanceOf(Date);
   });
 
   it("connecting a different account than expected is refused with the reason, and the unused grant is revoked", async () => {
@@ -316,7 +322,7 @@ describe("what the link callback answers", () => {
     const { location } = await runFlow(s);
     expect([location.pathname, location.searchParams.get("reason")]).toEqual([
       "/share/connect",
-      "wrong_account",
+      "connect_wrong_account",
     ]);
     expect(await q("SELECT id FROM app.channels WHERE connected_via_share_link_id = $1", [s.link])).toEqual(
       [],
@@ -324,7 +330,8 @@ describe("what the link callback answers", () => {
     expect(revoked.length).toBe(before + 1);
     const matching = await session({ expected_account: `@${HANDLE.toLowerCase()}` });
     const ok = await runFlow(matching);
-    expect(ok.location.searchParams.get("reason")).toBe("connected");
+    // The row above connected this account already, so this link renews it.
+    expect(ok.location.searchParams.get("reason")).toBe("renewed");
   });
 });
 
@@ -345,7 +352,10 @@ describe("a link connect of an account whose channel a member turned off", () =>
     );
     const before = revoked.length;
     const { location } = await runFlow(s);
-    expect([location.pathname, location.searchParams.get("reason")]).toEqual(["/share/connect", "refused"]);
+    expect([location.pathname, location.searchParams.get("reason")]).toEqual([
+      "/share/connect",
+      "connect_refused",
+    ]);
     expect(revoked.length).toBe(before + 1);
     const state = await q<{ connection_state: string }>(
       "SELECT connection_state FROM app.channels WHERE id = $1",
@@ -386,8 +396,8 @@ describe("a connect that stores nothing after the provider granted access", () =
   };
 
   it.each([
-    ["the link ends while the client is away", linkEnds, "refused"],
-    ["a member's reconnect returns another account", memberReconnectsAnotherAccount, "wrong_account"],
+    ["the link ends while the client is away", linkEnds, "connect_refused"],
+    ["a member's reconnect returns another account", memberReconnectsAnotherAccount, "connect_wrong_account"],
   ])("%s: the unused grant is ended at the provider", async (_name, scenario, reason) => {
     const before = revoked.length;
     try {
@@ -415,11 +425,11 @@ describe("what a connect session may spend", () => {
     const params = await approved(await authorizeUrl(await startAs(u)));
     await drainBucket(fx, "connect_link_callback", u.link);
     const limited = await callbackAs(u, params);
-    expect(reasonOf(limited)).toBe("rate_limited");
+    expect(reasonOf(limited)).toBe("connect_rate_limited");
     const v = await session();
     const viaIp = await approved(await authorizeUrl(await startAs(v)));
     await drainBucket(fx, "connect_link_ip", v.peer);
-    expect(reasonOf(await callbackAs(v, viaIp))).toBe("rate_limited");
+    expect(reasonOf(await callbackAs(v, viaIp))).toBe("connect_rate_limited");
   });
 
   it("a return with a cookie that opens nothing takes one portal read of its address", async () => {
@@ -429,10 +439,10 @@ describe("what a connect session may spend", () => {
         { token: "", peer, link: "", cookie: `${DEVICE_COOKIE}=${newToken()}` },
         new URLSearchParams({ state: "unknown-state-1" }),
       );
-    expect(reasonOf(await stranger())).toBe("sign_in");
+    expect(reasonOf(await stranger())).toBe("connect_sign_in");
     expect(Math.round((await bucketTokens(fx, "portal_read", ipSubject(peer))) ?? 0)).toBe(119);
     await drainBucket(fx, "portal_read", ipSubject(peer));
-    expect(reasonOf(await stranger())).toBe("rate_limited");
+    expect(reasonOf(await stranger())).toBe("connect_rate_limited");
   });
 
   it("CSRF: the H-09 start POST from another origin, or without the web client header, starts nothing", async () => {

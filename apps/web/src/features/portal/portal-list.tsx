@@ -7,7 +7,7 @@ import { request } from "../../http/client";
 import { Banner } from "../../ui/banner";
 import { Box } from "../../ui/box";
 import { Button } from "../../ui/button";
-import { DirText } from "../../ui/dir-text";
+import { nameList } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { LoadingStatus } from "../../ui/loading-status";
 import { type ListItem, readList, thumbPath, useDates, usePortalLoad } from "./portal-data";
@@ -70,9 +70,7 @@ function Card({
           <KindLabel kind={item.kind} />
           {item.due_at === null ? null : <> · {(dated ? both : time)(item.due_at)}</>}
         </span>
-        <span className="text-sm text-text-muted">
-          <DirText>{item.channels.join(", ")}</DirText>
-        </span>
+        <span className="text-sm text-text-muted">{nameList(item.channels)}</span>
         {item.held ? (
           <span className="self-start rounded-md border border-border-control px-2 text-sm font-medium">
             <Trans id="portal.send.on_hold">On hold</Trans>
@@ -203,10 +201,10 @@ function Decided({ items }: { items: ListItem[] }) {
     <table className="w-full text-start" data-testid="portal-history">
       <thead>
         <tr>
-          <th className="py-2 text-start">
+          <th className="py-2 pe-5 text-start">
             <Trans id="portal.history.post">Post</Trans>
           </th>
-          <th className="py-2 text-start">
+          <th className="py-2 pe-5 text-start">
             <Trans id="portal.history.decision">Your decision</Trans>
           </th>
           <th className="py-2 text-start">
@@ -217,7 +215,7 @@ function Decided({ items }: { items: ListItem[] }) {
       <tbody>
         {items.map((item) => (
           <tr key={item.request_id} data-testid="portal-history-row" className="border-t border-border">
-            <td className="py-3">
+            <td className="py-3 pe-5">
               <Link
                 to={`/portal/r/${item.request_id}`}
                 className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center text-link underline"
@@ -230,10 +228,11 @@ function Decided({ items }: { items: ListItem[] }) {
                 )}
               </Link>
             </td>
-            <td className="py-3" data-testid="portal-history-decision" data-decision={item.decision}>
+            <td className="py-3 pe-5" data-testid="portal-history-decision" data-decision={item.decision}>
               <DecisionWord decision={item.decision} />
             </td>
-            <td className="py-3" data-testid="portal-history-date">
+            {/* This table has no box that scrolls, so a phone is not made to hold the column open. */}
+            <td className="py-3 sm:min-w-52" data-testid="portal-history-date">
               {item.decided_at === null ? null : both(item.decided_at)}
             </td>
           </tr>

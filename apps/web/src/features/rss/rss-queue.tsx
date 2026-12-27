@@ -21,15 +21,9 @@ import { capOf, DRAFTS, type Feed, feedSchema, MAX_CAP, type QueueValue, queueBo
 export const queueList = z.array(queueSchema);
 export type Queues = ReturnType<typeof useLoad<Queue[]>>;
 
-export function useQueueRefusal(): [string, string] {
+export function useQueueRefusal(): string {
   const { t } = useLingui();
-  return [
-    t({ id: "rss.refused.queue", message: "This queue does not post to every chosen channel" }),
-    t({
-      id: "rss.refused.queue.meaning",
-      message: "Nothing was saved. Add the channels to the queue, or choose another queue.",
-    }),
-  ];
+  return t({ id: "rss.refused.queue", message: "This queue does not post to every chosen channel" });
 }
 
 export function SignatureBox({ selected, onChange }: { selected: boolean; onChange: (on: boolean) => void }) {
@@ -83,7 +77,6 @@ export function QueueFields({
         <ErrorPanel
           error={queues.state.error}
           what={<Trans id="rss.queue.load_failed">We could not load your queues</Trans>}
-          meaning={<Trans id="rss.queue.load_failed.meaning">Nothing was changed. Try again.</Trans>}
           onRetry={queues.reload}
         />
       ) : null}
@@ -182,10 +175,7 @@ function Refused({ error }: { error: ApiError }) {
     <ErrorPanel
       focusOnMount
       error={error}
-      what={known ? queue[0] : <Trans id="rss.change.failed">We could not change this feed</Trans>}
-      meaning={
-        known ? queue[1] : <Trans id="rss.change.failed.meaning">Nothing was changed. Try again.</Trans>
-      }
+      what={known ? queue : <Trans id="rss.change.failed">We could not change this feed</Trans>}
     />
   );
 }

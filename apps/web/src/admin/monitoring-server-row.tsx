@@ -145,10 +145,10 @@ export function ServerRow({ server, onGone }: { server: Server; onGone: () => vo
   return (
     <tr className="border-b border-border">
       <th scope="row" className="min-w-40 py-2 pe-5 text-start font-normal">
-        <span className="block font-medium wrap-anywhere">
+        <span className="block max-w-80 font-medium break-words">
           <DirText>{name}</DirText>
         </span>
-        <span className="block text-text-muted wrap-anywhere">
+        <span className="block max-w-80 text-text-muted break-words">
           <Role role={server.role} /> · <DirText dir="ltr">{server.version ?? "?"}</DirText> ·{" "}
           <DirText dir="ltr">{shortIdOf(server.id)}</DirText>
         </span>

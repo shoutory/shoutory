@@ -32,6 +32,8 @@ const KEPT: Record<ReplayedAction, readonly string[]> = {
   "organization.deletion_requested": ["since"],
   "organization.deletion_restored": [],
   "organization.member_removed": [],
+  "portal.contact_disabled": [],
+  "portal.contact_enabled": [],
   "portal.handed_links_off": [],
   "role.updated": ["removed"],
   "sso.break_glass_set": ["on"],

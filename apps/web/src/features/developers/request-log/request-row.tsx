@@ -28,7 +28,7 @@ function Who({ principal }: { principal: Principal }) {
 function What({ row }: { row: CallRow }) {
   return (
     <div className="flex min-w-48 flex-col items-start gap-1">
-      <code dir="ltr" data-testid="request-route" className="break-all font-mono text-sm">
+      <code dir="ltr" data-testid="request-route" className="max-w-80 break-words font-mono text-sm">
         {row.method} {row.route}
       </code>
       {row.tool === null ? null : (

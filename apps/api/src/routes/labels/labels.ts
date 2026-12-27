@@ -3,11 +3,11 @@ import { labelInput, labelUpdateInput } from "@shoutory/core/content/labels";
 import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
 import { z } from "zod";
+import { callDefiner } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, type AppEnv, defineRoute, EDIT } from "../define-route.js";
-import { callDefiner } from "../definer-refusal.js";
-import { requireIdempotencyKey } from "../idempotency-key.js";
-import { boundSearch, foldedMatch, searchText } from "../input.js";
+import { type App, type AppEnv, defineRoute, EDIT } from "../../http/define-route.js";
+import { requireIdempotencyKey } from "../../http/idempotency-key.js";
+import { boundSearch, foldedMatch, searchText } from "../../http/input.js";
 
 // Labels are coloured names a post carries. Reads need posts.view and every write posts.edit; the definers write and check
 // the caller again. Each write audits after the definer, so the audit lock comes last.

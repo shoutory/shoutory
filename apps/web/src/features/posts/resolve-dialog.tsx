@@ -5,13 +5,15 @@ import { z } from "zod";
 import { useAction } from "../../auth/auth-frame";
 import { useStepUp } from "../../auth/step-up";
 import { type ApiError, keyedPost, request } from "../../http/client";
+import { useSignIn } from "../../session/use-sign-in";
 import { Button } from "../../ui/button";
 import { Choice, Choices } from "../../ui/choices";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { TextField } from "../../ui/text-field";
-import { useSignIn } from "../channels/channels-hub";
+import { browserKnowsZone } from "../../zones/known-zone";
+import { UNKNOWN_ZONE } from "../../zones/unknown-zone";
 import { ResetPrompt } from "../composer/reset-prompt";
 import type { Place } from "./post-effects";
 import {
@@ -206,6 +208,20 @@ function Intro({ flavour, operation, named }: IntroProps) {
       </Trans>
     );
   }
+  if (flavour === "untried") {
+    return (
+      <Trans id="posts.resolve.intro.untried">
+        It was not tried in time, so nothing changed: the post is still on {place}.
+      </Trans>
+    );
+  }
+  if (flavour === "change") {
+    return (
+      <Trans id="posts.resolve.intro.change">
+        We could not confirm whether the change was made on {place}. Open {place} and look before you choose.
+      </Trans>
+    );
+  }
   if (flavour === "removal") {
     return (
       <Trans id="posts.resolve.intro.removal">
@@ -235,22 +251,30 @@ function Title({ flavour }: { flavour: Flavour }) {
   if (flavour === "removal") {
     return <Trans id="posts.resolve.title_removal">We could not confirm it was removed</Trans>;
   }
+  if (flavour === "change") {
+    return <Trans id="posts.resolve.title_change">We could not confirm the change</Trans>;
+  }
+  if (flavour === "untried") return <Trans id="posts.resolve.title_untried">It was not tried in time</Trans>;
   if (flavour === "unverified")
     return <Trans id="posts.resolve.title_unverified">Could not be confirmed</Trans>;
   return <Trans id="posts.resolve.title_unclear">We could not confirm whether this was posted</Trans>;
 }
 
 function TriggerWords({ flavour }: { flavour: Flavour }) {
-  if (flavour === "past_due") return <Trans id="posts.resolve.open_past_due">Choose what to do</Trans>;
+  if (flavour === "past_due" || flavour === "untried") {
+    return <Trans id="posts.resolve.open_past_due">Choose what to do</Trans>;
+  }
   if (flavour === "removal") return <Trans id="posts.resolve.open_removal">Confirm it was removed</Trans>;
   if (flavour === "unverified") return <Trans id="posts.resolve.open_unverified">Resolve</Trans>;
   return <Trans id="posts.resolve.open_unclear">Check and resolve</Trans>;
 }
 
 const zoneName = (zone: string, locale: string) =>
-  new Intl.DateTimeFormat(locale, { timeZone: zone, timeZoneName: "long" })
-    .formatToParts(new Date())
-    .find((part) => part.type === "timeZoneName")?.value ?? zone;
+  (browserKnowsZone(zone) &&
+    new Intl.DateTimeFormat(locale, { timeZone: zone, timeZoneName: "long" })
+      .formatToParts(new Date())
+      .find((part) => part.type === "timeZoneName")?.value) ||
+  zone;
 
 // The workspace's own zone, read when a time has to be typed.
 function useZone(ws: string, wanted: boolean): string | null {
@@ -370,21 +394,13 @@ function useResolve(
 
 function failureWords(error: ApiError, channel: string) {
   if (error.code === "step_up_required") {
-    return {
-      what: <Trans id="posts.resolve.step_up.what">This choice needs your password again</Trans>,
-      meaning: <Trans id="posts.resolve.step_up.meaning">Nothing was changed.</Trans>,
-    };
+    return { what: <Trans id="posts.resolve.step_up.what">This choice needs your password again</Trans> };
   }
   if (error.details?.reason === "channel_not_connected") {
     return {
       what: (
         <Trans id="posts.resolve.not_connected.what">
           Reconnect <DirText>{channel}</DirText> first
-        </Trans>
-      ),
-      meaning: (
-        <Trans id="posts.resolve.not_connected.meaning">
-          This choice would send the post, and the channel is not connected. Nothing was changed.
         </Trans>
       ),
     };
@@ -466,7 +482,8 @@ function TimeFields({ r, zone }: { r: Resolve; zone: string | null }) {
     }),
     past: t({ id: "posts.resolve.time.past", message: "Pick a time in the future." }),
   };
-  const timeError = problem !== null && problem in timeWords ? timeWords[problem] : undefined;
+  const refused = problem !== null && problem in timeWords ? timeWords[problem] : undefined;
+  const timeError = zone === null || browserKnowsZone(zone) ? refused : i18n._(UNKNOWN_ZONE);
   return (
     <fieldset className="flex flex-col gap-3">
       {zone === null ? null : (
@@ -568,6 +585,8 @@ function Body({ place, target, named, flavour, kinds, stepUps, onDone }: BodyPro
     <Form
       onSubmit={(event) => {
         event.preventDefault();
+        // The words at the time field say why nothing is sent.
+        if (r.kind === "reschedule" && zone !== null && !browserKnowsZone(zone)) return;
         r.submit();
       }}
       className="flex flex-col gap-5"
@@ -576,6 +595,13 @@ function Body({ place, target, named, flavour, kinds, stepUps, onDone }: BodyPro
         <Intro flavour={flavour} operation={target.operation} named={named} />
       </p>
       {address === null ? null : <PostLink address={address} provider={named.provider} />}
+      {target.operation?.already_published ? (
+        <p data-testid="resolve-already">
+          <Trans id="posts.resolve.already">
+            This post was already published, so replacing the send sends nothing new.
+          </Trans>
+        </p>
+      ) : null}
       <ChoiceList r={r} kinds={kinds} />
       <Extras r={r} zone={zone} />
       {r.question.asked ? <ResetPrompt onCancel={r.question.cancel} /> : null}

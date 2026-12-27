@@ -93,7 +93,6 @@ function Items({ load }: { load: ReturnType<typeof useLoad<typeof calendarAnswer
             focusOnMount
             error={state.error}
             what={<Trans id="all_clients.calendar.load.what">We could not load the planned posts</Trans>}
-            meaning={<Trans id="all_clients.load.meaning">Nothing was changed. Try again.</Trans>}
             onRetry={load.reload}
           />
         )

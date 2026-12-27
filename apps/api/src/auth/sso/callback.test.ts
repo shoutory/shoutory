@@ -34,6 +34,11 @@ describe("what a verified id token says about the person", () => {
     });
   });
 
+  it("cuts a long name between characters, never inside one", () => {
+    const name = `${"x".repeat(199)}😀 tail`;
+    expect(readIdentity(claims({ name }), "groups").name).toBe(`${"x".repeat(199)}😀`);
+  });
+
   it("reads the groups from the claim the organization names", () => {
     expect(readIdentity(claims({ roles: ["x"], groups: ["y"] }), "roles").groups).toEqual(["x"]);
   });

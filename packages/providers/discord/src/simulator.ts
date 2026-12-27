@@ -22,6 +22,7 @@ const WEBHOOK_TOKEN = "simulated-webhook-token-1";
 const CHANNEL_ID = "323456789012345678";
 const MAX_CONTENT = 2000;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
+const MAX_EMBED = { title: 256, description: 4096 } as const;
 
 export interface SentFile {
   readonly filename: string;
@@ -38,6 +39,14 @@ export interface DiscordSimulator extends Simulator {
   /** The webhook each stored message was sent to, by the message's id. */
   channels(): Readonly<Record<string, string>>;
   files(): readonly SentFile[];
+  /** Every embed sent, in the order it arrived. */
+  embeds(): readonly Embed[];
+}
+
+export interface Embed {
+  readonly title?: string;
+  readonly description?: string;
+  readonly url?: string;
 }
 
 interface Message {
@@ -49,7 +58,11 @@ interface State {
   messages: Map<string, Message>;
   channels: Record<string, string>;
   files: SentFile[];
+  embeds: Embed[];
 }
+
+const tooLong = (embed: Embed) =>
+  (embed.title?.length ?? 0) > MAX_EMBED.title || (embed.description?.length ?? 0) > MAX_EMBED.description;
 
 const fail = (status: number, code: number, message: string): SimReply => ({
   status,
@@ -130,7 +143,8 @@ function payloadOf(request: { headers: Readonly<Record<string, string>>; body: B
       const meta = attachments.find((attachment) => attachment.id === index);
       return { filename: part.filename ?? "", bytes: part.bytes, description: meta?.description ?? null };
     });
-  return { content: typeof fields.content === "string" ? fields.content : "", files };
+  const embeds = Array.isArray(fields.embeds) ? (fields.embeds as Embed[]) : [];
+  return { content: typeof fields.content === "string" ? fields.content : "", files, embeds };
 }
 
 const execute =
@@ -138,9 +152,11 @@ const execute =
   (request, { effect }) => {
     const refused = refusedWebhook(request.params);
     if (refused) return refused;
-    const { content, files } = payloadOf(request);
-    if (content === "" && files.length === 0) return fail(400, 50006, "Cannot send an empty message");
-    if (content.length > MAX_CONTENT) return fail(400, 50035, "Invalid Form Body");
+    const { content, files, embeds } = payloadOf(request);
+    if (content === "" && files.length === 0 && embeds.length === 0) {
+      return fail(400, 50006, "Cannot send an empty message");
+    }
+    if (content.length > MAX_CONTENT || embeds.some(tooLong)) return fail(400, 50035, "Invalid Form Body");
     if (files.some((file) => file.bytes.length > MAX_FILE_BYTES)) {
       return fail(413, 40005, "Request entity too large");
     }
@@ -148,6 +164,7 @@ const execute =
     state.messages.set(message.id, message);
     state.channels[message.id] = String(request.params.id);
     state.files.push(...files);
+    state.embeds.push(...embeds);
     effect();
     return request.query.get("wait") === "true"
       ? { status: 200, body: { ...message, channel_id: CHANNEL_ID, webhook_id: request.params.id } }
@@ -213,7 +230,7 @@ function answerTo(fault: MatrixFault) {
 }
 
 export async function startDiscordSimulator(): Promise<DiscordSimulator> {
-  const state: State = { messages: new Map(), channels: {}, files: [] };
+  const state: State = { messages: new Map(), channels: {}, files: [], embeds: [] };
   const simulator = await startSimulator({
     [ROUTES.commit]: execute(state),
     "GET /api/webhooks/:id/:token": readWebhook,
@@ -246,6 +263,7 @@ export async function startDiscordSimulator(): Promise<DiscordSimulator> {
       state.messages = new Map();
       state.channels = {};
       state.files = [];
+      state.embeds = [];
       (simulator.requests as unknown[]).length = 0;
     },
     arm(operation, fault): void {
@@ -255,5 +273,6 @@ export async function startDiscordSimulator(): Promise<DiscordSimulator> {
       [...state.messages.values()].map((message) => ({ externalId: message.id, text: message.content })),
     channels: () => state.channels,
     files: () => state.files,
+    embeds: () => state.embeds,
   };
 }

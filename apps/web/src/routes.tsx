@@ -19,10 +19,11 @@ import {
   ForbiddenPage,
   MaintenancePage,
   NotFoundPage,
+  PageFailurePage,
   SessionExpiredPage,
   StartupFailurePage,
 } from "./pages/system-pages";
-import { SESSION_ROUTE_ID, sessionGuard } from "./session/session";
+import { rereadLayout, SESSION_ROUTE_ID, sessionGuard } from "./session/session";
 import {
   isUnknownOrganization,
   isUnknownWorkspace,
@@ -67,6 +68,7 @@ const TITLES = {
   orgBranding: msg({ id: "org.branding.title", message: "Branding" }),
   sessionExpired: msg({ id: "system.session_expired.title", message: "Your session has ended" }),
   notFound: msg({ id: "system.not_found.title", message: "Page not found" }),
+  noAccess: msg({ id: "system.no_access.title", message: "You cannot open this workspace" }),
   workspace: msg({ id: "shell.workspace.title", message: "Workspace" }),
   channels: msg({ id: "channels.hub.title", message: "Channels" }),
   channel: msg({ id: "channels.detail.title", message: "Channel" }),
@@ -133,6 +135,7 @@ const TITLES = {
   forbidden: msg({ id: "system.forbidden.title", message: "You do not have access to this page" }),
   maintenance: msg({ id: "system.maintenance.title", message: "Shoutory is not reachable right now" }),
   startupFailure: msg({ id: "system.startup_failure.title", message: "Shoutory did not start correctly" }),
+  pageFailure: msg({ id: "system.page_failure.title", message: "This page stopped working" }),
 };
 const handle = (title: MessageDescriptor): PageHandle => ({ title });
 
@@ -143,7 +146,9 @@ const titled = (
 ): PageHandle => ({
   title: (matches) => {
     const shell = matches.find((match) => match.id === SHELL_ROUTE_ID)?.loaderData as ShellData | undefined;
-    return shell && unknown(shell, matches.at(-1)?.params ?? {}) ? TITLES.notFound : title;
+    const params = matches.at(-1)?.params ?? {};
+    if (!shell || !unknown(shell, params)) return title;
+    return isUnknownWorkspace(shell, params.ws) ? TITLES.noAccess : TITLES.notFound;
   },
 });
 
@@ -154,9 +159,12 @@ const lazyPage =
   async () => ({ Component: (await load())[name] });
 
 // The system page for a failed call, chosen from its typed state (only a 503, a network failure or a page chunk that
-// cannot be fetched is maintenance). Anything else that fails while the page loads is the start-up failure page.
+// cannot be fetched is maintenance). Any other answer of the server that fails while the page loads is the start-up
+// failure page; an error that is no answer and no failed request is a fault of the page itself.
 function errorPage(error: unknown): { title: MessageDescriptor; page: ReactElement } {
-  const state = error instanceof ApiError ? error.state : isChunkFailure(error) ? "maintenance" : "error";
+  const chunk = isChunkFailure(error);
+  if (!(error instanceof ApiError) && !chunk) return { title: TITLES.pageFailure, page: <PageFailurePage /> };
+  const state = error instanceof ApiError ? error.state : "maintenance";
   switch (state) {
     case "maintenance":
       return { title: TITLES.maintenance, page: <MaintenancePage /> };
@@ -197,7 +205,7 @@ function Root() {
   );
 }
 
-const APP_PATH = /^\/(w|o|admin|account)(\/|$)/;
+const APP_PATH = /^\/($|(w|o|admin|account)(\/|$))/;
 
 // The frame the page will have paints at once, before the session or the page's code has arrived and outside the status
 // region, so the page does not jump when the real screen replaces it. The path chooses the frame; a signed-out visitor
@@ -399,6 +407,7 @@ export const routes: RouteObject[] = [
       {
         id: SESSION_ROUTE_ID,
         loader: sessionGuard,
+        shouldRevalidate: rereadLayout,
         lazy: lazyPage(() => import("./session/session-end"), "SessionLayout"),
         hydrateFallbackElement: <Pending />,
         children: [
@@ -407,6 +416,7 @@ export const routes: RouteObject[] = [
             path: "device",
             handle: handle(TITLES.device),
             loader: shellLoader,
+            shouldRevalidate: rereadLayout,
             lazy: lazyPage(() => import("./features/developers/device/device-page"), "DevicePage"),
           },
           // And the page a one-time upload link opens, for the person behind the link.
@@ -419,11 +429,13 @@ export const routes: RouteObject[] = [
             path: "oauth/consent",
             handle: handle(TITLES.consent),
             loader: shellLoader,
+            shouldRevalidate: rereadLayout,
             lazy: lazyPage(() => import("./features/developers/consent/consent-page"), "ConsentPage"),
           },
           {
             id: SHELL_ROUTE_ID,
             loader: shellLoader,
+            shouldRevalidate: rereadLayout,
             lazy: lazyPage(() => import("./shell/shell"), "Shell"),
             children: [
               { index: true, lazy: lazyPage(() => import("./shell/shell"), "StartPage") },

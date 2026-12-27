@@ -11,7 +11,7 @@ import { Hono } from "hono";
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { createApp } from "../../src/app.js";
 import { Refusal } from "../../src/errors/refusal.js";
-import { pendingEntries, replayLedger } from "../../src/jobs/restore-replay.js";
+import { ownerlessSubjects, pendingEntries, replayLedger } from "../../src/jobs/restore-replay.js";
 import { createLogger } from "../../src/logging/logger.js";
 import { accessEntry, accessKey } from "../../src/restore/access-entry.js";
 import { RestoreCheck, restoreGuard } from "../../src/restore/guard.js";
@@ -149,7 +149,7 @@ describe("a replay of a person who owned a workspace", () => {
     const entry = await ledgerObject("person", owner.id);
     const result = await replayLedger(deps());
     expect(result.failed).toEqual([]);
-    expect(result.ownerless).toContain(ws);
+    expect((await ownerlessSubjects(deps().pool)).ownerless).toContain(ws);
     expect(await ledgerRow(entry)).toEqual([{ kind: "person", written: true }]);
     expect(await one('SELECT 1 FROM auth."user" WHERE id = $1', [owner.id])).toEqual([]);
     expect(await one("SELECT 1 FROM app.workspaces WHERE id = $1", [ws])).toHaveLength(1);
@@ -822,7 +822,7 @@ describe("a restore of a copy from before a one-person account was erased", () =
       const result = await replayLedger(deps());
       // The file's one database keeps the ownerless workspaces of earlier rows, so only this one is asked of.
       expect(result.failed).toEqual([]);
-      expect(result.ownerless).not.toContain(ids.ws);
+      expect((await ownerlessSubjects(deps().pool)).ownerless).not.toContain(ids.ws);
       expect(await one('SELECT 1 FROM auth."user" WHERE id = $1', [ids.user])).toEqual([]);
       expect(await one("SELECT 1 FROM app.organizations WHERE id = $1", [ids.home])).toEqual([]);
       expect(await one("SELECT 1 FROM app.workspaces WHERE id = $1", [ids.ws])).toEqual([]);
@@ -843,7 +843,9 @@ describe("a restore of a copy from before a one-person account was erased", () =
       await copyOfAccount(ids, false, type);
       const result = await replayLedger(deps());
       expect(result.failed).toEqual([]);
-      expect(result.ownerless).toContain(ids.ws);
+      const without = await ownerlessSubjects(deps().pool);
+      expect(without.ownerless).toContain(ids.ws);
+      expect(without.ownerlessOrganizations).toContain(ids.home);
       expect(await one('SELECT 1 FROM auth."user" WHERE id = $1', [ids.user])).toEqual([]);
       expect(await one("SELECT 1 FROM app.organizations WHERE id = $1", [ids.home])).toHaveLength(1);
       expect(await one("SELECT 1 FROM app.workspaces WHERE id = $1", [ids.ws])).toHaveLength(1);

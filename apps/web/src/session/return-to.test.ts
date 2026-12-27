@@ -9,6 +9,8 @@ describe("the return-to value", () => {
     ["a leading double backslash", "\\\\evil.example.test"],
     ["an encoded slash pair", "/%2f%2fevil.example.test"],
     ["an encoded backslash", "/%5cevil.example.test"],
+    ["one encoded slash at the start", "/%2f"],
+    ["an encoded slash in the path before a query", "/posts%2Fall?view=week"],
     ["a tab inside the slashes", "/\t/evil.example.test"],
     ["a script URL", "javascript:alert(1)"],
     ["a path with no leading slash", "evil.example.test"],
@@ -19,6 +21,13 @@ describe("the return-to value", () => {
 
   it("keeps a same-origin path with its query and fragment", () => {
     expect(safeReturnTo("/calendar/2026-11?view=week#top")).toBe("/calendar/2026-11?view=week#top");
+  });
+
+  it.each([
+    ["in the query", "/posts?q=a%2Fb"],
+    ["in the fragment", "/calendar/2026-11#day%5C1"],
+  ])("keeps a path with an encoded separator %s", (_name, value) => {
+    expect(safeReturnTo(value)).toBe(value);
   });
 
   it("keeps the server's authorize address with its encoded callback, and no other path with an encoded slash", () => {

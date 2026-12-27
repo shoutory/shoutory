@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { HOLD_REASON } from "../../src/routes/posts/post-detail.js";
+import { HOLD_REASON } from "../../src/posts/page.js";
 import { ahead } from "../support/ahead.js";
 import { plantMany, plantTarget } from "../support/calendar-plant.js";
 import {
@@ -109,10 +109,18 @@ describe("the actions the server allows", () => {
       false,
       "post_unknown_state",
     ],
+    [
+      "a delete that ended unverified offers nothing to resolve",
+      { scheduleState: "settled", opState: "unverified", opKind: "delete", effect: "possible" },
+      false,
+      "post_unknown_state",
+    ],
   ])("%s", async (_what, over, may, reason) => {
-    const planted = await plantTarget(fx, ws, channel, user("owner").id, over);
+    // The reader is the author, so whatever the operation leaves to resolve is offered to them.
+    const planted = await plantTarget(fx, ws, channel, user("editor").id, over);
     const item = await itemOf(user("editor"), planted.variant);
     expect([item?.actions.includes("move"), item?.move_reason]).toEqual([may, reason]);
+    expect(item?.actions).not.toContain("resolve");
   });
 });
 

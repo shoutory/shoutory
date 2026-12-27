@@ -59,7 +59,7 @@ describe("break-glass Owners", () => {
   ])("%s cannot be named", async (_title, who) => {
     const w = await world();
     const named = await glass(w, who(w));
-    expect(named.error?.code).toBe("22023");
+    expect(named.error?.code).toBe("SH422");
   });
 
   it("at most two are named", async () => {

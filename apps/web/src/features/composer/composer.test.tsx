@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { channelPage, click, closeApp, openApp, roleOf, settle } from "../../../test/support/app";
+import { channelPage, click, closeApp, openApp, refusal, roleOf, settle } from "../../../test/support/app";
 import {
   allById,
   BROKEN,
@@ -50,6 +50,15 @@ describe("a channel named in the address of a new post", () => {
     await settle();
     expect(allById("picker-channel")).not.toHaveLength(0);
     expect(counters()).toBe(selected);
+  });
+});
+
+describe("the composer without the permission to write", () => {
+  it("reads as a refusal, not as a load that failed", async () => {
+    const refused = () => refusal("forbidden", 403);
+    await open({ channelList: refused, answer: refused });
+    expect(document.body.textContent).toContain("You do not have access to this page");
+    expect(document.body.textContent).not.toMatch(/could not|try again/i);
   });
 });
 

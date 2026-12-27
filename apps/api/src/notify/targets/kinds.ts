@@ -68,8 +68,8 @@ export function sealedAddress(kind: TargetKind, input: AddressInput): string | n
 }
 
 const SENTENCES: Record<EventGroup | "test", { en: string; ar: string }> = {
-  approval_requests: { en: "A post is waiting for approval.", ar: "ينتظر منشور الاعتماد." },
-  approval_results: { en: "An approval has a new result.", ar: "ظهرت نتيجة جديدة لاعتماد." },
+  approval_requests: { en: "A post is waiting for approval.", ar: "ينتظر منشور الموافقة." },
+  approval_results: { en: "An approval has a new result.", ar: "ظهرت نتيجة جديدة لطلب موافقة." },
   post_failed: { en: "A post failed to publish.", ar: "فشل نشر منشور." },
   post_missed: { en: "A post missed its time.", ar: "فات منشورًا موعده." },
   post_held: { en: "A post is held back.", ar: "هناك منشور محتجز." },

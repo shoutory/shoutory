@@ -147,7 +147,10 @@ describe("sending again through an endpoint that is off", () => {
     await worker.rows("UPDATE app.webhook_endpoints SET status = 'disabled_by_user' WHERE id = $1", [
       mine.endpoint.id,
     ]);
-    expect(await answerOf(await redeliver(mine.endpoint.id, mine.delivery))).toEqual([409, "wrong_state"]);
+    expect(await answerOf(await redeliver(mine.endpoint.id, mine.delivery))).toEqual([
+      409,
+      "webhook_wrong_state",
+    ]);
     await worker.drain();
     expect(receiver.sent).toEqual([]);
   });
@@ -163,6 +166,36 @@ const lastResponseOf = async (endpoint: string) => {
   });
   return ((await answer.json()) as { data: { last_response: unknown } }).data.last_response;
 };
+
+describe("a cursor of an endpoint's log", () => {
+  it("is refused on the log of another endpoint", async () => {
+    const [first, second] = [await makeEndpoint(w), await makeEndpoint(w)];
+    worker.catchUp();
+    for (let i = 0; i < 2; i += 1) await worker.emit(w.ws, "post.created", post());
+    await worker.drain();
+    const owner = { headers: { cookie: w.owner.cookie } };
+    const page = (await (await w.fx.request(`${base(w.ws, first.id)}?limit=1`, owner)).json()) as Page;
+    const cursor = String(page.meta.next_cursor);
+    const on = (endpoint: string) => w.fx.request(`${base(w.ws, endpoint)}?limit=1&cursor=${cursor}`, owner);
+    expect((await on(first.id)).status).toBe(200);
+    const refused = await on(second.id);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ error: { details: { target: "cursor" } } });
+  });
+
+  it("reaches its second page when the ids are written in capitals", async () => {
+    const endpoint = await makeEndpoint(w);
+    worker.catchUp();
+    for (let i = 0; i < 2; i += 1) await worker.emit(w.ws, "post.created", post());
+    await worker.drain();
+    const owner = { headers: { cookie: w.owner.cookie } };
+    const log = `${base(w.ws.toUpperCase(), endpoint.id.toUpperCase())}?limit=1`;
+    const first = (await (await w.fx.request(log, owner)).json()) as Page;
+    const next = await w.fx.request(`${log}&cursor=${first.meta.next_cursor}`, owner);
+    expect(next.status).toBe(200);
+    expect(((await next.json()) as Page).data.map((row) => row.sequence)).toEqual([1]);
+  });
+});
 
 describe("what an endpoint shows of its sends", () => {
   it("lists them newest first, page by page, and gives the newest answer with the endpoint", async () => {

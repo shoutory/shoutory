@@ -33,11 +33,7 @@ const stateOf = (state: ColumnState): string =>
 function Failed({ name, error, retry }: { name: BoardColumn; error: ApiError; retry: () => void }) {
   return (
     <div className="flex flex-col items-start gap-3">
-      <ErrorPanel
-        what={<Trans id="board.failed.what">We could not load this column</Trans>}
-        meaning={<Trans id="board.failed.meaning">Nothing was changed. The other columns are current.</Trans>}
-        error={error}
-      />
+      <ErrorPanel what={<Trans id="board.failed.what">We could not load this column</Trans>} error={error} />
       <Button data-testid={`board-retry-${name}`} onPress={retry}>
         <Trans id="board.retry">Try again</Trans>
       </Button>

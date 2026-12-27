@@ -1,8 +1,10 @@
 import type { CimdOptions } from "@better-auth/cimd";
 import type { AppPool } from "@shoutory/db/pool";
 import type { EgressRequest, EgressResponse } from "@shoutory/provider-sdk/egress";
+import { EgressError } from "@shoutory/provider-sdk/egress/errors";
 import { fetchOf } from "@shoutory/provider-sdk/egress/fetch-adapter";
 import { Refusal } from "../../errors/refusal.js";
+import type { Logger } from "../../logging/logger.js";
 import { ipSubject, type Throttle } from "../throttle.js";
 import { vetCimdDocument } from "./client-metadata.js";
 import { CLIENT_ID_MAX, currentCaller, type RegistrationAudit } from "./registration-audit.js";
@@ -18,7 +20,13 @@ export interface CimdDeps {
   readonly throttle: Throttle;
   readonly pool: AppPool;
   readonly audit: RegistrationAudit;
+  readonly logger: Logger;
 }
+
+const errorClassOf = (error: unknown): string => {
+  if (error instanceof EgressError) return error.class;
+  return error instanceof Error ? error.name : "unknown";
+};
 
 type Gate = NonNullable<CimdOptions["isMetadataDocumentUrlAllowed"]>;
 
@@ -50,7 +58,14 @@ function vettedFetch(
   };
   return async (input, init) => {
     const url = urlOf(input);
-    const answer = await base(url, init).catch(() => refuse("invalid_client_metadata"));
+    const answer = await base(url, init).catch((error: unknown) => {
+      // The host and what went wrong only: the address and the document are a stranger's.
+      deps.logger.warn(
+        { host: new URL(url).hostname, errorClass: errorClassOf(error) },
+        "a client metadata fetch failed",
+      );
+      return refuse("invalid_client_metadata");
+    });
     if (answer.status !== 200 || !JSON_TYPE.test(answer.headers.get("content-type") ?? "")) {
       return refuse("invalid_client_metadata");
     }

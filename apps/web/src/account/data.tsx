@@ -4,12 +4,12 @@ import { useRouteLoaderData } from "react-router";
 import { z } from "zod";
 import { AdminCommand } from "../auth/admin-command";
 import { useStepUp } from "../auth/step-up";
-import { type ApiError, keyedPost } from "../http/client";
+import { type ApiError, keyedPost, requestPages } from "../http/client";
 import { SESSION_ROUTE_ID, type Session } from "../session/session";
-import { changeCopy, Listed, useChange } from "../settings/member-actions";
 import { TypedConfirm } from "../settings/typed-confirm";
 import { SHELL_ROUTE_ID, type ShellData } from "../shell/shell-data";
 import { Button } from "../ui/button";
+import { changeCopy, Listed, useChange } from "../ui/change-actions";
 import { DirText, isolate } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { LocalizedDateTime } from "../ui/localized";
@@ -52,8 +52,7 @@ function Outcome({ row }: { row: Export }) {
       <>
         <p>
           <Trans id="account.data.ready">
-            Ready. The files can be downloaded until{" "}
-            <LocalizedDateTime value={new Date(row.expires_at)} timeZone="UTC" />.
+            Ready. The files can be downloaded until <LocalizedDateTime value={new Date(row.expires_at)} />.
           </Trans>
         </p>
         <Files id={row.id} names={row.files} />
@@ -101,7 +100,7 @@ function Newest({ row, poll }: { row: Export | null; poll: () => void }) {
     <div className="flex flex-col gap-2" data-testid={`my-export-${row.state}`}>
       <h3 className="text-md font-medium">
         <Trans id="data_export.asked_at">
-          Asked <LocalizedDateTime value={new Date(row.created_at)} timeZone="UTC" />
+          Asked <LocalizedDateTime value={new Date(row.created_at)} />
         </Trans>
       </h3>
       <Outcome row={row} />
@@ -115,7 +114,7 @@ function exportCopy(error: ApiError) {
     what: <Trans id="account.data.limit.what">You already have 20 exports</Trans>,
     meaning: (
       <Trans id="account.data.limit.meaning">
-        An export is removed after 7 days, and then you can ask again. Nothing was changed.
+        An export is removed after 7 days, and then you can ask again.
       </Trans>
     ),
   };
@@ -160,23 +159,15 @@ function ExportSection() {
 
 function erasureCopy(error: ApiError) {
   if (error.details?.reason === "sole_owner")
-    return {
-      what: <Trans id="account.data.sole_owner.what">You are the only Owner of something</Trans>,
-      meaning: (
-        <Trans id="account.data.sole_owner.meaning">
-          A workspace or an organization would be left without an Owner. Make someone else its Owner, or
-          delete it, then ask again. Nothing was erased.
-        </Trans>
-      ),
-    };
+    return { what: <Trans id="account.data.sole_owner.what">You are the only Owner of something</Trans> };
   if (error.details?.reason === "last_admin")
     return {
       what: <Trans id="account.data.last_admin.what">You are the last admin of this server</Trans>,
       meaning: (
         <>
           <Trans id="account.data.last_admin.meaning">
-            Nobody could run the server without you. Make another admin first, then ask again. Nothing was
-            erased. On the server, run:
+            Nobody could run the server without you. Make another admin first, then ask again. On the server,
+            run:
           </Trans>{" "}
           <AdminCommand />
         </>
@@ -185,11 +176,33 @@ function erasureCopy(error: ApiError) {
   return changeCopy(error);
 }
 
-// The workspaces only this person can reach: they go with the account.
+// The person's own personal workspaces. One goes with the account only while nobody else is in it.
 function usePersonalWorkspaces() {
   const shell = useRouteLoaderData<ShellData>(SHELL_ROUTE_ID);
   if (!shell || "error" in shell) return [];
   return shell.workspaces.filter((one) => one.organization_type === "personal" && one.role === "owner");
+}
+
+const someMembers = z.array(z.unknown());
+
+// Named unless the list shows others in it: a list that cannot be read never hides what may be deleted.
+function GoesWithAccount({ workspace }: { workspace: { id: string; name: string } }) {
+  const members = useLoad(
+    someMembers,
+    `/api/v1/workspaces/${workspace.id}/members?limit=100`,
+    0,
+    requestPages,
+  );
+  if (members.state.status === "done" && members.state.data.length > 1) return null;
+  const name = isolate(workspace.name);
+  return (
+    <p>
+      <Trans id="account.data.erasure.with_it">
+        {name} is deleted with it: its posts, files and channels. What is already live on the networks stays
+        there.
+      </Trans>
+    </p>
+  );
 }
 
 function ErasureEffects() {
@@ -201,17 +214,9 @@ function ErasureEffects() {
           Your account and your memberships of every workspace and organization are deleted.
         </Trans>
       </p>
-      {personal.map((workspace) => {
-        const name = isolate(workspace.name);
-        return (
-          <p key={workspace.id}>
-            <Trans id="account.data.erasure.with_it">
-              {name} is deleted with it: its posts, files and channels. What is already live on the networks
-              stays there.
-            </Trans>
-          </p>
-        );
-      })}
+      {personal.map((workspace) => (
+        <GoesWithAccount key={workspace.id} workspace={workspace} />
+      ))}
       <p>
         <Trans id="account.data.erasure.stays">
           Posts in a workspace you share stay there. Copies in backups age out after 35 days.

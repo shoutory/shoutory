@@ -10,23 +10,20 @@ import {
 } from "react";
 import { useNavigate } from "react-router";
 import { z } from "zod";
-import { readZone } from "../../account/prefs";
 import { useActions } from "../../auth/auth-frame";
 import { ApiError, keyedPost } from "../../http/client";
-import { formatDate } from "../../i18n/i18n";
 import { useNeedsServer } from "../../shell/offline-banner";
 import { Banner } from "../../ui/banner";
 import { Button } from "../../ui/button";
-import { Choice, Choices } from "../../ui/choices";
 import { isolate } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
-import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
-import { TextField } from "../../ui/text-field";
-import { useTemporal, zonePair } from "../../zones/zone-pair";
-import { cityOf, ZonePicker } from "../../zones/zone-picker";
+import { LocalizedDateTime } from "../../ui/localized";
+import { browserKnowsZone } from "../../zones/known-zone";
+import { wallClock } from "../../zones/wall-clock";
+import { cityOf } from "../../zones/zone-picker";
 import { LinkNote } from "../links/link-note";
 import { keptLong } from "../links/links-data";
-import { type Approval, type Issue, type Target, variantKey, wallClock } from "./composer-data";
+import { type Approval, type Issue, type Target, variantKey } from "./composer-data";
 import type { SaveState } from "./composer-save";
 import { OffLines } from "./counters";
 import { useMediaFacts } from "./media-state";
@@ -35,6 +32,7 @@ import { PublishRefusal } from "./publish-refusal";
 import { QueueAdd } from "./queue-add";
 import { HoldPrompt, ResetPrompt } from "./reset-prompt";
 import { RestoreLeftOut } from "./restore-left-out";
+import { INLINE, problemOf, ScheduleField } from "./schedule-field";
 import { AskBox, Reviewers } from "./send-for-approval";
 
 const issueSchema = z.array(
@@ -109,6 +107,10 @@ function useAvailability(props: PublishProps): (action: string) => Availability 
     );
     if (!props.online)
       return to(t({ id: "auth.offline", message: "You are offline. This needs the server." }));
+    // With no post and nothing waiting to be saved, nothing has been written yet.
+    if (props.postId === undefined && props.saveState === "saved") {
+      return to(t({ id: "composer.publish.write_first", message: "Write your post first." }));
+    }
     if (props.postId === undefined || !covered || props.saveState !== "saved") {
       return to(t({ id: "composer.publish.wait_save", message: "Wait for your changes to be saved first." }));
     }
@@ -127,119 +129,6 @@ function useAvailability(props: PublishProps): (action: string) => Availability 
     }
     return { ids: [...new Set(usable.map((target) => target.variant_id))], reason: null };
   };
-}
-
-// The zone of this post, the same moment in the member's own zone while choosing, and the next valid time after a gap.
-function ZoneFields({
-  zone,
-  onZone,
-  local,
-  fold,
-  hint,
-  onHint,
-}: {
-  zone: string;
-  onZone: (zone: string) => void;
-  local: string;
-  fold: string;
-  hint: string | null;
-  onHint: (time: string) => void;
-}) {
-  const { t } = useLingui();
-  const prefs = useFormatPrefs();
-  const ready = useTemporal();
-  const pair = ready ? zonePair(local, zone, readZone(), fold, prefs) : null;
-  const time = hint?.slice(11, 16) ?? "";
-  return (
-    <>
-      <ZonePicker
-        label={t({ id: "composer.schedule.zone_label", message: "Post time zone" })}
-        value={zone}
-        onChange={onZone}
-      />
-      <p data-testid="zone-pair" aria-live="polite" className="min-h-6 text-sm">
-        {pair}
-      </p>
-      {hint === null ? null : (
-        <Button data-testid="schedule-gap-hint" onPress={() => onHint(hint)}>
-          {t({ id: "composer.schedule.gap_hint", message: `Choose ${time}` })}
-        </Button>
-      )}
-    </>
-  );
-}
-
-export function ScheduleField({
-  zone,
-  onZone,
-  value,
-  onChange,
-  problem,
-  fold,
-  onFold,
-  hint,
-}: {
-  zone: string;
-  onZone: (zone: string) => void;
-  value: string;
-  onChange: (value: string) => void;
-  problem: string | null;
-  fold: string;
-  onFold: (fold: string) => void;
-  hint: string | null;
-}) {
-  const { t, i18n } = useLingui();
-  const prefs = useFormatPrefs();
-  const city = cityOf(zone, i18n.locale === "ar" ? "ar" : "en");
-  const day = value.slice(0, 10);
-  const date = /^\d{4}-\d\d-\d\d$/.test(day) ? formatDate(new Date(`${day}T12:00:00Z`), prefs, "UTC") : day;
-  const words: Record<string, string> = {
-    passed: t({
-      id: "composer.schedule.passed",
-      message: "That time has passed. Pick a later time or publish now.",
-    }),
-    local_time_nonexistent: t({
-      id: "composer.schedule.gap",
-      message: `This time does not exist on ${date}. Pick another time`,
-    }),
-    local_time_ambiguous: t({
-      id: "composer.schedule.fold",
-      message: "That time happens twice. Choose which one.",
-    }),
-    invalid_local: t({ id: "composer.schedule.invalid", message: "Enter a date and a time." }),
-    invalid_zone: t({
-      id: "composer.schedule.invalid_zone",
-      message: "That time zone is not recognised. Pick a zone from the list and try again.",
-    }),
-  };
-  return (
-    <div data-testid="schedule-problem" className="flex flex-col gap-3">
-      <TextField
-        type="datetime-local"
-        ltr
-        testId="schedule-when"
-        label={t({ id: "composer.schedule.label", message: `Date and time (Time zone: ${city})` })}
-        value={value}
-        onChange={onChange}
-        {...(problem === null ? {} : { errorMessage: words[problem] ?? words.invalid_local ?? "" })}
-      />
-      <ZoneFields zone={zone} onZone={onZone} local={value} fold={fold} hint={hint} onHint={onChange} />
-      {problem === "local_time_ambiguous" ? (
-        <Choices
-          label={t({ id: "composer.schedule.fold_label", message: "Which one" })}
-          value={fold}
-          onChange={onFold}
-        >
-          <Choice value="earlier" testId="fold-earlier">
-            <Trans id="composer.schedule.earlier">Earlier</Trans>
-          </Choice>
-          <Choice value="later" testId="fold-later">
-            <Trans id="composer.schedule.later">Later</Trans>
-          </Choice>
-        </Choices>
-      ) : null}
-    </div>
-  );
 }
 
 // What to show first: the wall time, zone and fold choice of a variant already scheduled, as the server stored them, so
@@ -266,19 +155,6 @@ interface Confirms {
   readonly hold: boolean;
 }
 const NOTHING_CONFIRMED: Confirms = { reset: false, hold: false };
-
-const INLINE = new Set([
-  "local_time_nonexistent",
-  "local_time_ambiguous",
-  "invalid_local",
-  "invalid_zone",
-  "in_the_past",
-]);
-
-export function problemOf(passed: boolean, reason: string): string | null {
-  if (passed || reason === "in_the_past") return "passed";
-  return INLINE.has(reason) ? reason : null;
-}
 
 // `started` is set when an Undo found that the sending had begun.
 type Sent = { ids: string[]; started: boolean; keptLong: number } | null;
@@ -477,6 +353,7 @@ function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction
 
   const schedule = () =>
     call.run("schedule", async () => {
+      if (!browserKnowsZone(when.zone)) return;
       if (when.local === "" || when.local <= wallClock(when.zone, new Date())) return when.setPassed(true);
       if (!(await props.saveNow(true))) return;
       const all = availability("schedule").ids;
@@ -723,9 +600,14 @@ function Asking({ actions, approval, listId }: { actions: Actions; approval: App
   return <AskBox checked={actions.asking} onChange={actions.setAsking} describedBy={describedBy} />;
 }
 
+// The holds under which a scheduled channel does not go out at its time.
+const STOPPED = new Set(["held_client", "held_restore", "held_queue_paused"]);
+
 // What will still go out at its time until the change is scheduled too. A channel waiting for approval sends nothing.
 function Unsent({ props }: { props: PublishProps }) {
-  const waiting = unsent(props.targets).filter((one) => one.schedule_state === "scheduled");
+  const waiting = unsent(props.targets).filter(
+    (one) => one.schedule_state === "scheduled" && !STOPPED.has(one.hold_reason ?? ""),
+  );
   if (waiting.length === 0) return null;
   return (
     <div data-testid="unscheduled-changes" className="flex flex-col gap-1">

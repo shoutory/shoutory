@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ROW_REASONS } from "../../src/routes/imports/check.js";
+import { ROW_REASONS } from "../../src/import/check.js";
 import { type Fixture, startFixture } from "./auth/harness.js";
 
 // The closed reason list has one source in the code and one in the database.

@@ -319,6 +319,21 @@ class TheExpectedVersion(Case):
                 self.assertEqual((error.outcome, server.seen), ("none", []))
 
 
+class WhatARefusalSaysToDoNext(Case):
+    def test_the_next_step_and_the_page(self):
+        page = "https://example.test/w/w1/channels"
+        rows = [
+            ("both", {"next_step": "Do this.", "fix_url": page}, ("Do this.", page)),
+            ("no page", {"next_step": "Do this.", "fix_url": None}, ("Do this.", None)),
+            ("an older server", {}, (None, None)),
+        ]
+        for name, fields, expected in rows:
+            with self.subTest(row=name):
+                server = Recorder(self, (409, {"error": {"code": "conflict", "message": "no", **fields}}, {}))
+                error = self.failure(lambda: create(client(server.url)))
+                self.assertEqual((error.next_step, error.fix_url), expected)
+
+
 class WhatAnUploadErrorSaysWasDone(Case):
     def outcome(self, url, headers=None):
         made = client(Recorder(self).url)

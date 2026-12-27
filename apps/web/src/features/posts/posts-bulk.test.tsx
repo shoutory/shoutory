@@ -227,6 +227,14 @@ describe("moving chosen posts to a new day", () => {
     expect(sent[0]?.[1]).toMatchObject({ shift_days: -3 });
   });
 
+  it("says of a moved post that it now waits for approval", async () => {
+    await visit(() => [done(1, { state: "needs_approval" })]);
+    await choose(0);
+    moveTo("2099-07-02");
+    await press("bulk-move");
+    expect(byId("bulk-results")?.textContent).toContain("Moved, waiting for approval");
+  });
+
   it("sends each with its earliest waiting time, says what happened, and keeps the refused ones chosen", async () => {
     const { sent } = await visit(() => [done(1), refused(2, "version_changed")]);
     await choose(0, 1, 2);
@@ -246,8 +254,8 @@ describe("moving chosen posts to a new day", () => {
     ]);
     const results = byId("bulk-results")?.textContent;
     expect(results).toContain("Post number 1: Done");
-    expect(results).toContain("Post number 2: It changed since you loaded it");
-    expect(results).toContain("Post number 3: It has no coming time to move");
+    expect(results).toContain("Post number 2: Someone changed this since you opened it.");
+    expect(results).toContain("Post number 3: This post has no coming time to change.");
     expect(chosen()).toBe(2);
   });
 
@@ -256,7 +264,7 @@ describe("moving chosen posts to a new day", () => {
     await choose(0, 1);
     moveTo("2099-07-04");
     await press("bulk-move");
-    expect(byId("bulk-results")?.textContent).toContain("Post number 2: It is held after a restore");
+    expect(byId("bulk-results")?.textContent).toContain("Post number 2: This post is held after a restore.");
   });
 });
 

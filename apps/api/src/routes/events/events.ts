@@ -3,9 +3,9 @@ import { type SSEStreamingApi, streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { SessionResolver } from "../../auth/session-check.js";
 import { Refusal } from "../../errors/refusal.js";
+import { type App, defineRoute, type Scoped } from "../../http/define-route.js";
 import type { Logger } from "../../logging/logger.js";
 import { type EventHub, MAX_UUID, PAGE, type StreamEvent, type Subscription } from "../../realtime/hub.js";
-import { type App, defineRoute, type Scoped } from "../define-route.js";
 
 // The live-update stream of one workspace: its state changes as ids and a state, in the order of the outbox cursor, with
 // the cursor as the event id so a reconnect asks for what it missed. The caller is checked before the stream opens, so a
@@ -330,7 +330,7 @@ export function registerEvents(app: App, options: EventsOptions): void {
         ),
       );
       const userId = c.get("session").userId;
-      const subscription = hub.subscribe(params.workspace_id, userId);
+      const subscription = hub.subscribe(params.workspace_id, userId, horizon);
       const sent = c.req.header("last-event-id");
       const parsed = parseCursor(sent);
       // A cursor at or above the horizon cannot have come from this server, so it is as untrusted as a malformed one.

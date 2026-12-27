@@ -95,7 +95,7 @@ describe("the key and the valid list of a custom role", () => {
     const taken = await assign(holder.id, ws, holder.id, "owner");
     expect({ code: taken.error?.code, message: taken.error?.message }).toEqual({
       code: "SH403",
-      message: "member_role_set: rank too low",
+      message: "member_role_set: rank_too_low",
     });
     const owners = await t.rows(
       `SELECT count(*)::int AS n FROM app.workspace_members m JOIN app.roles r ON r.id = m.role_id
@@ -141,7 +141,7 @@ type Run = (
   s: Scene,
   above: PlantedRole,
 ) => Promise<{ error?: { code?: string; message?: string } | undefined }>;
-const rankTooLow = (name: string) => ({ code: "SH403", message: `${name}: rank too low` });
+const rankTooLow = (name: string) => ({ code: "SH403", message: `${name}: rank_too_low` });
 const ESCALATIONS: [string, Run, { code: string; message: string }][] = [
   [
     "assigns a role holding a code the caller lacks",
@@ -183,17 +183,17 @@ const ESCALATIONS: [string, Run, { code: string; message: string }][] = [
   [
     "takes ownership from the Owner",
     (s) => assign(s.lead, s.ws, U.owner, s.lowRole.key),
-    { code: "SH403", message: "member_role_set: the Owner is not changed here" },
+    { code: "SH403", message: "member_role_set: owner_role_fixed" },
   ],
   [
     "makes themselves Owner",
     (s) => assign(s.lead, s.ws, s.lead, "owner"),
-    { code: "SH403", message: "member_role_set: only the Owner transfers ownership" },
+    { code: "SH403", message: "member_role_set: owner_transfer_only" },
   ],
   [
     "removes the Owner",
     (s) => remove(s.lead, s.ws, U.owner),
-    { code: "SH403", message: "member_remove: the Owner is not removed here" },
+    { code: "SH403", message: "member_remove: owner_not_removable" },
   ],
 ];
 

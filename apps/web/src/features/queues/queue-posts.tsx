@@ -1,9 +1,11 @@
+import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
 import { GridList, useDragAndDrop } from "react-aria-components";
 import { useLoad } from "../../account/use-load";
 import type { ApiError } from "../../http/client";
 import { formatNumber } from "../../i18n/i18n";
+import { refusalText } from "../../i18n/reason-words";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
@@ -42,35 +44,29 @@ function useDrop(posts: readonly QueuedPost[], move: (moves: Move[]) => void) {
   }).dragAndDropHooks;
 }
 
-function RefusalWords({ reason }: { reason: string | undefined }) {
-  if (reason === "slot_taken")
-    return <Trans id="queues.move.slot_taken">Another post took that slot. Nothing was moved.</Trans>;
-  if (reason === "slot_passed")
-    return <Trans id="queues.move.slot_passed">That time has passed. Nothing was moved.</Trans>;
-  if (reason === "not_a_slot")
-    return <Trans id="queues.move.not_a_slot">That time is not a slot of this queue any more.</Trans>;
-  if (reason === "held_by_restore")
-    return <Trans id="queues.move.restore">A restore holds one of these posts. Nothing was moved.</Trans>;
-  if (reason === "held_by_client")
-    return <Trans id="queues.move.held">A client holds one of these posts. Nothing was moved.</Trans>;
-  if (reason === "post_in_flight")
-    return <Trans id="queues.post.left">This post has left the queue. Change it from its own page.</Trans>;
-  if (reason === "post_unknown_state") {
-    return (
-      <Trans id="queues.move.unknown_post">
-        We cannot tell whether one of these posts was published. Resolve it on its page first.
-      </Trans>
-    );
-  }
-  return <Trans id="queues.move.refused">Nothing was moved. Try again.</Trans>;
+function MovedToWait({ count }: { count: number }) {
+  const { t } = useLingui();
+  const shown = formatNumber(count, useFormatPrefs());
+  return t({
+    id: "queues.move.waits",
+    message: plural(count, {
+      one: "Moved. 1 post waits for approval.",
+      other: `Moved. ${shown} posts wait for approval.`,
+    }),
+  });
 }
 
 function Said({ note, refused, busy }: { note: Note; refused: ApiError | null; busy: boolean }) {
   return (
     <p role="status" data-testid="queue-moved" className="text-sm">
       {busy ? <Trans id="queues.move.busy">Moving</Trans> : null}
-      {refused ? <RefusalWords reason={refused.details?.reason} /> : null}
+      {refused ? (
+        <>
+          <Trans id="queues.move.refused">Nothing was moved.</Trans> {refusalText(refused)}
+        </>
+      ) : null}
       {note === "moved" ? <Trans id="queues.move.done">Moved.</Trans> : null}
+      {typeof note === "number" ? <MovedToWait count={note} /> : null}
       {note === "changed" ? (
         <Trans id="queues.move.changed">This queue changed. The list shows it as it is now.</Trans>
       ) : null}
@@ -183,7 +179,6 @@ export function QueuePosts({ ws, queue, onVersion }: Props) {
       <ErrorPanel
         error={posts.state.error}
         what={<Trans id="queues.posts.failed.what">We could not load the posts of this queue</Trans>}
-        meaning={<Trans id="queues.posts.failed.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={posts.reload}
       />
     );

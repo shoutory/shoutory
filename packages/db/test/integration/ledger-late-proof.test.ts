@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { describe, expect, it } from "vitest";
 import type { TenantCtx } from "../../src/context/with-tenant.js";
-import { AT, approvalDb, FACTS, IP, requestId } from "../support/approval-db.js";
+import { AT, approvalDb, FACTS, IP, LEDGER, requestId } from "../support/approval-db.js";
 import {
   freshWorkspace,
   type Planted,
@@ -13,7 +13,9 @@ import {
   seat,
 } from "../support/approval-seed.js";
 import { U } from "../support/members-seed.js";
+import { portalExec } from "../support/portal-seed.js";
 import { holdThenRace, openTx } from "../support/race.js";
+import { plantShareLink, shareCtx } from "../support/share-seed.js";
 
 // Proof that an earlier send did publish wins over every later plan to send the same part again: the post is marked
 // published, nothing else goes out, and no person or job can send it a second time.
@@ -653,6 +655,170 @@ describe("late proof of a later part of a thread", () => {
 
     expect(await opOf(w.ws, sent)).toMatchObject({ state: "published" });
     expect(await opOf(w.ws, other)).toMatchObject({ state: "cancelled", reason_code: "already_published" });
+  });
+});
+
+const calendarOf = async (variant: string) =>
+  (
+    await t.rows("SELECT state, operation_state FROM app.calendar_items_v WHERE variant_id = $1", [variant])
+  )[0];
+async function portalStatuses(w: World) {
+  const { link } = await t.admin((client) => plantShareLink(client, w.ws, "calendar"));
+  const due = (await t.rows("SELECT due_at FROM app.post_variants WHERE id = $1", [w.target.variant]))[0]
+    ?.due_at;
+  const day = 86_400_000;
+  const answer = await portalExec(
+    t.pool("app"),
+    shareCtx(w.ws, link),
+    "calendar",
+    "SELECT status FROM app.share_calendar_range($1, $2::timestamptz, $3::timestamptz)",
+    [w.ws, new Date(Date.parse(String(due)) - day), new Date(Date.parse(String(due)) + day)],
+  );
+  return answer.error?.message ?? answer.rows.map((row) => row.status);
+}
+
+// The stopped send is the newest operation of the post, and nothing was sent by it: no reader may speak for the post
+// by it.
+describe("a replacement stopped because the part is already out", () => {
+  it("is not what a calendar or a time change says of the post", async () => {
+    const w = await world();
+    const sent = await plantOp(w.ws, w.target, { state: "needs_human", effect: "possible" });
+    expect((await resolve(w.ws, sent, "supersede", { ack_text: "send again" })).error).toBeUndefined();
+    expect((await prove(w.ws, sent)).error).toBeUndefined();
+
+    expect(await calendarOf(w.target.variant)).toEqual({ state: "published", operation_state: "published" });
+    expect(await portalStatuses(w)).toEqual(["published"]);
+    const moved = await t.exec(seat(U.editor, w.ws), RESCHEDULE, [
+      w.ws,
+      w.target.variant,
+      JSON.stringify(LATER),
+    ]);
+    expect(moved.error?.message).toBe("post: use_edit");
+  });
+});
+
+// The worker takes the resend and makes its commit call.
+async function sendOut(w: World, id: string): Promise<number> {
+  const claimed = await t.exec(
+    ledgerJob(w.ws),
+    "SELECT id, fencing_token::int AS token FROM app.claim_operations('publish.approval-floor', 500, 'worker-a')",
+    [],
+    "worker",
+  );
+  const token = claimed.rows.find((row) => row.id === id)?.token as number;
+  const begun = await t.exec(
+    ledgerJob(w.ws),
+    "SELECT outcome FROM app.operation_attempt_start($1, $2, $3, 'worker-a', 'commit')",
+    [w.ws, id, token],
+    "worker",
+  );
+  expect(begun.rows).toEqual([{ outcome: "started" }]);
+  return token;
+}
+async function refuseSend(w: World, id: string, token: number) {
+  const attempt = await t.rows("SELECT id FROM app.operation_attempts WHERE operation_id = $1", [id]);
+  const finished = await t.exec(
+    ledgerJob(w.ws),
+    "SELECT outcome FROM app.operation_attempt_finish($1, $2, $3, $4::jsonb)",
+    [w.ws, attempt[0]?.id, token, JSON.stringify({ effect: "none", http_status: 400 })],
+    "worker",
+  );
+  expect(finished.rows).toEqual([{ outcome: "finished" }]);
+  const moved = await t.exec(
+    ledgerJob(w.ws),
+    "SELECT outcome FROM app.operation_transition($1, $2, $3, 'dispatching', 'failed', 'W', '{}'::jsonb)",
+    [w.ws, id, token],
+    "worker",
+  );
+  expect(moved.rows).toEqual([{ outcome: "moved" }]);
+}
+const proven = async (w: World, id: string) => expect((await prove(w.ws, id)).error).toBeUndefined();
+
+// Each takes the first send, whose outcome is unknown, and the resend a person made of it, to the proof of the first
+// and the end of the resend without going out.
+type ResendEnd = (w: World, sent: string, again: string) => Promise<unknown>;
+const RESEND_ENDS: [string, ResendEnd][] = [
+  [
+    "was refused by the network, and the proof came after",
+    async (w, sent, again) => {
+      await refuseSend(w, again, await sendOut(w, again));
+      await proven(w, sent);
+    },
+  ],
+  [
+    "was out when the proof came, and was then refused",
+    async (w, sent, again) => {
+      const token = await sendOut(w, again);
+      await proven(w, sent);
+      await refuseSend(w, again, token);
+    },
+  ],
+  [
+    "missed its time, and the proof came after",
+    async (w, sent, again) => {
+      await replica((client) =>
+        client.query(
+          "UPDATE app.operations SET lateness_deadline = now() - interval '1 hour' WHERE id = $1",
+          [again],
+        ),
+      );
+      await t.exec(ledgerJob(w.ws), "SELECT app.sweep_due_moves()", [], "worker");
+      expect((await opOf(w.ws, again))?.state).toBe("missed");
+      await proven(w, sent);
+    },
+  ],
+  [
+    "was cancelled by a person, and the proof came after",
+    async (w, sent, again) => {
+      const cancelled = await t.exec(seat(U.editor, w.ws), "SELECT app.operation_cancel($1, $2)", [
+        w.ws,
+        again,
+      ]);
+      expect(cancelled.error).toBeUndefined();
+      await proven(w, sent);
+    },
+  ],
+];
+
+async function unknownSentAgain() {
+  const w = await world();
+  const sent = await plantOp(w.ws, w.target, { state: "needs_human", effect: "possible" });
+  const made = await resolve(w.ws, sent, "supersede", { ack_text: "send again" });
+  expect(made.error).toBeUndefined();
+  return { w, sent, again: made.rows[0]?.new_operation_id as string };
+}
+
+describe("a resend that ended by itself beside the send that went out", () => {
+  it.each(RESEND_ENDS)("is not what a reader says of the post when it %s", async (_name, end) => {
+    const { w, sent, again } = await unknownSentAgain();
+    await end(w, sent, again);
+    expect(await opOf(w.ws, sent)).toMatchObject({ state: "published" });
+    expect((await opOf(w.ws, again))?.state).not.toBe("published");
+    expect(await calendarOf(w.target.variant)).toEqual({ state: "published", operation_state: "published" });
+    expect(await portalStatuses(w)).toEqual(["published"]);
+    const moved = await t.exec(seat(U.editor, w.ws), RESCHEDULE, [
+      w.ws,
+      w.target.variant,
+      JSON.stringify(LATER),
+    ]);
+    expect(moved.error?.message).toBe("post: use_edit");
+    const before = await opsOf(w.ws);
+    const codes = await refusals(w, [sent, again]);
+    expect(codes).toEqual(codes.map(() => "SH409"));
+    const admitted = await t.exec(
+      LEDGER,
+      "SELECT * FROM app.admit_due_targets(100, $1::jsonb)",
+      [FACTS],
+      "worker",
+    );
+    expect(admitted.error).toBeUndefined();
+    expect(await opsOf(w.ws)).toHaveLength(before.length);
+  });
+
+  it("still says failed when the first send never went out", async () => {
+    const { w, again } = await unknownSentAgain();
+    await refuseSend(w, again, await sendOut(w, again));
+    expect(await calendarOf(w.target.variant)).toEqual({ state: "failed", operation_state: "failed" });
   });
 });
 

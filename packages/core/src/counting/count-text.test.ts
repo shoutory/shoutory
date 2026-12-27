@@ -61,6 +61,9 @@ const WEIGHTED_RULE: CountingRule = {
 const WEIGHTED_VECTORS: [string, string, number][] = [
   ["latin", "hello world", 11],
   ["latin with an accent", "caf\u{E9}", 4],
+  ["latin with a decomposed accent, counted as composed", "cafe\u{301}", 4],
+  ["a decomposed accent beside a link", "cafe\u{301} https://example.com", 28],
+  ["a sign that composes to a semicolon, after a link", "https://example.com\u{37E}", 24],
   ["cyrillic", "\u{43F}\u{440}\u{438}\u{432}\u{435}\u{442}", 6],
   ["arabic letters and marks", "\u{645}\u{64E}\u{631}\u{652}\u{62D}\u{64E}\u{628}\u{64B}\u{627}", 9],
   ["cjk", "\u{4F60}\u{597D}", 4],

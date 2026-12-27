@@ -227,7 +227,7 @@ describe("approving several at once", () => {
     expect(callsOf(stub, "POST", "bulk-approve")[0]?.body).toEqual({ request_ids: [REQ(1), REQ(2)] });
     const results = allById("approval-bulk-result");
     expect(results.map((one) => one.dataset.outcome)).toEqual(["approved", "refused"]);
-    expect(results[1]?.textContent).toContain("changed after it was submitted");
+    expect(results[1]?.textContent).toContain("changed since you read it");
   });
 });
 
@@ -269,7 +269,7 @@ describe("what the bulk dialog shows of a request", () => {
     await click(byId("approval-bulk-confirm") as HTMLElement);
     await settle();
     expect(byId("approval-bulk-result")?.textContent).toContain(
-      "You or your app already decided this request, so another approver must decide.",
+      "You or your app already decided this request.",
     );
   });
 });

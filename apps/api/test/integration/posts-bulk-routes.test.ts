@@ -122,18 +122,19 @@ describe("who may call them", () => {
   const CALLERS: [string, () => User | "key", number][] = [
     ["a viewer", () => viewer, 403],
     ["a custom role without posts.edit", () => reader, 403],
-    ["an API key", () => "key", 401],
     ["a member of another workspace", () => w.foreign, 404],
   ];
-  it.each(ROUTES.flatMap(([route, call]) => CALLERS.map((one) => [route, one[0], call, one] as const)))(
-    "%s: %s is refused",
-    async (route, _who, call, [, who, status]) => {
-      // An empty body from a member who may is judged on its shape, which shows that the route is there.
-      expect((await call(w.editor, {})).status).toBe(400);
-      const answer = await call(who(), bodyFor(route, await newPost()));
-      expect(answer.status).toBe(status);
-    },
-  );
+  // A key calls the others, and its refusals are in the public API's rows; only the undo asks for a person.
+  const callersOf = (route: string): typeof CALLERS =>
+    route === "bulk undo" ? [...CALLERS, ["an API key", () => "key", 401]] : CALLERS;
+  it.each(
+    ROUTES.flatMap(([route, call]) => callersOf(route).map((one) => [route, one[0], call, one] as const)),
+  )("%s: %s is refused", async (route, _who, call, [, who, status]) => {
+    // An empty body from a member who may is judged on its shape, which shows that the route is there.
+    expect((await call(w.editor, {})).status).toBe(400);
+    const answer = await call(who(), bodyFor(route, await newPost()));
+    expect(answer.status).toBe(status);
+  });
 });
 
 describe("each post of a bulk call is judged by itself", () => {
@@ -322,7 +323,7 @@ describe("moving chosen posts by a number of days", () => {
     const ids = [await planned(soon, "UTC"), await planned("2099-05-10 12:00", "UTC")];
     expect(await rowsOf(await shift(ids, -1))).toEqual([
       { post_id: ids[0], outcome: "refused", reason: "in_the_past" },
-      { post_id: ids[1], outcome: "done" },
+      { post_id: ids[1], outcome: "done", state: "scheduled" },
     ]);
     expect(await timeOf(ids[1] as string)).toEqual(moved("2099-05-09 12:00", "UTC"));
   });
@@ -373,7 +374,9 @@ describe("moving a covered post, or one on several channels", () => {
       "UPDATE app.post_variants SET schedule_state = 'settled' WHERE post_id = $1 AND channel_id = $2",
       [post, second],
     );
-    expect(await rowsOf(await shift([post], 1))).toEqual([{ post_id: post, outcome: "done" }]);
+    expect(await rowsOf(await shift([post], 1))).toEqual([
+      { post_id: post, outcome: "done", state: "scheduled" },
+    ]);
     const times = await query(
       `SELECT to_char(local_due, 'MM-DD') AS day FROM app.post_variants WHERE post_id = $1
        ORDER BY schedule_state`,
@@ -411,8 +414,8 @@ describe("a shift that is refused for one post", () => {
     const theirs = await admitted("2099-06-28 12:00", w.editor);
     const own = await admitted("2099-06-29 12:00", helper);
     expect(await rowsOf(await shift([theirs, own], 1, {}, helper))).toEqual([
-      ...refused(theirs, "forbidden"),
-      { post_id: own, outcome: "done" },
+      ...refused(theirs, "publish_resolve_needed"),
+      { post_id: own, outcome: "done", state: "scheduled" },
     ]);
   });
 });
@@ -573,7 +576,7 @@ describe("a bulk call sent again, or naming a post out of reach", () => {
         body,
       });
     const [first, second] = [await rowsOf(await once()), await rowsOf(await once())];
-    expect(first).toEqual([{ post_id: post, outcome: "done" }]);
+    expect(first).toEqual([{ post_id: post, outcome: "done", state: "scheduled" }]);
     expect(second).toEqual(first);
     expect(await timeOf(post)).toEqual(moved("2099-07-12 12:00", "UTC"));
   });
@@ -588,7 +591,7 @@ describe("a bulk call sent again, or naming a post out of reach", () => {
     const theirs = await admitted("2099-07-20 12:00", w.editor);
     const own = await admitted("2099-07-21 12:00", helper);
     expect(await rowsOf(await bulk(helper, "delete", { post_ids: [theirs, own] }))).toEqual([
-      ...refused(theirs, "forbidden"),
+      ...refused(theirs, "publish_resolve_needed"),
       { post_id: own, outcome: "done" },
     ]);
     expect([await deletedOf(theirs), await deletedOf(own)]).toEqual([false, true]);

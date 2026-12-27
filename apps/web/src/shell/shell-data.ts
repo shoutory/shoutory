@@ -1,6 +1,8 @@
+import { i18n } from "@lingui/core";
 import { useRouteLoaderData } from "react-router";
 import { z } from "zod";
 import { ApiError, request, requestPages } from "../http/client";
+import { loadReasonWords } from "../i18n/reason-words";
 
 const organization = z.object({
   id: z.string(),
@@ -41,7 +43,10 @@ export type ShellData =
   | { error: ApiError };
 
 export const isUnknownWorkspace = (data: ShellData, id: string | undefined): boolean =>
-  !("error" in data) && data.workspaces.length > 0 && !data.workspaces.some((w) => w.id === id);
+  id !== undefined &&
+  !("error" in data) &&
+  data.workspaces.length > 0 &&
+  !data.workspaces.some((w) => w.id === id);
 
 // A person with a seat in a workspace only has no seat in its organization, so the organization list does not hold it;
 // the workspaces they reach name it too, and the server decides whether they may open it.
@@ -73,6 +78,8 @@ export async function shellLoader(): Promise<ShellData> {
       requestPages(z.array(organization), `/api/v1/organizations${LIMIT}`),
       requestPages(z.array(workspace), `/api/v1/workspaces${LIMIT}`),
       readAdmin(),
+      // So a refusal on any screen of the shell has its words at once.
+      loadReasonWords(i18n.locale === "ar" ? "ar" : "en"),
     ]);
     return { organizations, workspaces, ...instance };
   } catch (error) {

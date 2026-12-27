@@ -15,15 +15,9 @@ export interface ScopeRequest {
 }
 
 export type ScopeDenial =
-  | "not_found"
-  | "forbidden"
-  | "invalid"
-  | "limit_reached"
-  | "archived"
-  | "deletion_pending";
+  "not_found" | "forbidden" | "invalid" | "limit_reached" | "archived" | "deletion_pending";
 export type ScopeResult<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly denial: ScopeDenial };
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly denial: ScopeDenial };
 
 class Denied extends Error {
   constructor(readonly denial: ScopeDenial) {

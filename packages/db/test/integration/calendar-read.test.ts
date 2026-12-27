@@ -49,6 +49,51 @@ describe("the calendar view runs as the caller", () => {
   });
 });
 
+describe("what the calendar says of a target", () => {
+  const seen = async () =>
+    (await kit.exec(VIEWER, "SELECT state, hold_reason FROM app.calendar_items_v")).rows;
+
+  it("is still being sent while parts are left after the first went out", async () => {
+    const planted = await kit.plant(WA, kit.channelA);
+    await kit.rows("UPDATE app.post_variants SET schedule_state = 'in_progress' WHERE id = $1", [
+      planted.variant,
+    ]);
+    expect(await seen()).toMatchObject([{ state: "in_progress" }]);
+  });
+
+  it.each(["approved", "needs_approval"])(
+    "is %s again after a send that was missed, not missed",
+    async (waits) => {
+      const planted = await kit.plant(WA, kit.channelA);
+      // The missed send is planted as it would be left behind: the ledger allows no such move by hand.
+      await kit.admin(async (client) => {
+        await client.query("SET session_replication_role = replica");
+        await client.query("UPDATE app.operations SET state = 'missed' WHERE id = $1", [planted.op]);
+      });
+      await kit.rows("UPDATE app.post_variants SET schedule_state = $2 WHERE id = $1", [
+        planted.variant,
+        waits,
+      ]);
+      expect(await seen()).toMatchObject([{ state: waits }]);
+    },
+  );
+
+  it.each([
+    { where: "in the slot", hours: 0, hold: "held_queue_paused" },
+    { where: "moved off the slot", hours: 24, hold: null },
+  ])("holds a target of a paused queue $where: $hold", async ({ hours, hold }) => {
+    const planted = await kit.plant(WA, kit.channelA);
+    await kit.rows("DELETE FROM app.operations WHERE id = $1", [planted.op]);
+    await kit.rows(
+      `WITH q AS (INSERT INTO app.queues (workspace_id, name, tz, paused_at) VALUES ($1, $2, 'UTC', now()) RETURNING id)
+       UPDATE app.posts SET queue_id = q.id, queue_slot_at = (SELECT due_at FROM app.post_variants WHERE id = $3)
+         + make_interval(hours => $4) FROM q WHERE posts.id = $5`,
+      [WA, `paused-${hours}`, planted.variant, hours, planted.post],
+    );
+    expect(await seen()).toMatchObject([{ hold_reason: hold }]);
+  });
+});
+
 describe("the outbox wakes the reader and is indexed for it", () => {
   it("an insert of several rows in one statement sends one notification, at commit", async () => {
     const listener = new Client({ connectionString: withDatabase(env.adminUrl, kit.db.name) });

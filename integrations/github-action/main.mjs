@@ -153,7 +153,10 @@ async function post(inputs, path, keyParts, body) {
   const url = `${inputs.server}/api/v1/workspaces/${encodeURIComponent(inputs.workspace)}/posts${path}`;
   const answer = await send(url, headers, JSON.stringify(body));
   const value = parsed(answer.text);
-  if (answer.status >= 200 && answer.status < 300) return value;
+  if (answer.status >= 200 && answer.status < 300) {
+    if (value === undefined) throw new Unsure(`the server answered ${answer.status} with nothing readable`);
+    return value;
+  }
   const { code, requestId } = value?.error ?? {};
   const Failure = answer.status >= 500 ? Unsure : Stop;
   throw new Failure(`the server answered ${answer.status}, code ${word(code)}, request ${word(requestId)}`);

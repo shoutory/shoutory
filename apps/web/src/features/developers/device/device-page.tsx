@@ -5,9 +5,9 @@ import { Link, useLoaderData } from "react-router";
 import { AuthFrame, useActions } from "../../../auth/auth-frame";
 import { useStepUp } from "../../../auth/step-up";
 import { type ApiError, request } from "../../../http/client";
-import { changeCopy } from "../../../settings/member-actions";
 import type { ShellData, Workspace } from "../../../shell/shell-data";
 import { Button } from "../../../ui/button";
+import { changeCopy } from "../../../ui/change-actions";
 import { ErrorPanel } from "../../../ui/error-panel";
 import { LoadingStatus } from "../../../ui/loading-status";
 import { TextField } from "../../../ui/text-field";
@@ -194,7 +194,13 @@ function Review({
   return (
     <>
       <RequestDetails request={asked} typed={typed} />
-      <Workspaces workspaces={workspaces} reached={asked.reached} chosen={chosen} onChange={setChosen} />
+      <Workspaces
+        workspaces={workspaces}
+        reached={asked.reached}
+        scopes={asked.scopes}
+        chosen={chosen}
+        onChange={setChosen}
+      />
       <Warning />
       <Buttons
         actions={actions}

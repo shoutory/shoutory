@@ -131,6 +131,68 @@ describe("the next free slot", () => {
   });
 });
 
+// The v1 route, asked as a key, with no queue named.
+const queued = (post: string, key: string) =>
+  send(w, "POST", postsPath(w.ws, `/${post}/queue`), {
+    body: {},
+    headers: { ...bearer(key), "Idempotency-Key": idemKey("queue") },
+  });
+
+describe("a key queues a post on the v1 route", () => {
+  it("takes the queue and the slot the MCP tool takes for the same channels", async () => {
+    const [{ post: one }, { post: two }] = [await draftOf("by the route"), await draftOf("by the tool")];
+    const answer = await queued(one, writer);
+    expect(answer.status).toBe(200);
+    const { data } = (await answer.json()) as { data: Record<string, unknown> };
+    expect([data.queue_id, data.outcome, data.slot_at]).toEqual([
+      queue,
+      "scheduled",
+      (await dueOf(one)).toISOString().replace(".000Z", "Z"),
+    ]);
+    const freed = await dueOf(one);
+    await call(w, writer, "unschedule_post", {
+      ...argsFor("unschedule_post", w.ws, w.channel),
+      post_id: one,
+    });
+    await call(w, writer, "schedule_post", slotArgs(two));
+    expect(await dueOf(two)).toEqual(freed);
+    await call(w, writer, "unschedule_post", {
+      ...argsFor("unschedule_post", w.ws, w.channel),
+      post_id: two,
+    });
+  });
+
+  it("refuses with queue_choice where the tool finds the queue paused, and claims nothing", async () => {
+    const { post } = await draftOf("paused queue");
+    const pause = (paused: boolean) =>
+      w.fx.admin((c) =>
+        c.query("UPDATE app.queues SET paused_at = CASE WHEN $2 THEN now() END WHERE id = $1", [
+          queue,
+          paused,
+        ]),
+      );
+    await pause(true);
+    const [route, tool] = [
+      await queued(post, writer),
+      await call(w, writer, "schedule_post", slotArgs(post)),
+    ];
+    await pause(false);
+    const { error } = (await route.json()) as { error: { details: Record<string, unknown> } };
+    expect([route.status, error.details.reason, tool.isError, await claimsOf(post)]).toEqual([
+      422,
+      "queue_choice",
+      true,
+      0,
+    ]);
+  });
+
+  it("refuses a key without posts:schedule", async () => {
+    const { post } = await draftOf("no scope");
+    const reader = (await keyFor(w, ["posts:read", "drafts:create"])).key;
+    expect([(await queued(post, reader)).status, await claimsOf(post)]).toEqual([403, 0]);
+  });
+});
+
 describe("a slot is claimed through the same checks as a time", () => {
   it("refuses an over-limit draft by slot exactly as by time, and claims nothing", async () => {
     const { post } = await draftOf("x".repeat(600));

@@ -6,6 +6,7 @@ import { formatNumber } from "../../../i18n/i18n";
 import type { Member } from "../../../settings/members";
 import type { RoleRow } from "../../../settings/roles";
 import { Button } from "../../../ui/button";
+import { listOf } from "../../../ui/dir-text";
 import { DragGrip } from "../../../ui/drag-grip";
 import { useFormatPrefs } from "../../../ui/localized";
 import { type Draft, type DraftStep, moveStep, planOf } from "./policy-data";
@@ -19,8 +20,6 @@ import {
   useRoleName,
 } from "./step-dialog";
 
-const isolate = (text: string) => `⁨${text}⁩`;
-
 /** One step in a sentence, the same words in a row of the list and in the preview. */
 function useSentence(members: readonly Member[], roles: readonly RoleRow[], contacts: ContactRead) {
   const { t } = useLingui();
@@ -31,7 +30,7 @@ function useSentence(members: readonly Member[], roles: readonly RoleRow[], cont
   return (step: PlannedStep): string => {
     const count = formatNumber(step.minApprovals, prefs);
     if (step.contactIds !== null) {
-      const who = step.contactIds.map((id) => isolate(contactName(id))).join(", ");
+      const who = listOf(step.contactIds.map(contactName));
       return t({ id: "approval.sentence.members", message: `At least ${count} of ${who}` });
     }
     if (step.roleKey !== null) {
@@ -41,7 +40,7 @@ function useSentence(members: readonly Member[], roles: readonly RoleRow[], cont
         message: `At least ${count} from anyone with the ${role} role`,
       });
     }
-    const who = (step.approverIds ?? []).map((id) => isolate(nameOf(id))).join(", ");
+    const who = listOf((step.approverIds ?? []).map(nameOf));
     return t({ id: "approval.sentence.members", message: `At least ${count} of ${who}` });
   };
 }
@@ -116,7 +115,8 @@ function StepRow({ step, at, count, sentence, onMove, onEdit, onRemove }: RowPro
         <p className="min-w-48 flex-1">
           <strong>
             <Trans id="approval.step.label">Step {n}</Trans>
-          </strong>{" "}
+          </strong>
+          {": "}
           {sentence}
         </p>
         <Button

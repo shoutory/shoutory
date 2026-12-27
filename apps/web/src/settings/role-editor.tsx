@@ -10,10 +10,10 @@ import { useStepUp } from "../auth/step-up";
 import { type ApiError, request } from "../http/client";
 import type { Workspace } from "../shell/shell-data";
 import { Box } from "../ui/box";
+import { changeCopy, useChange } from "../ui/change-actions";
 import { Dialog } from "../ui/dialog";
 import { ErrorPanel } from "../ui/error-panel";
 import { TextField } from "../ui/text-field";
-import { changeCopy, useChange } from "./member-actions";
 
 const MAX_NAME = 128;
 
@@ -112,21 +112,13 @@ const saved = z.object({ id: z.string(), name: z.string(), permissions: z.array(
 
 function saveCopy(error: ApiError) {
   if (error.details?.reason === "name_taken")
-    return {
-      what: <Trans id="roles.name_taken.what">That name is already used</Trans>,
-      meaning: (
-        <Trans id="roles.name_taken.meaning">
-          Another role in this workspace has that name. Choose a different one. Nothing was changed.
-        </Trans>
-      ),
-    };
+    return { what: <Trans id="roles.name_taken.what">That name is already used</Trans> };
   if (error.details?.reason === "role_cap")
     return {
       what: <Trans id="roles.cap.what">We could not save the role</Trans>,
       meaning: (
         <Trans id="roles.cap.meaning">
-          This workspace already has 50 custom roles, the most it can hold. Archive one first. Nothing was
-          changed.
+          This workspace already has 50 custom roles, the most it can hold. Archive one first.
         </Trans>
       ),
     };

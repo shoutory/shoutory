@@ -25,6 +25,7 @@ const variant = (over: Record<string, unknown> = {}) => ({
   text: text("Hello from the preview"),
   parts: [],
   media: [],
+  published_at: null,
   schedule: { local_due: "2026-12-10T10:00:00", due_tz: "Europe/Berlin", due_at: "2026-12-10T09:00:00.000Z" },
   ...over,
 });
@@ -49,6 +50,25 @@ describe("the shared preview page", () => {
     expect(host.textContent).toContain("Hello from the preview");
     expect(host.textContent).toContain("Planned for December 10, 2026");
     expect(host.textContent).toContain("GMT+1");
+  });
+
+  it("says when a published post was published, never that it is planned", async () => {
+    const out = variant({ published_at: "2026-12-11T12:00:00.000Z" });
+    stubApi({ sharePreview: () => preview({ variants: [out] }) });
+    const { host } = await openApp("/share/preview");
+    await settle();
+    expect(host.textContent).toContain("Published on December 11, 2026");
+    expect(host.textContent).not.toContain("Planned for");
+  });
+
+  it("writes the time of a post published at once in the reader's zone", async () => {
+    localStorage.setItem("shoutory.zone", "Asia/Tokyo");
+    const out = variant({ published_at: "2026-12-11T12:00:00.000Z", schedule: null });
+    stubApi({ sharePreview: () => preview({ variants: [out] }) });
+    const { host } = await openApp("/share/preview");
+    await settle();
+    expect(host.textContent).toContain("GMT+9");
+    localStorage.removeItem("shoutory.zone");
   });
 
   it.each(["en", "ar"] as const)("names the zone of the planned time once (%s)", async (locale) => {

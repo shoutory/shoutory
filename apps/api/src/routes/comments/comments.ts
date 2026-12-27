@@ -8,16 +8,17 @@ import {
   standingOf,
 } from "@shoutory/core/comments";
 import { type Draft, draftSchema } from "@shoutory/core/content";
+import type { ReasonCode } from "@shoutory/core/reasons/catalog";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
+import { callDefiner } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, defineRoute, EDIT } from "../define-route.js";
-import { callDefiner } from "../definer-refusal.js";
-import { pageAnswer, pageQuery } from "../input.js";
+import { type App, defineRoute, EDIT } from "../../http/define-route.js";
+import { pageAnswer, pageQuery } from "../../http/input.js";
+import { expectedVersion, livePost, staleRefusal } from "../../posts/preconditions.js";
+import { type Providers, resolveDraft } from "../../posts/resolve.js";
 import type { IpHmac } from "../labels/labels.js";
 import { settled } from "../posts/posts.js";
-import { expectedVersion, livePost, staleRefusal } from "../posts/preconditions.js";
-import { type Providers, resolveDraft } from "../posts/resolve.js";
 
 // Members discuss a post in comments, anchored on a range of one variant's text in one version. Listing, writing and
 // resolving need posts.view, so approvers and viewers can comment while they review; applying a suggestion needs
@@ -172,7 +173,7 @@ interface OpenSuggestion {
   resolved_at: Date | null;
 }
 
-const conflict = (reason: string) =>
+const conflict = (reason: ReasonCode) =>
   new Refusal("conflict", `comment refused: ${reason}`, { details: { reason } });
 
 // The new draft is the current one with the stored replacement in the stored range of the anchored variant; a

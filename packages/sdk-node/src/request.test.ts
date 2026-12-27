@@ -557,6 +557,24 @@ describe("what an error says was done", () => {
   });
 });
 
+describe("what an error says to do", () => {
+  it.each<[string, Record<string, unknown>, unknown[]]>([
+    [
+      "the next step and the page of a refusal",
+      { next_step: "Do this.", fix_url: "https://example.test/w/w1/channels" },
+      ["Do this.", "https://example.test/w/w1/channels"],
+    ],
+    ["a refusal with no page", { next_step: "Do this.", fix_url: null }, ["Do this.", null]],
+    ["an answer of a server that sends neither", {}, [undefined, undefined]],
+  ])("gives the caller %s", async (_name, fields, expected) => {
+    const body = { error: { code: "conflict", message: "no", requestId: "r-1", ...fields } };
+    const server = await serve({ status: 409, body });
+    const error = await failureOf(call(await clientFor(server.url), "createPost", create));
+    const said = error as unknown as { nextStep?: unknown; fixUrl?: unknown };
+    expect([error.code, said.nextStep, said.fixUrl]).toEqual(["conflict", ...expected]);
+  });
+});
+
 describe("a write the caller aborts", () => {
   const elsewhere = Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
   it.each<[string, unknown]>([

@@ -190,11 +190,27 @@ describe("the list of coming posts", () => {
     // The pressed button is gone: the focus goes to the first post it added.
     expect(document.activeElement).toBe(all(host, "restore-post")[1]?.querySelector("a"));
   });
+});
 
+describe("the confirm under the list of coming posts", () => {
   it("says when nothing is waiting, and still lets the workspace start", async () => {
     const { host } = await visit(LIST, { list: () => listOf([]) });
     expect(byId(host, "restore-empty")).not.toBeNull();
     expect(text(host, "restore-confirm")).toBe("Start posting");
+  });
+
+  it.each([
+    ["a held post is listed", true, "Start posting the others"],
+    ["none is held", false, "None of these has gone out. Start posting"],
+  ])("never asks the person to vouch for a held post: %s", async (_when, held, words) => {
+    const { host } = await visit(LIST, { list: () => listOf([coming(1, { held })]) });
+    expect(text(host, "restore-confirm")).toBe(words);
+  });
+
+  it("does not say that every post goes out once it starts", async () => {
+    const { host } = await visit(LIST, { list: () => listOf([coming(1, { held: true })]) });
+    expect(host.textContent).toContain("each post that is not held goes out at its time");
+    expect(host.textContent).toContain("A held post waits until you say what happened to it.");
   });
 
   it("offers to read again when the list could not be read", async () => {

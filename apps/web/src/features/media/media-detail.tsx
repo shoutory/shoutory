@@ -8,6 +8,7 @@ import { readZone } from "../../account/prefs";
 import { type ApiError, request } from "../../http/client";
 import { formatNumber } from "../../i18n/i18n";
 import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
+import { useSignIn } from "../../session/use-sign-in";
 import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
 import { Box } from "../../ui/box";
 import { Button } from "../../ui/button";
@@ -15,7 +16,6 @@ import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
-import { useSignIn } from "../channels/channels-hub";
 import {
   asApiError,
   copyStateWords,
@@ -27,11 +27,9 @@ import {
   fitWords,
   hasThumb,
   kindOf,
-  REASON_WORDS,
-  reasonOf,
+  rejectWords,
   STATE_WORDS,
   stateOf,
-  UNKNOWN_REASON,
   UNKNOWN_STATE,
 } from "./media";
 import { DefaultAlt } from "./media-alt";
@@ -82,7 +80,7 @@ function useDetail(base: string) {
   return { state, readAgain, notReady, show, gone: () => setState({ status: "gone" }) };
 }
 
-const channelsSchema = z.object({
+export const channelsSchema = z.object({
   data: z.array(z.object({ id: z.uuid(), display_name: z.string().nullable() })),
 });
 
@@ -202,10 +200,12 @@ function Player({ medium, base, onBroken }: { medium: Detail; base: string; onBr
 }
 
 function Preview({ medium, ws, base }: { medium: Detail; ws: string; base: string }) {
-  const [broken, setBroken] = useState(false);
+  // A failure belongs to one read of the file: the next read tries the picture again.
+  const [failed, setFailed] = useState<Detail>();
+  const broken = failed === medium;
   const playable = medium.state === "ready" && medium.derivatives.stripped === "ready";
   if (kindOf(medium.mime) === "video" && playable && !broken)
-    return <Player medium={medium} base={base} onBroken={() => setBroken(true)} />;
+    return <Player medium={medium} base={base} onBroken={() => setFailed(medium)} />;
   return (
     <div className="flex aspect-video w-full max-w-md items-center justify-center overflow-hidden rounded-md bg-surface-2">
       {hasThumb(medium) && !broken ? (
@@ -213,7 +213,7 @@ function Preview({ medium, ws, base }: { medium: Detail; ws: string; base: strin
           data-testid="detail-thumb"
           src={`/api/v1/workspaces/${ws}/media/${medium.id}/derivatives/thumb`}
           alt=""
-          onError={() => setBroken(true)}
+          onError={() => setFailed(medium)}
           className="size-full object-contain"
         />
       ) : (
@@ -226,7 +226,8 @@ function Preview({ medium, ws, base }: { medium: Detail; ws: string; base: strin
 // A file that no post uses is cleaned up after this long, unless it is kept.
 const UNUSED_DAYS = 30;
 
-// The box shows what the server last said: it moves only when the change is saved.
+// The box shows what the server last said: it moves only when the change is saved. A waiting upload has no box: it goes
+// a day after it was registered, kept or not.
 function Keep({ medium, base, handlers }: { medium: Detail; base: string; handlers: EditHandlers }) {
   const { t } = useLingui();
   const days = formatNumber(UNUSED_DAYS, useFormatPrefs());
@@ -261,7 +262,6 @@ function Keep({ medium, base, handlers }: { medium: Detail; base: string; handle
           focusOnMount
           error={save.failure}
           what={<Trans id="media.keep.failed.what">We could not change whether this file is kept</Trans>}
-          meaning={<Trans id="media.failed.meaning">Nothing was changed. Try again.</Trans>}
         />
       ) : null}
     </div>
@@ -293,8 +293,11 @@ const SIZE_UNITS = [["byte", 1] as const, ["kilobyte", 1e3] as const, ["megabyte
 
 function useSizeWords() {
   const prefs = useFormatPrefs();
-  const unit = (value: number, name: string) =>
-    formatNumber(value, prefs, { style: "unit", unit: name, unitDisplay: "short", maximumFractionDigits: 1 });
+  // The short word for a byte has no plural ("255 byte"); the larger units read well short.
+  const unit = (value: number, name: string) => {
+    const unitDisplay = name === "byte" ? "long" : "short";
+    return formatNumber(value, prefs, { style: "unit", unit: name, unitDisplay, maximumFractionDigits: 1 });
+  };
   return {
     // The unit is picked after rounding, so 999,999 bytes reads 1 MB and never 1,000 kB.
     size: (bytes: number) => {
@@ -398,7 +401,7 @@ interface FitRowsProps {
 }
 
 function FitRows({ state, names, loadMore }: FitRowsProps) {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const ok = state.rows.filter((row) => row.ok).length;
   const total = state.rows.length;
   if (total === 0) {
@@ -438,7 +441,7 @@ function FitRows({ state, names, loadMore }: FitRowsProps) {
                 )}
               </span>
               <span className={row.ok ? "" : "text-danger"}>
-                {row.ok ? t({ id: "media.fit.ok", message: "Fits" }) : i18n._(fitWords(row.reason))}
+                {row.ok ? t({ id: "media.fit.ok", message: "Fits" }) : fitWords(row.reason)}
               </span>
             </li>
           );
@@ -488,7 +491,6 @@ function FitSection({ fit, names }: FitSectionProps) {
         <div data-testid="fit-error" role="alert">
           <ErrorPanel
             what={<Trans id="media.fit.failed.what">We could not check where this file fits</Trans>}
-            meaning={<Trans id="media.fit.failed.meaning">The file is unchanged. Check again.</Trans>}
             error={state.error}
           />
         </div>
@@ -501,7 +503,6 @@ function FitSection({ fit, names }: FitSectionProps) {
 function StateLine({ medium }: { medium: Detail }) {
   const { i18n } = useLingui();
   const known = stateOf(medium.state);
-  const reason = reasonOf(medium.reject_reason);
   return (
     <p className="flex flex-wrap gap-x-2">
       <span data-testid="detail-state" data-state={known} className="font-medium">
@@ -513,7 +514,7 @@ function StateLine({ medium }: { medium: Detail }) {
           data-reason={medium.reject_reason ?? "unknown"}
           className="text-danger"
         >
-          {i18n._(reason === "unknown" ? UNKNOWN_REASON : REASON_WORDS[reason])}
+          {rejectWords(medium.reject_reason)}
         </span>
       ) : null}
     </p>
@@ -539,7 +540,7 @@ interface BodyProps {
 function Body({ medium, read, ws, base, handlers, notReady }: BodyProps) {
   return (
     <>
-      <h1 data-testid="detail-name" className="font-heading text-2xl break-all">
+      <h1 data-testid="detail-name" className="font-heading text-2xl wrap-anywhere">
         <DirText>{medium.file_name}</DirText>
       </h1>
       <StateLine medium={medium} />
@@ -551,7 +552,7 @@ function Body({ medium, read, ws, base, handlers, notReady }: BodyProps) {
         base={base}
       />
       <Download medium={medium} base={base} />
-      {medium.actions.includes("edit") && medium.state !== "rejected" ? (
+      {medium.actions.includes("edit") && !["rejected", "pending_upload"].includes(medium.state) ? (
         <Keep medium={medium} base={base} handlers={handlers} />
       ) : null}
       {kindOf(medium.mime) === "image" ? (
@@ -571,7 +572,6 @@ function Failed({ error, busy, retry }: { error: ApiError; busy: boolean; retry:
       {busy ? null : (
         <ErrorPanel
           what={<Trans id="media.detail.failed.what">We could not load this file</Trans>}
-          meaning={<Trans id="media.failed.meaning">Nothing was changed. Try again.</Trans>}
           error={error}
         />
       )}

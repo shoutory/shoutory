@@ -98,14 +98,16 @@ describe("the prompts capability", () => {
 });
 
 describe("get_workspace_context", () => {
-  it("is read-only, says what it is not for, requires workspace_id and takes nothing else", async () => {
+  it("is read-only, says what it is not for, and takes a workspace_id or nothing", async () => {
     const listed = await resultOf(await rpc(w, "tools/list", {}, { auth: reader }));
     const tool = listed?.tools?.find((one) => one.name === "get_workspace_context");
     expect(tool?.annotations?.readOnlyHint).toBe(true);
     expect(tool?.description).toMatch(/\bnot for\b/i);
     expect(tool?.description).toContain("schedule_post");
     expect(Object.keys(tool?.inputSchema.properties ?? {})).toEqual(["workspace_id"]);
-    expect(tool?.inputSchema.required).toEqual(["workspace_id"]);
+    expect(tool?.inputSchema.required ?? []).toEqual([]);
+    const said = String((await discover())?.instructions);
+    expect(said).toMatch(/without workspace_id[^.]*lists the workspaces/i);
   });
 
   it("answers each channel's limits from the manifest of its network", async () => {

@@ -180,24 +180,32 @@ export async function send(api: Api, request: ApiRequest): Promise<Response> {
   return bounded(response);
 }
 
-// The message is the same for every refusal of a code; what was wrong is in `details.reason`.
-const why = z.object({ reason: z.string().max(100).optional() });
+const why = z.object({
+  reason: z.string().max(100).optional(),
+  field: z.string().max(500).optional().catch(undefined),
+  rule: z.string().max(100).optional().catch(undefined),
+});
 const problem = z.object({
   error: z.object({
     code: z.string(),
     message: z.string(),
+    // An older server sends neither of these two.
+    next_step: z.string().max(500).optional().catch(undefined),
+    fix_url: z.string().max(2000).nullable().optional().catch(undefined),
     requestId: z.string().optional(),
     details: why.optional().catch(undefined),
   }),
 });
 
-// What a person can do about the reasons they meet most.
+// What this program has to say instead of the server's next step: the command that does it.
 const NEXT_STEPS: Readonly<Record<string, string>> = {
   agent_policy_required: "An Owner or Admin gives this sign-in a policy under workspace Settings > Agents.",
   agent_kind_not_allowed: "An Owner or Admin allows this kind of action under workspace Settings > Agents.",
   channel_not_connected: "Connect the channel again with shoutory-cli channels connect.",
   in_the_past: "Give a later time with --at.",
   not_partial: "Only a thread that stopped part way can be resumed; see shoutory-cli posts status.",
+  publish_resolve_needed:
+    "Only the post's author, an Admin or an Owner can stop a post that is about to go out.",
   post_in_flight: "It is being sent now; look again later with shoutory-cli posts status.",
   held_by_client: "A client put it on hold. A member releases it in the web app; then try again.",
   held_by_restore: "A restored backup holds it; it may be out already. A member decides it in the web app.",
@@ -267,6 +275,8 @@ function signInLines(body: unknown): readonly string[] {
   return [`error: ${error}`, description, next].filter((line) => line !== undefined);
 }
 
+export const SIGN_IN_AGAIN = "Sign in again with shoutory-cli login.";
+
 /** The failure to print for an answer that refused, with the secrets that were sent to it taken out. */
 export function failureOf(status: number, body: unknown, secrets: readonly string[]): CliError {
   const told = problem.safeParse(body);
@@ -274,24 +284,32 @@ export function failureOf(status: number, body: unknown, secrets: readonly strin
     const lines = signInLines(body).map((line) => hidden(line, secrets));
     return new CliError(exitForStatus(status), `the server answered ${status}`, lines);
   }
-  const { code, message, requestId, details } = told.data.error;
+  const { code, message, details } = told.data.error;
   const reason = details?.reason;
-  const known = reason !== undefined && Object.hasOwn(NEXT_STEPS, reason) ? NEXT_STEPS[reason] : undefined;
-  // A revoked app or key is answered like any other stranger, so the answer itself says nothing to do.
-  const next = status === 401 ? "Sign in again with shoutory-cli login." : known;
-  const lines = [
-    `code: ${code}`,
-    ...(reason === undefined ? [] : [`reason: ${reason}`]),
-    ...(requestId === undefined ? [] : [`request id: ${requestId}`]),
-    ...(next === undefined ? [] : [next]),
-  ];
   return new ApiError(
     exitForStatus(status),
     hidden(message, secrets),
-    lines.map((line) => hidden(line, secrets)),
+    toldLines(status, told.data.error).map((line) => hidden(line, secrets)),
     code,
     reason,
   );
+}
+
+function toldLines(status: number, error: z.infer<typeof problem>["error"]): string[] {
+  const { code, requestId, details, next_step, fix_url } = error;
+  const reason = details?.reason;
+  const known = reason !== undefined && Object.hasOwn(NEXT_STEPS, reason) ? NEXT_STEPS[reason] : undefined;
+  // A revoked app or key is answered like any other stranger, so the answer itself says nothing to do.
+  const next = status === 401 ? SIGN_IN_AGAIN : (known ?? next_step);
+  return [
+    `code: ${code}`,
+    ...(reason === undefined ? [] : [`reason: ${reason}`]),
+    ...(details?.field === undefined ? [] : [`field: ${details.field}`]),
+    ...(details?.rule === undefined ? [] : [`rule: ${details.rule}`]),
+    ...(requestId === undefined ? [] : [`request id: ${requestId}`]),
+    ...(next === undefined ? [] : [next]),
+    ...(status === 401 || typeof fix_url !== "string" ? [] : [`page: ${fix_url}`]),
+  ];
 }
 
 /** The body of a successful answer; anything else becomes the failure to print. */

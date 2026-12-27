@@ -11,7 +11,7 @@ import { useNeedsServer } from "../../../shell/offline-banner";
 import { isUnknownOrganization, useShellData } from "../../../shell/shell-data";
 import { Box } from "../../../ui/box";
 import { Button } from "../../../ui/button";
-import { DirText } from "../../../ui/dir-text";
+import { DirText, nameList } from "../../../ui/dir-text";
 import { EmptyState } from "../../../ui/empty-state";
 import { LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
 import { useKindWord } from "../../approval/approval-words";
@@ -93,7 +93,7 @@ function Request({
           </DirText>
         </Link>
         <span className="text-sm text-text-muted">
-          <DirText>{row.channels.join(", ")}</DirText>
+          {nameList(row.channels)}
           {" · "}
           {kindWord(row.kind)}
           {" · "}
@@ -266,7 +266,6 @@ function Approvals({ org }: { org: string }) {
       <ListBody
         state={list.state}
         what={<Trans id="approval.inbox.load.what">We could not load the waiting requests</Trans>}
-        meaning={<Trans id="approval.inbox.load.meaning">Nothing was changed. Try again.</Trans>}
         loading={<Trans id="approval.inbox.loading">Loading the waiting requests</Trans>}
         retry={list.retry}
         showMore={list.showMore}

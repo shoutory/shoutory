@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { text } from "node:stream/consumers";
 import { serve } from "@hono/node-server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { requestLogSettled } from "../../../src/routes/define-route.js";
+import { requestLogSettled } from "../../../src/http/define-route.js";
 import {
   call,
   keyFor,
@@ -13,6 +13,7 @@ import {
   SCOPE_OF,
   startMcpWorld,
   TOOLS,
+  type ToolName,
   UNKNOWN_ID,
   WORKSPACELESS,
 } from "../../support/mcp-world.js";
@@ -305,9 +306,11 @@ describe("the tool registry", () => {
       expect(tool.name.length).toBeLessThanOrEqual(63);
       expect(tool.outputSchema, tool.name).toBeDefined();
       const scheme = tool._meta?.securitySchemes?.[0];
+      // A webhook tool names no scope to an app, which is never given one.
+      const needed = SCOPE_OF[tool.name as (typeof TOOLS)[number]];
       expect([scheme?.type, scheme?.scopes], tool.name).toEqual([
         "oauth2",
-        [SCOPE_OF[tool.name as (typeof TOOLS)[number]]],
+        needed === "webhooks:manage" ? [] : [needed],
       ]);
     }
   });
@@ -362,8 +365,8 @@ describe("the tool descriptions and shapes", () => {
       expect(description.length, tool.name).toBeLessThanOrEqual(1024);
       expect(description, tool.name).not.toMatch(/[\u200b-\u200f\u2060\ufeff]/u);
       expect(description, tool.name).toMatch(/\bnot for\b/i);
-      const workspaceless = (WORKSPACELESS as readonly string[]).includes(tool.name);
-      if (!workspaceless) expect(schema.required, tool.name).toContain("workspace_id");
+      const optional = [...WORKSPACELESS, "get_workspace_context"].includes(tool.name as ToolName);
+      if (!optional) expect(schema.required, tool.name).toContain("workspace_id");
     }
   });
 

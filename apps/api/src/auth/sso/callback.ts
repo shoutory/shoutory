@@ -1,3 +1,4 @@
+import { cutByCodePoint } from "@shoutory/core/names/clean-name";
 import { emailAddress } from "../paths.js";
 import type { IdTokenClaims } from "./id-token.js";
 import { SsoRefusal } from "./refusal.js";
@@ -58,6 +59,6 @@ export function readIdentity(claims: IdTokenClaims, groupsClaim: string): SsoIde
   }
   const address = emailAddress.safeParse(claims.email);
   if (!address.success) throw new SsoRefusal("email_invalid");
-  const name = typeof claims.name === "string" ? claims.name.slice(0, MAX_NAME) : "";
+  const name = typeof claims.name === "string" ? cutByCodePoint(claims.name, MAX_NAME) : "";
   return { sub: claims.sub, email: address.data.toLowerCase(), name, groups: groupsOf(claims, groupsClaim) };
 }

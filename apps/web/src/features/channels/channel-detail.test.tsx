@@ -278,30 +278,49 @@ describe("turn off and on", () => {
   });
 
   it("says nothing changed when the server refuses, and lets the person press again", async () => {
-    const { host } = await visit({ move: () => refusal("conflict", 409, { reason: "not_connected" }) });
+    const { host } = await visit({
+      move: () => refusal("conflict", 409, { reason: "channel_not_connected" }),
+    });
     click(byId(host, "detail-disable") as HTMLElement);
     await settle();
-    expect(textOf(host, "detail-move-error")).toMatch(/Nothing was changed/);
+    expect(textOf(host, "detail-move-error")).toContain("The channel was not turned off");
+    expect(textOf(host, "detail-move-error")).toContain("Reconnect it");
     expect(textOf(host, "detail-state")).toBe("Connected");
     expect(byId(host, "detail-disable")?.getAttribute("aria-busy")).toBeNull();
   });
 });
 
-describe("the channel page health detail", () => {
-  const seen = {
-    snapshot: {
-      api_version: "v2",
-      sunset_at: "2027-03-01T00:00:00.000Z",
-      capabilities: ["text", "video"],
-      observed_at: "2026-12-05T10:00:00.000Z",
-    },
-    operations: [
-      { id: "o1", kind: "publish", state: "published", updated_at: "2026-12-05T11:00:00.000Z" },
-      { id: "o2", kind: "publish", state: "unknown_external_state", updated_at: "2026-12-05T12:00:00.000Z" },
-    ],
-    quotas: [{ name: "posts", capacity: 10, window_seconds: 3600, used: 4 }],
-  };
+describe("a change whose answer is lost", () => {
+  const lost = () => Promise.reject(new TypeError("Failed to fetch"));
+  it.each<[string, ChannelApi, string]>([
+    ["turning off", { move: lost }, "detail-disable"],
+    ["turning on", { move: lost, channel: () => answer({ actions: ["enable", "rename"] }) }, "detail-enable"],
+    ["saving the nickname", { rename: lost }, "detail-rename"],
+  ])("does not say %s failed when the answer is lost", async (_what, api, button) => {
+    const { host } = await visit(api);
+    click(byId(host, button) as HTMLElement);
+    await settle();
+    const said = textOf(host, button === "detail-rename" ? "detail-rename-error" : "detail-move-error");
+    expect(said).toContain("We could not tell what happened");
+    expect(said).not.toMatch(/was not/);
+  });
+});
 
+const seen = {
+  snapshot: {
+    api_version: "v2",
+    sunset_at: "2027-03-01T00:00:00.000Z",
+    capabilities: ["text", "video"],
+    observed_at: "2026-12-05T10:00:00.000Z",
+  },
+  operations: [
+    { id: "o1", kind: "publish", state: "published", updated_at: "2026-12-05T11:00:00.000Z" },
+    { id: "o2", kind: "publish", state: "unknown_external_state", updated_at: "2026-12-05T12:00:00.000Z" },
+  ],
+  quotas: [{ name: "posts", capacity: 10, window_seconds: 3600, used: 4 }],
+};
+
+describe("the channel page health detail", () => {
   it("shows what was offered at the last check with the sunset notice, the quota use and the recent operations", async () => {
     setZone("UTC");
     const { host } = await visit({ detail: () => json({ data: seen }) });
@@ -316,7 +335,19 @@ describe("the channel page health detail", () => {
     expect(states).toEqual(["published", "unknown_external_state"]);
     expect(byId(host, "channel-operations-scroll")).not.toBeNull();
   });
+});
 
+describe("a connection renewed by a link", () => {
+  it("says that a client's link renewed the connection, and when", async () => {
+    setZone("UTC");
+    const detail = { ...seen, link_renewed_at: "2026-12-06T08:30:00.000Z" };
+    const { host } = await visit({ detail: () => json({ data: detail }) });
+    expect(textOf(host, "detail-renewed")).toContain("A client's connect link renewed this connection");
+    expect(textOf(host, "detail-renewed")).toContain("2026");
+  });
+});
+
+describe("the words of a channel's recent operations", () => {
   it.each([
     ["unknown_external_state", "Not confirmed yet"],
     ["needs_human", "Not confirmed yet"],
@@ -333,6 +364,31 @@ describe("the channel page health detail", () => {
     const { host } = await visit({ detail: () => json({ data: { ...seen, operations } }) });
     const row = byId(host, "detail-operation");
     expect(row?.querySelectorAll("td")[2]?.textContent).toBe(word);
+  });
+
+  it.each([
+    ["edit", "published", "Changed"],
+    ["delete", "published", "Deleted"],
+    ["edit", "failed", "Not changed"],
+    ["delete", "missed", "Not deleted"],
+  ])("reads an %s that is %s as %s", async (kind, state, word) => {
+    const operations = [{ id: "o1", kind, state, updated_at: "2026-12-05T11:00:00.000Z" }];
+    const { host } = await visit({ detail: () => json({ data: { ...seen, operations } }) });
+    expect(byId(host, "detail-operation")?.querySelectorAll("td")[2]?.textContent).toBe(word);
+  });
+
+  it("shows what each recent operation's post says", async () => {
+    const operations = [
+      {
+        id: "o1",
+        kind: "publish",
+        state: "published",
+        updated_at: "2026-12-05T11:00:00.000Z",
+        excerpt: "Autumn menu is here",
+      },
+    ];
+    const { host } = await visit({ detail: () => json({ data: { ...seen, operations } }) });
+    expect(textOf(host, "detail-operation")).toContain("Autumn menu is here");
   });
 
   it("says not available before a first check, and that a withdrawn type has no limits to show", async () => {

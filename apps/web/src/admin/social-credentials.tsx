@@ -6,8 +6,8 @@ import { useLoad } from "../account/use-load";
 import { SubmitButton } from "../auth/auth-frame";
 import { useStepUp } from "../auth/step-up";
 import { request } from "../http/client";
-import { ConfirmChange, changeCopy, useChange } from "../settings/member-actions";
 import { Button } from "../ui/button";
+import { ConfirmChange, changeCopy, useChange } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { LoadingStatus } from "../ui/loading-status";
@@ -21,7 +21,9 @@ type Social = (typeof SOCIAL)[number];
 const saved = z.object({ configured: z.boolean() });
 const path = (id: string) => `/api/v1/admin/social-providers/${id}`;
 // The server states each provider's state and the redirect address to register; the page builds neither.
-const listed = z.array(z.object({ id: z.string(), configured: z.boolean(), redirect_uri: z.string() }));
+export const listed = z.array(
+  z.object({ id: z.string(), configured: z.boolean(), redirect_uri: z.string() }),
+);
 
 function GithubNote({ id }: { id: string }) {
   if (id !== "github") return null;

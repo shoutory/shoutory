@@ -59,13 +59,13 @@ describe("organization invitations: creating and revoking", () => {
       "an Admin invites an Owner",
       "admin",
       "owner",
-      { code: "SH403", message: "organization_invitation_create: rank too low" },
+      { code: "SH403", message: "organization_invitation_create: rank_too_low" },
     ],
     [
       "an Owner invites an Owner (ownership is never invited)",
       "owner",
       "owner",
-      { code: "SH403", message: "organization_invitation_create: rank too low" },
+      { code: "SH403", message: "organization_invitation_create: rank_too_low" },
     ],
   ] as const)("%s and is refused", async (_title, caller, role, expected) => {
     const scene: OrgScene = await t.admin(plantOrgScene);

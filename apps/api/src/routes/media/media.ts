@@ -4,13 +4,37 @@ import type { TenantTx } from "@shoutory/db/context";
 import type { Context, Next } from "hono";
 import { z } from "zod";
 import { Refusal } from "../../errors/refusal.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import type { Logger } from "../../logging/logger.js";
+import type { ImportFetch } from "../../media/fetch.js";
+import {
+  type Asset,
+  assetOf,
+  BASE,
+  callDefiner,
+  conflict,
+  EDIT_SPLIT,
+  isHeic,
+  isPictureOrVideo,
+  LIVE,
+  markUploaded,
+  mediaParams,
+  OCTET_STREAM,
+  originalKey,
+  type Scope,
+  type Settled,
+  settled,
+  sizeMismatch,
+  storeOriginal,
+  uploadOf,
+  VIEW_SPLIT,
+  workspaceParams,
+} from "../../media/shared.js";
+import type { Providers } from "../../posts/resolve.js";
 import type { S3Multipart, S3Presigner } from "../../storage/s3-driver.js";
-import { type App, defineRoute } from "../define-route.js";
 import { registerLinkCard } from "../posts/link-card.js";
-import type { Providers } from "../posts/resolve.js";
 import { finishFsParts, registerFsParts } from "./fs-parts.js";
-import { type ImportFetch, registerImport } from "./import.js";
+import { registerImport } from "./import.js";
 import { registerLibrary } from "./library.js";
 import {
   finishMultipart,
@@ -20,27 +44,7 @@ import {
   startMultipart,
 } from "./multipart.js";
 import { rangedAnswer } from "./range.js";
-import {
-  type Asset,
-  assetOf,
-  BASE,
-  callDefiner,
-  conflict,
-  EDIT_SPLIT,
-  isHeic,
-  LIVE,
-  markUploaded,
-  mediaParams,
-  OCTET_STREAM,
-  originalKey,
-  type Scope,
-  type Settled,
-  settled,
-  storeOriginal,
-  uploadOf,
-  VIEW_SPLIT,
-  workspaceParams,
-} from "./shared.js";
+import { registerStorageUsage } from "./storage-usage.js";
 import { registerUploadLink } from "./upload-link.js";
 
 // The digest of an upload is the one storage holds for the object (the URL signs the declared sha256, so storage
@@ -54,9 +58,8 @@ const registerBody = z.strictObject({
     .regex(/^[^\p{Cc}]+$/u),
   mime: z
     .string()
-    .min(1)
     .max(255)
-    .regex(/^[^\p{Cc}]+$/u),
+    .regex(/^[^\p{Cc}]*$/u),
   // The cap is the handler's: a file above it is refused as unprocessable, not as a malformed body.
   byte_size: z.number().int().min(1),
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
@@ -86,6 +89,14 @@ function refuseHeic({ mime, file_name: name }: z.infer<typeof registerBody>): vo
   if (!isHeic(mime, name)) return;
   throw new Refusal("unprocessable_content", "a HEIC photo cannot be read", {
     details: { reason: "heic_unsupported" },
+  });
+}
+
+// A browser may name no type, or the one for bytes of no known kind; the pipeline reads the bytes themselves.
+function refuseOtherKind({ mime }: z.infer<typeof registerBody>): void {
+  if (mime === "" || OCTET_STREAM.test(mime) || isPictureOrVideo(mime)) return;
+  throw new Refusal("unprocessable_content", "only a picture or a video is taken", {
+    details: { reason: "unsupported_type" },
   });
 }
 
@@ -120,7 +131,8 @@ async function registered(
   const made = await callDefiner<{ id: string }>(
     tx,
     "SELECT app.media_register($1, $2, $3, 'upload', NULL, NULL, $4, $5, $6) AS id",
-    [workspaceId, body.file_name, body.mime, partSize, body.byte_size, cap],
+    // A medium always has a type: an unnamed one is kept as bytes of no known kind.
+    [workspaceId, body.file_name, body.mime || "application/octet-stream", partSize, body.byte_size, cap],
   );
   return made.id;
 }
@@ -159,6 +171,7 @@ function registerUpload(app: App, { presigner, multipart, logger, parts, cap }: 
     status: 201,
     handler: async ({ scoped, body }) => {
       refuseHeic(body);
+      refuseOtherKind(body);
       const large = body.byte_size > MAX_UPLOAD_BYTES;
       if (body.byte_size > MAX_MULTIPART_BYTES || (large && !parts)) throw tooLarge();
       if (large && isImageType(claimedType(body.mime))) throw tooLarge();
@@ -310,13 +323,14 @@ function registerPut(app: App, storage: StorageDriver, now: () => Date): void {
       if (!OCTET_STREAM.test(c.req.header("content-type") ?? ""))
         throw new Refusal("validation_failed", "the body must be application/octet-stream");
       if (asset.state !== "pending_upload") throw conflict("not_pending");
-      if (now().getTime() - asset.created_at.getTime() > UPLOAD_WINDOW_MS) throw conflict("expired");
+      if (now().getTime() - asset.created_at.getTime() > UPLOAD_WINDOW_MS) throw conflict("upload_expired");
       const body = c.req.raw.body;
       if (body === null) throw new Refusal("validation_failed", "the body is empty");
       // Bounded at the declared length, so a body that lies about it is cut (the limit trusts the header).
       const declared = Number(c.req.header("content-length"));
       const registered = upload?.declared_size;
       if (typeof registered === "number" && declared > registered) throw tooLarge();
+      if (typeof registered === "number" && declared < registered) throw sizeMismatch();
       await storeOriginal(storage, originalKey(workspaceId, asset.id), body, declared);
       return { id: asset.id };
     },
@@ -351,4 +365,5 @@ export function registerMedia(
   registerRead(app, storage);
   registerLibrary(app, storage, providers);
   registerUploadLink(app, storage);
+  registerStorageUsage(app, cap);
 }

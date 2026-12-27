@@ -349,7 +349,27 @@ describe("what each recurrence definer does for the person it serves", () => {
     expect(edited.rows[0]?.version).toBe(2);
     expect((await saveEdit(rule, 1)).error?.code).toBe("SH409");
   });
+});
 
+describe("the rules the worker reads", () => {
+  it("reads no rule that is expanded far enough, and reads it again once it is changed", async () => {
+    const template = (await plantTemplate()).post;
+    const rule = (await saveNew(EDITOR, template)).rows[0]?.rule_id as string;
+    const due = async () =>
+      (await asWorker("SELECT * FROM app.recurrence_rules_page(NULL, 10)")).rows.map((row) => row.id);
+    expect(await due()).toEqual([rule]);
+    const applied = await asWorker(
+      "SELECT * FROM app.recurrence_expand_apply($1, $2, 1, NULL, '2099-06-01 09:00', $3, '[]'::jsonb, false)",
+      [WA, rule, MARGIN],
+    );
+    expect(applied.error).toBeUndefined();
+    expect(await due()).toEqual([]);
+    expect((await saveEdit(rule, 1)).error).toBeUndefined();
+    expect(await due()).toEqual([rule]);
+  });
+});
+
+describe("pausing and resuming a rule", () => {
   it("pause stops the rule with the reason user and resume starts it again from now", async () => {
     const rule = await plantRule();
     await rows("UPDATE app.recurrence_rules SET last_expanded_local = '2099-01-01 09:00'");
@@ -398,7 +418,7 @@ describe("a rule save refuses what is over the caps or does not belong", () => {
     ["a template that does not exist", async () => randomUUID()],
   ];
   it.each(TEMPLATE_REFUSALS)("%s is refused and no rule is made", async (_what, make) => {
-    expect((await saveNew(EDITOR, await make())).error?.code).toBe("22023");
+    expect((await saveNew(EDITOR, await make())).error?.code).toBe("SH422");
     expect(await rows("SELECT 1 FROM app.recurrence_rules")).toEqual([]);
   });
 
@@ -734,6 +754,16 @@ describe("an expansion applies only what the rule still says", () => {
     expect(
       (await rows("SELECT last_expanded_local::text AS cursor FROM app.recurrence_rules"))[0]?.cursor,
     ).toBe("2099-12-31 09:00:00");
+  });
+
+  it("a rule named with another workspace makes nothing and keeps its cursor", async () => {
+    const rule = await plantRule();
+    const params = [WB, rule, 1, null, "2099-12-31 09:00", MARGIN, JSON.stringify(instants(2)), false];
+    expect((await asWorker(APPLY, params)).rows[0]?.created ?? 0).toBe(0);
+    expect(await postsOf(rule)).toEqual([]);
+    expect(
+      (await rows("SELECT last_expanded_local::text AS cursor FROM app.recurrence_rules"))[0]?.cursor,
+    ).toBeNull();
   });
 
   it("an occurrence inside the margin is skipped and the cursor still passes it", async () => {

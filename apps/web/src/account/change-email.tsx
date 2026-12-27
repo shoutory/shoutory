@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Form } from "react-aria-components";
 import { useRouteLoaderData } from "react-router";
 import { z } from "zod";
-import { authCopy, type Words } from "../auth/auth-copy";
+import { type ShellWords, shellCopy } from "../auth/auth-copy";
 import { SubmitButton, useAction } from "../auth/auth-frame";
 import { readBare, useSocialProviders } from "../auth/social";
 import { useStepUp } from "../auth/step-up";
@@ -17,31 +17,21 @@ import { useLoad } from "./use-load";
 
 const sent = z.object({ status: z.boolean() });
 
-const REFUSED: Readonly<Record<string, Words>> = {
+const REFUSED: Readonly<Record<string, ShellWords>> = {
   sso_required: {
     what: <Trans id="account.email.sso.what">A company sign-in manages this address</Trans>,
     meaning: (
       <Trans id="account.email.sso.meaning">
         A company signs in the people of your current address or the new one, so the change cannot be made
-        here. Nothing was changed.
+        here.
       </Trans>
     ),
   },
-  same_address: {
-    what: <Trans id="account.email.same.what">That is already your sign-in email</Trans>,
-    meaning: <Trans id="account.email.same.meaning">Enter a different address. Nothing was sent.</Trans>,
-  },
-  no_password: {
-    what: <Trans id="account.email.no_password.what">Set a password first</Trans>,
-    meaning: (
-      <Trans id="account.email.no_password.meaning">
-        The new address signs in with a password. Ask for a reset link to set one, then try again.
-      </Trans>
-    ),
-  },
+  same_address: { what: <Trans id="account.email.same.what">That is already your sign-in email</Trans> },
+  no_password: { what: <Trans id="account.email.no_password.what">Set a password first</Trans> },
 };
-const copyFor = (error: ApiError): Words =>
-  REFUSED[error.details?.reason ?? ""] ?? REFUSED[error.code] ?? authCopy("link", error);
+const copyFor = (error: ApiError): ShellWords =>
+  REFUSED[error.details?.reason ?? ""] ?? REFUSED[error.code] ?? shellCopy("link", error);
 
 // What a change keeps and what it ends, said before anything is sent.
 function Effects() {

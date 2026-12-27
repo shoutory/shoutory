@@ -240,7 +240,7 @@ describe("revoking and reassigning a key", () => {
     const stranger = await signedUser(fx, "key-routes-stranger");
     expect(
       (await call(`/api/v1/api-keys/${id}/reassign`, owner, "POST", { user_id: stranger.id })).status,
-    ).toBe(400);
+    ).toBe(422);
     const answer = await call(`/api/v1/api-keys/${id}/reassign`, owner, "POST", { user_id: teammate.id });
     expect(answer.status).toBe(200);
     expect((await list(owner, "?limit=100")).rows.find((r) => r.id === id)?.creator_id).toBe(teammate.id);

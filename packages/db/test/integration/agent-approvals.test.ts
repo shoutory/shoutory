@@ -362,11 +362,11 @@ describe("a request an agent policy raised with no approval policy", () => {
   }
 
   it.each([
-    [U.owner, true],
-    [U.admin, true],
-    [U.editor, false],
-    [U.approver, false],
-  ])("is decided by %s: allowed=%s", async (who, allowed) => {
+    ["the owner", true, U.owner],
+    ["an admin", true, U.admin],
+    ["an editor", false, U.editor],
+    ["an approver", false, U.approver],
+  ])("is decided by %s: allowed=%s", async (_role, allowed, who) => {
     const h = await bare(U.owner);
     const answer = await byUser(who, h);
     if (allowed) expect(answer.error).toBeUndefined();

@@ -25,9 +25,12 @@ import { nextTotp } from "./totp";
 
 const SIGNED_OUT = { cookies: [], origins: [] };
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+// A best-practice rule, under no WCAG tag: a skipped heading level misleads whoever moves by headings.
+const ALSO = { "heading-order": { enabled: true } };
 
 export async function axeViolations(page: Page): Promise<string[]> {
-  const results = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
+  // `options` first: it replaces what `withTags` sets.
+  const results = await new AxeBuilder({ page }).options({ rules: ALSO }).withTags(AXE_TAGS).analyze();
   return results.violations.map(
     (found) => `${found.id}: ${found.nodes.map((node) => node.target.join(" ")).join(" | ")}`,
   );

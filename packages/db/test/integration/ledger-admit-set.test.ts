@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it } from "vitest";
 import type { TenantCtx } from "../../src/context/with-tenant.js";
 import {
   cloneTemplate,
@@ -8,8 +8,11 @@ import {
   type TestDatabase,
   withAdminClient,
 } from "../../src/testing/template.js";
+import { plantAgent } from "../support/agent-seed.js";
 import {
   freshWorkspace,
+  makeAgentPost,
+  markAsked,
   markNeedsApproval,
   plantChannel,
   plantGrant,
@@ -63,6 +66,8 @@ interface Due {
   /** Seconds past the due time; 3 hours is past the lateness window. */
   dueAgo?: number;
   publishNow?: boolean;
+  ws?: string;
+  author?: string;
 }
 // One statement plants `count` scheduled targets, each on a post of its own; the ids come back earliest due first.
 async function plantDue(p: Prov, o: Due = {}): Promise<string[]> {
@@ -73,7 +78,14 @@ async function plantDue(p: Prov, o: Due = {}): Promise<string[]> {
        vs AS (INSERT INTO app.post_variants (id, workspace_id, post_id, channel_id, schedule_state, due_at, publish_now)
          SELECT vid, $2, pid, $4, 'scheduled', now() - make_interval(secs => $5::float8 + g / 100.0), $6 FROM ids)
      SELECT vid FROM ids ORDER BY g DESC`,
-    [o.count ?? 1, WA, U.editor, o.channel ?? p.channel, o.dueAgo ?? 30, o.publishNow ?? false],
+    [
+      o.count ?? 1,
+      o.ws ?? WA,
+      o.author ?? U.editor,
+      o.channel ?? p.channel,
+      o.dueAgo ?? 30,
+      o.publishNow ?? false,
+    ],
   );
   return made.map((row) => row.vid as string);
 }
@@ -413,6 +425,62 @@ describe("a covered target that is also in flight", () => {
   });
 });
 
+// Posts of two workspaces that differ only in what the rule reads: one under an active policy, one with its policy off.
+async function mixedBatch() {
+  const provider = `admit-mixed-${randomUUID().slice(0, 8)}`;
+  const map = JSON.stringify({ [provider]: { margin_seconds: 300, lease_seconds: { publish: 60 } } });
+  const planted = await admin(async (client) => {
+    const [home, other] = [await freshWorkspace(client), await freshWorkspace(client)];
+    await plantPolicy(client, home);
+    await markNeedsApproval(client, home, U.editor);
+    const off = await plantPolicy(client, other);
+    await client.query("UPDATE app.approval_policies SET active = false WHERE workspace_id = $1", [other]);
+    const post = async (ws: string, author: string) =>
+      plantPost(client, ws, {
+        author,
+        state: "scheduled",
+        dueInSeconds: -5,
+        channels: [await plantChannel(client, ws, provider)],
+      });
+    const agent = await plantAgent(client, {
+      ws: home,
+      createdBy: U.approver,
+      policy: { mode: "supervised" },
+    });
+    const marked = await post(home, U.editor);
+    const supervised = await post(home, U.approver);
+    await makeAgentPost(client, supervised.post, agent.key);
+    const asked = await post(home, U.approver);
+    await markAsked(client, asked.post, U.approver);
+    const free = [await post(home, U.owner), await post(home, U.owner)];
+    const waiting = await post(other, U.owner);
+    await plantRequest(client, other, { planted: waiting, ...off, kind: "budget" });
+    const elsewhere = await post(other, U.editor);
+    const variant = (made: { variants: string[] }) => made.variants[0] as string;
+    return {
+      held: [marked, supervised, asked, waiting].map(variant),
+      go: [...free, elsewhere].map(variant),
+    };
+  });
+  return { ...planted, map };
+}
+
+describe("a batch of posts that differ in what the rule reads", () => {
+  it("gives each its own answer and asks once for those that agree", async () => {
+    const batch = await mixedBatch();
+    const p = { provider: "", channel: "", map: batch.map };
+    // Home has four kinds of post and the other workspace no rule to ask; then each held post is checked for its own
+    // grant, and after the insert the two that agree are asked once more.
+    expect(await askedBy(p, "approval_coverage")).toEqual({ admitted: 7, calls: 4 + 4 + 1 });
+    const answer = await admit(batch);
+    expect(answer.error).toBeUndefined();
+    ranAsSet(answer);
+    const stateOf = (variant: string) => answer.rows.find((row) => row.variant_id === variant)?.state;
+    expect(batch.held.map(stateOf)).toEqual(Array(4).fill("needs_approval"));
+    expect(batch.go.map(stateOf)).toEqual(Array(3).fill("pending"));
+  }, 60_000);
+});
+
 // Refuses the insert of one channel's operation, which undoes the set path's work: every target is then taken alone.
 async function refusingInsertsOf<T>(channel: string, run: () => Promise<T>): Promise<T> {
   await rows(`CREATE FUNCTION public.insert_probe() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -478,16 +546,130 @@ async function askedBy(p: Prov, name: string): Promise<{ admitted: number; calls
   });
 }
 
+// The rows of the targets table one admission read, by whatever plan.
+async function readBy(p: Prov, plans: string): Promise<{ admitted: number; read: number }> {
+  const client = await openTx(db.pool("worker"), LEDGER);
+  try {
+    await client.query("SELECT set_config('plan_cache_mode', $1, true)", [plans]);
+    // The backend's counter also holds what it read in earlier transactions and has not reported yet.
+    const counted = async () =>
+      (
+        await client.query(
+          `SELECT (seq_tup_read + idx_tup_fetch)::int AS read FROM pg_stat_xact_user_tables
+           WHERE schemaname = 'app' AND relname = 'post_variants'`,
+        )
+      ).rows[0]?.read as number;
+    const before = await counted();
+    const admitted = (await client.query(ADMIT, [500, p.map])).rows.length;
+    return { admitted, read: (await counted()) - before };
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+  }
+}
+
+const CHANGING = "app.post_variants, app.posts, app.operations";
+const ALL_READ = `${CHANGING}, app.workspaces, app.channels`;
+
+// Targets the two follow-up scans look at: three whose thread is being sent, three waiting for a later part's removal.
+async function plantStarted(p: Prov): Promise<void> {
+  await admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(
+      `WITH ids AS (SELECT uuidv7() AS pid, uuidv7() AS vid, g, g > 3 AS removing FROM generate_series(1, 6) AS g),
+         ps AS (INSERT INTO app.posts (id, workspace_id, author_kind, author_id, status)
+           SELECT pid, $1, 'user', $2, 'published' FROM ids),
+         vs AS (INSERT INTO app.post_variants (id, workspace_id, post_id, channel_id, schedule_state, presence)
+           SELECT vid, $1, pid, $3, CASE WHEN removing THEN 'settled' ELSE 'in_progress' END,
+             CASE WHEN removing THEN 'removal_pending' ELSE 'present' END FROM ids)
+       INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, part_index, state,
+           effect, fencing_token, last_actor, due_at, lateness_deadline, idempotency_marker, requested_by)
+         SELECT $1, vid, $3, $4, 'publish.' || $4, CASE WHEN removing THEN 'delete' ELSE 'publish' END,
+           CASE WHEN removing THEN 1 ELSE 0 END, 'published', 'confirmed', 1, 'S', now(), now() + interval '2 hours',
+           'started-' || vid, $2 FROM ids`,
+      [WA, U.editor, p.channel, p.provider],
+    );
+    await client.query("COMMIT");
+  });
+}
+
+// What the planner knows when the call is made: `early` is analyzed while three targets exist, `late` with all of them.
+describe("the targets one call reads, whatever the statistics say", () => {
+  let shared: TestDatabase;
+  beforeEach(async () => {
+    shared = db;
+    db = await cloneTemplate(env, inject("shoutoryTemplate"));
+    await admin((client) => seedMembers(client));
+    for (const table of ALL_READ.split(", "))
+      await rows(`ALTER TABLE ${table} SET (autovacuum_enabled = false)`);
+  });
+  afterEach(async () => {
+    await db.drop();
+    db = shared;
+  });
+
+  it.each([
+    { known: "of everything, fresh", early: "", late: ALL_READ },
+    { known: "of nothing", early: "", late: "" },
+    { known: "taken before the 5,000 came", early: CHANGING, late: "" },
+    { known: "of the workspaces and channels only", early: "", late: "app.workspaces, app.channels" },
+  ])(
+    "are the due ones only, among 5,000 due later, with statistics $known",
+    async ({ early, late }) => {
+      const p = await newProvider();
+      await plantDue(p, { count: 3 });
+      await plantStarted(p);
+      if (early) await rows(`ANALYZE ${early}`);
+      await plantDue(p, { count: 5_000, dueAgo: -86_400 });
+      if (late) await rows(`ANALYZE ${late}`);
+      // A plan made for these values and one made for any values, as a worker that has run a while keeps; then the same
+      // with every insert refused, which takes the targets one at a time.
+      const bounded = async () => {
+        for (const plans of ["force_custom_plan", "force_generic_plan"]) {
+          const { admitted, read } = await readBy(p, plans);
+          expect(admitted).toBe(3);
+          expect(read).toBeLessThan(200);
+        }
+      };
+      await bounded();
+      await refusingInsertsOf(p.channel, bounded);
+    },
+    60_000,
+  );
+});
+
+// A workspace of its own under an active policy that marks nobody, so the rule is asked and admits.
+async function underPolicy(prefix: string): Promise<{ ws: string; p: Prov }> {
+  const provider = `${prefix}-${randomUUID().slice(0, 8)}`;
+  const map = JSON.stringify({ [provider]: { margin_seconds: 300, lease_seconds: { publish: 60 } } });
+  const made = await admin(async (client) => {
+    const ws = await freshWorkspace(client);
+    await plantPolicy(client, ws);
+    return { ws, channel: await plantChannel(client, ws, provider) };
+  });
+  return { ws: made.ws, p: { provider, map, channel: made.channel } };
+}
+
 describe("the cost of one call", () => {
-  it("asks whether a grant is needed of the due targets only, whatever plan is chosen", async () => {
-    const p = await newProvider();
-    await plantDue(p, { count: 2_000, dueAgo: -86_400 });
-    await plantDue(p, { count: 3 });
+  it("asks the rule of the due targets only, whatever plan is chosen", async () => {
+    const { ws, p } = await underPolicy("admit-asks");
+    // Were a target that is not due asked about, its author would be a second group.
+    await plantDue(p, { ws, count: 2_000, dueAgo: -86_400, author: U.approver });
+    await plantDue(p, { ws, count: 3 });
     await rows("ANALYZE app.post_variants, app.posts, app.operations");
-    const { admitted, calls } = await askedBy(p, "approval_needs_grant");
+    const { admitted, calls } = await askedBy(p, "approval_coverage");
     expect(admitted).toBe(3);
-    expect(calls).toBeGreaterThanOrEqual(3);
-    expect(calls).toBeLessThanOrEqual(3 * 4);
+    // Once before the insert and once after it.
+    expect(calls).toBe(2);
+  }, 60_000);
+
+  it("asks the rule once per question for 100 posts of one author, not once per post", async () => {
+    const { ws, p } = await underPolicy("admit-groups");
+    await plantDue(p, { ws, count: 100 });
+    const { admitted, calls } = await askedBy(p, "approval_coverage");
+    expect(admitted).toBe(100);
+    expect(calls).toBe(2);
   }, 60_000);
 
   it("admits 100 targets with at most one subtransaction id cached and no overflow", async () => {

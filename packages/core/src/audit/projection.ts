@@ -77,6 +77,7 @@ export const AUDIT_METADATA_KEYS: Readonly<Record<AuditAction, readonly string[]
   "channel.disconnected": CHANNEL_WAS,
   "channel.enabled": CHANNEL,
   "channel.reconnect_needed": ["reason"],
+  "channel.renamed": NONE,
   "comment.visibility_changed": [...POST, "comment_id", ...FROM_TO],
   "comment.deleted": [...POST, "comment_id"],
   "erasure.applied": NONE,
@@ -133,9 +134,12 @@ export const AUDIT_METADATA_KEYS: Readonly<Record<AuditAction, readonly string[]
   "organization.invitation_created": INVITED,
   "organization.invitation_revoked": NONE,
   "organization.member_removed": ROLE,
+  "organization.owner_set": NONE,
   "organization.purged": NONE,
   "portal.comment_created": [...POST, "version_id", "portal_grant_id"],
   "portal.contact_added": ["locale"],
+  "portal.contact_disabled": [],
+  "portal.contact_enabled": [],
   "portal.grant_issued": [...PORTAL_GRANT, "handed"],
   "portal.grant_revoked": ["portal_contact_id", "scope"],
   "portal.handed_links_off": ["ended"],
@@ -207,9 +211,11 @@ export const AUDIT_METADATA_KEYS: Readonly<Record<AuditAction, readonly string[]
   "workspace.deletion_requested": SINCE,
   "workspace.deletion_restored": NONE,
   "workspace.notes_saved": NONE,
+  "workspace.owner_set": NONE,
   "workspace.owner_transferred": FROM_TO,
   "workspace.purged": NONE,
   "workspace.restored": NONE,
+  "workspace.updated": NONE,
 };
 
 export interface AuditRowFacts {

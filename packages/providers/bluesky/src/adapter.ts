@@ -40,9 +40,11 @@ import { authorizationServerOf, resolveHandle, resolveLogin } from "./identity.j
 import { blueskyManifest } from "./manifest.js";
 import {
   appKeyOf,
+  type DpopContext,
   discoverServer,
   dpopFetch,
   keyOf,
+  type NonceBook,
   newKey,
   publicOf,
   pushAuthorization,
@@ -544,14 +546,22 @@ const refusing =
   };
 
 export function createBlueskyAdapter(): ProviderAdapter {
+  const dpopNonces: NonceBook = new Map();
+  // Every call of this adapter reads and keeps the nonces of one book.
+  const noted =
+    <Args extends unknown[], Result>(run: (context: AdapterContext, ...args: Args) => Result) =>
+    (context: AdapterContext, ...args: Args): Result => {
+      const booked: DpopContext = { ...context, dpopNonces };
+      return run(booked, ...args);
+    };
   return {
-    prepare: refusing(prepare),
-    commit: refusing(commit),
-    pollMedia: refusing(pollMedia),
-    readBack: refusing(readBack),
-    delete: refusing(remove),
-    refresh,
-    inspect: refusing(inspect),
-    connect,
+    prepare: noted(refusing(prepare)),
+    commit: noted(refusing(commit)),
+    pollMedia: noted(refusing(pollMedia)),
+    readBack: noted(refusing(readBack)),
+    delete: noted(refusing(remove)),
+    refresh: noted(refresh),
+    inspect: noted(refusing(inspect)),
+    connect: { ...connect, authorize: noted(authorize), exchangeCode: noted(exchangeCode) },
   };
 }

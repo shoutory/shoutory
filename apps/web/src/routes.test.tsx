@@ -129,6 +129,14 @@ describe("system pages", () => {
       () => Promise.resolve(json({ data: 1 })),
       "Shoutory did not start correctly",
     ],
+    [
+      "a fault of the page itself",
+      () =>
+        Promise.resolve(
+          Object.assign(json({}), { json: () => Promise.reject(new RangeError("a fault in the page")) }),
+        ),
+      "This page stopped working",
+    ],
   ])("%s while the guard asks shows its own page", async (_name, answer, title) => {
     const { host } = await visit("/", answer);
     expect(host.querySelector("h1")?.textContent).toBe(title);
@@ -152,6 +160,19 @@ describe("system pages", () => {
     const { host } = await visit("/session-expired");
     expect(host.querySelector("h1")?.textContent).toBe("Your session has ended");
     expect(fetchStub).not.toHaveBeenCalled();
+  });
+});
+
+describe("a fault of the page in the browser", () => {
+  it("blames no server and offers to reload", async () => {
+    const { host } = await visit("/", () =>
+      Promise.resolve(Object.assign(json({}), { json: () => Promise.reject(new RangeError("a fault")) })),
+    );
+    expect(host.textContent).toContain(
+      "Something failed in the browser. What you saved is not affected. Reload the page; if it happens again, update the browser.",
+    );
+    expect(host.textContent).not.toContain("server");
+    expect(host.querySelector("button")?.textContent).toBe("Reload the page");
   });
 });
 
@@ -246,7 +267,8 @@ async function waitForSession(path: string, elapsed: number) {
 }
 
 describe("the frame the pending page paints", () => {
-  it.each(["/w/w1", "/w/w1/settings/general", "/o/o1", "/admin", "/account/profile"])(
+  // The start page is one of them: the signed-in frame replaces the loading one, so a narrow centred one would move.
+  it.each(["/", "/w/w1", "/w/w1/settings/general", "/o/o1", "/admin", "/account/profile"])(
     "%s shows the app frame, a top bar and a rail, at once and outside the status region",
     async (path) => {
       const { host } = await waitForSession(path, 0);

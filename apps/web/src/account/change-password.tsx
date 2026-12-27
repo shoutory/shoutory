@@ -2,7 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import { Form } from "react-aria-components";
 import { z } from "zod";
-import { authCopy } from "../auth/auth-copy";
+import { shellCopy } from "../auth/auth-copy";
 import { SubmitButton, useAction } from "../auth/auth-frame";
 import { NewPasswordField, useNewPassword } from "../auth/new-password";
 import { useStepUp } from "../auth/step-up";
@@ -20,14 +20,11 @@ function FailedChange({ error }: { error: ApiError }) {
         focusOnMount
         error={error}
         what={<Trans id="account.security.breached.what">That password appeared in a data breach</Trans>}
-        meaning={
-          <Trans id="account.security.breached.meaning">Choose a password you have not used before.</Trans>
-        }
       />
     );
   }
   const screen = error.details?.reason === "current_password_wrong" ? "step-up" : "reset";
-  return <ErrorPanel focusOnMount error={error} {...authCopy(screen, error)} />;
+  return <ErrorPanel focusOnMount error={error} {...shellCopy(screen, error)} />;
 }
 
 export function ChangePassword({ onChanged }: { onChanged: () => void }) {

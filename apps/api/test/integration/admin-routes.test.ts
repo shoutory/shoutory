@@ -164,10 +164,10 @@ describe("admin routes: what an instance admin does", () => {
   });
 
   it.each([[OLD], ["admin-flag-missing"]])(
-    "an override of the unknown or retired flag %s answers 400 validation_failed",
+    "an override of the unknown or retired flag %s answers 422 unprocessable_content",
     async (key) => {
       const answer = await send("PUT", override(key), await login(), { on: true });
-      expect([answer.status, await errorCode(answer)]).toEqual([400, "validation_failed"]);
+      expect([answer.status, await errorCode(answer)]).toEqual([422, "unprocessable_content"]);
     },
   );
 

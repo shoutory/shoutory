@@ -1,5 +1,5 @@
 import { oauthProvider, verifyOAuthQueryParams } from "@better-auth/oauth-provider";
-import { SCOPES } from "@shoutory/core/authz/scopes";
+import { APP_SCOPES, KEY_ONLY_SCOPES } from "@shoutory/core/authz/scopes";
 import {
   ACCESS_PREFIX,
   generateAccessTokenBody,
@@ -7,7 +7,29 @@ import {
   REFRESH_PREFIX,
 } from "./tokens.js";
 
-export const OAUTH_SCOPES: readonly string[] = [...SCOPES, "offline_access"];
+export const OAUTH_SCOPES: readonly string[] = [...APP_SCOPES, "offline_access"];
+
+// The scopes that give no right of their own cannot stand alone.
+export const NO_RIGHT: ReadonlySet<string> = new Set(["offline_access", "openid", "profile", "email"]);
+export const scopesAsked = (scope: string | null): string[] =>
+  (scope ?? "").split(" ").filter((one) => one !== "");
+export const grantableOf = (asked: readonly string[]): string[] =>
+  asked.filter((scope) => !KEY_ONLY_SCOPES.has(scope));
+
+/**
+ * The `scope` an authorization request goes on with. An app that asks for nothing it may hold gets a name no client
+ * has, so the library answers `invalid_scope` to the app's registered address and says why.
+ */
+export function scopeForApp(scope: string | null): string | null {
+  const asked = scopesAsked(scope);
+  const grantable = grantableOf(asked);
+  if (grantable.length === asked.length) return scope;
+  if (grantable.some((one) => !NO_RIGHT.has(one))) return grantable.join(" ");
+  return asked
+    .filter((one) => KEY_ONLY_SCOPES.has(one))
+    .map((one) => `key-only:${one}`)
+    .join(" ");
+}
 const SIGN_IN_PAGE = "/sign-in";
 const CONSENT_PAGE = "/oauth/consent";
 const CODE_SECONDS = 600;
@@ -24,7 +46,7 @@ export const audiencesOf = (origin: string): Audiences => ({ api: `${origin}/api
 /** The scopes a signed authorization request asks for; nothing when its signature or expiry does not hold. */
 export async function signedScopesOf(oauthQuery: string, secret: string): Promise<string[] | null> {
   if (!(await verifyOAuthQueryParams(oauthQuery, secret))) return null;
-  return (new URLSearchParams(oauthQuery).get("scope") ?? "").split(" ").filter((scope) => scope !== "");
+  return grantableOf(scopesAsked(new URLSearchParams(oauthQuery).get("scope")));
 }
 
 /** The authorization server: opaque tokens in our format, one plugin consent per client and user, no JWT plugin. */

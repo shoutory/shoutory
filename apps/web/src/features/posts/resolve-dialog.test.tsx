@@ -22,6 +22,7 @@ import {
   postId,
   stubPostApi,
 } from "../../../test/support/post-api";
+import { forgetZone, UNKNOWN } from "../../../test/support/unknown-zone";
 
 afterEach(closeApp);
 
@@ -124,7 +125,7 @@ const STATES: [string, unknown, string, string, string[]][] = [
     "an unclear edit",
     EDIT_UNCLEAR,
     "Check and resolve",
-    "We could not confirm whether this was posted",
+    "We could not confirm the change",
     ["attest_published", "attest_not_executed", "supersede", "dismiss"],
   ],
   [
@@ -227,6 +228,15 @@ describe("what a choice asks for", () => {
     expect(byId("resolve-result")?.textContent).not.toMatch(/watching/);
     expect(sent).toBe(false);
     expect(posts(stub, "/resolutions/confirmed")).toHaveLength(0);
+  });
+});
+
+describe("a send whose post is known to be out already", () => {
+  it("says so from the read, before any choice is made", async () => {
+    const out = held({ ...UNCLEAR_OP, resolutions: listed("supersede"), already_published: true });
+    const { stub } = await open(answers(out));
+    expect(byId("resolve-already")?.textContent).toMatch(/already published/);
+    expect(posts(stub, "/resolutions")).toHaveLength(0);
   });
 });
 
@@ -443,6 +453,35 @@ describe("Reschedule", () => {
     await submit();
     expect(errorOf("resolve-time")).toMatch(words);
     expect((byId("resolve-time") as HTMLInputElement).value).toBe("02:30");
+  });
+});
+
+describe("a zone this browser does not know", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("a post due in it reads in UTC and says so", async () => {
+    forgetZone();
+    const due = held(
+      {},
+      { operation: null, schedule_state: "scheduled", due_at: "2027-12-05T10:00:00.000Z", due_tz: UNKNOWN },
+    );
+    const { host } = await visit(answers(due));
+    expect(host.querySelector('[data-testid="target-meaning"]')?.textContent).toContain("10:00 AM UTC");
+  });
+
+  it("refuses a new time in it beside the field and sends nothing", async () => {
+    forgetZone();
+    const { stub } = await open({
+      ...answers(PAST_DUE),
+      workspace: () => json({ data: { default_tz: UNKNOWN } }),
+    });
+    choose("reschedule");
+    await settle();
+    typeInto("resolve-date", "2027-12-05");
+    typeInto("resolve-time", "10:30");
+    await submit();
+    expect(errorOf("resolve-time")).toContain("Your browser does not know this time zone");
+    expect(posts(stub, "/resolutions")).toHaveLength(0);
   });
 });
 

@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { SealedSecret } from "@shoutory/core/crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { unsubscribeToken } from "../../src/routes/unsubscribe.js";
+import { unsubscribeToken } from "../../src/mail/unsubscribe-token.js";
 import {
   addMember,
   ask,

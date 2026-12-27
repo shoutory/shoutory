@@ -9,8 +9,8 @@ import { createAppPool } from "@shoutory/db/pool";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { testAuth } from "../../test/support/auth.js";
 import { createApp } from "../app.js";
+import { defineRoute } from "../http/define-route.js";
 import { createLogger } from "../logging/logger.js";
-import { defineRoute } from "../routes/define-route.js";
 import { createS3Presigner, type S3Presigner } from "../storage/s3-driver.js";
 import { registerStatic } from "./static.js";
 
@@ -121,6 +121,17 @@ describe("static handler", () => {
     expect(response.headers.get("referrer-policy")).toBe("no-referrer");
   });
 
+  it.each(["/index.html", "/calendar", ...SECRET_PAGES])(
+    "asks search engines not to index the page %s",
+    async (path) => {
+      expect((await get(path)).headers.get("x-robots-tag")).toBe("noindex");
+    },
+  );
+
+  it("leaves an asset without an indexing rule", async () => {
+    expect((await get("/assets/app-abc123.js")).headers.get("x-robots-tag")).toBeNull();
+  });
+
   it("caches a fingerprinted asset as immutable", async () => {
     const response = await get("/assets/app-abc123.js");
     expect(response.status).toBe(200);
@@ -199,6 +210,14 @@ describe("static handler paths", () => {
     expect(await response.text()).not.toContain(SECRET);
     expect(response.status).toBe(status);
   });
+
+  // A client that looks for a description of this server must not be handed a web page as one.
+  it.each(["/.well-known/nothing", "/.well-known/openid-configuration", "/.well-known"])(
+    "answers %s, which nothing serves, as not found and never as the web page",
+    async (path) => {
+      expect((await get(path)).status).toBe(404);
+    },
+  );
 
   it("answers an API path that does not exist with the 404 envelope, never the SPA shell", async () => {
     const response = await get("/api/v1/nothing");

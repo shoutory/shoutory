@@ -1,7 +1,7 @@
 import { SCOPES } from "@shoutory/core/authz/scopes";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
-import { type App, defineRoute, type Reached } from "../define-route.js";
+import { type App, defineRoute, type Reached } from "../../http/define-route.js";
 
 const output = z.object({
   // A key that reaches no live workspace has no name to give.

@@ -13,6 +13,9 @@ x-server: &server
   build:
     context: ..
     dockerfile: docker/Dockerfile
+    # The commit a build of your own links as its source; a published image has its release tag.
+    args:
+      SHOUTORY_SOURCE_COMMIT: ${SHOUTORY_SOURCE_COMMIT:-}
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   read_only: true
@@ -78,7 +81,6 @@ x-server-environment: &server-environment
   SHOUTORY_SESSION_SECRET: ${SHOUTORY_SESSION_SECRET:?set SHOUTORY_SESSION_SECRET}
   SHOUTORY_DATABASE_URL_APP: ${SHOUTORY_DATABASE_URL_APP:?set SHOUTORY_DATABASE_URL_APP}
   SHOUTORY_DATABASE_URL_WORKER: ${SHOUTORY_DATABASE_URL_WORKER:?set SHOUTORY_DATABASE_URL_WORKER}
-  SHOUTORY_DATABASE_URL_AUTH: ${SHOUTORY_DATABASE_URL_AUTH:?set SHOUTORY_DATABASE_URL_AUTH}
   # With a token, GET /statusz names what is wrong with the installation; without one there is no such address.
   SHOUTORY_STATUS_TOKEN:
   SHOUTORY_WORKER_HEALTH_PORT:
@@ -113,6 +115,8 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
+      args:
+        SHOUTORY_SOURCE_COMMIT: ${SHOUTORY_SOURCE_COMMIT:-}
     command: ["migrate"]
     restart: "no"
     cap_drop: [ALL]
@@ -120,6 +124,9 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+      # The image declares these two as volumes; with nothing here each new container would leave nameless ones behind.
+      - /data
+      - /ledger
     environment:
       SHOUTORY_DATABASE_URL_OWNER: ${SHOUTORY_DATABASE_URL_OWNER:?set SHOUTORY_DATABASE_URL_OWNER}
     depends_on:
@@ -132,6 +139,8 @@ services:
       - "127.0.0.1:3000:3000"
     environment:
       <<: *server-environment
+      # The sign-in address: the app alone holds it, a worker on its own has no use for it.
+      SHOUTORY_DATABASE_URL_AUTH: ${SHOUTORY_DATABASE_URL_AUTH:?set SHOUTORY_DATABASE_URL_AUTH}
       SHOUTORY_ROLE: ${SHOUTORY_ROLE:-all}
       # What this copy is called where the copies are listed; without it, the container's host name.
       SHOUTORY_INSTANCE_NAME:

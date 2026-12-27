@@ -4,11 +4,11 @@ import { z } from "zod";
 import { useLoad } from "../account/use-load";
 import { type ApiError, request } from "../http/client";
 import { useNeedsServer } from "../shell/offline-banner";
+import { changeCopy, useChange } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { LoadingStatus } from "../ui/loading-status";
 import { Switch } from "../ui/switch";
-import { changeCopy, useChange } from "./member-actions";
 
 const saved = z.object({ user_id: z.string(), needs_approval: z.boolean() });
 const policyState = z.object({ approval_required: z.boolean() });
@@ -87,7 +87,7 @@ export function ApprovalSwitch({
       <Switch
         label={
           <span>
-            <span aria-hidden="true" className="whitespace-nowrap">
+            <span aria-hidden="true" className="whitespace-nowrap max-lg:sr-only">
               <Trans id="members.needsapproval.short">Needs approval</Trans>
             </span>
             <span className="sr-only">

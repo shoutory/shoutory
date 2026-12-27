@@ -108,6 +108,40 @@ const lostAnswers: readonly [string, () => Scripted][] = [
 
 const MP4 = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]);
 
+describe("the embed the settings of a post describe", () => {
+  const EMPTY = { embed_title: "", embed_text: "", embed_link: "" };
+  const FULL = { embed_title: "Release", embed_text: "What is new", embed_link: "https://example.com/?a=1" };
+  const EMBED = { title: "Release", description: "What is new", url: "https://example.com/?a=1" };
+  const media = { items: [{ mime: "image/png", size: 1, altText: null }], read: async () => ONE_BYTE };
+  const ONE_BYTE = { bytes: new Uint8Array([1]), altText: null };
+
+  async function sent(settings: Record<string, string>, more: object = {}, files = false) {
+    const { context, seen } = scripted([json(200, message)]);
+    const input = { idempotencyKey: "embed-1", text: "hello", account: accountOf(), settings, ...more };
+    await adapter.commit(files ? { ...context, media } : context, input);
+    return Buffer.from(seen[0]?.body ?? "").toString("utf8");
+  }
+
+  it.each([
+    ["all three", FULL, [EMBED]],
+    ["a title alone", { ...EMPTY, embed_title: "Release" }, [{ title: "Release" }]],
+    ["a text alone", { ...EMPTY, embed_text: "What is new" }, [{ description: "What is new" }]],
+  ])("is sent with %s", async (_name, settings, embeds) => {
+    expect(JSON.parse(await sent(settings)).embeds).toEqual(embeds);
+  });
+
+  it("goes in the payload of a send with files", async () => {
+    expect(await sent(FULL, {}, true)).toContain(`"embeds":[${JSON.stringify(EMBED)}]`);
+  });
+
+  it.each([
+    ["every setting is empty", EMPTY, {}],
+    ["the message is a part that follows", FULL, { replyToExternalId: MESSAGE_ID }],
+  ])("is left out when %s", async (_name, settings, more) => {
+    expect(JSON.parse(await sent(settings, more))).not.toHaveProperty("embeds");
+  });
+});
+
 describe("a send that may have arrived is an unknown outcome, made once", () => {
   it.each(lostAnswers)("of a video, after %s", async (_name, answer) => {
     const { context, seen } = scripted([answer()]);

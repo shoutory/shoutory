@@ -1,7 +1,7 @@
 import { CALENDAR_STATES } from "@shoutory/core/calendar";
 import { z } from "zod";
 import type { HealthProvider } from "../../channels/health.js";
-import { type App, defineRoute } from "../define-route.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import { type EventsOptions, registerEvents } from "../events/events.js";
 import { type ActionFacts, moveVerdict, providerFactsOf, targetActions } from "../posts/actions.js";
 import { idList } from "../posts/posts.js";
@@ -47,7 +47,10 @@ const ITEMS = `
   WITH page AS MATERIALIZED (
     SELECT v.variant_id, v.post_id, v.channel_id, v.provider_id, v.due_at, v.local_due, v.due_tz, v.state,
       v.hold_reason, v.author_kind, v.author_id, v.excerpt, v.labels, v.schedule_state, v.presence, v.published_at,
-      v.operation_state, v.operation_effect, v.locale, v.unscheduled_change,
+      v.operation_state, v.operation_effect, v.operation_kind, v.operation_reason_code, v.operation_part_index,
+      v.locale, v.unscheduled_change,
+      (SELECT coalesce(c.nickname, c.display_name) FROM app.channels AS c
+        WHERE c.workspace_id = v.workspace_id AND c.id = v.channel_id) AS channel_name,
       coalesce((SELECT array_agg(x.requested_by) FROM app.approval_requests AS x
         WHERE x.workspace_id = v.workspace_id AND x.post_id = v.post_id AND x.state IN ('open', 'changes_requested')),
         '{}') AS requesters
@@ -66,8 +69,9 @@ const ITEMS = `
     FROM app.approval_covered_posts($1, ARRAY(SELECT DISTINCT page.post_id FROM page)) AS c (post_id))
   SELECT page.variant_id, page.post_id, page.channel_id, page.provider_id, page.due_at, page.local_due, page.due_tz,
     page.state, page.hold_reason, page.author_kind, page.author_id, page.excerpt, page.labels, page.schedule_state,
-    page.presence, page.published_at, page.operation_state, page.operation_effect, page.locale,
-    page.unscheduled_change, page.requesters, covers.post_id IS NOT NULL AS approval_covers
+    page.presence, page.published_at, page.operation_state, page.operation_effect, page.operation_kind,
+    page.operation_reason_code, page.operation_part_index, page.locale, page.unscheduled_change,
+    page.channel_name, page.requesters, covers.post_id IS NOT NULL AS approval_covers
   FROM page LEFT JOIN covers ON covers.post_id = page.post_id
   ORDER BY page.due_at, page.variant_id`;
 
@@ -90,8 +94,12 @@ interface Row {
   published_at: Date | null;
   operation_state: string | null;
   operation_effect: string | null;
+  operation_kind: string | null;
+  operation_reason_code: string | null;
+  operation_part_index: number | null;
   locale: string | null;
   unscheduled_change: boolean;
+  channel_name: string;
   approval_covers: boolean;
   requesters: string[];
 }
@@ -113,7 +121,13 @@ function itemOf(
     operation:
       row.operation_state === null
         ? null
-        : { state: row.operation_state, effect: row.operation_effect ?? "none" },
+        : {
+            state: row.operation_state,
+            effect: row.operation_effect ?? "none",
+            kind: row.operation_kind ?? "publish",
+            reason_code: row.operation_reason_code,
+            part_index: row.operation_part_index ?? 0,
+          },
     postAuthorId: row.author_id,
     principalId: scope.principalId,
     permissions: scope.permissions,
@@ -130,6 +144,7 @@ function itemOf(
     variant_id: row.variant_id,
     post_id: row.post_id,
     channel_id: row.channel_id,
+    channel_name: row.channel_name,
     locale: row.locale,
     due_at: row.due_at.toISOString(),
     local_due: row.local_due,

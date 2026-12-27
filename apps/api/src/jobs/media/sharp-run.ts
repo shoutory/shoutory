@@ -31,8 +31,7 @@ export type SharpResult =
   | { readonly ok: false; readonly reason: RejectReason };
 
 export type FitResult =
-  | { readonly ok: true; readonly path: string }
-  | { readonly ok: false; readonly reason: RejectReason };
+  { readonly ok: true; readonly path: string } | { readonly ok: false; readonly reason: RejectReason };
 
 interface FitOptions extends Options {
   readonly maxBytes: number;

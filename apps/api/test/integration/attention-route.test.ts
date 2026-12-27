@@ -114,6 +114,21 @@ const needsCheck = async () => {
   return rows.find((row) => row.workspace_id === w.wsA)?.needs_check ?? -1;
 };
 
+describe("a post held after a restore", () => {
+  it("is listed and counted until a person decides, although its status still says scheduled", async () => {
+    const planted = await plantPost(w, "scheduled", {
+      workspace: w.wsA,
+      channel: w.channel,
+      author: w.editor,
+    });
+    const before = await needsCheck();
+    await rowsOf("UPDATE app.post_variants SET restore_held_at = now() WHERE id = $1", [planted.variant]);
+    const listed = (await itemsOf(await ask(w.owner.cookie, w.wsA))).map((one) => one.subject.id);
+    expect(listed).toContain(planted.post);
+    expect(await needsCheck()).toBe(before + 1);
+  });
+});
+
 describe("a send that admission creates already held", () => {
   // [channel state, the state the operation is born in, the other channel state and the move removed from the
   // transition table so that one refused target sends the whole batch down the one-by-one road]

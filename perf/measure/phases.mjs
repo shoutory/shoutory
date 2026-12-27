@@ -1,14 +1,17 @@
 // The phase runner of the measurement run: a deadline for each phase, a disk floor, and a summary written after every phase.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { halvedRate, RATE_FLOOR } from "./k6.mjs";
 
 const GLOBAL_MINUTES = 330;
 export const TEARDOWN_MINUTES = 5;
 
-// The recovery rate calibration at its worst: from the default 40 a second it tries 40, 20, 10, 5, 2 and 1, six candidates,
-// each a hold plus up to 30 s for the k6 container to start and write its result. The soak and the scale hold 30 s; the
-// recovery holds as long as its run does before the kill.
-export const calibrationWorstMinutes = (holdSeconds) => (6 * (holdSeconds + 30)) / 60;
+const triesFrom = (rate) => (rate <= RATE_FLOOR ? 1 : 1 + triesFrom(halvedRate(rate)));
+
+// The recovery rate calibration at its worst: from 40 a second, more than the workflow starts from, it halves down to the
+// floor, and each try is a hold plus up to 30 s for the k6 container to start and write its result. The soak and the scale
+// hold 30 s; the recovery holds as long as its run does before the kill.
+export const calibrationWorstMinutes = (holdSeconds) => (triesFrom(40) * (holdSeconds + 30)) / 60;
 export const CALIBRATION_WORST_MINUTES = calibrationWorstMinutes(30);
 
 // Minutes each phase may take; `k6` is for each scenario run alone and `mixed` for the run of all together. A smoke run
@@ -16,8 +19,34 @@ export const CALIBRATION_WORST_MINUTES = calibrationWorstMinutes(30);
 // minutes ahead and waits for them to be sent, so even a smoke run needs the stack start plus about fifteen minutes.
 export const SUITE_MINUTES = {
   capacity: {
-    full: { setup: 25, api: 25, web: 35, volume: 60, k6: 15, mixed: 25, profile: 20, approval: 30 },
-    smoke: { setup: 15, api: 5, web: 10, volume: 10, k6: 3, mixed: 3, profile: 0, approval: 30 },
+    full: {
+      setup: 25,
+      api: 25,
+      writes: 15,
+      volume: 60,
+      writeBurst: 10,
+      k6: 15,
+      mixed: 25,
+      profile: 20,
+      approval: 30,
+    },
+    smoke: {
+      setup: 15,
+      api: 5,
+      writes: 5,
+      volume: 10,
+      writeBurst: 4,
+      k6: 3,
+      mixed: 3,
+      profile: 0,
+      approval: 30,
+    },
+  },
+  // The screens in a real browser. Each of its four jobs has a stack of its own and takes one language at one width: every
+  // screen three times, about 20 s a screen on the phone's profile.
+  pages: {
+    full: { setup: 25, web: 90 },
+    smoke: { setup: 15, web: 10 },
   },
   // The due-time burst, recovery under load and a failing provider, one stack with the API and the worker split. The
   // recovery limit is the run itself (smoke 8, full 25) plus the calibration's worst case at the hold before the kill.
@@ -83,8 +112,9 @@ export const wholeGuaranteesMinutes = (minutes) =>
 export const wholeRunMinutes = (minutes, alone) =>
   minutes.setup +
   minutes.api +
-  minutes.web +
+  minutes.writes +
   minutes.volume +
+  minutes.writeBurst +
   minutes.k6 * alone +
   minutes.mixed +
   minutes.approval +
@@ -113,6 +143,8 @@ export function createRun({ scale, out, disk, freeGiB, build, minutes = GLOBAL_M
     rows: [],
     breakpoints: {},
     statements: [],
+    sampled: {},
+    audit: null,
     bottleneck: null,
     failed: null,
     write: (name, value) => writeFileSync(join(out, name), `${JSON.stringify(value, null, 2)}\n`),

@@ -74,6 +74,8 @@ const manifestShape = z.strictObject({
   lifecycle: z.enum(["beta", "ga"]),
   auth: z.strictObject({
     method: z.enum(["oauth2", "oauth2_pkce", "api_key", "bot_token", "app_password", "webhook_url"]),
+    // Where a person gets the secret they paste, in the network's own menu names.
+    secretSource: z.strictObject({ en: z.string().max(300), ar: z.string().max(300) }).optional(),
   }),
   scopes: z.array(name).max(64),
   capabilities: z.array(z.enum(CAPABILITIES)).max(CAPABILITIES.length),
@@ -117,6 +119,10 @@ const manifestShape = z.strictObject({
   // The values a text setting may take, by key: the adapter takes exactly these, an import and a save refuse any other,
   // and the default of the key must be one of them.
   settingsAllowed: z.record(name, z.array(z.string().max(256)).min(1).max(32)).optional(),
+  // The longest a text setting may be, in UTF-16 units, and whether it is a link. A save refuses any other value.
+  settingsText: z
+    .record(name, z.strictObject({ max: z.int().positive().max(10_000), link: z.literal(true).optional() }))
+    .optional(),
   followUpRoles: z.array(z.enum(["thread_reply", "first_comment"])).max(2),
   // True where the network has no reply for a part or a first comment: each arrives as a message of its own.
   followUpsAreMessages: z.boolean().optional(),
@@ -174,6 +180,8 @@ const manifestShape = z.strictObject({
   // The setting that is the post's content warning, and the one that marks its files as sensitive.
   warningSetting: name.optional(),
   sensitiveSetting: name.optional(),
+  // The settings an edit of a published post sends; a change to any other one is refused.
+  editSettings: z.array(name).min(1).max(8).optional(),
   // True where the files are uploaded in prepare, so the commit sends none of their bytes.
   filesInPrepare: z.boolean().optional(),
 });
@@ -297,6 +305,20 @@ function allowedIssues({ settingsAllowed = {}, providerDefault = {} }: ManifestS
   });
 }
 
+function textIssues({ settingsText = {}, providerDefault = {} }: ManifestShape): CrossFieldIssue[] {
+  return Object.entries(settingsText).flatMap(([key, { max }]) => {
+    const fallback = providerDefault[key];
+    return typeof fallback === "string" && fallback.length <= max
+      ? []
+      : [
+          {
+            path: ["settingsText", key],
+            message: "a text rule names a setting whose default is a text it takes",
+          },
+        ];
+  });
+}
+
 function markIssues(manifest: ManifestShape): CrossFieldIssue[] {
   const marks = [
     ["warningSetting", "string"],
@@ -336,6 +358,7 @@ export const manifestSchema = manifestShape.superRefine((manifest, context) => {
     ...capabilityIssues(manifest),
     ...versionIssues(manifest),
     ...allowedIssues(manifest),
+    ...textIssues(manifest),
     ...markIssues(manifest),
     ...declaredActionIssues(manifest),
     ...resendIssues(manifest),

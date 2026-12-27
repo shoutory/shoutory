@@ -1,6 +1,6 @@
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
-import { type App, defineRoute } from "../define-route.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import { ACCESS, cursorOf, organizationParams, pageAnswer, pageLimit } from "./paging.js";
 
 // The open approval requests of every client the caller reaches, oldest first. The decision on each stays in its own

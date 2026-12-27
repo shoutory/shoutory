@@ -1,8 +1,9 @@
-import type { MessageDescriptor } from "@lingui/core";
+import { i18n, type MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { REJECT_REASONS, type RejectReason } from "@shoutory/core/media";
 import { z } from "zod";
 import { ApiError } from "../../http/client";
+import { keyWords } from "../../i18n/reason-words";
 
 export const asApiError = (error: unknown): ApiError => {
   if (error instanceof ApiError) return error;
@@ -48,10 +49,10 @@ export const NOT_READY = msg({
   message: "This file can be deleted once it is ready.",
 });
 
-type Refusal = "refused" | "in_use" | "not_deletable" | "forbidden" | "failed";
+type Refusal = "refused" | "media_in_use" | "not_deletable" | "forbidden" | "failed";
 
 export const DELETE_WHAT: Record<Exclude<Refusal, "refused">, MessageDescriptor> = {
-  in_use: msg({ id: "media.delete.in_use.what", message: "This file is in use" }),
+  media_in_use: msg({ id: "media.delete.in_use.what", message: "This file is in use" }),
   not_deletable: msg({ id: "media.delete.not_deletable.what", message: "This file cannot be deleted now" }),
   forbidden: msg({ id: "media.delete.forbidden.what", message: "You cannot delete this file" }),
   failed: msg({ id: "media.delete.failed.what", message: "We could not delete this file" }),
@@ -65,7 +66,7 @@ export const SAVE_WHAT: Record<"refused" | "forbidden" | "failed", MessageDescri
 
 export function deleteRefusal(error: ApiError): keyof typeof DELETE_WHAT {
   const reason = error.status === 409 ? error.details?.reason : undefined;
-  if (reason === "in_use" || reason === "not_deletable") return reason;
+  if (reason === "media_in_use" || reason === "not_deletable") return reason;
   return error.state === "forbidden" ? "forbidden" : "failed";
 }
 
@@ -108,19 +109,20 @@ export const STATE_WORDS: Record<ListedState, MessageDescriptor> = {
 };
 export const UNKNOWN_STATE = msg({ id: "media.state.unknown", message: "Unknown state" });
 
-export const REASON_WORDS: Record<RejectReason, MessageDescriptor> = {
-  type_mismatch: msg({ id: "media.reason.type_mismatch", message: "The content does not match the type." }),
-  unsupported_type: msg({ id: "media.reason.unsupported_type", message: "This file type is not supported." }),
-  pixel_limit: msg({ id: "media.reason.pixel_limit", message: "The image has more pixels than allowed." }),
-  too_long: msg({ id: "media.reason.too_long", message: "The video is longer than allowed." }),
-  corrupt: msg({ id: "media.reason.corrupt", message: "The file is damaged and cannot be read." }),
-  timeout: msg({ id: "media.reason.timeout", message: "Processing the file took too long." }),
-  processing_failed: msg({ id: "media.reason.processing_failed", message: "Processing the file failed." }),
-  too_large: msg({ id: "media.reason.too_large", message: "The file is bigger than allowed." }),
+// No file is rejected with these, so the reason catalogue has no entry for them.
+const OWN_REASONS: Partial<Record<RejectReason, MessageDescriptor>> = {
   too_many: msg({ id: "media.reason.too_many", message: "There are more files than allowed." }),
   infected: msg({ id: "media.reason.infected", message: "The safety check found a threat in this file." }),
 };
-export const UNKNOWN_REASON = msg({ id: "media.reason.unknown", message: "This file cannot be used." });
+const UNKNOWN_REASON = msg({ id: "media.reason.unknown", message: "This file cannot be used." });
+
+/** Why a file is rejected, or why a channel would not take it. */
+export function rejectWords(reason: string | null): string {
+  const known = reasonOf(reason);
+  if (known === "unknown") return i18n._(UNKNOWN_REASON);
+  const own = OWN_REASONS[known];
+  return own ? i18n._(own) : (keyWords(`file.${known}`)?.message ?? i18n._(UNKNOWN_REASON));
+}
 
 const DOWN = msg({ id: "media.fit.provider_unavailable", message: "The network is not available now." });
 const CANNOT = msg({ id: "media.fit.capability_missing", message: "This channel cannot take this type." });
@@ -130,10 +132,9 @@ const FIT_ONLY_WORDS: Record<string, MessageDescriptor> = {
 };
 const FIT_UNKNOWN = msg({ id: "media.fit.unknown", message: "This channel cannot take this file." });
 
-export const fitWords = (reason: string | undefined): MessageDescriptor => {
-  const known = reasonOf(reason ?? null);
-  if (known !== "unknown") return REASON_WORDS[known];
-  return (reason !== undefined && FIT_ONLY_WORDS[reason]) || FIT_UNKNOWN;
+export const fitWords = (reason: string | undefined): string => {
+  if (reasonOf(reason ?? null) !== "unknown") return rejectWords(reason ?? null);
+  return i18n._((reason !== undefined && FIT_ONLY_WORDS[reason]) || FIT_UNKNOWN);
 };
 
 const COPY_WORDS: Record<string, MessageDescriptor> = {

@@ -58,15 +58,34 @@ export function PortalFailure({ error, onRetry }: { error: ApiError; onRetry: ()
   );
 }
 
+// Kept apart from a member's own choice on the same browser.
+const CHOSEN = "shoutory.portal.locale";
+
+function chosenLocale(): Locale | null {
+  try {
+    const stored = localStorage.getItem(CHOSEN);
+    return stored === "en" || stored === "ar" ? stored : null;
+  } catch (error) {
+    if (!(error instanceof DOMException)) throw error;
+    return null;
+  }
+}
+
+function choose(locale: Locale) {
+  try {
+    localStorage.setItem(CHOSEN, locale);
+  } catch (error) {
+    // Blocked or full storage is a normal answer: the choice holds for this page only.
+    if (!(error instanceof DOMException)) throw error;
+  }
+  void activateLocale(locale);
+}
+
 function LanguageSwitch() {
   const { i18n } = useLingui();
   const other: Locale = i18n.locale === "ar" ? "en" : "ar";
   return (
-    <Button
-      data-testid="portal-language"
-      onPress={() => void activateLocale(other)}
-      className="bg-surface text-text"
-    >
+    <Button data-testid="portal-language" onPress={() => choose(other)} className="bg-surface text-text">
       {other === "ar" ? <DirText lang="ar">العربية</DirText> : <DirText lang="en">English</DirText>}
     </Button>
   );
@@ -133,7 +152,7 @@ export function PortalShellPage() {
     if (loaded === null) return;
     setIdentity((now) => (now.name === "" ? { ...now, name: loaded.contact_name } : now));
     const leaving = new AbortController();
-    void activateLocale(loaded.locale, leaving.signal);
+    void activateLocale(chosenLocale() ?? loaded.locale, leaving.signal);
     return () => leaving.abort();
   }, [loaded]);
   const value = useMemo(() => (loaded ? { shell: loaded, identity, setIdentity } : null), [loaded, identity]);

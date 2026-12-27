@@ -14,7 +14,7 @@ export type FileRefusal =
         | "not_utf8"
         | "contains_nul"
         | "malformed_csv"
-        | "too_many_rows"
+        | "file_too_many_rows"
         | "no_known_column"
         | "no_rows"
         | "record_too_large";
@@ -60,7 +60,7 @@ function headerRefusal(names: readonly string[]): FileRefusal | undefined {
 }
 
 // A cell written with a neutralising quote in front of a formula character (see the writer) gets the quote removed.
-const NEUTRALISED = /^'(?=[=+\-@\t\r])/;
+const NEUTRALISED = /^'(?='*[=+\-@\t\r])/;
 
 // The stored row is a jsonb of the cells with a 65536-byte bound; its text form adds a space after each colon and comma,
 // which the margin covers.
@@ -112,7 +112,7 @@ export function parseImportFile(bytes: Uint8Array): ParsedFile {
   const names = header.map(normalise);
   const refused = headerRefusal(names);
   if (refused) return refused;
-  if (body.length > IMPORT_LIMITS.rows) return { ok: false, reason: "too_many_rows" };
+  if (body.length > IMPORT_LIMITS.rows) return { ok: false, reason: "file_too_many_rows" };
   const rows = body.flatMap((record, at) => toRow(names, record, at + 1) ?? []);
   if (rows.length === 0) return { ok: false, reason: "no_rows" };
   if (rows.some((row) => storedBytes(row.cells) > STORED_ROW_BYTES))

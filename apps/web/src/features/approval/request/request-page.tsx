@@ -9,7 +9,7 @@ import { formatNumber } from "../../../i18n/i18n";
 import { ForbiddenPage, NotFoundPage } from "../../../pages/system-pages";
 import { isUnknownWorkspace, useCan, useShellData } from "../../../shell/shell-data";
 import { Banner } from "../../../ui/banner";
-import { DirText } from "../../../ui/dir-text";
+import { DirText, nameList } from "../../../ui/dir-text";
 import { ErrorPanel } from "../../../ui/error-panel";
 import { LoadingStatus } from "../../../ui/loading-status";
 import { LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
@@ -55,9 +55,52 @@ function Staleness({ ws, view }: { ws: string; view: RequestAnswer }) {
   );
 }
 
-function Steps({ view }: { view: RequestAnswer }) {
+type StepRow = RequestAnswer["steps"][number];
+
+// Who a portal step asks and, while it waits with no working link, how a link gets to them.
+function ClientStep({ ws, step, count }: { ws: string; step: StepRow; count: ReactNode }) {
+  const { t } = useLingui();
+  const manages = useCan(ws, "portal.manage");
+  const client = t({ id: "activity.actor.client", message: "Client" });
+  return (
+    <>
+      {nameList(step.contacts.map((one) => one.name ?? client))}
+      {count}
+      {step.live_grant === false ? (
+        <span className="block text-text-muted" data-testid="approval-no-link">
+          <Trans id="approval.step.no_link">No working link reaches them.</Trans>{" "}
+          {manages ? (
+            <Link
+              to={`/w/${ws}/settings/share-links`}
+              className="text-link underline"
+              data-testid="approval-links"
+            >
+              <Trans id="approval.step.send_link">Send them a link</Trans>
+            </Link>
+          ) : (
+            <span data-testid="approval-ask">
+              <Trans id="approval.step.ask_for_link">Ask an Admin or an Owner to send them a link.</Trans>
+            </span>
+          )}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+function Steps({ ws, view }: { ws: string; view: RequestAnswer }) {
   const prefs = useFormatPrefs();
   const { t } = useLingui();
+  // The count goes with the names, ahead of any note under them.
+  const countOf = (step: StepRow) => (
+    <>
+      {" · "}
+      {t({
+        id: "approval.step.progress",
+        message: `${formatNumber(step.approvals, prefs)} of ${formatNumber(step.min_approvals, prefs)} approvals`,
+      })}
+    </>
+  );
   return (
     <ol className="flex flex-col gap-2" data-testid="approval-steps">
       {view.steps.map((step) => (
@@ -70,26 +113,22 @@ function Steps({ view }: { view: RequestAnswer }) {
             {t({ id: "approval.request.step_label", message: `Step ${formatNumber(step.step_no, prefs)}` })}
           </strong>
           {": "}
-          {step.kind === "role" ? (
+          {step.kind === "portal" ? (
+            <ClientStep ws={ws} step={step} count={countOf(step)} />
+          ) : step.kind === "role" ? (
             <DirText>{step.role_label ?? step.role_key ?? ""}</DirText>
           ) : step.kind === "owner_or_admin" ? (
             t({ id: "approval.step.owner_or_admin", message: "An Owner or an Admin" })
           ) : (
-            <DirText>
-              {step.approvers
-                .map((who) =>
-                  who.former_member
-                    ? t({ id: "approval.former_member", message: "former member" })
-                    : (who.name ?? ""),
-                )
-                .join(", ")}
-            </DirText>
+            nameList(
+              step.approvers.map((who) =>
+                who.former_member
+                  ? t({ id: "approval.former_member", message: "former member" })
+                  : (who.name ?? ""),
+              ),
+            )
           )}
-          {" · "}
-          {t({
-            id: "approval.step.progress",
-            message: `${formatNumber(step.approvals, prefs)} of ${formatNumber(step.min_approvals, prefs)} approvals`,
-          })}
+          {step.kind === "portal" ? null : countOf(step)}
         </li>
       ))}
     </ol>
@@ -206,7 +245,7 @@ function Request({ ws, view, onChanged }: { ws: string; view: RequestAnswer; onC
           if (changed) onChanged();
         }}
       />
-      <Steps view={view} />
+      <Steps ws={ws} view={view} />
       <Decisions view={view} />
       <section
         className="flex flex-col gap-3"
@@ -262,7 +301,6 @@ export function ApprovalRequestPage() {
         focusOnMount
         error={state.error}
         what={<Trans id="approval.request.load.what">We could not load this request</Trans>}
-        meaning={<Trans id="approval.request.load.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={load.reload}
       />
     );

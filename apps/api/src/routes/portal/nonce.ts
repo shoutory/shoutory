@@ -1,8 +1,8 @@
 import type { Context } from "hono";
 import { cookieValue } from "../../auth/cookie.js";
 import { Refusal } from "../../errors/refusal.js";
+import type { AppEnv } from "../../http/define-route.js";
 import { newNonce, nonceCookie, nonceMatches, PORTAL_NONCE_COOKIE } from "../../portal/session.js";
-import type { AppEnv } from "../define-route.js";
 
 /** A POST that opens a link must echo the nonce its page set in a cookie, so a request forged elsewhere cannot. */
 export function checkNonce(c: Context<AppEnv>, nonce: string | undefined): void {

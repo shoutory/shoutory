@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { z } from "zod";
 import { useLoad } from "../account/use-load";
-import { Listed } from "../settings/member-actions";
+import { Listed } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { SocialCredentials } from "./social-credentials";
@@ -14,6 +14,8 @@ const providerSchema = z.object({
   needs_instance_host: z.boolean(),
   registration: z.enum(["redirect_uri", "per_server", "client_document", "none"]),
   redirect_uri: z.string().nullable(),
+  api_version: z.string().nullable(),
+  api_ends_on: z.string().nullable(),
 });
 const listSchema = z.array(providerSchema);
 type Provider = z.infer<typeof providerSchema>;
@@ -65,8 +67,14 @@ function ProviderTable({ providers }: { providers: Provider[] }) {
             <th className="pe-5 text-start">
               <Trans id="admin.providers.col_stage">Stage</Trans>
             </th>
-            <th className="text-start">
+            <th className="pe-5 text-start">
               <Trans id="admin.providers.col_redirect">Redirect URI to register</Trans>
+            </th>
+            <th className="pe-5 text-start">
+              <Trans id="admin.providers.col_api">API version</Trans>
+            </th>
+            <th className="text-start">
+              <Trans id="admin.providers.col_ends">Ends on</Trans>
             </th>
           </tr>
         </thead>
@@ -83,8 +91,22 @@ function ProviderTable({ providers }: { providers: Provider[] }) {
                   <Trans id="admin.providers.ga">Available</Trans>
                 )}
               </td>
-              <td className="py-2 wrap-anywhere">
-                <RedirectUri provider={provider} />
+              <td className="py-2 pe-5">
+                <div className="min-w-40 max-w-80 break-words">
+                  <RedirectUri provider={provider} />
+                </div>
+              </td>
+              <td className="py-2 pe-5">
+                {provider.api_version === null ? "-" : <DirText dir="ltr">{provider.api_version}</DirText>}
+              </td>
+              <td className="py-2 whitespace-nowrap">
+                {provider.api_ends_on === null ? (
+                  <Trans id="admin.providers.no_end">No end date announced</Trans>
+                ) : (
+                  <>
+                    <DirText dir="ltr">{provider.api_ends_on}</DirText> (UTC)
+                  </>
+                )}
               </td>
             </tr>
           ))}

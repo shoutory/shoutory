@@ -171,19 +171,23 @@ BEGIN
     SELECT o.xid::text, o.id, o.type, x.post_id, x.variant_id,
         app.calendar_state(x.workspace_id, x.variant_id, x.schedule_state), NULL::text
       FROM app.outbox AS o
-      -- The lateral is fenced with OFFSET 0: the CASE match cannot be estimated, so a leaf with no statistics would
-      -- otherwise be joined as a cross product.
+      -- Each step is fenced with OFFSET 0, the ids read out of the payload first, as in the reader above.
+      CROSS JOIN LATERAL (
+        SELECT CASE WHEN o.type = 'post.rescheduled'
+              AND o.payload ->> 'variant_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            THEN (o.payload ->> 'variant_id')::uuid END AS variant_id,
+          CASE WHEN o.type <> 'post.rescheduled'
+              AND o.payload ->> 'operation_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            THEN (o.payload ->> 'operation_id')::uuid END AS operation_id
+          OFFSET 0) AS named
+      CROSS JOIN LATERAL (
+        SELECT coalesce(named.variant_id, (SELECT op.variant_id FROM app.operations AS op
+          WHERE op.workspace_id = o.workspace_id AND op.id = named.operation_id)) AS id OFFSET 0) AS target
       CROSS JOIN LATERAL (
         SELECT p.id AS post_id, v.id AS variant_id, v.workspace_id, v.schedule_state
           FROM app.post_variants AS v
           JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id AND p.deleted_at IS NULL
-          WHERE v.workspace_id = o.workspace_id
-            AND v.id = CASE WHEN o.type = 'post.rescheduled'
-              THEN CASE WHEN o.payload ->> 'variant_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-                THEN (o.payload ->> 'variant_id')::uuid END
-              ELSE (SELECT op.variant_id FROM app.operations AS op WHERE op.workspace_id = o.workspace_id
-                AND op.id = CASE WHEN o.payload ->> 'operation_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-                  THEN (o.payload ->> 'operation_id')::uuid END) END
+          WHERE v.workspace_id = o.workspace_id AND v.id = target.id
           OFFSET 0) AS x
       -- The outcome of an edit or a delete is announced under a post name in place of the operation name.
       WHERE o.workspace_id = calendar_events_after.workspace_id
@@ -218,19 +222,24 @@ BEGIN
     SELECT o.xid::text, o.id, o.workspace_id, o.type, x.post_id, x.variant_id,
         app.calendar_state(x.workspace_id, x.variant_id, x.schedule_state), o.created_at, NULL::text
       FROM app.outbox AS o
-      -- The lateral is fenced with OFFSET 0: the CASE match cannot be estimated, so a leaf with no statistics would
-      -- otherwise be joined as a cross product.
+      -- Each step is fenced with OFFSET 0. The ids are read out of the payload first: row security keeps a condition
+      -- that does this out of an index, so inside the match each event would read all its workspace's rows.
+      CROSS JOIN LATERAL (
+        SELECT CASE WHEN o.type = 'post.rescheduled'
+              AND o.payload ->> 'variant_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            THEN (o.payload ->> 'variant_id')::uuid END AS variant_id,
+          CASE WHEN o.type <> 'post.rescheduled'
+              AND o.payload ->> 'operation_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            THEN (o.payload ->> 'operation_id')::uuid END AS operation_id
+          OFFSET 0) AS named
+      CROSS JOIN LATERAL (
+        SELECT coalesce(named.variant_id, (SELECT op.variant_id FROM app.operations AS op
+          WHERE op.workspace_id = o.workspace_id AND op.id = named.operation_id)) AS id OFFSET 0) AS target
       CROSS JOIN LATERAL (
         SELECT p.id AS post_id, v.id AS variant_id, v.workspace_id, v.schedule_state
           FROM app.post_variants AS v
           JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id AND p.deleted_at IS NULL
-          WHERE v.workspace_id = o.workspace_id
-            AND v.id = CASE WHEN o.type = 'post.rescheduled'
-              THEN CASE WHEN o.payload ->> 'variant_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-                THEN (o.payload ->> 'variant_id')::uuid END
-              ELSE (SELECT op.variant_id FROM app.operations AS op WHERE op.workspace_id = o.workspace_id
-                AND op.id = CASE WHEN o.payload ->> 'operation_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-                  THEN (o.payload ->> 'operation_id')::uuid END) END
+          WHERE v.workspace_id = o.workspace_id AND v.id = target.id
           OFFSET 0) AS x
       WHERE (o.type LIKE 'operation.%' OR o.type IN ('post.rescheduled', 'post.edit_published', 'post.edit_failed',
           'post.deleted', 'post.delete_failed'))
@@ -249,8 +258,18 @@ CREATE FUNCTION app.calendar_state(p_ws uuid, p_variant uuid, p_schedule_state t
     LANGUAGE sql STABLE
     SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
-  SELECT CASE WHEN p_schedule_state = 'scheduled' THEN 'scheduled' ELSE coalesce((SELECT o.state FROM app.operations AS o
+  -- A thread or a first comment still to go is being sent, though its first part is out. A target that waits to go
+  -- says so, whatever an earlier send of it came to.
+  SELECT CASE WHEN p_schedule_state IN ('scheduled', 'approved', 'needs_approval') THEN p_schedule_state
+    ELSE coalesce((SELECT
+        CASE WHEN p_schedule_state = 'in_progress' AND o.state = 'published' THEN 'in_progress' ELSE o.state END
+      FROM app.operations AS o
       WHERE o.workspace_id = p_ws AND o.variant_id = p_variant AND o.kind = 'publish' AND o.part_index = 0
+        AND (o.state, o.reason_code) IS DISTINCT FROM ('cancelled', 'already_published')
+        -- A send that ended without going out says nothing of a part another send published.
+        AND NOT (o.state IN ('failed', 'missed', 'cancelled', 'superseded_after_unknown_outcome') AND EXISTS (
+          SELECT 1 FROM app.operations AS live WHERE live.workspace_id = p_ws AND live.variant_id = p_variant
+            AND live.kind = 'publish' AND live.part_index = 0 AND live.state = 'published'))
       ORDER BY o.created_at DESC, o.id DESC LIMIT 1), p_schedule_state) END
 $$;
 
@@ -384,7 +403,7 @@ BEGIN
     RAISE EXCEPTION 'import: refused' USING ERRCODE = '42501';
   END IF;
   IF held NOT IN ('committing', 'done') THEN
-    RAISE EXCEPTION 'import: wrong_state' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'import: import_wrong_state' USING ERRCODE = 'SH409';
   END IF;
   can_edit := app.has_permission(commit_import.workspace_id, creator, 'posts.edit');
   can_library := app.has_permission(commit_import.workspace_id, creator, 'library.edit');
@@ -619,6 +638,8 @@ BEGIN
           WHERE f.workspace_id = p_workspace AND f.id = it.source_version_id;
         IF EXISTS (SELECT 1 FROM app.posts AS sp
               WHERE sp.workspace_id = p_workspace AND sp.id = it.post_id AND sp.deleted_at IS NOT NULL)
+            OR EXISTS (SELECT 1 FROM app.post_variants AS pv
+              WHERE pv.workspace_id = p_workspace AND pv.post_id = it.post_id AND pv.presence <> 'present')
             OR EXISTS (SELECT 1 FROM jsonb_array_elements(snap -> 'draft' -> 'variants') AS e (v)
               LEFT JOIN app.channels AS ch ON ch.workspace_id = p_workspace AND ch.id = (e.v ->> 'channel_id')::uuid
               LEFT JOIN app.queue_channels AS qc ON qc.workspace_id = p_workspace AND qc.queue_id = pool_queue
@@ -724,6 +745,16 @@ BEGIN
             AND qc.channel_id = (e.v ->> 'channel_id')::uuid)) THEN
     RAISE EXCEPTION 'evergreen: channel_not_in_queue' USING ERRCODE = 'SH422';
   END IF;
+  -- The pool sends the post to every channel of the version it keeps, so each must have it now.
+  IF EXISTS (SELECT 1 FROM app.post_versions AS f,
+        jsonb_array_elements(f.snapshot -> 'draft' -> 'variants') AS e (v)
+      WHERE f.workspace_id = evergreen_item_add.workspace_id AND f.id = pinned
+        AND NOT EXISTS (SELECT 1 FROM app.post_variants AS pv
+          WHERE pv.workspace_id = f.workspace_id AND pv.post_id = evergreen_item_add.post_id
+            AND pv.channel_id = (e.v ->> 'channel_id')::uuid AND pv.locale IS NOT DISTINCT FROM (e.v ->> 'locale')
+            AND pv.published_at IS NOT NULL AND pv.presence = 'present')) THEN
+    RAISE EXCEPTION 'evergreen: not_published' USING ERRCODE = 'SH409';
+  END IF;
   SELECT i.id, i.pool_id INTO held_id, held_pool FROM app.evergreen_items AS i
     WHERE i.workspace_id = evergreen_item_add.workspace_id AND i.post_id = evergreen_item_add.post_id;
   IF FOUND THEN
@@ -827,12 +858,17 @@ CREATE FUNCTION app.evergreen_pool_facts(p_workspace uuid, p_pool uuid, p_limit 
           CROSS JOIN LATERAL (
             SELECT coalesce(array_agg(DISTINCT ch.provider_id), '{}') AS providers,
                 CASE
-                  WHEN sp.deleted_at IS NOT NULL THEN 'source_deleted'
+                  -- Removed, being removed or of unknown removal; a removal that failed leaves the post present.
+                  WHEN sp.deleted_at IS NOT NULL OR EXISTS (SELECT 1 FROM app.post_variants AS pv
+                      WHERE pv.workspace_id = i.workspace_id AND pv.post_id = i.post_id AND pv.presence <> 'present')
+                    THEN 'source_deleted'
                   WHEN bool_or(ch.id IS NULL OR qc.channel_id IS NULL) THEN 'channel_not_in_queue'
                   WHEN bool_or(ch.connection_state NOT IN ('connected', 'disabled')) THEN 'channel_not_connected'
-                  WHEN bool_or(EXISTS (SELECT 1 FROM jsonb_array_elements(app.sent_media(e.v)) AS m (x)
-                      LEFT JOIN app.media_assets AS a ON a.workspace_id = i.workspace_id
-                        AND a.id = (m.x ->> 'media_id')::uuid
+                  WHEN bool_or(EXISTS (SELECT 1
+                      FROM (SELECT (x.value ->> 'media_id')::uuid AS media_id
+                        FROM jsonb_array_elements(app.sent_media(e.v)) AS x (value) OFFSET 0) AS m
+                      LEFT JOIN LATERAL (SELECT y.id, y.state, y.deleted_at FROM app.media_assets AS y
+                        WHERE y.workspace_id = i.workspace_id AND y.id = m.media_id OFFSET 0) AS a ON true
                       WHERE a.id IS NULL OR a.state <> 'ready' OR a.deleted_at IS NOT NULL)) THEN 'media_unavailable'
                 END AS blocked
               FROM jsonb_array_elements(f.snapshot -> 'draft' -> 'variants') AS e (v)
@@ -1161,7 +1197,7 @@ BEGIN
     RAISE EXCEPTION 'import: refused' USING ERRCODE = '42501';
   END IF;
   IF held NOT IN ('staged', 'fetching', 'validated') THEN
-    RAISE EXCEPTION 'import: wrong_state' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'import: import_wrong_state' USING ERRCODE = 'SH409';
   END IF;
   SELECT count(*) INTO kept FROM app.import_media AS m
     WHERE m.workspace_id = import_cancel.workspace_id AND m.job_id = import_cancel.job_id;
@@ -1206,7 +1242,7 @@ BEGIN
       WHERE j.workspace_id = import_commit_request.workspace_id AND j.id = import_commit_request.job_id;
     held := 'committing';
   ELSE
-    RAISE EXCEPTION 'import: wrong_state' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'import: import_wrong_state' USING ERRCODE = 'SH409';
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   job_state := held;
@@ -1230,10 +1266,10 @@ BEGIN
   SELECT j.state INTO held FROM app.import_jobs AS j
     WHERE j.workspace_id = import_fetch_attach.workspace_id AND j.id = import_fetch_attach.job_id FOR NO KEY UPDATE;
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'import: wrong_state' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'import: import_wrong_state' USING ERRCODE = 'SH409';
   END IF;
   IF held <> 'fetching' THEN
-    RAISE EXCEPTION 'import: wrong_state' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'import: import_wrong_state' USING ERRCODE = 'SH409';
   END IF;
   UPDATE app.import_media AS m SET live_id = import_fetch_attach.live_id
     WHERE m.workspace_id = import_fetch_attach.workspace_id AND m.job_id = import_fetch_attach.job_id
@@ -1265,7 +1301,7 @@ BEGIN
   SELECT j.created_by, j.state INTO creator, held FROM app.import_jobs AS j
     WHERE j.workspace_id = import_fetch_begin.workspace_id AND j.id = import_fetch_begin.job_id;
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'import: wrong_state' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'import: import_wrong_state' USING ERRCODE = 'SH409';
   END IF;
   SELECT r.raw ->> 'media_urls', r.errors, r.fetched INTO cell, found_errors, done FROM app.import_rows AS r
     WHERE r.workspace_id = import_fetch_begin.workspace_id AND r.job_id = import_fetch_begin.job_id
@@ -1308,7 +1344,7 @@ BEGIN
   SELECT j.state, j.validate_queued INTO held, queued FROM app.import_jobs AS j
     WHERE j.workspace_id = import_fetch_finish.workspace_id AND j.id = import_fetch_finish.job_id FOR UPDATE;
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'import: wrong_state' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'import: import_wrong_state' USING ERRCODE = 'SH409';
   END IF;
   IF held <> 'fetching' THEN
     PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
@@ -1476,7 +1512,7 @@ BEGIN
     WHERE j.workspace_id = import_media_register.workspace_id AND j.id = import_media_register.job_id
       AND j.state IN ('staged', 'fetching') FOR NO KEY UPDATE;
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'import: wrong_state' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'import: import_wrong_state' USING ERRCODE = 'SH409';
   END IF;
   IF NOT app.has_permission(import_media_register.workspace_id, creator, 'posts.edit') THEN
     RAISE EXCEPTION 'import: posts_edit_required' USING ERRCODE = 'SH422';
@@ -1546,7 +1582,7 @@ BEGIN
     RAISE EXCEPTION 'import: refused' USING ERRCODE = '42501';
   END IF;
   IF held <> 'validated' THEN
-    RAISE EXCEPTION 'import: wrong_state' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'import: import_wrong_state' USING ERRCODE = 'SH409';
   END IF;
   SELECT r.version, r.raw INTO have, cells FROM app.import_rows AS r
     WHERE r.workspace_id = import_row_edit.workspace_id AND r.job_id = import_row_edit.job_id
@@ -1658,7 +1694,7 @@ BEGIN
     RAISE EXCEPTION 'import: refused' USING ERRCODE = '42501';
   END IF;
   IF held NOT IN ('staged', 'fetching', 'validated') THEN
-    RAISE EXCEPTION 'import: wrong_state' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'import: import_wrong_state' USING ERRCODE = 'SH409';
   END IF;
   IF jsonb_typeof(import_rows_set.results) IS DISTINCT FROM 'array'
       OR jsonb_array_length(import_rows_set.results) <> total THEN
@@ -1786,7 +1822,7 @@ BEGIN
     RETURN 'fetching';
   END IF;
   IF held <> 'staged' THEN
-    RAISE EXCEPTION 'import: wrong_state' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'import: import_wrong_state' USING ERRCODE = 'SH409';
   END IF;
   UPDATE app.import_rows AS r SET fetched = coalesce(r.raw ->> 'media_urls', '') = ''
     WHERE r.workspace_id = import_validate_request.workspace_id AND r.job_id = import_validate_request.job_id;
@@ -2355,6 +2391,7 @@ DECLARE
   current_id uuid;
   gone timestamp with time zone;
   locked uuid[];
+  everyone uuid[];
 BEGIN
   PERFORM set_config('app.job_purpose', 'post_discard', true);
   PERFORM app.media_caller(post_discard.workspace_id, 3, false);
@@ -2374,19 +2411,22 @@ BEGIN
   END IF;
   PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = post_discard.workspace_id
     AND v.post_id = post_discard.post_id ORDER BY v.id FOR NO KEY UPDATE;
-  IF EXISTS (SELECT 1 FROM app.operations AS o JOIN app.post_variants AS v
-      ON v.workspace_id = o.workspace_id AND v.id = o.variant_id
-      WHERE v.workspace_id = post_discard.workspace_id AND v.post_id = post_discard.post_id) THEN
+  SELECT coalesce(array_agg(v.id), '{}') INTO everyone FROM app.post_variants AS v
+    WHERE v.workspace_id = post_discard.workspace_id AND v.post_id = post_discard.post_id;
+  -- An ended send is history the post keeps; one that no worker has taken is cancelled with it.
+  IF EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = post_discard.workspace_id
+      AND o.variant_id = ANY (everyone)
+      AND o.state IN ('published', 'failed', 'missed', 'superseded_after_unknown_outcome')) THEN
     RAISE EXCEPTION 'post: has_operations' USING ERRCODE = 'SH409';
   END IF;
+  PERFORM app.post_require_cancel(post_discard.workspace_id, post_discard.post_id, everyone);
   IF EXISTS (SELECT 1 FROM app.recurrence_rules AS r WHERE r.workspace_id = post_discard.workspace_id
       AND r.template_post_id = post_discard.post_id) THEN
     RAISE EXCEPTION 'post: recurrence_template' USING ERRCODE = 'SH409';
   END IF;
-  PERFORM app.release_queue_slot(post_discard.workspace_id, post_discard.post_id,
-    (SELECT coalesce(array_agg(v.id), '{}') FROM app.post_variants AS v
-      WHERE v.workspace_id = post_discard.workspace_id AND v.post_id = post_discard.post_id));
+  PERFORM app.release_queue_slot(post_discard.workspace_id, post_discard.post_id, everyone);
   PERFORM app.approval_supersede(post_discard.workspace_id, post_discard.post_id, locked, 'post_removed');
+  PERFORM app.post_cancel_sends(post_discard.workspace_id, everyone);
   UPDATE app.posts AS p SET deleted_at = clock_timestamp(), updated_at = clock_timestamp()
     WHERE p.workspace_id = post_discard.workspace_id AND p.id = post_discard.post_id;
   PERFORM app.agent_budget_sync(post_discard.workspace_id, post_discard.post_id);
@@ -2398,6 +2438,83 @@ END
 $$;
 
 ALTER FUNCTION app.post_discard(workspace_id uuid, post_id uuid, expected_version uuid) OWNER TO shoutory_definer;
+
+-- Refuses unless every send of these variants that has not ended is one no worker holds and that had no effect,
+-- and, on another author's post, the caller may resolve it.
+CREATE FUNCTION app.post_require_cancel(p_ws uuid, p_post uuid, p_variants uuid[]) RETURNS void
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  who constant uuid := app.principal_id();
+  live boolean;
+  taken boolean;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'post_bulk_discard', true);
+  SELECT count(*) > 0,
+      coalesce(bool_or(o.state NOT IN ('pending', 'retry_wait', 'paused', 'blocked_reconnect', 'needs_human')
+        OR o.effect <> 'none'), false)
+    INTO live, taken FROM app.operations AS o
+    WHERE o.workspace_id = p_ws AND o.variant_id = ANY (p_variants) AND o.state NOT IN ('failed', 'cancelled', 'missed');
+  IF taken THEN
+    RAISE EXCEPTION 'post: post_in_flight' USING ERRCODE = 'SH409';
+  ELSIF live AND NOT app.has_permission(p_ws, who, 'publish.resolve')
+      AND NOT EXISTS (SELECT 1 FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = p_post AND p.author_id = who)
+  THEN
+    RAISE EXCEPTION 'post: publish_resolve_needed' USING ERRCODE = 'SH403';
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.post_require_cancel(p_ws uuid, p_post uuid, p_variants uuid[]) OWNER TO shoutory_definer;
+
+-- Cancels those sends and makes their variants drafts again. A send that moved since it was read, as when a worker
+-- took it, refuses the whole call.
+CREATE FUNCTION app.post_cancel_sends(p_ws uuid, p_variants uuid[]) RETURNS uuid[]
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  cancelled uuid[] := '{}';
+  one record;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'post_bulk_discard', true);
+  -- Cancelling takes the budget counters, so every row written here or by a trigger is locked before the first one.
+  PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id IN (SELECT v.post_id FROM app.post_variants AS v
+    WHERE v.workspace_id = p_ws AND v.id = ANY (p_variants)) ORDER BY p.id FOR NO KEY UPDATE;
+  PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.id = ANY (p_variants)
+    ORDER BY v.id FOR NO KEY UPDATE;
+  PERFORM set_config('app.job_purpose', 'approval_core', true);
+  PERFORM 1 FROM app.approval_grants AS g WHERE g.workspace_id = p_ws AND g.variant_id = ANY (p_variants)
+    AND g.consumed_at IS NULL AND g.revoked_at IS NULL ORDER BY g.id FOR NO KEY UPDATE;
+  PERFORM set_config('app.job_purpose', 'post_bulk_discard', true);
+  FOR one IN SELECT o.id, o.variant_id, o.state, o.effect FROM app.operations AS o
+    WHERE o.workspace_id = p_ws AND o.variant_id = ANY (p_variants) AND o.state NOT IN ('failed', 'cancelled', 'missed')
+    ORDER BY o.id
+  LOOP
+    UPDATE app.operations AS o SET state = 'cancelled', last_actor = 'U', reason_code = NULL, blocked_since = NULL,
+        lease_owner = NULL, lease_expires_at = NULL, heartbeat_at = NULL, processing_deadline = NULL,
+        poll_deadline = NULL, effect = 'none'
+      WHERE o.workspace_id = p_ws AND o.id = one.id AND o.state = one.state AND o.effect = one.effect;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'post: post_in_flight' USING ERRCODE = 'SH409';
+    END IF;
+    INSERT INTO app.outbox (workspace_id, type, payload)
+      VALUES (p_ws, 'operation.cancelled', jsonb_build_object('operation_id', one.id, 'from', one.state, 'to', 'cancelled'));
+    cancelled := cancelled || one.variant_id;
+  END LOOP;
+  UPDATE app.post_variants AS v SET schedule_state = 'draft', publish_now = false, frozen_version_id = NULL,
+      local_due = NULL, due_tz = NULL, due_at = NULL, due_disambiguation = NULL, updated_at = clock_timestamp()
+    WHERE v.workspace_id = p_ws AND v.id = ANY (cancelled);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN cancelled;
+END
+$$;
+
+ALTER FUNCTION app.post_cancel_sends(p_ws uuid, p_variants uuid[]) OWNER TO shoutory_definer;
 
 -- Deletes one post of a bulk delete and keeps for ten minutes what an undo can give back. A send that still waits is
 -- cancelled; one that is under way, or any published part, refuses the post.
@@ -2416,12 +2533,11 @@ DECLARE
   cancelled uuid[];
   held_queue uuid;
   held_slot timestamp with time zone;
-  one record;
 BEGIN
   PERFORM set_config('app.job_purpose', 'post_bulk_discard', true);
   PERFORM app.media_caller(p_ws, 3, false);
-  IF app.principal_kind() IS DISTINCT FROM 'user' THEN
-    RAISE EXCEPTION 'post: refused' USING ERRCODE = '42501';
+  IF app.principal_kind() = 'service' THEN
+    PERFORM app.agent_decider(p_ws, 'posts:delete');
   END IF;
   locked := app.approval_lock_open(p_ws, p_post);
   SELECT p.author_kind, p.author_id, p.current_version_id, p.deleted_at, p.queue_id, p.queue_slot_at INTO author
@@ -2443,17 +2559,8 @@ BEGIN
   ELSIF EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = p_ws AND o.variant_id = ANY (everyone)
       AND o.state IN ('unknown_external_state', 'reconciling', 'unverified', 'superseded_after_unknown_outcome')) THEN
     RAISE EXCEPTION 'post: post_unknown_state' USING ERRCODE = 'SH409';
-  ELSIF EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = p_ws AND o.variant_id = ANY (everyone)
-      AND o.state NOT IN ('failed', 'cancelled', 'missed')
-      AND (o.state NOT IN ('pending', 'retry_wait', 'paused', 'blocked_reconnect', 'needs_human') OR o.effect <> 'none')) THEN
-    RAISE EXCEPTION 'post: post_in_flight' USING ERRCODE = 'SH409';
   END IF;
-  -- A send that was admitted is another author's to cancel only for someone who may resolve it.
-  IF NOT app.has_permission(p_ws, who, 'publish.resolve') AND NOT (author.author_kind = 'user' AND author.author_id = who)
-      AND EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = p_ws AND o.variant_id = ANY (everyone)
-        AND o.state NOT IN ('failed', 'cancelled', 'missed')) THEN
-    RAISE EXCEPTION 'post: publish_resolve_needed' USING ERRCODE = 'SH403';
-  END IF;
+  PERFORM app.post_require_cancel(p_ws, p_post, everyone);
   IF EXISTS (SELECT 1 FROM app.recurrence_rules AS r WHERE r.workspace_id = p_ws AND r.template_post_id = p_post) THEN
     RAISE EXCEPTION 'post: recurrence_template' USING ERRCODE = 'SH409';
   END IF;
@@ -2469,25 +2576,7 @@ BEGIN
   PERFORM app.release_queue_slot(p_ws, p_post, everyone);
   PERFORM app.approval_supersede(p_ws, p_post, locked, 'post_removed');
   PERFORM app.approval_revoke_live(p_ws, everyone, NULL, 'post_removed');
-  cancelled := '{}';
-  FOR one IN SELECT o.id, o.variant_id, o.state, o.effect FROM app.operations AS o
-    WHERE o.workspace_id = p_ws AND o.variant_id = ANY (everyone) AND o.state NOT IN ('failed', 'cancelled', 'missed')
-    ORDER BY o.id
-  LOOP
-    UPDATE app.operations AS o SET state = 'cancelled', last_actor = 'U', reason_code = NULL, blocked_since = NULL,
-        lease_owner = NULL, lease_expires_at = NULL, heartbeat_at = NULL, processing_deadline = NULL,
-        poll_deadline = NULL, effect = 'none'
-      WHERE o.workspace_id = p_ws AND o.id = one.id AND o.state = one.state AND o.effect = one.effect;
-    IF NOT FOUND THEN
-      RAISE EXCEPTION 'post: post_in_flight' USING ERRCODE = 'SH409';
-    END IF;
-    INSERT INTO app.outbox (workspace_id, type, payload)
-      VALUES (p_ws, 'operation.cancelled', jsonb_build_object('operation_id', one.id, 'from', one.state, 'to', 'cancelled'));
-    cancelled := cancelled || one.variant_id;
-  END LOOP;
-  UPDATE app.post_variants AS v SET schedule_state = 'draft', publish_now = false, frozen_version_id = NULL,
-      local_due = NULL, due_tz = NULL, due_at = NULL, due_disambiguation = NULL, updated_at = clock_timestamp()
-    WHERE v.workspace_id = p_ws AND v.id = ANY (cancelled);
+  cancelled := app.post_cancel_sends(p_ws, everyone);
   INSERT INTO app.post_undo (workspace_id, post_id, expires_at, targets, waiting, drafted, queue_id, slot_at)
     VALUES (p_ws, p_post, clock_timestamp() + interval '10 minutes', kept, waiting, cardinality(cancelled) > 0,
       held_queue, held_slot)
@@ -2685,6 +2774,7 @@ DECLARE
   covered boolean;
   changed uuid[] := '{}';
   differing jsonb;
+  unsent text[] := '{}';
 BEGIN
   PERFORM set_config('app.job_purpose', 'post_edit', true);
   PERFORM app.media_caller(post_edit.workspace_id, 3, false);
@@ -2745,6 +2835,8 @@ BEGIN
       RAISE EXCEPTION 'post: edit_window_closed' USING ERRCODE = 'SH409';
     END IF;
     changed := changed || r.id;
+    unsent := unsent || app.post_edit_unsent(post_edit.workspace_id, r.id, r.element,
+      post_edit.providers -> r.provider_id -> 'edit_settings');
     IF NOT covered THEN
       PERFORM app.post_edit_apply_variant(post_edit.workspace_id, r.id, r.element);
       SELECT f.new_operation INTO made FROM app.ledger_admit_target(post_edit.workspace_id, r.id, r.channel_id,
@@ -2754,10 +2846,14 @@ BEGIN
     END IF;
   END LOOP;
   IF matched <> jsonb_array_length(post_edit.snapshot -> 'draft' -> 'variants') THEN
-    RAISE EXCEPTION 'post: the draft names a target the post does not have' USING ERRCODE = '22023';
+    RAISE EXCEPTION 'post: edit_target_unknown' USING ERRCODE = 'SH422';
   END IF;
   IF cardinality(changed) = 0 THEN
-    RAISE EXCEPTION 'post: the draft changes nothing' USING ERRCODE = '22023';
+    RAISE EXCEPTION 'post: nothing_changed' USING ERRCODE = 'SH422';
+  END IF;
+  IF cardinality(unsent) > 0 THEN
+    RAISE EXCEPTION 'post: not_editable_after_publish' USING ERRCODE = 'SH409',
+      DETAIL = (SELECT jsonb_agg(DISTINCT u.field ORDER BY u.field) FROM unnest(unsent) AS u (field))::text;
   END IF;
   IF covered THEN
     PERFORM app.approval_edit_supersede(post_edit.workspace_id, post_edit.post_id, locked);
@@ -2802,6 +2898,38 @@ END
 $$;
 
 ALTER FUNCTION app.post_edit_apply_variant(p_ws uuid, p_variant uuid, p_element jsonb) OWNER TO shoutory_definer;
+
+-- A network's edit sends the first part's text and the settings it takes. Anything else would be stored here
+-- and reported as edited, while the network kept the old one.
+CREATE FUNCTION app.post_edit_unsent(p_ws uuid, p_variant uuid, p_element jsonb, p_takes jsonb) RETURNS text[]
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT coalesce(array_agg(d.field), '{}')
+    FROM app.post_variants AS v
+    CROSS JOIN LATERAL (SELECT coalesce(nullif(p_element -> 'settings', 'null'), '{}') AS settings) AS g
+    CROSS JOIN LATERAL (
+      SELECT 'post_type' AS field WHERE coalesce(p_element ->> 'post_type', 'text') IS DISTINCT FROM v.post_type
+      UNION ALL SELECT 'parts'
+        WHERE coalesce(nullif(p_element -> 'parts', 'null'), '[]') IS DISTINCT FROM v.parts
+      UNION ALL SELECT 'card'
+        WHERE nullif(p_element -> 'card', 'null') IS DISTINCT FROM nullif(v.card, 'null')
+      UNION ALL SELECT 'media'
+        WHERE (SELECT jsonb_agg(jsonb_build_array((m.value ->> 'media_id')::uuid, m.value ->> 'alt_text',
+              nullif(m.value -> 'crop', 'null')) ORDER BY m.ord)
+            FROM jsonb_array_elements(app.sent_media(p_element)) WITH ORDINALITY AS m (value, ord))
+          IS DISTINCT FROM (SELECT jsonb_agg(jsonb_build_array(pm.media_id, pm.alt_text, nullif(pm.crop, 'null'))
+              ORDER BY pm.position)
+            FROM app.post_media AS pm WHERE pm.workspace_id = v.workspace_id AND pm.variant_id = v.id)
+      UNION ALL SELECT 'settings.' || k.name
+        FROM (SELECT jsonb_object_keys(g.settings) UNION SELECT jsonb_object_keys(v.settings)) AS k (name)
+        WHERE g.settings -> k.name IS DISTINCT FROM v.settings -> k.name
+          AND NOT coalesce(p_takes, '[]') ? k.name
+    ) AS d
+    WHERE v.workspace_id = p_ws AND v.id = p_variant
+$$;
+
+ALTER FUNCTION app.post_edit_unsent(p_ws uuid, p_variant uuid, p_element jsonb, p_takes jsonb) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.post_guard_variant(workspace_id uuid, variant_id uuid, dropped boolean) RETURNS boolean
     LANGUAGE plpgsql
@@ -2966,16 +3094,20 @@ BEGIN
   -- A copy that failed by our own time-out or crash is asked for again; a refusal of the file itself stays.
   WITH again AS (
     UPDATE app.media_derivatives AS d SET state = 'pending', error = NULL
-      FROM jsonb_path_query(p_snapshot, '$.resolved.variants[*].fit.keyvalue()') AS f (item)
-      WHERE d.workspace_id = p_ws AND d.media_id = (f.item ->> 'key')::uuid AND d.profile = f.item ->> 'value'
+      -- The fenced step makes the uuid first: row security keeps a cast inside the match out of an index.
+      FROM (SELECT (x.item ->> 'key')::uuid AS media_id, x.item ->> 'value' AS profile
+        FROM jsonb_path_query(p_snapshot, '$.resolved.variants[*].fit.keyvalue()') AS x (item) OFFSET 0) AS f
+      WHERE d.workspace_id = p_ws AND d.media_id = f.media_id AND d.profile = f.profile
         AND d.state = 'failed' AND d.error = 'processing_failed'
       RETURNING d.media_id, d.profile),
   made AS (
     INSERT INTO app.media_derivatives (workspace_id, media_id, profile, object_key)
-      SELECT DISTINCT a.workspace_id, a.id, f.item ->> 'value',
-          'ws/' || a.workspace_id::text || '/' || a.id::text || '/1/' || (f.item ->> 'value')
-        FROM jsonb_path_query(p_snapshot, '$.resolved.variants[*].fit.keyvalue()') AS f (item)
-          JOIN app.media_assets AS a ON a.workspace_id = p_ws AND a.id = (f.item ->> 'key')::uuid
+      SELECT DISTINCT a.workspace_id, a.id, f.profile,
+          'ws/' || a.workspace_id::text || '/' || a.id::text || '/1/' || f.profile
+        FROM (SELECT (x.item ->> 'key')::uuid AS media_id, x.item ->> 'value' AS profile
+            FROM jsonb_path_query(p_snapshot, '$.resolved.variants[*].fit.keyvalue()') AS x (item) OFFSET 0) AS f
+          CROSS JOIN LATERAL (SELECT y.workspace_id, y.id FROM app.media_assets AS y
+            WHERE y.workspace_id = p_ws AND y.id = f.media_id OFFSET 0) AS a
         ORDER BY 2, 3
       ON CONFLICT DO NOTHING
       RETURNING media_id, profile)
@@ -2999,32 +3131,6 @@ END
 $$;
 
 ALTER FUNCTION app.queue_media_fits() OWNER TO shoutory_definer;
-
--- An edit that is refused rolls back its version and with it the queued copy, so the route asks for the copy on its
--- own first. Returns whether any copy the snapshot names is still being made.
-CREATE FUNCTION app.post_media_fits_queue(workspace_id uuid, snapshot jsonb) RETURNS boolean
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
-    AS $_$
-DECLARE
-  prior text := current_setting('app.job_purpose', true);
-  waiting boolean;
-BEGIN
-  PERFORM set_config('app.job_purpose', 'post_edit', true);
-  PERFORM app.media_caller(post_media_fits_queue.workspace_id, 3, false);
-  PERFORM app.media_fits_queue(post_media_fits_queue.workspace_id, post_media_fits_queue.snapshot);
-  PERFORM set_config('app.job_purpose', 'media_fit_queue', true);
-  SELECT EXISTS (SELECT 1
-      FROM jsonb_path_query(post_media_fits_queue.snapshot, '$.resolved.variants[*].fit.keyvalue()') AS f (item)
-        JOIN app.media_derivatives AS d ON d.workspace_id = post_media_fits_queue.workspace_id
-          AND d.media_id = (f.item ->> 'key')::uuid AND d.profile = f.item ->> 'value' AND d.state = 'pending')
-    INTO waiting;
-  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
-  RETURN waiting;
-END
-$_$;
-
-ALTER FUNCTION app.post_media_fits_queue(workspace_id uuid, snapshot jsonb) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.post_publish_now(workspace_id uuid, post_id uuid, chosen_variants uuid[], expected_version uuid, ask boolean DEFAULT false) RETURNS TABLE(variant_ids uuid[], outcome text, request_id uuid)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -3112,6 +3218,7 @@ DECLARE
   pid uuid;
   locked uuid[];
   made uuid;
+  resets boolean;
 BEGIN
   PERFORM set_config('app.job_purpose', 'post_reschedule', true);
   PERFORM app.media_caller(p_ws, 3, false);
@@ -3124,11 +3231,15 @@ BEGIN
     RAISE EXCEPTION 'post: refused' USING ERRCODE = '42501';
   END IF;
   locked := app.approval_lock_open(p_ws, pid);
-  IF app.post_needs_approval(p_ws, pid) AND p_args ->> 'confirm_approval_reset' IS DISTINCT FROM 'true' THEN
-    RAISE EXCEPTION 'post: approval_reset_needs_confirm' USING ERRCODE = 'SH409';
-  END IF;
+  resets := app.post_needs_approval(p_ws, pid) OR app.post_move_holds(p_ws, pid);
   PERFORM app.reschedule_target(p_ws, p_variant,
     CASE WHEN jsonb_typeof(p_args) = 'object' THEN p_args - 'confirm_approval_reset' ELSE p_args END, false);
+  PERFORM app.approval_ask_for_move(p_ws, pid, ARRAY[p_variant]);
+  -- Asked after the move, whose refusal then comes first: nobody is asked to confirm what cannot be done. The raise
+  -- takes the move back.
+  IF resets AND p_args ->> 'confirm_approval_reset' IS DISTINCT FROM 'true' THEN
+    RAISE EXCEPTION 'post: approval_reset_needs_confirm' USING ERRCODE = 'SH409';
+  END IF;
   made := app.approval_resubmit(p_ws, pid, locked, ARRAY[p_variant], 'rescheduled');
   variant_ids := ARRAY[p_variant];
   outcome := CASE WHEN made IS NULL THEN 'scheduled' ELSE 'needs_approval' END;
@@ -3139,6 +3250,40 @@ END
 $$;
 
 ALTER FUNCTION app.post_reschedule(p_ws uuid, p_variant uuid, p_args jsonb) OWNER TO shoutory_definer;
+
+-- A time is part of what is approved: whoever moves a post that no approval covers yet, and would have to wait for one
+-- to send it, holds it. A post that waits only for a budget counts as not covered.
+CREATE FUNCTION app.post_move_holds(p_ws uuid, p_post uuid) RETURNS boolean
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+  RETURN app.approval_coverage(p_ws, p_post, 'publish', app.principal_id()) <> 'none'
+    AND NOT app.approval_covers(p_ws, p_post);
+END
+$$;
+
+ALTER FUNCTION app.post_move_holds(p_ws uuid, p_post uuid) OWNER TO shoutory_definer;
+
+-- Asked after the move, for the whole post.
+CREATE FUNCTION app.approval_ask_for_move(p_ws uuid, p_post uuid, p_moved uuid[]) RETURNS void
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+  IF NOT app.post_move_holds(p_ws, p_post) THEN
+    RETURN;
+  END IF;
+  IF EXISTS (SELECT 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.post_id = p_post
+      AND v.schedule_state IN ('scheduled', 'needs_approval') AND v.restore_held_at IS NULL
+      AND v.id <> ALL (p_moved)) THEN
+    RAISE EXCEPTION 'post: approval_whole_post' USING ERRCODE = 'SH409';
+  END IF;
+  PERFORM app.approval_ask_set(p_ws, p_post, false);
+END
+$$;
+
+ALTER FUNCTION app.approval_ask_for_move(p_ws uuid, p_post uuid, p_moved uuid[]) OWNER TO shoutory_definer;
 
 -- Moves every target of a post that has not gone out to the new times given for them, and asks for approval once.
 -- The caller says the earliest waiting time it saw, so a repeated or a second call moves nothing.
@@ -3157,7 +3302,10 @@ DECLARE
 BEGIN
   PERFORM set_config('app.job_purpose', 'post_reschedule', true);
   PERFORM app.media_caller(p_ws, 3, false);
-  IF app.principal_kind() IS DISTINCT FROM 'user' OR jsonb_typeof(p_targets) IS DISTINCT FROM 'array' THEN
+  IF app.principal_kind() = 'service' THEN
+    PERFORM app.agent_decider(p_ws, 'posts:schedule');
+  END IF;
+  IF jsonb_typeof(p_targets) IS DISTINCT FROM 'array' THEN
     RAISE EXCEPTION 'post: refused' USING ERRCODE = '42501';
   END IF;
   locked := app.approval_lock_open(p_ws, p_post);
@@ -3188,12 +3336,13 @@ BEGIN
         AND NOT (p.author_kind = 'user' AND p.author_id = who)) THEN
     RAISE EXCEPTION 'post: publish_resolve_needed' USING ERRCODE = 'SH403';
   END IF;
-  IF app.post_needs_approval(p_ws, p_post) AND p_confirm IS NOT TRUE THEN
+  IF (app.post_needs_approval(p_ws, p_post) OR app.post_move_holds(p_ws, p_post)) AND p_confirm IS NOT TRUE THEN
     RAISE EXCEPTION 'post: approval_reset_needs_confirm' USING ERRCODE = 'SH409';
   END IF;
   PERFORM app.reschedule_target(p_ws, (t.value ->> 'variant_id')::uuid, t.value - 'variant_id', false)
     FROM jsonb_array_elements(p_targets) AS t (value)
     ORDER BY (t.value ->> 'variant_id')::uuid;
+  PERFORM app.approval_ask_for_move(p_ws, p_post, waiting);
   made := app.approval_resubmit(p_ws, p_post, locked, waiting, 'rescheduled');
   outcome := CASE WHEN made IS NULL THEN 'scheduled' ELSE 'needs_approval' END;
   request_id := made;
@@ -3435,6 +3584,7 @@ DECLARE
   prior text := current_setting('app.job_purpose', true);
   picked uuid[];
   locked uuid[];
+  sent boolean;
   r record;
 BEGIN
   PERFORM set_config('app.job_purpose', 'post_unschedule', true);
@@ -3455,16 +3605,26 @@ BEGIN
   END IF;
   PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = post_unschedule.workspace_id AND v.id = ANY (picked)
     ORDER BY v.id FOR NO KEY UPDATE;
-  FOR r IN
-    SELECT v.id, v.schedule_state FROM app.post_variants AS v
-      WHERE v.workspace_id = post_unschedule.workspace_id AND v.id = ANY (picked) ORDER BY v.id
-  LOOP
-    IF r.schedule_state NOT IN ('scheduled', 'needs_approval') THEN
-      RAISE EXCEPTION 'post: post_in_flight' USING ERRCODE = 'SH409';
-    END IF;
-  END LOOP;
+  -- A draft has nothing to stop and a published channel is edited, so both are passed over.
+  SELECT coalesce(array_agg(v.id ORDER BY v.id) FILTER (WHERE NOT s.out AND v.schedule_state <> 'draft'), '{}'),
+      coalesce(bool_or(s.out), false)
+    INTO picked, sent FROM app.post_variants AS v
+    CROSS JOIN LATERAL (SELECT v.published_at IS NOT NULL OR EXISTS (SELECT 1 FROM app.operations AS o
+      WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id
+        AND (o.state = 'published' OR o.effect = 'confirmed')) AS out) AS s
+    WHERE v.workspace_id = post_unschedule.workspace_id AND v.id = ANY (picked);
+  IF cardinality(picked) = 0 AND sent THEN
+    RAISE EXCEPTION 'post: use_edit' USING ERRCODE = 'SH409';
+  ELSIF cardinality(picked) = 0 THEN
+    RAISE EXCEPTION 'post: post_not_scheduled' USING ERRCODE = 'SH409';
+  ELSIF EXISTS (SELECT 1 FROM app.post_variants AS v WHERE v.workspace_id = post_unschedule.workspace_id
+      AND v.id = ANY (picked) AND v.schedule_state NOT IN ('scheduled', 'needs_approval', 'in_progress', 'held')) THEN
+    RAISE EXCEPTION 'post: post_in_flight' USING ERRCODE = 'SH409';
+  END IF;
+  PERFORM app.post_require_cancel(post_unschedule.workspace_id, post_unschedule.post_id, picked);
   PERFORM app.approval_unschedule_hold(post_unschedule.workspace_id, locked);
   PERFORM app.release_queue_slot(post_unschedule.workspace_id, post_unschedule.post_id, picked);
+  PERFORM app.post_cancel_sends(post_unschedule.workspace_id, picked);
   UPDATE app.post_variants AS v SET schedule_state = 'draft', publish_now = false, frozen_version_id = NULL,
       local_due = NULL, due_tz = NULL, due_at = NULL, due_disambiguation = NULL, updated_at = clock_timestamp()
     WHERE v.workspace_id = post_unschedule.workspace_id AND v.id = ANY (picked);
@@ -3528,7 +3688,9 @@ BEGIN
   GET DIAGNOSTICS revoked = ROW_COUNT;
   IF revoked > 0 THEN
     INSERT INTO app.outbox (workspace_id, type, payload)
-      VALUES (NEW.workspace_id, 'approval.grant_revoked', jsonb_build_object('variant_id', NEW.id, 'reason', why));
+      -- One change revokes every channel of a post at one time, and the notice of it is told once.
+      VALUES (NEW.workspace_id, 'approval.grant_revoked',
+        jsonb_build_object('variant_id', NEW.id, 'reason', why, 'changed_at', transaction_timestamp()));
     IF NEW.schedule_state = 'scheduled' AND (app.approval_budget_held(NEW.workspace_id, NEW.post_id)
         OR app.approval_coverage(NEW.workspace_id, NEW.post_id, 'publish', (SELECT f.created_by
           FROM app.post_versions AS f JOIN app.posts AS p ON p.workspace_id = f.workspace_id AND p.id = f.post_id
@@ -3609,7 +3771,8 @@ CREATE FUNCTION app.post_write_version(workspace_id uuid, post_id uuid, expected
 DECLARE
   current_id uuid;
   status text;
-  new_version constant uuid := uuidv7();
+  new_version uuid := uuidv7();
+  repeated boolean;
 BEGIN
   SELECT p.current_version_id, p.status INTO current_id, status FROM app.posts AS p
     WHERE p.id = post_write_version.post_id AND p.workspace_id = post_write_version.workspace_id
@@ -3619,25 +3782,36 @@ BEGIN
     RAISE EXCEPTION 'post: refused' USING ERRCODE = '42501';
   END IF;
   IF current_id IS DISTINCT FROM post_write_version.expected_version THEN
-    outcome := 'stale';
-    version_id := current_id;
-    pending_changes := '{}';
-    RETURN NEXT;
-    RETURN;
+    -- A write sent again because its answer was lost: the current version is that write, made on the named one.
+    SELECT c.id = current_id INTO repeated FROM app.post_versions AS c
+      WHERE c.workspace_id = post_write_version.workspace_id AND c.post_id = post_write_version.post_id
+        AND c.id = current_id AND c.snapshot_hash = post_write_version.snapshot_hash
+        AND c.created_by = app.principal_id()
+        AND (SELECT b.id FROM app.post_versions AS b WHERE b.workspace_id = c.workspace_id AND b.post_id = c.post_id
+          AND b.version_no < c.version_no ORDER BY b.version_no DESC LIMIT 1) = post_write_version.expected_version;
+    IF repeated IS NOT TRUE THEN
+      outcome := 'stale';
+      version_id := current_id;
+      pending_changes := '{}';
+      RETURN NEXT;
+      RETURN;
+    END IF;
+    new_version := current_id;
+  ELSE
+    IF status = 'archived' THEN
+      RAISE EXCEPTION 'post: post_archived' USING ERRCODE = 'SH409';
+    END IF;
+    INSERT INTO app.post_versions (id, workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by)
+      SELECT new_version, post_write_version.workspace_id, post_write_version.post_id,
+        coalesce(max(v.version_no), 0) + 1, post_write_version.kind, post_write_version.snapshot,
+        post_write_version.snapshot_hash, app.principal_id()
+      FROM app.post_versions AS v
+      WHERE v.workspace_id = post_write_version.workspace_id AND v.post_id = post_write_version.post_id;
+    PERFORM app.post_apply_draft(post_write_version.workspace_id, post_write_version.post_id,
+      post_write_version.snapshot -> 'draft');
+    UPDATE app.posts AS p SET current_version_id = new_version, updated_at = clock_timestamp()
+      WHERE p.id = post_write_version.post_id;
   END IF;
-  IF status = 'archived' THEN
-    RAISE EXCEPTION 'post: post_archived' USING ERRCODE = 'SH409';
-  END IF;
-  INSERT INTO app.post_versions (id, workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by)
-    SELECT new_version, post_write_version.workspace_id, post_write_version.post_id,
-      coalesce(max(v.version_no), 0) + 1, post_write_version.kind, post_write_version.snapshot,
-      post_write_version.snapshot_hash, app.principal_id()
-    FROM app.post_versions AS v
-    WHERE v.workspace_id = post_write_version.workspace_id AND v.post_id = post_write_version.post_id;
-  PERFORM app.post_apply_draft(post_write_version.workspace_id, post_write_version.post_id,
-    post_write_version.snapshot -> 'draft');
-  UPDATE app.posts AS p SET current_version_id = new_version, updated_at = clock_timestamp()
-    WHERE p.id = post_write_version.post_id;
   IF post_write_version.kind = 'autosave' THEN
     DELETE FROM app.post_versions AS v
       WHERE v.workspace_id = post_write_version.workspace_id AND v.post_id = post_write_version.post_id
@@ -3655,7 +3829,8 @@ BEGIN
         WHERE f.workspace_id = v.workspace_id AND f.id = v.frozen_version_id
           AND (e.value ->> 'channel_id')::uuid = v.channel_id AND e.value ->> 'locale' IS NOT DISTINCT FROM v.locale
         LIMIT 1);
-  outcome := 'ok';
+  -- A repeat has its own outcome: a save answers it as the first one, and writes nothing that follows a write.
+  outcome := CASE WHEN repeated THEN 'repeated' ELSE 'ok' END;
   version_id := new_version;
   RETURN NEXT;
 END
@@ -3688,6 +3863,9 @@ DECLARE
 BEGIN
   PERFORM set_config('app.job_purpose', 'queue_arrange', true);
   PERFORM app.media_caller(p_ws, 3, false);
+  IF app.principal_kind() = 'service' THEN
+    PERFORM app.agent_decider(p_ws, 'posts:schedule');
+  END IF;
   IF jsonb_typeof(p_moves) IS DISTINCT FROM 'array' OR jsonb_array_length(p_moves) NOT BETWEEN 1 AND 100 THEN
     RAISE EXCEPTION 'queue: refused' USING ERRCODE = '22023';
   END IF;
@@ -3765,10 +3943,8 @@ BEGIN
       RAISE EXCEPTION 'queue: slot_taken' USING ERRCODE = 'SH409', DETAIL = posts[i]::text;
     END IF;
   END LOOP;
-  SELECT count(*) INTO covered FROM unnest(moving) AS x (n) WHERE app.post_needs_approval(p_ws, posts[x.n]);
-  IF covered > 0 AND p_confirm IS NOT TRUE THEN
-    RAISE EXCEPTION 'post: approval_reset_needs_confirm' USING ERRCODE = 'SH409', DETAIL = covered::text;
-  END IF;
+  SELECT count(*) INTO covered FROM unnest(moving) AS x (n)
+    WHERE app.post_needs_approval(p_ws, posts[x.n]) OR app.post_move_holds(p_ws, posts[x.n]);
   DELETE FROM app.queue_slot_claims AS c
     WHERE c.workspace_id = p_ws AND c.post_id IN (SELECT posts[x.n] FROM unnest(moving) AS x (n));
   FOREACH i IN ARRAY moving LOOP
@@ -3779,6 +3955,7 @@ BEGIN
         AND v.schedule_state IN ('scheduled', 'needs_approval');
     PERFORM app.reschedule_target(p_ws, x.id, jsonb_build_object('local_due', target AT TIME ZONE zone,
       'due_tz', zone, 'due_at', target), false) FROM unnest(moved) AS x (id);
+    PERFORM app.approval_ask_for_move(p_ws, one, moved);
     made := app.approval_resubmit(p_ws, one, locked, moved, 'rescheduled');
     UPDATE app.posts AS p SET queue_id = p_queue, queue_slot_at = target
       WHERE p.workspace_id = p_ws AND p.id = one;
@@ -3790,6 +3967,11 @@ BEGIN
     request_id := made;
     RETURN NEXT;
   END LOOP;
+  -- Asked after the moves, whose refusals then come first: nobody is asked to confirm what cannot be done. The raise
+  -- takes every move of the call back.
+  IF covered > 0 AND p_confirm IS NOT TRUE THEN
+    RAISE EXCEPTION 'post: approval_reset_needs_confirm' USING ERRCODE = 'SH409', DETAIL = covered::text;
+  END IF;
   IF cardinality(moving) > 0 THEN
     UPDATE app.queues AS q SET version = q.version + 1, updated_at = clock_timestamp()
       WHERE q.workspace_id = p_ws AND q.id = p_queue;
@@ -3875,7 +4057,7 @@ BEGIN
       OR (SELECT count(DISTINCT c) FROM unnest(queue_save.channel_ids) AS c) <> cardinality(queue_save.channel_ids)
       OR (SELECT count(*) FROM app.channels AS c WHERE c.workspace_id = queue_save.workspace_id
           AND c.id = ANY (queue_save.channel_ids)) <> cardinality(queue_save.channel_ids) THEN
-    RAISE EXCEPTION 'queue: a slot or a channel is not valid for this workspace' USING ERRCODE = '22023';
+    RAISE EXCEPTION 'queue: unknown_channel' USING ERRCODE = 'SH422';
   END IF;
   IF queue_save.target_queue IS NULL THEN
     IF queue_save.expected_version IS NOT NULL THEN
@@ -3883,7 +4065,7 @@ BEGIN
     END IF;
     PERFORM 1 FROM app.workspaces AS w WHERE w.id = queue_save.workspace_id FOR NO KEY UPDATE;
     IF (SELECT count(*) FROM app.queues AS q WHERE q.workspace_id = queue_save.workspace_id) >= 50 THEN
-      RAISE EXCEPTION 'queue: at most 50 queues per workspace' USING ERRCODE = '53400';
+      RAISE EXCEPTION 'queue: queue_cap' USING ERRCODE = '53400';
     END IF;
     INSERT INTO app.queues (workspace_id, name, tz)
       VALUES (queue_save.workspace_id, btrim(queue_save.name), queue_save.tz)
@@ -4265,7 +4447,7 @@ $$;
 
 ALTER FUNCTION app.recurrence_delete(workspace_id uuid, rule_id uuid, expected_version integer, margin_seconds integer) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.recurrence_expand_apply(p_workspace uuid, p_rule uuid, p_version integer, p_cursor timestamp without time zone, p_next_cursor timestamp without time zone, p_margin_seconds integer, p_occurrences jsonb, p_rule_invalid boolean) RETURNS TABLE(created integer, paused text)
+CREATE FUNCTION app.recurrence_expand_apply(p_workspace uuid, p_rule uuid, p_version integer, p_cursor timestamp without time zone, p_next_cursor timestamp without time zone, p_margin_seconds integer, p_occurrences jsonb, p_rule_invalid boolean, p_next_due timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS TABLE(created integer, paused text)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -4357,7 +4539,9 @@ BEGIN
         updated_at = clock_timestamp()
       WHERE x.workspace_id = r.workspace_id AND x.id = r.id;
   ELSE
+    -- Without a time from the caller, the cursor's less the 14 days that are expanded ahead.
     UPDATE app.recurrence_rules AS x SET last_expanded_local = coalesce(p_next_cursor, x.last_expanded_local),
+        next_due = coalesce(p_next_due, (p_next_cursor AT TIME ZONE x.tz) - interval '14 days'),
         updated_at = clock_timestamp()
       WHERE x.workspace_id = r.workspace_id AND x.id = r.id;
   END IF;
@@ -4366,7 +4550,7 @@ BEGIN
 END
 $$;
 
-ALTER FUNCTION app.recurrence_expand_apply(p_workspace uuid, p_rule uuid, p_version integer, p_cursor timestamp without time zone, p_next_cursor timestamp without time zone, p_margin_seconds integer, p_occurrences jsonb, p_rule_invalid boolean) OWNER TO shoutory_definer;
+ALTER FUNCTION app.recurrence_expand_apply(p_workspace uuid, p_rule uuid, p_version integer, p_cursor timestamp without time zone, p_next_cursor timestamp without time zone, p_margin_seconds integer, p_occurrences jsonb, p_rule_invalid boolean, p_next_due timestamp with time zone) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.recurrence_pause(workspace_id uuid, rule_id uuid, margin_seconds integer) RETURNS integer
     LANGUAGE plpgsql SECURITY DEFINER
@@ -4441,7 +4625,7 @@ BEGIN
     RAISE EXCEPTION 'recurrence: refused' USING ERRCODE = '42501';
   END IF;
   -- The copies go out in the name of whoever resumed the rule, so their approval switch applies.
-  UPDATE app.recurrence_rules AS r SET active = true, pause_reason = NULL, last_expanded_local = NULL,
+  UPDATE app.recurrence_rules AS r SET active = true, pause_reason = NULL, last_expanded_local = NULL, next_due = NULL,
       created_by = app.principal_id(), version = r.version + 1, updated_at = clock_timestamp()
     WHERE r.workspace_id = recurrence_resume.workspace_id AND r.id = recurrence_resume.rule_id;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
@@ -4450,7 +4634,7 @@ $$;
 
 ALTER FUNCTION app.recurrence_resume(workspace_id uuid, rule_id uuid) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.recurrence_rules_page(p_after uuid, p_limit integer) RETURNS TABLE(id uuid, workspace_id uuid, template_post_id uuid, rule text, local_time text, tz text, starts_on date, version integer, last_expanded_local timestamp without time zone, provider_ids text[])
+CREATE FUNCTION app.recurrence_rules_page(p_after uuid, p_limit integer, p_now timestamp with time zone DEFAULT clock_timestamp()) RETURNS TABLE(id uuid, workspace_id uuid, template_post_id uuid, rule text, local_time text, tz text, starts_on date, version integer, last_expanded_local timestamp without time zone, provider_ids text[])
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -4472,13 +4656,14 @@ BEGIN
           WHERE v.workspace_id = r.workspace_id AND v.post_id = r.template_post_id), '{}')
       FROM app.recurrence_rules AS r
       JOIN app.workspaces AS w ON w.id = r.workspace_id
-      WHERE r.active AND w.archived_at IS NULL AND (p_after IS NULL OR r.id > p_after)
+      WHERE r.active AND (r.next_due IS NULL OR r.next_due <= p_now) AND w.archived_at IS NULL
+        AND (p_after IS NULL OR r.id > p_after)
       ORDER BY r.id LIMIT p_limit;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
 
-ALTER FUNCTION app.recurrence_rules_page(p_after uuid, p_limit integer) OWNER TO shoutory_definer;
+ALTER FUNCTION app.recurrence_rules_page(p_after uuid, p_limit integer, p_now timestamp with time zone) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.recurrence_save(workspace_id uuid, target_rule uuid, template_post uuid, name text, rule text, local_time text, tz text, starts_on date, expected_version integer, margin_seconds integer) RETURNS TABLE(rule_id uuid, version integer, replaced integer)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -4513,11 +4698,11 @@ BEGIN
     ELSIF problem = 'template_needs_file' THEN
       RAISE EXCEPTION 'recurrence: template_needs_file' USING ERRCODE = 'SH422';
     ELSIF problem IS NOT NULL THEN
-      RAISE EXCEPTION 'recurrence: the template is not a draft' USING ERRCODE = '22023';
+      RAISE EXCEPTION 'recurrence: template_not_draft' USING ERRCODE = 'SH422';
     END IF;
     PERFORM 1 FROM app.workspaces AS w WHERE w.id = recurrence_save.workspace_id FOR NO KEY UPDATE;
     IF (SELECT count(*) FROM app.recurrence_rules AS r WHERE r.workspace_id = recurrence_save.workspace_id) >= 50 THEN
-      RAISE EXCEPTION 'recurrence: at most 50 rules per workspace' USING ERRCODE = '53400';
+      RAISE EXCEPTION 'recurrence: recurrence_cap' USING ERRCODE = '53400';
     END IF;
     BEGIN
       INSERT INTO app.recurrence_rules (workspace_id, template_post_id, name, rule, local_time, tz, starts_on, created_by)
@@ -4542,14 +4727,14 @@ BEGIN
     ELSIF problem = 'template_needs_file' THEN
       RAISE EXCEPTION 'recurrence: template_needs_file' USING ERRCODE = 'SH422';
     ELSIF problem IS NOT NULL THEN
-      RAISE EXCEPTION 'recurrence: the template is not a draft' USING ERRCODE = '22023';
+      RAISE EXCEPTION 'recurrence: template_not_draft' USING ERRCODE = 'SH422';
     END IF;
     removed := app.recurrence_clear(recurrence_save.workspace_id, recurrence_save.target_rule,
       recurrence_save.margin_seconds);
     BEGIN
       UPDATE app.recurrence_rules AS r SET template_post_id = template, name = btrim(recurrence_save.name),
           rule = recurrence_save.rule, local_time = recurrence_save.local_time::time, tz = recurrence_save.tz,
-          starts_on = recurrence_save.starts_on, last_expanded_local = NULL, version = r.version + 1,
+          starts_on = recurrence_save.starts_on, last_expanded_local = NULL, next_due = NULL, version = r.version + 1,
           created_by = app.principal_id(), updated_at = clock_timestamp()
         WHERE r.workspace_id = recurrence_save.workspace_id AND r.id = recurrence_save.target_rule
         RETURNING r.id, r.version INTO saved, newer;
@@ -4584,8 +4769,11 @@ CREATE FUNCTION app.recurrence_template_problem(workspace_id uuid, post_id uuid)
         CROSS JOIN LATERAL jsonb_array_elements(f.snapshot -> 'draft' -> 'variants') AS e (value)
       WHERE p.workspace_id = recurrence_template_problem.workspace_id AND p.id = recurrence_template_problem.post_id
         AND e.value ->> 'post_type' IN ('image', 'multi_image', 'video')
-        AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(e.value -> 'media', '[]'::jsonb)) AS m (value)
-          JOIN app.media_assets AS a ON a.workspace_id = p.workspace_id AND a.id = (m.value ->> 'media_id')::uuid
+        AND NOT EXISTS (SELECT 1
+          FROM (SELECT (x.value ->> 'media_id')::uuid AS media_id
+            FROM jsonb_array_elements(coalesce(e.value -> 'media', '[]'::jsonb)) AS x (value) OFFSET 0) AS m
+          CROSS JOIN LATERAL (SELECT y.mime, y.deleted_at FROM app.media_assets AS y
+            WHERE y.workspace_id = p.workspace_id AND y.id = m.media_id OFFSET 0) AS a
           WHERE a.deleted_at IS NULL
             AND (e.value ->> 'post_type' <> 'video' OR coalesce(a.mime, 'video/') LIKE 'video/%')))
       THEN 'template_needs_file'
@@ -4606,7 +4794,8 @@ BEGIN
     WHERE p.workspace_id = release_queue_slot.workspace_id AND p.id = release_queue_slot.post_id;
   IF held_queue IS NULL OR EXISTS (SELECT 1 FROM app.post_variants AS v
       WHERE v.workspace_id = release_queue_slot.workspace_id AND v.post_id = release_queue_slot.post_id
-        AND NOT (v.id = ANY (release_queue_slot.picked)) AND v.schedule_state = 'scheduled'
+        AND NOT (v.id = ANY (release_queue_slot.picked))
+        AND v.schedule_state IN ('needs_approval', 'approved', 'scheduled')
         AND (held_slot IS NULL OR v.due_at = held_slot)) THEN
     RETURN;
   END IF;
@@ -4671,6 +4860,10 @@ BEGIN
   IF vstate NOT IN ('scheduled', 'needs_approval') THEN
     SELECT o.id, o.state, o.effect INTO root FROM app.operations AS o
       WHERE o.workspace_id = p_ws AND o.variant_id = p_variant AND o.kind = 'publish' AND o.part_index = 0
+        AND (o.state, o.reason_code) IS DISTINCT FROM ('cancelled', 'already_published')
+        AND NOT (o.state IN ('failed', 'missed', 'cancelled', 'superseded_after_unknown_outcome') AND EXISTS (
+          SELECT 1 FROM app.operations AS live WHERE live.workspace_id = p_ws AND live.variant_id = p_variant
+            AND live.kind = 'publish' AND live.part_index = 0 AND live.state = 'published'))
       ORDER BY o.created_at DESC, o.id DESC LIMIT 1;
     IF NOT FOUND THEN
       RAISE EXCEPTION 'post: post_not_scheduled' USING ERRCODE = 'SH409';
@@ -5031,8 +5224,8 @@ CREATE FUNCTION app.search_fold(text) RETURNS text
     SET search_path TO 'pg_catalog', 'pg_temp'
     AS $_$
   SELECT translate(lower($1),
-    U&'\0622\0623\0625\0671\0629\0649\0660\0661\0662\0663\0664\0665\0666\0667\0668\0669\06F0\06F1\06F2\06F3\06F4\06F5\06F6\06F7\06F8\06F9\0640\064B\064C\064D\064E\064F\0650\0651\0652\0653\0654\0655\0656\0657\0658\0659\065A\065B\065C\065D\065E\065F\0670',
-    U&'\0627\0627\0627\0627\0647\064A0123456789' || '0123456789')
+    U&'\06CC\06A9\0622\0623\0625\0671\0629\0649\0660\0661\0662\0663\0664\0665\0666\0667\0668\0669\06F0\06F1\06F2\06F3\06F4\06F5\06F6\06F7\06F8\06F9\0640\064B\064C\064D\064E\064F\0650\0651\0652\0653\0654\0655\0656\0657\0658\0659\065A\065B\065C\065D\065E\065F\0670',
+    U&'\064A\0643\0627\0627\0627\0627\0647\064A0123456789' || '0123456789')
 $_$;
 
 ALTER FUNCTION app.search_fold(text) OWNER TO shoutory_owner;
@@ -5132,7 +5325,7 @@ BEGIN
         RAISE EXCEPTION 'snippet: refused' USING ERRCODE = '42501';
       END IF;
       IF stored_kind <> snippet_save.kind THEN
-        RAISE EXCEPTION 'snippet: the kind of a snippet does not change' USING ERRCODE = '22023';
+        RAISE EXCEPTION 'snippet: snippet_kind_fixed' USING ERRCODE = 'SH422';
       END IF;
       UPDATE app.snippets AS s SET name = btrim(snippet_save.name), body = snippet_save.body,
           version = s.version + 1, updated_at = clock_timestamp()
@@ -5378,27 +5571,50 @@ DECLARE
   prior text := current_setting('app.job_purpose', true);
   applied boolean := false;
   pid uuid;
+  held_queue uuid;
+  held_slot timestamptz;
+  old_due timestamptz;
 BEGIN
   IF app.principal_kind() IS DISTINCT FROM 'job' THEN
     RAISE EXCEPTION 'zone recompute: refused' USING ERRCODE = '42501';
   END IF;
   PERFORM set_config('app.job_purpose', 'zone_recompute_apply', true);
   SELECT v.post_id INTO pid FROM app.post_variants AS v WHERE v.workspace_id = p_workspace AND v.id = p_variant;
-  PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = p_workspace AND p.id = pid FOR NO KEY UPDATE;
-  PERFORM 1 FROM app.post_variants AS v
+  SELECT p.queue_id, p.queue_slot_at INTO held_queue, held_slot FROM app.posts AS p
+    WHERE p.workspace_id = p_workspace AND p.id = pid FOR NO KEY UPDATE;
+  -- Every channel this call may move, locked in the order of their ids.
+  PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = p_workspace AND v.post_id = pid
+    AND (v.id = p_variant OR v.due_at = held_slot) ORDER BY v.id FOR UPDATE;
+  SELECT v.due_at INTO old_due FROM app.post_variants AS v
     JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
     JOIN app.workspaces AS w ON w.id = v.workspace_id
-    WHERE v.workspace_id = p_workspace AND v.id = p_variant AND v.schedule_state = 'scheduled' AND NOT v.publish_now
+    WHERE v.workspace_id = p_workspace AND v.id = p_variant
+      AND v.schedule_state IN ('needs_approval', 'approved', 'scheduled') AND NOT v.publish_now
       AND v.due_at > clock_timestamp()
       AND p.deleted_at IS NULL AND p.status <> 'archived' AND w.archived_at IS NULL
-      AND date_trunc('milliseconds', v.due_at) = date_trunc('milliseconds', p_expected_due_at)
-    FOR UPDATE OF v;
+      AND date_trunc('milliseconds', v.due_at) = date_trunc('milliseconds', p_expected_due_at);
   IF FOUND AND p_new_due_at > clock_timestamp()
       AND NOT EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = p_workspace AND o.variant_id = p_variant
         AND o.state NOT IN ('published', 'failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome')) THEN
-    UPDATE app.post_variants AS v SET due_at = p_new_due_at, updated_at = clock_timestamp()
-      WHERE v.workspace_id = p_workspace AND v.id = p_variant;
-    PERFORM app.release_queue_slot(p_workspace, pid, ARRAY[p_variant], true);
+    IF held_slot = old_due THEN
+      -- The post waits at its queue slot, and a paused queue holds only what stands there: the slot moves whole.
+      UPDATE app.post_variants AS v SET due_at = p_new_due_at, updated_at = clock_timestamp()
+        WHERE v.workspace_id = p_workspace AND v.post_id = pid AND v.due_at = held_slot
+          AND v.schedule_state IN ('needs_approval', 'approved', 'scheduled') AND NOT v.publish_now
+          AND NOT EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = p_workspace AND o.variant_id = v.id
+            AND o.state NOT IN ('published', 'failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome'));
+      UPDATE app.posts AS p SET queue_slot_at = p_new_due_at WHERE p.workspace_id = p_workspace AND p.id = pid;
+      DELETE FROM app.queue_slot_claims AS c WHERE c.workspace_id = p_workspace AND c.post_id = pid;
+      IF FOUND THEN
+        -- A claim of another post already there stays that post's, and the two share the slot.
+        INSERT INTO app.queue_slot_claims (workspace_id, queue_id, slot_at, post_id)
+          VALUES (p_workspace, held_queue, p_new_due_at, pid)
+          ON CONFLICT ON CONSTRAINT queue_slot_claims_pkey DO NOTHING;
+      END IF;
+    ELSE
+      UPDATE app.post_variants AS v SET due_at = p_new_due_at, updated_at = clock_timestamp()
+        WHERE v.workspace_id = p_workspace AND v.id = p_variant;
+    END IF;
     applied := true;
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
@@ -5427,7 +5643,8 @@ BEGIN
       FROM app.post_variants AS v
       JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
       JOIN app.workspaces AS w ON w.id = v.workspace_id
-      WHERE v.schedule_state = 'scheduled' AND NOT v.publish_now AND v.due_at > clock_timestamp()
+      WHERE v.schedule_state IN ('needs_approval', 'approved', 'scheduled') AND NOT v.publish_now
+        AND v.due_at > clock_timestamp()
         AND v.local_due IS NOT NULL AND v.due_tz IS NOT NULL
         AND p.deleted_at IS NULL AND p.status <> 'archived' AND w.archived_at IS NULL
         AND (p_after IS NULL OR v.id > p_after)
@@ -5537,6 +5754,8 @@ CREATE TABLE app.post_variants (
     restore_held_at timestamp with time zone,
     search_text text GENERATED ALWAYS AS (app.variant_search_text(text, parts)) STORED,
     card jsonb,
+    -- When the published notice next looks at this target: empty until it has, infinity once no notice can follow.
+    notice_next_at timestamp with time zone,
     CONSTRAINT post_variants_card_check CHECK ((octet_length((card)::text) <= 16384)),
     CONSTRAINT post_variants_resume_count_check CHECK (((resume_count >= 0) AND (resume_count <= 5))),
     CONSTRAINT post_variants_due_disambiguation_check CHECK ((due_disambiguation = ANY (ARRAY['earlier'::text, 'later'::text]))),
@@ -5932,6 +6151,8 @@ CREATE TABLE app.recurrence_rules (
     created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     updated_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    -- When the worker reads the rule again; null is at once.
+    next_due timestamp with time zone,
     CONSTRAINT recurrence_rules_local_time_check CHECK ((EXTRACT(second FROM local_time) = (0)::numeric)),
     CONSTRAINT recurrence_rules_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 80))),
     CONSTRAINT recurrence_rules_pause_reason_check CHECK ((pause_reason = ANY (ARRAY['user'::text, 'template_unavailable'::text, 'channel_disconnected'::text, 'author_unavailable'::text, 'rule_invalid'::text, 'no_eligible_approver'::text]))),
@@ -6989,6 +7210,8 @@ GRANT ALL ON FUNCTION app.post_edit(workspace_id uuid, post_id uuid, expected_ve
 
 REVOKE ALL ON FUNCTION app.post_edit_apply_variant(p_ws uuid, p_variant uuid, p_element jsonb) FROM PUBLIC;
 
+REVOKE ALL ON FUNCTION app.post_edit_unsent(p_ws uuid, p_variant uuid, p_element jsonb, p_takes jsonb) FROM PUBLIC;
+
 REVOKE ALL ON FUNCTION app.post_guard_variant(workspace_id uuid, variant_id uuid, dropped boolean) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.post_labels_set(workspace_id uuid, post_id uuid, label_ids uuid[], keep boolean) FROM PUBLIC;
@@ -7002,9 +7225,6 @@ REVOKE ALL ON FUNCTION app.queue_media_fits() FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.media_fits_queue(p_ws uuid, p_snapshot jsonb) FROM PUBLIC;
 
-REVOKE ALL ON FUNCTION app.post_media_fits_queue(workspace_id uuid, snapshot jsonb) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.post_media_fits_queue(workspace_id uuid, snapshot jsonb) TO shoutory_app;
-
 REVOKE ALL ON FUNCTION app.post_publish_now(workspace_id uuid, post_id uuid, chosen_variants uuid[], expected_version uuid, ask boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.post_publish_now(workspace_id uuid, post_id uuid, chosen_variants uuid[], expected_version uuid, ask boolean) TO shoutory_app;
 
@@ -7016,6 +7236,13 @@ GRANT ALL ON FUNCTION app.post_shift(p_ws uuid, p_post uuid, p_first timestamp w
 
 REVOKE ALL ON FUNCTION app.post_bulk_discard(p_ws uuid, p_post uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.post_bulk_discard(p_ws uuid, p_post uuid) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.post_require_cancel(p_ws uuid, p_post uuid, p_variants uuid[]) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.post_cancel_sends(p_ws uuid, p_variants uuid[]) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.post_move_holds(p_ws uuid, p_post uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.approval_ask_for_move(p_ws uuid, p_post uuid, p_moved uuid[]) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.post_undiscard(p_ws uuid, p_post uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.post_undiscard(p_ws uuid, p_post uuid) TO shoutory_app;
@@ -7067,8 +7294,8 @@ REVOKE ALL ON FUNCTION app.recurrence_clear(workspace_id uuid, rule_id uuid, mar
 REVOKE ALL ON FUNCTION app.recurrence_delete(workspace_id uuid, rule_id uuid, expected_version integer, margin_seconds integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.recurrence_delete(workspace_id uuid, rule_id uuid, expected_version integer, margin_seconds integer) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.recurrence_expand_apply(p_workspace uuid, p_rule uuid, p_version integer, p_cursor timestamp without time zone, p_next_cursor timestamp without time zone, p_margin_seconds integer, p_occurrences jsonb, p_rule_invalid boolean) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.recurrence_expand_apply(p_workspace uuid, p_rule uuid, p_version integer, p_cursor timestamp without time zone, p_next_cursor timestamp without time zone, p_margin_seconds integer, p_occurrences jsonb, p_rule_invalid boolean) TO shoutory_worker;
+REVOKE ALL ON FUNCTION app.recurrence_expand_apply(p_workspace uuid, p_rule uuid, p_version integer, p_cursor timestamp without time zone, p_next_cursor timestamp without time zone, p_margin_seconds integer, p_occurrences jsonb, p_rule_invalid boolean, p_next_due timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.recurrence_expand_apply(p_workspace uuid, p_rule uuid, p_version integer, p_cursor timestamp without time zone, p_next_cursor timestamp without time zone, p_margin_seconds integer, p_occurrences jsonb, p_rule_invalid boolean, p_next_due timestamp with time zone) TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.recurrence_pause(workspace_id uuid, rule_id uuid, margin_seconds integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.recurrence_pause(workspace_id uuid, rule_id uuid, margin_seconds integer) TO shoutory_app;
@@ -7079,8 +7306,8 @@ GRANT ALL ON FUNCTION app.recurrence_plain(workspace_id uuid, post_id uuid, cuto
 REVOKE ALL ON FUNCTION app.recurrence_resume(workspace_id uuid, rule_id uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.recurrence_resume(workspace_id uuid, rule_id uuid) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.recurrence_rules_page(p_after uuid, p_limit integer) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.recurrence_rules_page(p_after uuid, p_limit integer) TO shoutory_worker;
+REVOKE ALL ON FUNCTION app.recurrence_rules_page(p_after uuid, p_limit integer, p_now timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.recurrence_rules_page(p_after uuid, p_limit integer, p_now timestamp with time zone) TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.recurrence_save(workspace_id uuid, target_rule uuid, template_post uuid, name text, rule text, local_time text, tz text, starts_on date, expected_version integer, margin_seconds integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.recurrence_save(workspace_id uuid, target_rule uuid, template_post uuid, name text, rule text, local_time text, tz text, starts_on date, expected_version integer, margin_seconds integer) TO shoutory_app;
@@ -7237,6 +7464,7 @@ GRANT UPDATE(held_at) ON TABLE app.post_variants TO shoutory_definer;
 
 GRANT UPDATE(held_by_contact) ON TABLE app.post_variants TO shoutory_definer;
 GRANT UPDATE(restore_held_at) ON TABLE app.post_variants TO shoutory_definer;
+GRANT UPDATE(notice_next_at) ON TABLE app.post_variants TO shoutory_definer;
 
 GRANT SELECT ON TABLE app.post_versions TO shoutory_app;
 GRANT SELECT ON TABLE app.post_versions TO shoutory_worker;
@@ -7543,6 +7771,8 @@ GRANT UPDATE(last_expanded_local) ON TABLE app.recurrence_rules TO shoutory_defi
 GRANT UPDATE(version) ON TABLE app.recurrence_rules TO shoutory_definer;
 
 GRANT UPDATE(updated_at) ON TABLE app.recurrence_rules TO shoutory_definer;
+
+GRANT UPDATE(next_due) ON TABLE app.recurrence_rules TO shoutory_definer;
 
 GRANT SELECT ON TABLE app.rss_feed_channels TO shoutory_app;
 GRANT SELECT ON TABLE app.rss_feed_channels TO shoutory_worker;

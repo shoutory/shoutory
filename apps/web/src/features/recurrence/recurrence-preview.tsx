@@ -9,6 +9,8 @@ import {
 import { useMemo, useState } from "react";
 import { formatDate } from "../../i18n/i18n";
 import { useFormatPrefs } from "../../ui/localized";
+import { browserKnowsZone } from "../../zones/known-zone";
+import { UnknownZoneNote } from "../../zones/unknown-zone";
 import { useTemporal } from "../../zones/zone-pair";
 
 const PREVIEW = 5;
@@ -79,7 +81,7 @@ function ChangeNote({ rule, note }: { rule: PreviewRule; note: DstNote }) {
 // The dates are worked out again only when a field the rule is made of changes, or the instant they count from does.
 function useDates(rule: PreviewRule, from: string, ready: boolean) {
   return useMemo(() => {
-    const parsed = ready ? parseRule(rule.rule) : null;
+    const parsed = ready && browserKnowsZone(rule.tz) ? parseRule(rule.rule) : null;
     if (parsed === null || !parsed.ok) return null;
     const found = nextOccurrences(parsed.rule, rule.startsOn, rule.time, rule.tz, from, PREVIEW);
     const note =
@@ -97,7 +99,7 @@ export function Preview({ rule, from }: { rule: PreviewRule; from?: string }) {
   const ready = useTemporal();
   const [shown] = useState(() => new Date().toISOString());
   const dates = useDates(rule, from ?? shown, ready);
-  if (dates === null) return null;
+  if (dates === null) return <UnknownZoneNote zone={rule.tz} />;
   if (dates.found.length === 0) {
     return (
       <p data-testid="recurring-preview-empty" className="text-text-muted">

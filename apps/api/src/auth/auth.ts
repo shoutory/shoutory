@@ -21,19 +21,20 @@ import {
 } from "@shoutory/db/schema";
 import type { EgressRequest, EgressResponse } from "@shoutory/provider-sdk/egress";
 import { createOperatorPolicy, type OperatorPolicy } from "@shoutory/provider-sdk/egress/policy";
-import type { BetterAuthOptions } from "better-auth";
+import { APIError, type BetterAuthOptions } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { betterAuth } from "better-auth/minimal";
 import { magicLink } from "better-auth/plugins/magic-link";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { Refusal } from "../errors/refusal.js";
+import type { RouteAuth } from "../http/define-route.js";
 import type { Logger } from "../logging/logger.js";
 import { enqueueMail, type MailDeps, type MailInput } from "../mail/enqueue.js";
 import { type AccountSecurityEvent, type MailLocale, mailLocale, requestLocale } from "../mail/templates.js";
 import { createRateLimiter } from "../public/v1/rate-limit.js";
-import type { RouteAuth } from "../routes/define-route.js";
 import { keyDigest } from "./api-key.js";
 import { OAUTH_STATE_COOKIE, SESSION_COOKIE, TWO_FACTOR_COOKIE } from "./cookie.js";
+import { SUSPENDED_CODE } from "./error-map.js";
 import { createPasswordGuard, type PasswordGuard } from "./hibp.js";
 import { createKnownBrowsers, type KnownBrowsers } from "./known-browser.js";
 import { boundTokenDigest, linkSecondFactor, MAGIC_LINK_SECONDS } from "./magic-link.js";
@@ -321,7 +322,9 @@ function sessionHooks(options: AuthOptions, effects: Effects) {
           "SELECT app.user_suspended($1) AS suspended",
           [session.userId],
         );
-        if (asked.rows[0]?.suspended === true) return false as const;
+        if (asked.rows[0]?.suspended === true) {
+          throw new APIError("FORBIDDEN", { code: SUSPENDED_CODE, message: "the account is suspended" });
+        }
         return {
           data: {
             ipAddress: session.ipAddress
@@ -373,6 +376,7 @@ function createLibrary(
           throttle,
           pool: options.pool,
           audit,
+          logger: options.logger,
         }),
       ),
     ],

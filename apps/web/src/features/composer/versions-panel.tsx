@@ -183,7 +183,6 @@ function Sheet({ props, onClose }: { props: Props; onClose: () => void }) {
                 error={failure}
                 {...(openRequestWords(failure) ?? {
                   what: <Trans id="composer.versions.failed.what">We could not restore this version</Trans>,
-                  meaning: <Trans id="composer.versions.failed.meaning">Nothing was changed.</Trans>,
                 })}
               />
             </div>
@@ -216,7 +215,6 @@ function ListFailure({ error }: { error: ApiError }) {
     <ErrorPanel
       error={error}
       what={<Trans id="composer.versions.list_failed.what">We could not load the versions</Trans>}
-      meaning={<Trans id="composer.versions.list_failed.meaning">Nothing was changed.</Trans>}
     />
   );
 }

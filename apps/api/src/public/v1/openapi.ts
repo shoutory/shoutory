@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type App, registeredRoutes } from "../../routes/define-route.js";
+import { type App, registeredRoutes } from "../../http/define-route.js";
 import { errorEnvelope } from "./envelope.js";
 import { OPERATION_NAMES } from "./operation-names.js";
 import { RAW_BODY_PATHS } from "./route-rules.js";

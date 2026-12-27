@@ -5,7 +5,13 @@ import { withSystem } from "@shoutory/db/context/system";
 import { withAdvisoryLock } from "@shoutory/db/locks";
 import type { AppPool } from "@shoutory/db/pool";
 import { z } from "zod";
-import { type ReplayDeps, type ReplayResult, replayLedger } from "../jobs/restore-replay.js";
+import {
+  type Ownerless,
+  ownerlessSubjects,
+  type ReplayDeps,
+  type ReplayResult,
+  replayLedger,
+} from "../jobs/restore-replay.js";
 import type { LoadedRing } from "../keys/loader.js";
 import { createLogger } from "../logging/logger.js";
 import type { Composition } from "../main.js";
@@ -17,20 +23,24 @@ import { createLedgerDriver, createStorageDriver } from "../storage/driver.js";
 import type { CliIo } from "./main.js";
 import { openCustody } from "./secrets/check.js";
 
-function report(io: CliIo, result: ReplayResult, access: AccessReport): void {
+const noOwner = (kind: "workspace" | "organization", id: string) =>
+  `${kind} ${id} has no Owner. Name one of its members: shoutory ${kind} set-owner ${id} --email <their address>`;
+
+export function report(io: CliIo, result: ReplayResult & Ownerless, access: AccessReport): void {
   io.stdout(
     JSON.stringify({
       replayed: result.replayed,
       failed: result.failed.length + access.failed.length,
       access_replayed: access.replayed,
       workspaces_without_owner: result.ownerless,
+      organizations_without_owner: result.ownerlessOrganizations,
     }),
   );
   for (const one of result.failed) io.stderr(`ledger entry ${one.ledgerId} was not replayed: ${one.reason}`);
   for (const one of access.failed) io.stderr(`access entry ${one.id} was not replayed: ${one.reason}`);
   for (const note of access.notes) io.stderr(note);
-  for (const id of result.ownerless)
-    io.stderr(`workspace ${id} has no Owner: assign one (see the restore guide)`);
+  for (const id of result.ownerless) io.stderr(noOwner("workspace", id));
+  for (const id of result.ownerlessOrganizations) io.stderr(noOwner("organization", id));
 }
 
 // The keyed id the erasure ledger names a subject by, under one pepper.
@@ -55,7 +65,7 @@ function peppers(env: NodeJS.ProcessEnv, pepper: SealedSecret) {
 async function replay(io: CliIo, deps: Steps): Promise<number> {
   const result = await replayLedger(deps);
   const access = await replayAccess(deps);
-  report(io, result, access);
+  report(io, { ...result, ...(await ownerlessSubjects(deps.pool)) }, access);
   return result.failed.length + access.failed.length;
 }
 

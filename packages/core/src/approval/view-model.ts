@@ -169,6 +169,10 @@ const step = z.object({
   min_approvals: z.number().int(),
   approvals: z.number().int(),
   approvers: z.array(member),
+  // The clients a portal step asks, by name; empty for whoever may not list the portal's contacts.
+  contacts: z.array(z.object({ name: z.string().nullable() })),
+  // Whether a working link reaches them; null on every step but the portal step being decided.
+  live_grant: z.boolean().nullable(),
 });
 const decisionRow = z.object({
   step_no: z.number().int(),
@@ -210,6 +214,7 @@ export const requestAnswer = z.object({
   decide_reason: z.enum(DECIDE_REASONS).nullable(),
   undo_until: z.string().nullable(),
   can_withdraw: z.boolean(),
+  lateness_tolerance_minutes: z.number().int(),
   variants: z.array(variantView),
 });
 export type RequestAnswer = z.infer<typeof requestAnswer>;

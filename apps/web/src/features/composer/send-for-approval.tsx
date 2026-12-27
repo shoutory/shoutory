@@ -3,7 +3,7 @@ import type { ReviewerSteps } from "@shoutory/core/approval/view-model";
 import { Checkbox } from "react-aria-components";
 import { formatNumber } from "../../i18n/i18n";
 import { Box } from "../../ui/box";
-import { DirText } from "../../ui/dir-text";
+import { isolate, nameList } from "../../ui/dir-text";
 import { useFormatPrefs } from "../../ui/localized";
 
 /** Who will review the post, step by step. */
@@ -15,9 +15,9 @@ export function Reviewers({ steps, id }: { steps: ReviewerSteps | undefined; id?
     if (step.kind === "portal") {
       return t({ id: "composer.reviewers.portal", message: "The client, in the review portal" });
     }
-    if (step.kind === "role") return step.role_label ?? "";
+    if (step.kind === "role") return isolate(step.role_label ?? "");
     // The server leaves the caller's own name out, since they do not review their own request.
-    if (step.names.length > 0) return step.names.join(", ");
+    if (step.names.length > 0) return nameList(step.names);
     return t({ id: "composer.reviewers.nobody_else", message: "Nobody else is named on this step." });
   };
   const needed = (count: number) =>
@@ -32,7 +32,7 @@ export function Reviewers({ steps, id }: { steps: ReviewerSteps | undefined; id?
           <li key={step.step_no}>
             {t({ id: "composer.reviewers.step", message: `Step ${formatNumber(step.step_no, prefs)}` })}
             {": "}
-            <DirText>{who(step)}</DirText>
+            {who(step)}
             {step.min_approvals > 1 ? ` (${needed(step.min_approvals)})` : ""}
           </li>
         ))}

@@ -4,10 +4,11 @@ import { useParams, useRevalidator } from "react-router";
 import { z } from "zod";
 import { request } from "../http/client";
 import { useShellData, type Workspace } from "../shell/shell-data";
+import { BANNER_ROOM } from "../ui/banner";
 import { Button } from "../ui/button";
+import { ConfirmChange, changeCopy, useChange } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
-import { ConfirmChange, changeCopy, useChange } from "./member-actions";
 
 const answer = z.object({ id: z.string(), archived_at: z.string().nullable() });
 
@@ -135,10 +136,6 @@ export function ArchiveControl({ workspace, noteId }: { workspace: Workspace } &
     <ArchiveButton workspace={workspace} noteId={noteId} />
   );
 }
-
-// The archive banner and the deletion banner are one height on a phone, and the placeholder that stands before it is known
-// which of the two applies is that height too, so the page below does not move when the answer arrives.
-export const BANNER_ROOM = "min-h-44 md:min-h-32";
 
 export function ArchivedBanner() {
   const { ws } = useParams();

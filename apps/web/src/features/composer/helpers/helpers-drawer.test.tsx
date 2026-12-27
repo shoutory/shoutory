@@ -392,10 +392,10 @@ describe("a mention", () => {
   });
 
   it.each([
-    ["too_many_requests", 429, "Too many lookups"],
-    ["conflict", 409, "not connected"],
-  ])("a %s refusal of the lookup says what it means", async (code, status, words) => {
-    await open({ mentions: () => refusal(code, status, { reason: "channel_not_connected" }) });
+    ["too_many_requests", 429, "Too many attempts in a short time.", {}],
+    ["conflict", 409, "not connected", { reason: "channel_not_connected" }],
+  ])("a %s refusal of the lookup says what it means", async (code, status, words, details) => {
+    await open({ mentions: () => refusal(code, status, details) });
     await pick(CH.thread);
     await openDrawer("mention");
     typeInto(byId("mention-query") as HTMLInputElement, "ali");
@@ -482,6 +482,26 @@ describe("a UTM preset", () => {
     await openDrawer("utm");
     expect(document.querySelector('[role="alert"]')).not.toBeNull();
     expect(byId("utm-empty")).toBeNull();
+  });
+});
+
+describe("a refused save of saved text", () => {
+  it.each([
+    ["snippet_exists", "A snippet with this name already exists. Use another name."],
+    ["version_changed", "Someone changed this since you opened it."],
+  ])("says what %s means", async (reason, words) => {
+    await open({
+      answer: (call) => (call.method === "POST" ? refusal("conflict", 409, { reason }) : undefined),
+    });
+    await pick(CH.short);
+    await openDrawer();
+    await click(byId("helper-add") as HTMLElement);
+    await settle();
+    typeInto(byId("helper-name") as HTMLInputElement, "Thanks");
+    typeInto(byId("helper-text") as HTMLInputElement, "Thank you for reading");
+    await click(byId("helper-save") as HTMLElement);
+    await settle();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(words);
   });
 });
 

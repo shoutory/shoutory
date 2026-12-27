@@ -295,7 +295,6 @@ function Listing({
         <ErrorPanel
           error={failure}
           what={<Trans id="composer.helpers.use_failed.what">We could not read this</Trans>}
-          meaning={<Trans id="composer.helpers.use_failed.meaning">Nothing was inserted. Try again.</Trans>}
         />
       ) : null}
       {rows.length === 0 ? (

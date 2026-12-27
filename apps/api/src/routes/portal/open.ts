@@ -3,6 +3,7 @@ import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import { requireMail } from "../../mail/configured.js";
 import { enqueueMail } from "../../mail/enqueue.js";
 import { contactMailLocale, queueReviewMail } from "../../portal/review-mail.js";
@@ -14,7 +15,6 @@ import {
   presentedDevice,
   secretSchema,
 } from "../../portal/session.js";
-import { type App, defineRoute } from "../define-route.js";
 import { answer, checkNonce } from "./nonce.js";
 import { callOpen, type OpenFamily, registerLinkPage, settleOpen } from "./open-link.js";
 

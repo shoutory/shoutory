@@ -22,11 +22,11 @@ import {
   LiveNotes,
   NO_COLOURS,
 } from "../settings/brand-colours";
-import { changeCopy, Listed, useChange, useHeadingFocus } from "../settings/member-actions";
 import { type Organization, useShellData } from "../shell/shell-data";
 import { Banner } from "../ui/banner";
 import { BrandScope } from "../ui/brand";
 import { Button } from "../ui/button";
+import { changeCopy, Listed, useChange, useHeadingFocus } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { LoadingStatus } from "../ui/loading-status";
@@ -85,7 +85,7 @@ const BLANK: Draft = {
 function BrandingFailure({ error }: { error: ApiError | null }) {
   if (error === null) return null;
   if (contrastPairs(error).length > 0) return <ContrastFailure error={error} />;
-  if (error.code === "validation_failed") {
+  if (error.code === "validation_failed" || error.details?.reason === "logo_unsuitable") {
     return (
       <ErrorPanel
         focusOnMount
@@ -94,7 +94,7 @@ function BrandingFailure({ error }: { error: ApiError | null }) {
         meaning={
           <Trans id="org.branding.invalid.meaning">
             A logo must be a PNG or JPEG of at most 256 KiB and 1024 pixels on each side. Names and the sender
-            address must be on one line, without quotes. Nothing was changed.
+            address must be on one line, without quotes.
           </Trans>
         }
       />
@@ -259,9 +259,9 @@ function LogoField({
   const [workspace, setWorkspace] = useState(draft.logo?.workspace_id ?? workspaces[0]?.id ?? "");
   return (
     <div className="flex flex-col gap-3">
-      <h3 className="text-sm font-medium">
+      <h2 className="text-sm font-medium">
         <Trans id="org.branding.logo">Logo</Trans>
-      </h3>
+      </h2>
       <Select
         label={t({ id: "org.branding.logo_workspace", message: "Take the logo from the files of" })}
         value={workspace}

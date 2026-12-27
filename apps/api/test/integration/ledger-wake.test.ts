@@ -300,63 +300,14 @@ describe("a loop that reaches the turn limit", () => {
   );
 });
 
-// The queue client of the worker, except that the wake-up of a queue is refused.
-const refusingWakes = (boss: PgBoss): PgBoss =>
-  new Proxy(boss, {
-    get(target, property) {
-      if (property === "send")
-        return (name: string, data: object, options?: { singletonKey?: string }) =>
-          options?.singletonKey === name
-            ? Promise.reject(new Error("wake send refused"))
-            : target.send(name, data, options);
-      const value = Reflect.get(target, property);
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
-
-describe("a failing loop whose re-wake also fails", () => {
-  it(
-    "fails the job with the loop's error and logs the refused wake-up",
-    async () => {
-      const e = await makeEnv({ manifest: { concurrency: 2 } });
-      const lines: string[] = [];
-      const logs = createLogger({ secrets: [], stream: { write: (line) => void lines.push(line) } });
-      try {
-        const ghost = await plant(e);
-        await Promise.all(Array.from({ length: 25 }, () => plant(e)));
-        await admin(async (client) => {
-          await client.query("BEGIN");
-          await client.query("SET LOCAL session_replication_role = replica");
-          await client.query("UPDATE app.operations SET provider_id = 'ghost' WHERE id = $1", [ghost]);
-          await client.query("COMMIT");
-        });
-        await wired(e, new AbortController(), { boss: refusingWakes(queueOf()), logger: logs });
-        await queueOf().send(e.queueName, {}, { singletonKey: e.queueName, retryLimit: 0 });
-        const failed = async () =>
-          (await rows("SELECT state FROM pgboss.job WHERE name = $1", [e.queueName])).some(
-            (row) => row.state === "failed",
-          );
-        expect(await until(failed, 30_000), "the job failed").toBe(true);
-        const [job] = await rows("SELECT output::text AS output FROM pgboss.job WHERE name = $1", [
-          e.queueName,
-        ]);
-        expect(job?.output).toContain("no provider");
-        expect(job?.output).not.toContain("wake send refused");
-        expect(lines.join("\n")).toContain("wake send refused");
-      } finally {
-        await e.close();
-      }
-    },
-    SLOW,
-  );
-});
-
 describe("a failing loop of a job", () => {
   it(
-    "one loop's failure fails the job only after the other loops end",
+    "one loop's failure beside a held send is logged, and the job ends only after that send",
     async () => {
       const hold = holdFirst(isCommit);
       const e = await makeEnv({ hold, manifest: { concurrency: 2 } });
+      const lines: string[] = [];
+      const logs = createLogger({ secrets: [], stream: { write: (line) => void lines.push(line) } });
       try {
         const good = await plant(e);
         const ghost = await plant(e);
@@ -366,15 +317,11 @@ describe("a failing loop of a job", () => {
           await client.query("UPDATE app.operations SET provider_id = 'ghost' WHERE id = $1", [ghost]);
           await client.query("COMMIT");
         });
-        await wired(e);
+        await wired(e, new AbortController(), { logger: logs });
         await queueOf().send(e.queueName, {}, { singletonKey: e.queueName, retryLimit: 0 });
         await called(hold);
-        const ghostClaimed = await until(
-          async () =>
-            (await rows("SELECT state FROM app.operations WHERE id = $1", [ghost]))[0]?.state === "claimed",
-          5_000,
-        );
-        expect(ghostClaimed, "the other loop claimed the operation that fails").toBe(true);
+        const logged = await until(async () => lines.join("\n").includes("no provider"), 5_000);
+        expect(logged, "the failure of the other loop was logged").toBe(true);
         const open = await rows("SELECT state FROM pgboss.job WHERE name = $1 ORDER BY created_on", [
           e.queueName,
         ]);
@@ -388,15 +335,12 @@ describe("a failing loop of a job", () => {
         await until(
           async () =>
             (await rows("SELECT state FROM pgboss.job WHERE name = $1", [e.queueName])).some(
-              (row) => row.state === "failed",
+              (row) => row.state === "completed",
             ),
           10_000,
         );
-        const [job] = await rows("SELECT state, output::text AS output FROM pgboss.job WHERE name = $1", [
-          e.queueName,
-        ]);
-        expect(job).toMatchObject({ state: "failed" });
-        expect(job?.output).toContain("no provider");
+        const [job] = await rows("SELECT state FROM pgboss.job WHERE name = $1", [e.queueName]);
+        expect(job).toMatchObject({ state: "completed" });
       } finally {
         hold.release();
         await e.close();

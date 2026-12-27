@@ -124,6 +124,7 @@ describe("the reason a server gives", () => {
     ["held_by_client", "releases it in the web app"],
     ["not_partial", "posts status"],
     ["post_in_flight", "posts status"],
+    ["publish_resolve_needed", "Only the post's author, an Admin or an Owner can stop"],
     ["media_unavailable", "media upload"],
     ["storage_full", "media library"],
     ["too_large", "smaller file"],
@@ -135,6 +136,13 @@ describe("the reason a server gives", () => {
     const failure = await failureOf(json({ error }, 409));
     expect(failure.details.slice(0, 3)).toEqual(["code: conflict", `reason: ${reason}`, "request id: req-1"]);
     expect(failure.details[3]?.includes(next ?? "")).toBe(next === undefined ? undefined : true);
+  });
+
+  it("prints the field and the rule of an input the server did not take", async () => {
+    const details = { target: "json", field: "draft.variants.0.text", rule: "type" };
+    const error = { code: "validation_failed", message: "input failed validation", details };
+    const failure = await failureOf(json({ error }, 400));
+    expect(failure.details).toEqual(expect.arrayContaining(["field: draft.variants.0.text", "rule: type"]));
   });
 
   it.each([
@@ -156,6 +164,26 @@ describe("the reason a server gives", () => {
     const failure = await failureOf(response);
     expect(failure.exit).toBe(exit);
     expect([failure.message, ...failure.details].join()).not.toContain("canary");
+  });
+});
+
+describe("what a server says to do", () => {
+  const PAGE = "https://example.test/w/w1/channels";
+  const refused = { code: "conflict", message: "It conflicts.", requestId: "req-1" };
+
+  it.each([
+    ["the next step and the page", { next_step: "Do this.", fix_url: PAGE }, ["Do this.", PAGE]],
+    ["a next step with no page", { next_step: "Do this.", fix_url: null }, ["Do this."]],
+    ["no secret in them", { next_step: "Send tok-canary1.", fix_url: null }, ["Send [hidden]."]],
+  ])("is printed: %s", async (_name, fields, told) => {
+    const failure = await failureOf(json({ error: { ...refused, ...fields } }, 409), ["tok-canary1"]);
+    for (const text of told) expect(failure.details.join("\n")).toContain(text);
+    expect(failure.details.join("\n")).not.toMatch(/canary|null/);
+  });
+
+  it("is left out of the answer of a server that sends neither", async () => {
+    const failure = await failureOf(json({ error: refused }, 409));
+    expect(failure.details).toEqual(["code: conflict", "request id: req-1"]);
   });
 });
 

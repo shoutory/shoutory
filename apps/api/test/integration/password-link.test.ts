@@ -40,7 +40,8 @@ const signIn = (email: string, password: string) =>
 async function tokenFor(person: User): Promise<string> {
   const made = await make(person.id);
   expect(made.status).toBe(201);
-  const { data } = (await made.json()) as { data: { link: string } };
+  const { data } = (await made.json()) as { data: { link: string; expires_in_seconds: number } };
+  expect(data.expires_in_seconds).toBe(3600);
   expect(data.link).toMatch(new RegExp(`^${ORIGIN}/auth/admin#p\\.[A-Za-z0-9_-]{43}$`));
   return new URL(data.link).hash.slice(1);
 }

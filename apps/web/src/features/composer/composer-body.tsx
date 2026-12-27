@@ -1,31 +1,37 @@
 import { Trans } from "@lingui/react/macro";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate, useRouteLoaderData } from "react-router";
+import { Link, useLocation, useNavigate, useRouteLoaderData } from "react-router";
 import { z } from "zod";
 import { ApiError, keyedPost, request } from "../../http/client";
 import { SESSION_ROUTE_ID, type Session } from "../../session/session";
 import type { Workspace } from "../../shell/shell-data";
 import { Banner } from "../../ui/banner";
 import { Button } from "../../ui/button";
-import { isolate } from "../../ui/dir-text";
+import { nameList } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { type Channel, RECONNECTABLE } from "../channels/channel-facts";
 import { SavedPostFiling } from "../labels/post-filing";
-import { duplicated } from "../posts/post-effects";
+import { duplicated, leftOutOf } from "../posts/post-effects";
 import { layersOf } from "./channel-layer";
 import { ChannelPicker } from "./channel-picker";
 import {
   type Approval,
+  asStored,
   type Doc,
   type HashtagWarning,
   hashtagWarningsOf,
   type Issue,
+  isEditing,
   isLive,
+  isSending,
+  isStuck,
   issuesOf,
   localeOnlyChange,
   mediaOf,
+  outKeys,
   type Provider,
   revertLocales,
+  sentKeys,
   substitute,
   type Target,
   toDraft,
@@ -35,7 +41,9 @@ import {
 import { useSaver } from "./composer-save";
 import { ConflictDialog } from "./conflict-dialog";
 import { turnedOff, ValidationPanel } from "./counters";
-import { EditBar } from "./edit-bar";
+import { type EditAnswer, EditBar, editableKeys } from "./edit-bar";
+import { EditLocked } from "./edit-lock";
+import { HeldLinks, heldIssues, useHeldLinks } from "./held-links";
 import { HelpersBar } from "./helpers/helpers-bar";
 import { useVariables } from "./helpers/use-variables";
 import { VariablesProvider } from "./helpers/variables-context";
@@ -181,7 +189,7 @@ function useDuplicate(workspace: string, doc: Doc, postId: string | undefined) {
         void navigate(`/w/${workspace}/posts/${made.id}/edit`);
       } else {
         const made = await post(duplicated, `${base}/${postId}/duplicate`, { draft: toDraft(doc) });
-        void navigate(`/w/${workspace}/posts/${made.id}/edit`, { state: { dropped: made.dropped } });
+        void navigate(`/w/${workspace}/posts/${made.id}/edit`, { state: leftOutOf(made) });
       }
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
@@ -205,20 +213,41 @@ function usePreparingCard(workspace: string, doc: Doc): boolean {
   });
 }
 
-// The document being written and its saves; a new post moves to its own address once the server has made it.
-function useDraft(args: {
+// A channel with an edit is changed by an edit the person sends, never by a draft saved as they type. On a post that is
+// out on one channel and still to go on another both happen, each for its own channels. A waiting edit holds the second:
+// any save would take it back.
+function useRoads(targets: readonly Target[], waiting: string | null) {
+  // The request an edit was just answered with holds the page until the post is read again, which then decides.
+  const [asked, setAsked] = useState<{ id: string; at: readonly Target[] } | null>(null);
+  const editing = isEditing(targets);
+  const stillToGo = targets.some((one) => one.published_at === null);
+  return {
+    editing,
+    both: editing && stillToGo,
+    // No channel is still to go, so nothing here is a draft, also while a change is being sent and no edit is listed.
+    out: targets.length > 0 && !stillToGo,
+    held: stillToGo && isLive(targets) ? (asked?.at === targets ? asked.id : waiting) : null,
+    sent: sentKeys(targets),
+    waitsFor: (id: string | null) => setAsked(id === null ? null : { id, at: targets }),
+  };
+}
+
+interface DraftArgs {
   workspace: string;
   initial: Initial;
   canEdit: boolean;
   targets: readonly Target[];
+  waiting: string | null;
   values: Readonly<Record<string, string>>;
   onCreated: (id: string) => void;
   onRefresh: () => void;
-}) {
+}
+
+// The document being written and its saves; a new post moves to its own address once the server has made it.
+function useDraft(args: DraftArgs) {
   const navigate = useNavigate();
   const [doc, setDoc] = useState(args.initial.doc);
-  // A post that is live is changed by an edit the person sends, never by a draft saved as they type.
-  const editing = isLive(args.targets);
+  const roads = useRoads(args.targets, args.waiting);
   const session = useRouteLoaderData(SESSION_ROUTE_ID) as Session;
   const preparing = usePreparingCard(args.workspace, doc);
   const saver = useSaver({
@@ -228,7 +257,8 @@ function useDraft(args: {
     postId: args.initial.postId,
     version: args.initial.version,
     doc,
-    canSave: args.canEdit && !editing,
+    sent: roads.out ? undefined : roads.sent,
+    canSave: args.canEdit && !roads.out && roads.held === null,
     values: args.values,
     onCreated: (id) => {
       args.onCreated(id);
@@ -243,7 +273,17 @@ function useDraft(args: {
   useEffect(() => {
     if (savedAt !== null) refresh.current();
   }, [savedAt]);
-  return { doc, setDoc, saver, editing };
+  // An edit that went out is what its channels now hold; one that waits for approval changed nothing yet.
+  const edited = (answer: EditAnswer) => {
+    if (answer.outcome === "needs_approval") roads.waitsFor(answer.request_id ?? null);
+    else {
+      const saved = JSON.parse(saver.savedJson()) as Doc;
+      const next = asStored(saved, substitute(doc, args.values), editableKeys(args.targets));
+      saver.rebase(next, answer.version_id);
+    }
+    refresh.current();
+  };
+  return { doc, setDoc, saver, roads, edited };
 }
 
 interface FieldsProps {
@@ -384,6 +424,7 @@ function Writing({
             warnings={warnings}
             doc={doc}
             unsaved={failure && <UnsavedNote />}
+            unwritten={saver.postId === undefined && saver.state === "saved"}
             refusal={failure && <SaveFailure {...failure} />}
             heading={heading}
             channels={channels}
@@ -404,24 +445,25 @@ function ReadOnlyNote({ reason }: { reason: string | null }) {
   );
 }
 
-const copiedState = z.object({ dropped: z.array(z.string()) });
+const copiedState = z.object({ dropped: z.array(z.string()), not_repeated: z.array(z.string()).default([]) });
+const NOTHING_LEFT_OUT: z.infer<typeof copiedState> = { dropped: [], not_repeated: [] };
 
 // The channels a copy left out arrive in the router state of the copy's address. They are read once and the state is
 // cleared, so a reload does not repeat the note.
-function useDroppedOnce(): readonly string[] {
+function useLeftOutOnce() {
   const location = useLocation();
   const navigate = useNavigate();
-  const [dropped] = useState(() => {
+  const [left] = useState(() => {
     const found = copiedState.safeParse(location.state);
-    return found.success ? found.data.dropped : [];
+    return found.success ? found.data : NOTHING_LEFT_OUT;
   });
   const cleared = useRef(false);
   useEffect(() => {
-    if (dropped.length === 0 || cleared.current) return;
+    if (left.dropped.length + left.not_repeated.length === 0 || cleared.current) return;
     cleared.current = true;
     void navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
-  }, [dropped, location.pathname, location.search, navigate]);
-  return dropped;
+  }, [left, location.pathname, location.search, navigate]);
+  return left;
 }
 
 // The labels and campaign of a saved post; a post that was never saved has none.
@@ -439,18 +481,17 @@ function Filing({
 }
 
 function DroppedNote({ nameOf }: { nameOf: (id: string) => string }) {
-  const ids = useDroppedOnce();
+  const left = useLeftOutOnce();
   const [open, setOpen] = useState(true);
-  if (ids.length === 0 || !open) return null;
-  const names = ids.map((id) => isolate(nameOf(id))).join(", ");
+  if (left.dropped.length + left.not_repeated.length === 0 || !open) return null;
+  const namesOf = (ids: readonly string[]) => nameList(ids.map(nameOf));
   return (
     <Banner tone="attention">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <span data-testid="copy-dropped">
-          <Trans id="composer.copy.dropped">
-            Not copied, because they are turned off or disconnected: {names}.
-          </Trans>
-        </span>
+        <div className="flex flex-col gap-1">
+          {left.dropped.length === 0 ? null : <Unreachable names={namesOf(left.dropped)} />}
+          {left.not_repeated.length === 0 ? null : <NotRepeated names={namesOf(left.not_repeated)} />}
+        </div>
         <Button data-testid="copy-dropped-dismiss" onPress={() => setOpen(false)}>
           <Trans id="composer.copy.dismiss">Dismiss</Trans>
         </Button>
@@ -459,14 +500,113 @@ function DroppedNote({ nameOf }: { nameOf: (id: string) => string }) {
   );
 }
 
-function CopyFailure({ error }: { error: ApiError }) {
+function Unreachable({ names }: { names: string }) {
   return (
-    <ErrorPanel
-      error={error}
-      what={<Trans id="composer.copy.what">We could not make a copy</Trans>}
-      meaning={<Trans id="composer.copy.meaning">Nothing was changed. Try again.</Trans>}
-    />
+    <span data-testid="copy-dropped">
+      <Trans id="composer.copy.dropped">
+        Not copied, because they are turned off or disconnected: {names}.
+      </Trans>
+    </span>
   );
+}
+
+function LockedNote() {
+  return (
+    <p data-testid="edit-locked" className="text-sm text-text-muted">
+      <Trans id="composer.edit.locked">
+        Files, parts, the link card, the post type and some settings cannot be changed on a published post.
+        Duplicate the post to change them.
+      </Trans>
+    </p>
+  );
+}
+
+// Why a post that is out everywhere takes no writing.
+function PostOutNote({ targets }: { targets: readonly Target[] }) {
+  const sending = targets.some(isSending);
+  const stuck = targets.some(isStuck);
+  return (
+    <p data-testid="post-out" className="text-sm text-text-muted">
+      {stuck ? (
+        <Trans id="composer.out.post_decide">
+          The last change to a channel of this post needs a decision.{" "}
+          <Link to=".." relative="path" className="underline">
+            Settle it on the post
+          </Link>
+          .
+        </Trans>
+      ) : sending ? (
+        <Trans id="composer.out.post_sending">
+          A change to this post is being sent. You can edit it again when that ends.
+        </Trans>
+      ) : (
+        <Trans id="composer.out.post_fixed">
+          This post is out, and it cannot be changed from here. Duplicate the post to write a new one.
+        </Trans>
+      )}
+    </p>
+  );
+}
+
+// A save takes a waiting edit back, so while one waits nothing is written here.
+function HeldNote({ workspace, request }: { workspace: string; request: string }) {
+  return (
+    <p data-testid="post-held" className="text-sm text-text-muted">
+      <Trans id="composer.held.edit">
+        A change to this post waits for approval. To write on, wait for the decision or withdraw the request.{" "}
+        <Link to={`/w/${workspace}/approvals/${request}`} className="underline">
+          See where the request stands
+        </Link>
+        .
+      </Trans>
+    </p>
+  );
+}
+
+interface ChannelsOf {
+  targets: readonly Target[];
+  nameOf: (id: string) => string;
+}
+
+const namesOf = ({ nameOf }: ChannelsOf, picked: readonly Target[]) =>
+  nameList([...new Set(picked.map((one) => nameOf(one.channel_id)))]);
+
+function EditChannels(props: ChannelsOf) {
+  const names = namesOf(
+    props,
+    props.targets.filter((one) => one.published_at !== null && one.actions.includes("edit")),
+  );
+  return (
+    <p data-testid="edit-channels" className="text-sm text-text-muted">
+      <Trans id="composer.edit.channels">The change goes to: {names}.</Trans>
+    </p>
+  );
+}
+
+function PublishChannels(props: ChannelsOf) {
+  const names = namesOf(
+    props,
+    props.targets.filter((one) => one.published_at === null),
+  );
+  return (
+    <p data-testid="publish-channels" className="text-sm text-text-muted">
+      <Trans id="composer.publish.channels">Scheduling and publishing are for: {names}.</Trans>
+    </p>
+  );
+}
+
+function NotRepeated({ names }: { names: string }) {
+  return (
+    <span data-testid="copy-not-repeated">
+      <Trans id="composer.copy.not_repeated">
+        Not copied, because they have the post, may have it, or will get it: {names}.
+      </Trans>
+    </span>
+  );
+}
+
+function CopyFailure({ error }: { error: ApiError }) {
+  return <ErrorPanel error={error} what={<Trans id="composer.copy.what">We could not make a copy</Trans>} />;
 }
 
 // What is checked and counted is the text as it will be sent: the values of the variables written in.
@@ -490,6 +630,7 @@ function useComposerState(args: {
   initial: Initial;
   canEdit: boolean;
   targets: readonly Target[];
+  waiting: string | null;
   channels: Channels;
   onCreated: (id: string) => void;
   onRefresh: () => void;
@@ -498,6 +639,8 @@ function useComposerState(args: {
   const { values, reread } = useVariables(args.workspace);
   const draft = useDraft({ ...args, values });
   const checks = useChecks(args.workspace, draft.doc, values, args.channels);
+  const held = useHeldLinks();
+  const issues = [...checks.issues, ...heldIssues(draft.doc, held.links)];
   const changeDoc = (next: Doc) => {
     draft.setDoc(next);
     setRefused([]);
@@ -507,7 +650,19 @@ function useComposerState(args: {
     setRefused([]);
   };
   const copy = useDuplicate(args.workspace, draft.doc, args.initial.postId);
-  return { ...draft, ...checks, copy, values, reread, refused, setRefused, changeDoc, updateDoc };
+  return {
+    ...draft,
+    ...checks,
+    issues,
+    held,
+    copy,
+    values,
+    reread,
+    refused,
+    setRefused,
+    changeDoc,
+    updateDoc,
+  };
 }
 
 interface ComposerProps {
@@ -539,35 +694,48 @@ export function Composer({
     initial,
     canEdit,
     targets,
+    waiting: approval.waitingEdit,
     channels,
     onCreated,
     onRefresh,
   });
-  const { doc, setDoc, saver, editing, values, copy } = state;
+  const { doc, setDoc, saver, roads, values, copy } = state;
   const view = useFields(doc, saver, setDoc);
+  // Every channel has the post and none lists an edit: there is nothing left to write or to press.
+  const done = roads.out && !roads.editing;
+  const out = outKeys(targets);
+  const issues = state.issues.filter((one) => !out.has(one.variant));
+  const mayWrite = canEdit && !done && roads.held === null;
   return (
     <VariablesProvider value={values}>
       <div className="flex flex-col gap-6">
         <ReadOnlyNote reason={reason} />
         <DroppedNote nameOf={channels.nameOf} />
-        <Writing
-          saver={saver}
-          workspace={workspace.id}
-          postId={initial.postId}
-          refs={refs}
-          doc={doc}
-          onDoc={state.changeDoc}
-          targets={targets}
-          onUpdate={state.updateDoc}
-          onChannels={(ids) => setDoc((now) => withChannels(now, ids, channels.layerOf))}
-          channels={channels}
-          view={view}
-          refused={state.refused}
-          issues={state.issues}
-          warnings={state.warnings}
-          onChanged={state.reread}
-          readOnly={!canEdit}
-        />
+        {roads.editing && canEdit ? <LockedNote /> : null}
+        {done && canEdit ? <PostOutNote targets={targets} /> : null}
+        {roads.held && canEdit ? <HeldNote workspace={workspace.id} request={roads.held} /> : null}
+        <EditLocked value={roads.editing}>
+          <HeldLinks value={state.held}>
+            <Writing
+              saver={saver}
+              workspace={workspace.id}
+              postId={initial.postId}
+              refs={refs}
+              doc={doc}
+              onDoc={state.changeDoc}
+              targets={targets}
+              onUpdate={state.updateDoc}
+              onChannels={(ids) => setDoc((now) => withChannels(now, ids, channels.layerOf))}
+              channels={channels}
+              view={view}
+              refused={state.refused}
+              issues={issues}
+              warnings={state.warnings}
+              onChanged={state.reread}
+              readOnly={!mayWrite}
+            />
+          </HeldLinks>
+        </EditLocked>
         {copy.failure ? <CopyFailure error={copy.failure} /> : null}
         <Filing workspace={workspace.id} postId={initial.postId} canEdit={canEdit} />
         <Footer
@@ -579,9 +747,9 @@ export function Composer({
           doc={doc}
           targets={targets}
           approval={approval}
-          issues={state.issues}
-          canEdit={canEdit}
-          edit={editing ? { doc, loaded: initial.doc } : null}
+          issues={issues}
+          canEdit={mayWrite}
+          edit={{ listed: roads.editing, both: roads.both, onSent: state.edited }}
           actions={{ onIssues: state.setRefused, onDuplicate: copy.duplicate, onRefresh }}
         />
       </div>
@@ -614,28 +782,34 @@ function Footer({
   approval: Approval;
   issues: readonly Issue[];
   canEdit: boolean;
-  /** Set for a post that is live: what is on screen and what was loaded. */
-  edit: { doc: Doc; loaded: Doc } | null;
+  /** Whether a channel takes an edit now, and whether other channels are still to go. */
+  edit: { listed: boolean; both: boolean; onSent: (answer: EditAnswer) => void };
   actions: { onIssues: (issues: Issue[]) => void; onDuplicate: () => void; onRefresh: () => void };
 }) {
   return (
     <>
       <SaveIndicator state={saver.state} savedAt={saver.savedAt} online={saver.online} />
-      {canEdit && edit && saver.postId ? (
+      {canEdit && edit.both ? <EditChannels targets={targets} nameOf={channels.nameOf} /> : null}
+      {/* Stays while a sent change is on its way, so its answer is not taken off the page. */}
+      {saver.postId && isLive(targets) ? (
         <EditBar
+          offered={canEdit && edit.listed}
           workspace={workspace}
           postId={saver.postId}
-          doc={edit.doc}
-          loaded={edit.loaded}
+          doc={doc}
+          loaded={JSON.parse(saver.savedJson()) as Doc}
           targets={targets}
           issues={issues}
           online={saver.online}
           version={saver.currentVersion}
+          unsaved={edit.both && saver.state !== "saved"}
+          onSent={edit.onSent}
           onDuplicate={actions.onDuplicate}
           onReload={() => window.location.reload()}
         />
       ) : null}
-      {saver.postId && !edit ? (
+      {canEdit && edit.both ? <PublishChannels targets={targets} nameOf={channels.nameOf} /> : null}
+      {saver.postId && !isLive(targets) ? (
         <VersionsPanel
           workspace={workspace}
           postId={saver.postId}
@@ -646,7 +820,7 @@ function Footer({
           onRestored={saver.adopt}
         />
       ) : null}
-      {canEdit && !edit ? (
+      {canEdit && (!edit.listed || edit.both) ? (
         <PublishBar
           workspace={workspace}
           postId={saver.postId}

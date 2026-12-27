@@ -3,10 +3,11 @@ import type { TenantTx } from "@shoutory/db/context";
 import { withAdvisoryLock } from "@shoutory/db/locks";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
+import { callDefiner } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, defineRoute } from "../define-route.js";
-import { callDefiner } from "../definer-refusal.js";
-import { requireIdempotencyKey } from "../idempotency-key.js";
+import { attachmentNamed } from "../../http/content-disposition.js";
+import { type App, defineRoute } from "../../http/define-route.js";
+import { requireIdempotencyKey } from "../../http/idempotency-key.js";
 
 export interface MeDataDeps {
   readonly storage: StorageDriver;
@@ -134,7 +135,9 @@ function registerExportFile(app: App, deps: MeDataDeps): void {
       });
       if (!row) throw new Refusal("not_found", "no such export");
       if (row.state !== "ready" || row.object_key === null || row.expires_at <= new Date(deps.now())) {
-        throw new Refusal("not_found", "the export is not available", { details: { reason: "expired" } });
+        throw new Refusal("not_found", "the export is not available", {
+          details: { reason: "export_expired" },
+        });
       }
       const file = await deps.storage.get(`${row.object_key}${params.name}`);
       if (file === null) throw new Refusal("not_found", "no such file");
@@ -143,7 +146,7 @@ function registerExportFile(app: App, deps: MeDataDeps): void {
         headers: {
           "content-type": params.name.endsWith(".json") ? "application/json; charset=utf-8" : "image/webp",
           "cache-control": "no-store",
-          "content-disposition": `attachment; filename="${params.name}"`,
+          "content-disposition": attachmentNamed(params.name),
         },
       });
     },

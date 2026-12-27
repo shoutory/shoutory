@@ -106,7 +106,44 @@ describe("who may read an export", () => {
     expect((await ask(owner, `${exports(ws)}/${id}/files/media_assets.jsonl`)).status).toBe(410);
     expect((await json(await ask(owner, `${exports(ws)}/${id}`))).data?.state).toBe("expired");
   });
+});
 
+describe("the name a downloaded medium is saved under", () => {
+  // The two forms of the name by RFC 6266: plain ASCII for an old client, and the whole name by RFC 8187.
+  const DISPOSITION =
+    /^attachment; filename="([ !#-.0-[\]-~]+)"; filename\*=UTF-8''((?:[A-Za-z0-9!#$&+.^_`|~-]|%[0-9A-F]{2})+)$/;
+
+  it.each([
+    ["a quote", 'a"b.png', /^a"b\.png$/],
+    ["a line break", "line\r\nbreak.png", /^line[^\p{Cc}/\\]*break\.png$/u],
+    ["a path", "../../etc/passwd.png", /^passwd\.png$/],
+    ["Arabic letters", "صورة المنتج.png", /^صورة المنتج\.png$/],
+  ])("names a medium's download with %s safely", async (_what, fileName, expected) => {
+    const ws = await space();
+    const asset = randomUUID();
+    await fx.admin((a) =>
+      a.query(
+        `INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, mime, source, created_by, state, sha256, byte_size)
+         VALUES ($1::uuid, $2, $3, $5, 'image/png', 'upload', $4, 'ready', sha256($1::text::bytea), 3)`,
+        [asset, ws, `ws/${ws}/${asset}/1/original`, owner.id, fileName],
+      ),
+    );
+    await store.storage.put(`ws/${ws}/${asset}/1/original`, bodyOf("png"), 100);
+    const id = (await json(await ask(owner, exports(ws), { method: "POST" }))).data?.id as string;
+    await runExport(
+      { pool: worker(), storage: store.storage, now: new Date() },
+      { exportId: id, workspaceId: ws },
+    );
+    const header = (await ask(owner, `${exports(ws)}/${id}/assets/${asset}`)).headers.get(
+      "content-disposition",
+    );
+    const forms = DISPOSITION.exec(header ?? "");
+    expect(forms, header ?? "no header").not.toBeNull();
+    expect(decodeURIComponent(forms?.[2] ?? "")).toMatch(expected);
+  });
+});
+
+describe("a medium outside the export", () => {
   it("refuses a medium of another workspace through this export", async () => {
     const ws = await space();
     const other = await space();
@@ -140,7 +177,7 @@ describe("deleting a workspace through the routes", () => {
     ).toBe(403);
     expect(
       (await ask(owner, deletion(ws), { method: "POST", body: { typed_name: "another name" } })).status,
-    ).toBe(400);
+    ).toBe(422);
     const started = await ask(owner, deletion(ws), { method: "POST", body: { typed_name: await name(ws) } });
     expect(started.status).toBe(201);
     expect((await json(started)).data?.purge_after).toEqual(expect.any(String));
@@ -417,7 +454,7 @@ describe("the erasure of a one-person account", () => {
     );
     const bystander = await space();
     // Requests other rows of this file left queued are applied first, so the ledger counts only this account.
-    await runErasures({ pool: worker(), storage: store.storage, now: new Date() });
+    await runErasures({ pool: worker(), storage: store.storage, ledger: store.storage, now: new Date() });
     const [before, ledgerBefore, sending] = [
       await heldBy(bystander),
       await scalar("SELECT count(*)::int AS n FROM app.erasure_ledger"),
@@ -430,6 +467,7 @@ describe("the erasure of a one-person account", () => {
     await runErasures({
       pool: worker(),
       storage: store.storage,
+      ledger: store.storage,
       now: new Date(),
       revoke,
       closing: new AbortController().signal,

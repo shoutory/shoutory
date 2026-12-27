@@ -223,6 +223,24 @@ describe("an approver whose role changed", () => {
     await press("approval-step-edit");
     expect(allById("approval-approver").map((one) => one.dataset.member)).toContain("u4");
   });
+
+  // Each name is kept apart on its own, so the Arabic note after one keeps its brackets and its place.
+  it("keeps each name of an Arabic sentence apart, with the note outside the name", async () => {
+    const step = {
+      step_no: 1,
+      kind: "members",
+      role_key: null,
+      min_approvals: 1,
+      approver_ids: ["u2", "u4"],
+      contact_ids: [],
+    };
+    await open({ held: policy({ steps: [step] }) }, "ar");
+    expect(byId("approval-preview-step")?.textContent).toBe(
+      "الخطوة 1: 1 على الأقل من \u2068Admin Two\u2069 و\u2068Viewer Four\u2069 (لم يعد بإمكانه الموافقة)",
+    );
+    // The row of the list says it as the preview does, so the step's number is not read as the count after it.
+    expect(byId("approval-step")?.textContent).toContain("الخطوة 1: 1 على الأقل من");
+  });
 });
 
 describe("the limits of a step", () => {
@@ -311,7 +329,7 @@ describe("saving", () => {
     await tick(labelled("Deleting a published post"));
     await press("approval-save");
     expect(text()).toContain("Someone changed the approval rules first");
-    expect(text()).toContain("your edits are still here");
+    expect(text()).toContain("Your edits are still here.");
     expect(byId("approval-form")).not.toBeNull();
     await press("approval-reload");
     expect(callsOf(stub, "GET", "/approval-policy")).toHaveLength(2);

@@ -1,5 +1,5 @@
 import { act } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   byText,
   click,
@@ -48,11 +48,18 @@ const keyOf = (call: readonly [string, (RequestInit | undefined)?] | undefined) 
   new Headers(call?.[1]?.headers).get("Idempotency-Key");
 const ORGS_PATH = "/api/v1/organizations";
 const WORKSPACES_PATH = "/api/v1/workspaces";
+// The steps' code is asked for only for a person who needs them, so the form follows the page.
+const steps = (host: ParentNode) => vi.waitFor(() => expect(field(host, "workspace")).not.toBeNull());
+async function openSteps(locale: "en" | "ar" = "en") {
+  const opened = await openApp("/", locale);
+  await steps(opened.host);
+  return opened;
+}
 
 describe("what the start page opens", () => {
   it("a person with no organization and no workspace gets the whole flow", async () => {
     stubApi(lists([]));
-    const { host } = await openApp("/");
+    const { host } = await openSteps();
     for (const name of ["organization", "workspace"]) expect(field(host, name)).not.toBeNull();
     expect(host.textContent).toContain("Time zone");
     expect(byText(host, "button", "Create")).toBeDefined();
@@ -63,7 +70,7 @@ describe("what the start page opens", () => {
     ["an admin", owned({ org_role: "admin" })],
   ])("%s of an organization with no workspace resumes with the workspace only", async (_name, org) => {
     stubApi(lists([org]));
-    const { host } = await openApp("/");
+    const { host } = await openSteps();
     expect(host.textContent).toContain("Fresh Agency");
     expect(field(host, "organization")).toBeNull();
     expect(field(host, "workspace")).not.toBeNull();
@@ -76,6 +83,7 @@ describe("what the start page opens", () => {
     expect(field(host, "workspace")).toBeNull();
     click(byText(host, "a", "Start your own organization"));
     await settle();
+    await steps(host);
     expect(field(host, "organization")).not.toBeNull();
   });
 });
@@ -97,7 +105,7 @@ describe("the organization step", () => {
     "the type %s shows its own helper text and names the first workspace for it",
     async (label, helper, name) => {
       stubApi(lists([]));
-      const { host } = await openApp("/");
+      const { host } = await openSteps();
       choose(host, label);
       expect(host.textContent).toContain(helper);
       expect(host.textContent).toContain(name);
@@ -106,7 +114,7 @@ describe("the organization step", () => {
 
   it("the first workspace starts as the organization's name until it is edited", async () => {
     stubApi(lists([]));
-    const { host } = await openApp("/");
+    const { host } = await openSteps();
     fill(host, "organization", "Acme");
     expect(field(host, "workspace")?.value).toBe("Acme");
     fill(host, "workspace", "Acme Client");
@@ -121,7 +129,7 @@ describe("the organization step", () => {
     ["an organization typed and the workspace emptied", "Acme", "", "workspace"],
   ])("%s sends nothing and says why", async (_name, orgName, workspaceName, emptied) => {
     const stub = stubApi(lists([]));
-    const { host } = await openApp("/");
+    const { host } = await openSteps();
     fill(host, "organization", orgName);
     if (workspaceName !== null) fill(host, "workspace", workspaceName);
     click(byText(host, "button", "Create"));
@@ -137,7 +145,7 @@ describe("the organization step", () => {
 describe("creating the organization and its first workspace", () => {
   async function submit(api: Parameters<typeof stubApi>[0] = {}, type_ = "Agency") {
     const stub = stubApi({ ...lists([]), ...api });
-    const opened = await openApp("/");
+    const opened = await openSteps();
     fill(opened.host, "organization", "Acme");
     choose(opened.host, type_);
     click(byText(opened.host, "button", "Create"));
@@ -195,7 +203,7 @@ const dialog = () => document.body.querySelector<HTMLElement>('[role="dialog"]')
 describe("the channel step after the first workspace", () => {
   async function reach(locale: "en" | "ar" = "en") {
     const stub = stubApi({ ...lists([]), providers: () => json({ data: PROVIDERS }) });
-    const opened = await openApp("/", locale);
+    const opened = await openSteps(locale);
     fill(opened.host, "organization", "Acme");
     click(opened.host.querySelector('[data-testid="onboarding-create"]') as HTMLElement);
     await settle();
@@ -238,7 +246,7 @@ describe("the channel step after the first workspace", () => {
 describe("the organization and workspace calls that fail or repeat", () => {
   async function submit(api: Parameters<typeof stubApi>[0] = {}) {
     const stub = stubApi({ ...lists([]), ...api });
-    const opened = await openApp("/");
+    const opened = await openSteps();
     fill(opened.host, "organization", "Acme");
     click(byText(opened.host, "button", "Create"));
     await settle();
@@ -256,12 +264,13 @@ describe("the organization and workspace calls that fail or repeat", () => {
       },
       createWorkspace: () => refusal("service_unavailable", 503),
     });
-    const { host, router } = await openApp("/");
+    const { host, router } = await openSteps();
     fill(host, "organization", "Acme");
     click(byText(host, "button", "Create"));
     await settle();
     await act(async () => void (await router.navigate("/account/profile")));
     await act(async () => void (await router.navigate("/?new=1")));
+    await steps(host);
     expect(field(host, "organization")).toBeNull();
     click(byText(host, "button", "Create"));
     await settle();
@@ -290,5 +299,83 @@ describe("the organization and workspace calls that fail or repeat", () => {
     click(byText(host, "button", "Create"));
     await settle();
     expect(posts(stub, ORGS_PATH)).toHaveLength(1);
+  });
+});
+
+const MINE_PATH = "/api/v1/invitations";
+const mine = (name: string, id: string) => ({
+  kind: "workspace",
+  id,
+  name,
+  role: "editor",
+  inviter: "Dana",
+  expires_at: "2099-01-01T00:00:00.000Z",
+});
+
+/** The start page with these invitations made to the person's own address, and the list of calls it makes. */
+async function invitedStart(orgs: unknown[], rows: unknown[]) {
+  stubApi(lists(orgs));
+  const inner = globalThis.fetch;
+  const stub = vi.fn((path: string, init?: RequestInit) => {
+    if (path === MINE_PATH) return Promise.resolve(json({ data: rows }));
+    if (path.startsWith(`${MINE_PATH}/`)) return Promise.resolve(json({ data: { id: "w9" } }));
+    return inner(path, init);
+  });
+  vi.stubGlobal("fetch", stub);
+  return { stub, ...(await openApp("/")) };
+}
+
+describe("invitations made to the person's own address", () => {
+  it.each<[string, unknown[]]>([
+    ["a person with no organization", []],
+    ["a member told to ask an admin", [owned({ org_role: "member" })]],
+  ])("are shown to %s, and one is accepted there", async (_who, orgs) => {
+    const { host, stub } = await invitedStart(orgs, [mine("Acme Studio", "inv-1")]);
+    expect(host.textContent).toContain("Acme Studio");
+    expect(host.textContent).toContain("Dana");
+    await click(host.querySelector('[data-testid="my-invitation-accept"]') as HTMLElement);
+    await settle();
+    expect(posts(stub as never, `${MINE_PATH}/inv-1/accept`)).toHaveLength(1);
+  });
+
+  it("are each named where there are several, and one that ended is said to have ended", async () => {
+    const { host } = await invitedStart([], [mine("Acme Studio", "inv-1"), mine("Birch Labs", "inv-2")]);
+    expect(host.querySelectorAll('[data-testid="my-invitation-accept"]')).toHaveLength(2);
+    const inner = globalThis.fetch;
+    vi.stubGlobal("fetch", (path: string, init?: RequestInit) =>
+      path === `${MINE_PATH}/inv-1/accept`
+        ? Promise.resolve(refusal("gone", 410, { reason: "expired" }))
+        : inner(path, init),
+    );
+    await click(host.querySelector('[data-testid="my-invitation-accept"]') as HTMLElement);
+    await settle();
+    expect(host.textContent).toMatch(/has ended/i);
+    // Only the invitation that still stands says how long it is open.
+    expect(host.textContent?.match(/Open until/g)).toHaveLength(1);
+  });
+
+  // None of these passes by waiting.
+  it.each([
+    ["conflict", 409, "workspace_archived", "Ask an Owner to restore it."],
+    ["conflict", 409, "already_member", "Open your workspaces from the start page."],
+    ["forbidden", 403, "email_unverified", "Confirm it with the link we sent you."],
+  ])("says why one is refused, %s %d %s", async (code, status, reason, next) => {
+    const { host } = await invitedStart([], [mine("Acme Studio", "inv-1")]);
+    const inner = globalThis.fetch;
+    vi.stubGlobal("fetch", (path: string, init?: RequestInit) =>
+      path === `${MINE_PATH}/inv-1/accept`
+        ? Promise.resolve(refusal(code, status, { reason }))
+        : inner(path, init),
+    );
+    await click(host.querySelector('[data-testid="my-invitation-accept"]') as HTMLElement);
+    await settle();
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(next);
+    expect(host.textContent).not.toContain("Try again in a moment");
+  });
+
+  it("gives the date an invitation is open until with its time zone", async () => {
+    const { host } = await invitedStart([], [mine("Acme Studio", "inv-1")]);
+    const said = (host.textContent ?? "").replace(/[\u2066-\u2069]/g, "");
+    expect(said).toMatch(/Open until (December 31, 2098|January 1, 2099) at .*(UTC|GMT[+-]?\d*|E[ES]T)/);
   });
 });

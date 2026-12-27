@@ -4,13 +4,13 @@ import { GROUP_LIMITS, hashtagTag } from "@shoutory/core/content/hashtags";
 import { VARIABLE_NAME } from "@shoutory/core/content/variables";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
+import { callDefiner } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, defineRoute, EDIT } from "../define-route.js";
-import { callDefiner } from "../definer-refusal.js";
-import { requireIdempotencyKey } from "../idempotency-key.js";
-import { boundSearch, foldedMatch, pageAnswer, pageQuery, searchText } from "../input.js";
+import { type App, defineRoute, EDIT } from "../../http/define-route.js";
+import { requireIdempotencyKey } from "../../http/idempotency-key.js";
+import { boundSearch, foldedMatch, pageAnswer, pageQuery, searchText } from "../../http/input.js";
+import type { Providers } from "../../posts/resolve.js";
 import { audited, type IpHmac } from "../labels/labels.js";
-import type { Providers } from "../posts/resolve.js";
 import { registerDrafts } from "./drafts.js";
 
 // The saved text of a workspace: snippets, signatures and variables (one table), hashtag groups, templates and ideas. Reads

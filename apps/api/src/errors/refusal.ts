@@ -1,38 +1,41 @@
 import type { ErrorCode } from "@shoutory/core/errors";
+import type { RejectReason } from "@shoutory/core/media";
+import { entryOfReason, pagePath, REASONS, type ReasonCode } from "@shoutory/core/reasons/catalog";
+import { TEXTS } from "@shoutory/core/reasons/en";
 import { StorageError, type StorageErrorKind } from "@shoutory/core/storage";
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import type { AppEnv } from "../routes/define-route.js";
+import type { AppEnv } from "../http/define-route.js";
 
-/** What the client may be told per code. The author's message goes to the log only, so no input is ever echoed. */
-const PUBLIC: Record<ErrorCode, { status: ContentfulStatusCode; message: string }> = {
-  validation_failed: { status: 400, message: "The request did not match the expected shape." },
-  credential_in_url: { status: 400, message: "Credentials are not accepted in the URL." },
-  payload_too_large: { status: 413, message: "The request body is too large." },
-  unsupported_media_type: { status: 415, message: "The request body must be application/json." },
-  not_found: { status: 404, message: "Not found." },
-  csrf_rejected: { status: 403, message: "The request was refused." },
-  unauthenticated: { status: 401, message: "Authentication is required." },
-  api_key_revoked: { status: 401, message: "The API key has been revoked." },
-  api_key_expired: { status: 401, message: "The API key has expired." },
-  invalid_credentials: { status: 401, message: "The email or password is not correct." },
-  email_not_verified: { status: 403, message: "The email address is not verified." },
-  forbidden: { status: 403, message: "The request is not allowed." },
-  conflict: { status: 409, message: "The request conflicts with the current state." },
-  precondition_failed: { status: 412, message: "The resource has changed since it was read." },
-  precondition_required: { status: 428, message: "This request must say which version it is based on." },
-  unprocessable_content: { status: 422, message: "The content could not be accepted." },
-  limit_reached: { status: 409, message: "A limit has been reached." },
-  invitation_unusable: { status: 410, message: "The invitation can no longer be used." },
-  link_unusable: { status: 400, message: "The link can no longer be used." },
-  route_sunset: { status: 410, message: "This route has been removed." },
-  step_up_required: { status: 403, message: "Confirm your identity again to continue." },
-  password_reset_required: { status: 403, message: "Reset your password to continue." },
-  sso_required: { status: 403, message: "Sign in with your company account." },
-  too_many_requests: { status: 429, message: "Too many requests. Try again later." },
-  service_unavailable: { status: 503, message: "The service is not available right now." },
-  internal_error: { status: 500, message: "Something went wrong." },
+// The words of an answer are the catalogue's. The author's message goes to the log only, so no input is ever echoed.
+const STATUS: Record<ErrorCode, ContentfulStatusCode> = {
+  validation_failed: 400,
+  credential_in_url: 400,
+  payload_too_large: 413,
+  unsupported_media_type: 415,
+  not_found: 404,
+  csrf_rejected: 403,
+  unauthenticated: 401,
+  api_key_revoked: 401,
+  api_key_expired: 401,
+  invalid_credentials: 401,
+  email_not_verified: 403,
+  forbidden: 403,
+  conflict: 409,
+  precondition_failed: 412,
+  precondition_required: 428,
+  unprocessable_content: 422,
+  limit_reached: 409,
+  invitation_unusable: 410,
+  link_unusable: 400,
+  route_sunset: 410,
+  step_up_required: 403,
+  password_reset_required: 403,
+  sso_required: 403,
+  too_many_requests: 429,
+  service_unavailable: 503,
+  internal_error: 500,
 };
 const RETRY_AFTER_SECONDS = "5";
 
@@ -49,12 +52,11 @@ interface Blocking {
   readonly channel_name: string;
   readonly state: string;
 }
-export type RefusalDetails = Readonly<
-  Record<
-    string,
-    string | number | boolean | readonly SettingIssue[] | readonly string[] | readonly Blocking[]
-  >
->;
+type DetailValue =
+  string | number | boolean | readonly SettingIssue[] | readonly string[] | readonly Blocking[];
+// A reason is a code of the catalogue, or a file's reject reason, whose entry is found by its kind.
+export type RefusalDetails = Readonly<{ reason?: ReasonCode | RejectReason }> &
+  Readonly<Record<string, DetailValue>>;
 
 interface RefusalOptions extends ErrorOptions {
   /** Fixed values and the caller's own setting names only: they are sent to the client. */
@@ -162,16 +164,44 @@ export function toRefusal(error: unknown): Refusal {
   return new Refusal("internal_error", "unhandled error", { cause: error });
 }
 
+const entryOf = ({ details, code }: Refusal): ReasonCode => entryOfReason(details?.reason) ?? code;
+
+// The page is the installation's own, built from the ids of the call and nothing else of it.
+function fixUrlOf(c: Context<AppEnv>, code: ReasonCode): string | null {
+  const { fix } = REASONS[code];
+  const origin = c.get("publicOrigin");
+  if (fix === null || origin === undefined) return null;
+  const params: Record<string, string | undefined> = c.req.param();
+  // A webhook's page names the endpoint, which its routes call `id`.
+  const item = fix.startsWith("settings/webhooks/") ? params.id : params.media_id;
+  const path = pagePath(fix, {
+    workspace: c.get("workspaceId"),
+    post: params.post_id,
+    channel: params.channel_id,
+    org: params.organization_id,
+    item,
+  });
+  return path === null ? null : new URL(path, origin).href;
+}
+
 export function errorResponse(c: Context<AppEnv>, refusal: Refusal): Response {
-  const { status, message } = PUBLIC[refusal.code];
+  const status = STATUS[refusal.code];
   if (status === 503) c.header("Retry-After", RETRY_AFTER_SECONDS);
   if (status === 429) c.header("Retry-After", String(refusal.retryAfterSeconds ?? RETRY_AFTER_SECONDS));
   if (status === 409 && refusal.retryAfterSeconds !== undefined)
     c.header("Retry-After", String(refusal.retryAfterSeconds));
   if (refusal.etag !== undefined) c.header("ETag", refusal.etag);
   if (refusal.challenge !== undefined) c.header("WWW-Authenticate", refusal.challenge);
+  return c.json(errorBody(c, refusal), status);
+}
+
+/** The body of every refusal, for a route that answers one under a status of its own. */
+export function errorBody(c: Context<AppEnv>, refusal: Refusal) {
   const requestId = c.get("requestId");
   // The public probe names no cause: a caller must not learn which dependency is down (the log carries it).
   const details = c.req.path === "/readyz" ? undefined : refusal.details;
-  return c.json({ error: { code: refusal.code, message, details, requestId } }, status);
+  const code = details === undefined ? refusal.code : entryOf(refusal);
+  const { message, next_step } = TEXTS[code];
+  const fix_url = fixUrlOf(c, code);
+  return { error: { code: refusal.code, message, next_step, fix_url, details, requestId } };
 }

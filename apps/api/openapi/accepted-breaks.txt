@@ -1,0 +1,4 @@
+# Breaking changes of the public API since the last release that are accepted, one a line:
+#   METHOD /path what `scripts/api-compat.mjs` printed # why it is accepted
+# No line stands for a whole path or for everything. Empty the list after a release: a line that matches no change fails.
+# A removal that was planned is not listed: mark it `deprecated` with `x-sunset`, and remove it after that date.

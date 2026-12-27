@@ -1,8 +1,9 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useEffect } from "react";
 import { Link } from "react-router";
 import { z } from "zod";
 import { useLoad } from "../account/use-load";
-import { authCopy } from "../auth/auth-copy";
+import { shellCopy } from "../auth/auth-copy";
 import { formatDate } from "../i18n/i18n";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
@@ -33,7 +34,7 @@ const fixPath = (ws: string, item: Item) =>
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-// A calendar day is shown in the zone it belongs to, an instant in UTC; both name the zone they are read in.
+// A calendar day is shown in the zone it belongs to, an instant in the reader's; both name that zone.
 function When({ item }: { item: Item }) {
   const prefs = useFormatPrefs();
   if (item.at === null) return null;
@@ -45,7 +46,7 @@ function When({ item }: { item: Item }) {
       </time>
     );
   }
-  return <LocalizedDateTime value={new Date(item.at)} timeZone="UTC" />;
+  return <LocalizedDateTime value={new Date(item.at)} />;
 }
 
 function Items({ ws, items, locale }: { ws: string; items: Item[]; locale: "en" | "ar" }) {
@@ -77,9 +78,13 @@ function Items({ ws, items, locale }: { ws: string; items: Item[]; locale: "en" 
 
 // What needs a person in this workspace, from the server's fixed rules. Nothing is said as all-clear before the
 // server has answered.
-export function AttentionList({ ws }: { ws: string }) {
+export function AttentionList({ ws, onAnswered }: { ws: string; onAnswered: (ws: string) => void }) {
   const { i18n } = useLingui();
   const { state, reload } = useLoad(schema, `/api/v1/workspaces/${ws}/attention`);
+  const answered = state.status !== "loading";
+  useEffect(() => {
+    if (answered) onAnswered(ws);
+  }, [answered, onAnswered, ws]);
   const locale = i18n.locale === "ar" ? "ar" : "en";
   return (
     <section data-testid="attention-list" className="flex flex-col gap-3">
@@ -92,7 +97,7 @@ export function AttentionList({ ws }: { ws: string }) {
           <LoadingStatus shape="rows" label={<Trans id="system.loading">Loading</Trans>} retry={reload} />
         ) : null}
         {state.status === "failed" ? (
-          <ErrorPanel error={state.error} onRetry={reload} {...authCopy("link", state.error)} />
+          <ErrorPanel error={state.error} onRetry={reload} {...shellCopy("link", state.error)} />
         ) : null}
         {state.status === "done" && state.data.items.length === 0 ? (
           <p>

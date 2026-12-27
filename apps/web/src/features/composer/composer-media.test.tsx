@@ -35,7 +35,7 @@ const rows = [mediaRow({ id: ID_1 }), mediaRow({ id: ID_2, file_name: "second.pn
 interface Setup {
   media?: ReturnType<typeof ref>[];
   fit?: () => Response;
-  answer?: (call: Call) => Response | undefined;
+  answer?: (call: Call) => Response | Promise<Response> | undefined;
 }
 
 async function open(setup: Setup = {}) {
@@ -178,26 +178,26 @@ describe("limits and fit", () => {
     await open({ media: [ref(ID_1, 0)], fit });
     await tabOf(0);
     expect(byId("media-fit")?.textContent).toContain("Short One");
-    expect(byId("media-fit")?.textContent).toContain("bigger than allowed");
+    expect(byId("media-fit")?.textContent).toContain("larger than allowed");
   });
 });
 
-describe("uploading from the composer", () => {
-  // The file is hashed by the platform's own digest, which finishes outside the microtask queue, so the test waits for
-  // the line the upload ends in instead of a fixed number of turns.
-  async function send(file: File, endsIn: string) {
-    const input = document.querySelector<HTMLInputElement>('input[type="file"]') as HTMLInputElement;
-    Object.defineProperty(input, "files", { value: [file], configurable: true });
+// The file is hashed by the platform's own digest, which finishes outside the microtask queue, so the test waits for
+// the line the upload ends in instead of a fixed number of turns.
+async function send(file: File, endsIn: string) {
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]') as HTMLInputElement;
+  Object.defineProperty(input, "files", { value: [file], configurable: true });
+  await act(async () => {
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  for (let turn = 0; turn < 500 && byId(endsIn) === null; turn += 1) {
     await act(async () => {
-      input.dispatchEvent(new Event("change", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 10));
     });
-    for (let turn = 0; turn < 500 && byId(endsIn) === null; turn += 1) {
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      });
-    }
   }
+}
 
+describe("uploading from the composer", () => {
   it("a file the workspace already has says so and is attached once", async () => {
     await open({
       answer: (call) =>
@@ -233,5 +233,28 @@ describe("uploading from the composer", () => {
     await send(new File([new Uint8Array([1])], "photo.png", { type: "image/png" }), "upload-retry");
     expect(byId("upload-retry")).not.toBeNull();
     expect(allById("media-item")).toHaveLength(0);
+  });
+});
+
+describe("a file being sent when another tab is opened", () => {
+  it("keeps its line, the warning about leaving and, when refused, its second try", async () => {
+    let refuse: () => void = () => undefined;
+    const sent = new Promise<Response>((resolve) => {
+      refuse = () =>
+        resolve(json({ error: { code: "service_unavailable", message: "x", requestId: "r" } }, 503));
+    });
+    await open({
+      answer: (call) => (call.method === "POST" && call.path === "media" ? sent : undefined),
+    });
+    await send(new File([new Uint8Array([1])], "photo.png", { type: "image/png" }), "upload-entry");
+    await click(allById("tab-channel")[0] as HTMLElement);
+    await settle();
+    expect(byId("upload-entry")?.dataset.status).toBe("uploading");
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving.defaultPrevented).toBe(true);
+    await act(async () => refuse());
+    await settle();
+    expect(byId("upload-retry")).not.toBeNull();
   });
 });

@@ -10,6 +10,7 @@ import {
   waitForCards,
 } from "../../../test/support/calendar-api";
 import { byId, type Call } from "../../../test/support/composer-api";
+import { forgetZone, UNKNOWN } from "../../../test/support/unknown-zone";
 
 // The calendar screen: the four views over the items one read answers, the range in the address, the week and the view it
 // opens with, and what a late or failed read does. The filters, the quick view and the live stream have their own files.
@@ -23,16 +24,23 @@ const calendarCalls = (calls: Call[]) => calls.filter((call) => call.path === "c
 const WEEK = "/w/w1/calendar?view=week&date=2026-12-02";
 
 describe("the calendar screen", () => {
-  it.each(["month", "week", "day", "list"] as const)(
-    "shows the seeded items in the %s view",
-    async (view) => {
-      const { host } = await openCalendar(`/w/w1/calendar?view=${view}&date=2026-12-02`);
-      await waitForCards();
-      expect(cardTexts()).toEqual(expect.arrayContaining(["Morning launch", "Second post"]));
-      expect(byId("calendar-page")?.getAttribute("data-view")).toBe(view);
-      expect(host.querySelector("h1")?.textContent).toBe("Calendar");
-    },
-  );
+  const BOTH = ["Morning launch", "Second post"];
+  const FIRST = ["Morning launch"];
+  // The two posts meet, and a week's column holds one card in a place with the rest behind a count.
+  it.each([
+    ["month", BOTH, undefined],
+    ["week", FIRST, "+1"],
+    ["day", BOTH, undefined],
+    ["list", BOTH, undefined],
+  ] as const)("shows the seeded items in the %s view", async (view, cards, more) => {
+    const { host } = await openCalendar(`/w/w1/calendar?view=${view}&date=2026-12-02`);
+    await waitForCards();
+    expect(cardTexts()).toEqual(expect.arrayContaining([...cards]));
+    expect(cardTexts().includes("Second post")).toBe(cards.includes("Second post"));
+    expect(host.querySelector(".calendar-column-more")?.textContent).toBe(more);
+    expect(byId("calendar-page")?.getAttribute("data-view")).toBe(view);
+    expect(host.querySelector("h1")?.textContent).toBe("Calendar");
+  });
 
   it("reads the instants of the week it shows, in the viewer's zone, from the address", async () => {
     localStorage.setItem("shoutory.zone", "Asia/Riyadh");
@@ -50,6 +58,50 @@ describe("the calendar screen", () => {
     click(byId("calendar-next") as HTMLElement);
     await vi.waitFor(() => expect(calendarCalls(calls).length).toBe(first + 1));
     expect(router.state.location.search).toBe("?view=week&date=2026-12-09");
+  });
+});
+
+describe("a zone this browser does not know", () => {
+  it("opens the calendar of a workspace in it, and a post due in it reads in UTC and says so", async () => {
+    forgetZone();
+    localStorage.setItem("shoutory.zone", "Asia/Riyadh");
+    await openCalendar(WEEK, () =>
+      answerOf([item("a", "2026-12-02T09:00:00.000Z", "Morning launch", { due_tz: UNKNOWN })]),
+    );
+    await waitForCards();
+    expect(byId("calendar-card")?.textContent).toContain("9:00 AM UTC");
+  });
+});
+
+describe("what a calendar step asks the server", () => {
+  const asked = () => vi.mocked(globalThis.fetch).mock.calls.map(([url]) => String(url).replace(/\?.*/, ""));
+
+  it.each([
+    ["the next week", () => click(byId("calendar-next") as HTMLElement)],
+    ["another view", () => click(byId("calendar-view-month") as HTMLElement)],
+  ])("is one request, the calendar read, for %s", async (_title, step) => {
+    const { calls } = await openCalendar(WEEK);
+    await waitForCards();
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))));
+    const before = calendarCalls(calls).length;
+    vi.mocked(globalThis.fetch).mockClear();
+    step();
+    await vi.waitFor(() => expect(calendarCalls(calls).length).toBe(before + 1));
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))));
+    expect(asked()).toEqual([expect.stringMatching(/\/calendar$/)]);
+  });
+});
+
+describe("what another workspace asks the server", () => {
+  it("reads the session and the shell again on leaving a filtered page for it", async () => {
+    const { router } = await openCalendar(WEEK);
+    await waitForCards();
+    vi.mocked(globalThis.fetch).mockClear();
+    await act(async () => void (await router.navigate("/w/w2")));
+    const asked = vi.mocked(globalThis.fetch).mock.calls.map(([url]) => String(url).replace(/\?.*/, ""));
+    expect(asked).toEqual(
+      expect.arrayContaining(["/api/auth/get-session", "/api/v1/organizations", "/api/v1/workspaces"]),
+    );
   });
 });
 

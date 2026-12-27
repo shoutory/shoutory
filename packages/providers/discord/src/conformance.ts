@@ -68,6 +68,23 @@ const editKeepsAttachments: Scenario = {
   },
 };
 
+const embed: Scenario = {
+  id: "embed",
+  title: "a post with an embed of a title, a text and a link",
+  phase: 1,
+  async run(scenario) {
+    const sent = await scenario.adapter.commit(scenario.context, {
+      ...commitOf(scenario, "Conformance run: embed.", "conformance-embed-1"),
+      settings: {
+        embed_title: "Conformance title",
+        embed_text: "Conformance text.",
+        embed_link: "https://example.com/conformance",
+      },
+    });
+    keep(scenario, sent.externalId);
+  },
+};
+
 // Two reads of the webhook itself: the answers carry the rate-limit headers the manifest still marks VERIFY.
 const rateLimitHeaders: Scenario = {
   id: "rate-limit-headers",
@@ -118,6 +135,7 @@ export const discordConformance: ProviderConformance = {
       (discordManifest.limits.requestMaxBytes?.value ?? 0) + 1,
     ),
     editKeepsAttachments,
+    embed,
     rateLimitHeaders,
     cleanup,
   ],

@@ -134,6 +134,27 @@ describe("a failed send of a part that another send published", () => {
   });
 });
 
+describe("a failure says what failed", () => {
+  it.each([
+    { kind: "publish", told: undefined },
+    { kind: "edit", told: "edit" },
+    { kind: "delete", told: "delete" },
+  ])("of a $kind", async ({ kind, told }) => {
+    const ws = await t.admin((client) => freshWorkspace(client));
+    const { operation } = await failedOperation(ws);
+    await t.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query("UPDATE app.operations SET kind = $2 WHERE id = $1", [operation, kind]);
+      await client.query("COMMIT");
+    });
+    await fanOut("operation.failed", randomUUID(), ws, failed(operation));
+    const [notice] = await t.rows("SELECT vars FROM app.notifications WHERE subject_id = $1", [operation]);
+    const [mail] = await t.rows("SELECT vars FROM app.email_outbox WHERE workspace_id = $1", [ws]);
+    expect([notice?.vars.operation_kind, mail?.vars.operation_kind]).toEqual([told, told]);
+  });
+});
+
 const removeMember = (ws: string, user: string) =>
   t.admin((client) =>
     client.query("DELETE FROM app.workspace_members WHERE workspace_id = $1 AND user_id = $2", [ws, user]),

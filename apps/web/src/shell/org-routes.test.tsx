@@ -28,23 +28,24 @@ const ORG_ADMIN: Organization = {
   type: "team",
   org_role: "admin",
 };
+const NO_ACCESS = "You cannot open this workspace";
 const linkTo = (host: ParentNode, href: string) => host.querySelector(`nav a[href="${href}"]`);
 
 describe("the organization and settings routes", () => {
   it.each([
     ["an unknown organization's clients", "/o/zzz/clients", {}],
     ["an unknown organization's billing", "/o/zzz/billing", {}],
-    ["an unknown workspace's general settings", "/w/zzz/settings/general", {}],
+    ["an unknown workspace's general settings", "/w/zzz/settings/general", {}, NO_ACCESS],
     ["a personal organization's clients", "/o/o1/clients", personal],
-    ["an unknown workspace's members", "/w/zzz/settings/members", {}],
+    ["an unknown workspace's members", "/w/zzz/settings/members", {}, NO_ACCESS],
     ["a personal organization's members", "/w/w1/settings/members", personal],
     ["a personal organization's client branding", "/w/w1/settings/branding", personal],
     ["the clients of an organization a workspace-only member is not in", "/o/o1/clients", workspaceOnly],
     ["the billing of an organization a workspace-only member is not in", "/o/o1/billing", workspaceOnly],
-  ])("%s open the not-found page and make no call", async (_name, path, api) => {
+  ])("%s open the not-found page and make no call", async (_name, path, api, heading = "Page not found") => {
     const stub = stubApi(api);
     const { host } = await openApp(path);
-    expect(host.querySelector("h1")?.textContent).toBe("Page not found");
+    expect(host.querySelector("h1")?.textContent).toBe(heading);
     // The bell of the top bar reads its own count in any workspace of the person; the page behind it reads nothing.
     const detail = /\/api\/v1\/(workspaces|organizations)\/[^/?]/;
     const bell = /\/notifications\/count$/;

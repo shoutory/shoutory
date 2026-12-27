@@ -55,6 +55,15 @@ describe("the activity of a post", () => {
   });
 
   it.each([
+    ["attest_published", "Said the post had gone out"],
+    ["drop", "Chose not to send it"],
+    ["confirm_removed", "Confirmed it was removed"],
+  ])("words what was chosen: %s", async (resolution, words) => {
+    const { rows } = await visit([entry("operation.resolved", member, { resolution })]);
+    expect(rows[0]?.textContent).toContain(words);
+  });
+
+  it.each([
     ["approve", "Approved the post"],
     ["request_changes", "Asked for changes"],
     ["reject", "Rejected the post"],

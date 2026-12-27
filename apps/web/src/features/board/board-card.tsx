@@ -84,9 +84,10 @@ interface Props {
 }
 
 export function BoardCard({ ws, card, readAt, canEdit, place }: Props) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const statusWord = useStatusWord()(card.status);
-  const refused = reasonWords(card.move_reason, t);
+  const reason = reasonWords(card.move_reason);
+  const refused = reason && i18n._(reason);
   const noText = t({ id: "posts.row.no_text", message: "No text yet" });
   const name = card.excerpt ?? noText;
   return (

@@ -46,6 +46,27 @@ describe("the invitation page (security floor)", () => {
     expect(router.state.location.pathname).toBe(`/w/${JOINED}`);
   });
 
+  it("the sign-up opened from it sends the invitation's token in the body alone", async () => {
+    const stub = stubApi(signedOut);
+    const { host, router } = await openApp(PATH);
+    click(byText(host, "a", "Create account"));
+    await settle();
+    for (const [name, value] of [
+      ["name", "New Person"],
+      ["email", "new@example.test"],
+      ["password", "correct horse battery 7"],
+    ] as const) {
+      type(host.querySelector(`input[name="${name}"]`) as HTMLInputElement, value);
+    }
+    click(byText(host, "button", "Create account"));
+    await settle();
+    expect(router.state.location.search).not.toContain(TOKEN);
+    const [, init] = callsTo(stub, "sign-up/email")[0] ?? [];
+    expect(JSON.parse(String(init?.body))).toMatchObject({ invitation_token: TOKEN });
+  });
+});
+
+describe("the invitation page, signed out or with a bad link", () => {
   it("signed out it opens without a redirect: sign in carries the page, create account carries nothing", async () => {
     const stub = stubApi(signedOut);
     const { host, router } = await openApp(PATH);

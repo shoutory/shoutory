@@ -1,7 +1,7 @@
 import type { Permission } from "@shoutory/core/authz";
 import type { Context } from "hono";
 import { z } from "zod";
-import type { AppEnv } from "../define-route.js";
+import type { AppEnv } from "../../http/define-route.js";
 
 export const permitted = (held: readonly string[], permission: Permission): boolean =>
   held.includes(permission);

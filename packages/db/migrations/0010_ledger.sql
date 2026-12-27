@@ -95,17 +95,23 @@ BEGIN
   -- One block for the whole set: the refusals the per-target path answers (a refused move, a taken marker, media that
   -- cannot be pinned) undo the block and the per-target path below answers them one target at a time.
   BEGIN
+    -- The targets are read in their order of due time and the rest is fenced, so that no statistics, or none, make a
+    -- plan of this or of the statements below read a workspace's targets for the few of the batch.
+    SET LOCAL enable_sort TO off;
     SELECT coalesce(array_agg(s.id ORDER BY s.due_at, s.id), '{}') INTO vset FROM (
       SELECT v.id, v.due_at
-        FROM app.workspaces AS w
-        JOIN app.post_variants AS v ON v.workspace_id = w.id
-        JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
-        JOIN app.channels AS c ON c.workspace_id = v.workspace_id AND c.id = v.channel_id
-        WHERE w.archived_at IS NULL
-          AND v.schedule_state = 'scheduled' AND v.due_at IS NOT NULL AND p.deleted_at IS NULL AND p.status <> 'archived'
-          AND NOT EXISTS (SELECT 1 FROM app.queues AS q WHERE q.workspace_id = p.workspace_id AND q.id = p.queue_id
-            AND q.paused_at IS NOT NULL)
-          AND v.held_at IS NULL AND v.restore_held_at IS NULL AND w.restore_hold_at IS NULL
+        FROM app.post_variants AS v
+        CROSS JOIN LATERAL (SELECT w.lateness_tolerance FROM app.workspaces AS w
+          WHERE w.id = v.workspace_id AND w.archived_at IS NULL AND w.restore_hold_at IS NULL OFFSET 0) AS w
+        CROSS JOIN LATERAL (SELECT p.queue_id, p.queue_slot_at FROM app.posts AS p WHERE p.workspace_id = v.workspace_id
+          AND p.id = v.post_id AND p.deleted_at IS NULL AND p.status <> 'archived' OFFSET 0) AS p
+        CROSS JOIN LATERAL (SELECT c.provider_id FROM app.channels AS c
+          WHERE c.workspace_id = v.workspace_id AND c.id = v.channel_id OFFSET 0) AS c
+        WHERE v.schedule_state = 'scheduled' AND v.due_at IS NOT NULL
+          -- A paused queue holds what waits for its slot, not what another time or "now" was chosen for.
+          AND NOT EXISTS (SELECT 1 FROM app.queues AS q WHERE q.workspace_id = v.workspace_id AND q.id = p.queue_id
+            AND q.paused_at IS NOT NULL AND p.queue_slot_at = v.due_at)
+          AND v.held_at IS NULL AND v.restore_held_at IS NULL
           AND (v.admit_skip_until IS NULL OR v.admit_skip_until <= now_ts)
           AND jsonb_exists(p_providers, c.provider_id)
           AND v.due_at <= latest_due
@@ -113,6 +119,7 @@ BEGIN
           AND (now_ts > app.ledger_window_start(v.workspace_id, v.id, v.due_at, v.publish_now) + w.lateness_tolerance
             OR NOT app.variant_held(v.workspace_id, v.id, v.frozen_version_id))
         ORDER BY v.due_at, v.id LIMIT p_limit FOR UPDATE OF v SKIP LOCKED) AS s;
+    SET LOCAL enable_sort TO DEFAULT;
     IF cardinality(vset) > 0 THEN
       SELECT coalesce(array_agg(x.id) FILTER (WHERE x.is_done), '{}'),
           coalesce(array_agg(x.id) FILTER (WHERE x.is_late AND NOT x.is_done), '{}') INTO done_ids, late_ids
@@ -122,13 +129,15 @@ BEGIN
               OR (v.due_at <= now_ts AND app.copy_failed(v.workspace_id, v.id, v.frozen_version_id)) AS is_late,
             EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id
               AND o.kind = 'publish' AND o.part_index = 0 AND o.state = 'published') AS is_done
-          FROM app.post_variants AS v JOIN app.workspaces AS w ON w.id = v.workspace_id
-          WHERE v.id = ANY (vset)) AS x;
+          FROM (SELECT v.id, v.workspace_id, v.due_at, v.publish_now, v.frozen_version_id FROM app.post_variants AS v
+              WHERE v.id = ANY (vset) OFFSET 0) AS v
+            JOIN app.workspaces AS w ON w.id = v.workspace_id) AS x;
       -- Every admitted post is locked first: a channel read later may make its send held, which changes the post.
       SELECT coalesce(array_agg(l.id), '{}') INTO locked_ids FROM (
-        SELECT v.id FROM app.post_variants AS v
+        SELECT v.id FROM (SELECT v.id, v.workspace_id, v.post_id FROM app.post_variants AS v
+              WHERE v.id = ANY (vset) OFFSET 0) AS v
           JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
-          WHERE v.id = ANY (vset) ORDER BY v.id FOR NO KEY UPDATE OF p SKIP LOCKED) AS l;
+          ORDER BY v.id FOR NO KEY UPDATE OF p SKIP LOCKED) AS l;
       FOR r IN
         SELECT v.id AS vid, v.workspace_id AS ws FROM app.post_variants AS v
           WHERE v.id = ANY (done_ids) AND v.id = ANY (locked_ids) ORDER BY v.id
@@ -145,12 +154,10 @@ BEGIN
               AND o.target_kind = 'variant' AND coalesce(o.variant_id, o.reply_target_id, o.moderation_target_id) = v.id
               AND o.state <> ALL (ARRAY['published', 'failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome'])) AS busy
           FROM unnest(work) WITH ORDINALITY AS u (id, ord) JOIN app.post_variants AS v ON v.id = u.id) AS t;
-      -- Materialized, so that no plan asks the question of a variant outside the batch.
-      WITH batch AS MATERIALIZED (
-        SELECT u.id, u.ord, v.workspace_id AS ws FROM unnest(work) WITH ORDINALITY AS u (id, ord)
-          JOIN app.post_variants AS v ON v.id = u.id)
-      SELECT coalesce(array_agg(b.id ORDER BY b.ord), '{}') INTO need_ids FROM batch AS b
-        WHERE app.approval_needs_grant(b.ws, b.id, 'publish');
+      -- Asked once for the batch and kept in its order, which is the order the grants below are taken in.
+      SELECT coalesce(array_agg(u.id ORDER BY u.ord), '{}') INTO need_ids
+        FROM unnest(work) WITH ORDINALITY AS u (id, ord)
+        WHERE u.id = ANY (ARRAY(SELECT app.approval_needing_grant(work)));
       FOR r IN
         SELECT v.id AS vid, v.workspace_id AS ws, v.frozen_version_id FROM unnest(need_ids) WITH ORDINALITY AS u (id, ord)
           JOIN app.post_variants AS v ON v.id = u.id ORDER BY u.ord
@@ -168,18 +175,19 @@ BEGIN
         END IF;
       END LOOP;
       PERFORM c.id FROM app.channels AS c
-        WHERE c.id IN (SELECT v.channel_id FROM app.post_variants AS v WHERE v.id = ANY (work)) ORDER BY c.id FOR SHARE;
+        WHERE c.id = ANY (ARRAY(SELECT v.channel_id FROM app.post_variants AS v WHERE v.id = ANY (work)))
+        ORDER BY c.id FOR SHARE;
       SELECT coalesce(jsonb_agg(jsonb_build_object('vid', v.id, 'ws', v.workspace_id, 'pos', m.ord - 1,
           'mid', CASE WHEN m.item ->> 'media_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
             THEN m.item ->> 'media_id' END,
           'profile', app.sent_profile(pv.snapshot, v.channel_id, v.locale, m.item ->> 'media_id'))), '[]') INTO mitems
-        FROM app.post_variants AS v
+        FROM (SELECT v.id, v.workspace_id, v.channel_id, v.locale, v.frozen_version_id FROM app.post_variants AS v
+              WHERE v.id = ANY (work) AND v.id <> ALL (late_ids) OFFSET 0) AS v
           JOIN app.post_versions AS pv ON pv.workspace_id = v.workspace_id AND pv.id = v.frozen_version_id
           CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(pv.snapshot -> 'draft' -> 'variants') = 'array'
             THEN pv.snapshot -> 'draft' -> 'variants' ELSE '[]'::jsonb END) AS dv (item)
           CROSS JOIN LATERAL jsonb_array_elements(app.sent_media(dv.item)) WITH ORDINALITY AS m (item, ord)
-        WHERE v.id = ANY (work) AND v.id <> ALL (late_ids) AND lower(dv.item ->> 'channel_id') = v.channel_id::text
-          AND dv.item ->> 'locale' IS NOT DISTINCT FROM v.locale;
+        WHERE lower(dv.item ->> 'channel_id') = v.channel_id::text AND dv.item ->> 'locale' IS NOT DISTINCT FROM v.locale;
       PERFORM a.id FROM app.media_assets AS a
         WHERE (a.workspace_id, a.id) IN (SELECT x.ws, x.mid
           FROM jsonb_to_recordset(mitems) AS x (vid uuid, ws uuid, pos integer, mid uuid) WHERE x.mid IS NOT NULL)
@@ -192,7 +200,12 @@ BEGIN
           WHERE a.workspace_id = x.ws AND a.id = x.mid AND a.state = 'ready');
       SELECT coalesce(array_agg(t.id ORDER BY t.ord), '{}') INTO work FROM unnest(work) WITH ORDINALITY AS t (id, ord)
         WHERE t.id <> ALL (bad_ids);
-      WITH ins AS (
+      -- The batch's targets are read by their own ids first, so that no plan finds them through their workspace.
+      WITH batch AS MATERIALIZED (
+        SELECT u.ord, v.id, v.workspace_id, v.post_id, v.channel_id, v.frozen_version_id, v.due_at, v.publish_now
+          FROM unnest(work) WITH ORDINALITY AS u (id, ord)
+          JOIN app.post_variants AS v ON v.id = u.id),
+      ins AS (
         INSERT INTO app.operations (id, workspace_id, variant_id, channel_id, provider_id, queue, kind, part_index, state,
             reason_code, due_at, lateness_deadline, next_attempt_at, blocked_since, idempotency_marker, requested_by,
             lease_seconds, priority, approval_grant_id, frozen_version_id, frozen_snapshot_hash, last_actor)
@@ -202,10 +215,12 @@ BEGIN
               CASE WHEN s.st = 'blocked_reconnect' THEN now_ts END, 'admit-' || uuidv7()::text, p.author_id,
               (p_providers -> c.provider_id -> 'lease_seconds' ->> 'publish')::integer, coalesce(v.publish_now, false),
               gm.gid, pv.id, pv.snapshot_hash, 'S'
-            FROM unnest(work) WITH ORDINALITY AS u (id, ord)
-              JOIN app.post_variants AS v ON v.id = u.id
-              JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
-              JOIN app.channels AS c ON c.workspace_id = v.workspace_id AND c.id = v.channel_id
+            FROM batch AS v
+              -- Fenced, or the planner carries the workspace over and reads all of its posts for these few.
+              CROSS JOIN LATERAL (SELECT p.author_id FROM app.posts AS p
+                WHERE p.workspace_id = v.workspace_id AND p.id = v.post_id OFFSET 0) AS p
+              CROSS JOIN LATERAL (SELECT c.provider_id, c.connection_state FROM app.channels AS c
+                WHERE c.workspace_id = v.workspace_id AND c.id = v.channel_id OFFSET 0) AS c
               JOIN app.workspaces AS w ON w.id = v.workspace_id
               LEFT JOIN app.post_versions AS pv ON pv.workspace_id = v.workspace_id AND pv.id = v.frozen_version_id
               LEFT JOIN unnest(grant_vars, grant_ids) AS gm (vid, gid) ON gm.vid = v.id
@@ -216,16 +231,14 @@ BEGIN
                     CASE WHEN app.copy_failed(v.workspace_id, v.id, v.frozen_version_id) THEN 'media_copy_failed' END
                   WHEN c.connection_state = 'connected' THEN NULL
                   WHEN c.connection_state = 'disabled' THEN 'channel_disabled' ELSE 'pending' END AS reason) AS s
-            ORDER BY u.ord
+            ORDER BY v.ord
           ON CONFLICT (workspace_id, target_kind, COALESCE(variant_id, reply_target_id, moderation_target_id))
             WHERE state <> ALL (ARRAY['published', 'failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome'])
             DO NOTHING
           RETURNING id)
       SELECT coalesce(array_agg(i.id), '{}') INTO new_ops FROM ins AS i;
-      IF EXISTS (WITH made AS MATERIALIZED (
-            SELECT o.workspace_id AS ws, o.variant_id AS vid FROM app.operations AS o
-              WHERE o.id = ANY (new_ops) AND o.approval_grant_id IS NULL)
-          SELECT 1 FROM made AS m WHERE app.approval_needs_grant(m.ws, m.vid, 'publish')) THEN
+      IF EXISTS (SELECT 1 FROM app.approval_needing_grant(ARRAY(SELECT o.variant_id FROM app.operations AS o
+            WHERE o.id = ANY (new_ops) AND o.approval_grant_id IS NULL))) THEN
         RAISE EXCEPTION 'approval: grant_required' USING ERRCODE = 'SH409';
       END IF;
       FOR r IN
@@ -258,8 +271,8 @@ BEGIN
           schedule_state = CASE WHEN o.state = 'missed' THEN v.schedule_state
             WHEN o.state IN ('blocked_reconnect', 'paused') THEN 'held' ELSE 'in_progress' END
         FROM app.operations AS o
-        WHERE o.id = ANY (new_ops) AND v.workspace_id = o.workspace_id AND v.id = o.variant_id
-          AND (o.state <> 'missed' OR v.publish_now);
+        -- By id alone: a condition on the workspace would give the plan a way through all of its targets.
+        WHERE o.id = ANY (new_ops) AND v.id = ANY (work) AND v.id = o.variant_id AND (o.state <> 'missed' OR v.publish_now);
       SELECT coalesce(array_agg(t.id), '{}') INTO refused_ids FROM unnest(work) AS t (id)
         WHERE t.id <> ALL (SELECT o.variant_id FROM app.operations AS o WHERE o.id = ANY (new_ops));
       refused_ids := open_ids || refused_ids;
@@ -289,18 +302,22 @@ BEGIN
         reason text, wake_at timestamp with time zone);
   END IF;
   IF fallback THEN
+  SET LOCAL enable_sort TO off;
   FOR r IN
     SELECT v.id AS vid, v.workspace_id AS ws, v.channel_id, v.due_at, v.publish_now, v.frozen_version_id, c.provider_id,
-        p.author_id, p.id AS post_id
-      FROM app.workspaces AS w
-      JOIN app.post_variants AS v ON v.workspace_id = w.id
-      JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
-      JOIN app.channels AS c ON c.workspace_id = v.workspace_id AND c.id = v.channel_id
-      WHERE w.archived_at IS NULL
-        AND v.schedule_state = 'scheduled' AND v.due_at IS NOT NULL AND p.deleted_at IS NULL AND p.status <> 'archived'
-        AND NOT EXISTS (SELECT 1 FROM app.queues AS q WHERE q.workspace_id = p.workspace_id AND q.id = p.queue_id
-          AND q.paused_at IS NOT NULL)
-        AND v.held_at IS NULL AND v.restore_held_at IS NULL AND w.restore_hold_at IS NULL
+        p.author_id, v.post_id
+      FROM app.post_variants AS v
+      CROSS JOIN LATERAL (SELECT w.lateness_tolerance FROM app.workspaces AS w
+        WHERE w.id = v.workspace_id AND w.archived_at IS NULL AND w.restore_hold_at IS NULL OFFSET 0) AS w
+      CROSS JOIN LATERAL (SELECT p.queue_id, p.queue_slot_at, p.author_id FROM app.posts AS p
+        WHERE p.workspace_id = v.workspace_id AND p.id = v.post_id AND p.deleted_at IS NULL AND p.status <> 'archived'
+        OFFSET 0) AS p
+      CROSS JOIN LATERAL (SELECT c.provider_id FROM app.channels AS c
+        WHERE c.workspace_id = v.workspace_id AND c.id = v.channel_id OFFSET 0) AS c
+      WHERE v.schedule_state = 'scheduled' AND v.due_at IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM app.queues AS q WHERE q.workspace_id = v.workspace_id AND q.id = p.queue_id
+          AND q.paused_at IS NOT NULL AND p.queue_slot_at = v.due_at)
+        AND v.held_at IS NULL AND v.restore_held_at IS NULL
         AND (v.admit_skip_until IS NULL OR v.admit_skip_until <= clock_timestamp())
         AND jsonb_exists(p_providers, c.provider_id)
         AND v.due_at <= latest_due
@@ -309,6 +326,7 @@ BEGIN
           OR NOT app.variant_held(v.workspace_id, v.id, v.frozen_version_id))
       ORDER BY v.due_at, v.id LIMIT p_limit FOR UPDATE OF v SKIP LOCKED
   LOOP
+    SET LOCAL enable_sort TO DEFAULT;
     added := false;
     why := NULL;
     BEGIN
@@ -374,6 +392,7 @@ BEGIN
       RETURN NEXT;
     END IF;
   END LOOP;
+  SET LOCAL enable_sort TO DEFAULT;
   END IF;
   FOR r IN
     SELECT v.id AS vid, v.workspace_id AS ws, v.channel_id, c.provider_id, prev.id AS prev_id,
@@ -381,16 +400,22 @@ BEGIN
         root.frozen_version_id AS version_id, root.frozen_snapshot_hash AS hash, prev.lease_seconds AS lease,
         jsonb_exists(p_providers, c.provider_id) AS known
       FROM app.post_variants AS v
-      JOIN app.workspaces AS w ON w.id = v.workspace_id
-      JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
-      JOIN app.channels AS c ON c.workspace_id = v.workspace_id AND c.id = v.channel_id
+      CROSS JOIN LATERAL (SELECT w.id FROM app.workspaces AS w
+        WHERE w.id = v.workspace_id AND w.archived_at IS NULL AND w.restore_hold_at IS NULL OFFSET 0) AS w
+      -- The post is joined by its id alone and stays unfenced: a lock taken inside a fence would come out of order.
+      JOIN app.posts AS p ON p.id = v.post_id
+      CROSS JOIN LATERAL (SELECT c.provider_id FROM app.channels AS c
+        WHERE c.workspace_id = v.workspace_id AND c.id = v.channel_id OFFSET 0) AS c
       JOIN LATERAL (SELECT o.id, o.part_index, o.requested_by, o.lease_seconds FROM app.operations AS o
           WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id AND o.kind = 'publish' AND o.state = 'published'
           ORDER BY o.part_index DESC LIMIT 1) AS prev ON true
-      JOIN app.operations AS root ON root.workspace_id = v.workspace_id AND root.variant_id = v.id
-        AND root.kind = 'publish' AND root.part_index = 0 AND root.state = 'published'
-      WHERE w.archived_at IS NULL AND v.schedule_state = 'in_progress' AND p.deleted_at IS NULL AND p.status <> 'archived'
-        AND v.restore_held_at IS NULL AND w.restore_hold_at IS NULL
+      JOIN LATERAL (SELECT o.id, o.frozen_version_id, o.frozen_snapshot_hash FROM app.operations AS o
+          WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id AND o.kind = 'publish' AND o.part_index = 0
+            AND o.state = 'published' OFFSET 0) AS root ON true
+      -- The targets being sent are named first: their number does not grow with what was sent before.
+      WHERE v.id = ANY (ARRAY(SELECT g.id FROM app.post_variants AS g WHERE g.schedule_state = 'in_progress'))
+        AND v.schedule_state = 'in_progress' AND v.restore_held_at IS NULL
+        AND p.deleted_at IS NULL AND p.status <> 'archived'
         AND (v.admit_skip_until IS NULL OR v.admit_skip_until <= clock_timestamp())
         AND prev.part_index < jsonb_array_length(
           app.ledger_thread_parts(v.workspace_id, root.frozen_version_id, v.channel_id, v.locale))
@@ -437,23 +462,7 @@ BEGIN
       RETURN NEXT;
     END IF;
   END LOOP;
-  FOR r IN
-    SELECT d.id AS did, d.workspace_id AS ws, d.variant_id AS vid, d.channel_id, d.provider_id, d.queue AS dqueue,
-        d.requested_by AS req, d.frozen_version_id AS version_id, d.frozen_snapshot_hash AS hash,
-        d.lease_seconds AS dlease, nxt.part_index AS next_part, jsonb_exists(p_providers, d.provider_id) AS known
-      FROM app.operations AS d
-      JOIN app.post_variants AS v ON v.workspace_id = d.workspace_id AND v.id = d.variant_id
-      JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
-      JOIN app.workspaces AS w ON w.id = d.workspace_id
-      JOIN LATERAL (SELECT max(o.part_index) AS part_index FROM app.operations AS o
-          WHERE o.workspace_id = d.workspace_id AND o.variant_id = d.variant_id AND o.kind = 'publish'
-            AND o.state = 'published' AND o.part_index < d.part_index) AS nxt ON nxt.part_index IS NOT NULL
-      WHERE d.kind = 'delete' AND d.state = 'published' AND d.part_index > 0 AND v.presence = 'removal_pending'
-        AND w.archived_at IS NULL AND (v.admit_skip_until IS NULL OR v.admit_skip_until <= clock_timestamp())
-        AND v.restore_held_at IS NULL AND w.restore_hold_at IS NULL
-        AND NOT EXISTS (SELECT 1 FROM app.operations AS n WHERE n.workspace_id = d.workspace_id
-          AND n.depends_on_operation_id = d.id)
-      ORDER BY d.id LIMIT p_limit FOR NO KEY UPDATE OF p SKIP LOCKED FOR UPDATE OF v SKIP LOCKED
+  FOR r IN SELECT * FROM app.ledger_removals_to_continue(p_limit, p_providers)
   LOOP
     added := false;
     why := NULL;
@@ -505,6 +514,35 @@ $_$;
 
 ALTER FUNCTION app.admit_due_targets(p_limit integer, p_providers jsonb) OWNER TO shoutory_definer;
 
+-- Planned at each call: a plan made while the tables were small reads every operation at every admission.
+CREATE FUNCTION app.ledger_removals_to_continue(p_limit integer, p_providers jsonb) RETURNS TABLE(did uuid, ws uuid, vid uuid, channel_id uuid, provider_id text, dqueue text, req uuid, version_id uuid, hash bytea, dlease integer, next_part integer, known boolean)
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    SET plan_cache_mode TO force_custom_plan
+    AS $$
+BEGIN
+  RETURN QUERY
+    SELECT d.id, d.workspace_id, d.variant_id, d.channel_id, d.provider_id, d.queue, d.requested_by,
+        d.frozen_version_id, d.frozen_snapshot_hash, d.lease_seconds, nxt.part_index,
+        jsonb_exists(p_providers, d.provider_id)
+      FROM app.operations AS d
+      JOIN app.post_variants AS v ON v.id = d.variant_id
+      JOIN app.posts AS p ON p.id = v.post_id
+      CROSS JOIN LATERAL (SELECT w.id FROM app.workspaces AS w
+        WHERE w.id = d.workspace_id AND w.archived_at IS NULL AND w.restore_hold_at IS NULL OFFSET 0) AS w
+      JOIN LATERAL (SELECT max(o.part_index) AS part_index FROM app.operations AS o
+          WHERE o.workspace_id = d.workspace_id AND o.variant_id = d.variant_id AND o.kind = 'publish'
+            AND o.state = 'published' AND o.part_index < d.part_index) AS nxt ON nxt.part_index IS NOT NULL
+      WHERE d.kind = 'delete' AND d.state = 'published' AND d.part_index > 0 AND v.presence = 'removal_pending'
+        AND v.restore_held_at IS NULL AND (v.admit_skip_until IS NULL OR v.admit_skip_until <= clock_timestamp())
+        AND NOT EXISTS (SELECT 1 FROM app.operations AS n WHERE n.workspace_id = d.workspace_id
+          AND n.depends_on_operation_id = d.id)
+      ORDER BY d.id LIMIT p_limit FOR NO KEY UPDATE OF p SKIP LOCKED FOR UPDATE OF v SKIP LOCKED;
+END
+$$;
+
+ALTER FUNCTION app.ledger_removals_to_continue(p_limit integer, p_providers jsonb) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.claim_operations(p_queue text, p_limit integer, p_owner text) RETURNS TABLE(id uuid, workspace_id uuid, fencing_token bigint, lease_expires_at timestamp with time zone, kind text, state text)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -542,6 +580,74 @@ END
 $$;
 
 ALTER FUNCTION app.claim_operations(p_queue text, p_limit integer, p_owner text) OWNER TO shoutory_definer;
+
+-- Gives the posts waiting behind a held one their places in the channel's line. A post's turn is counted over every
+-- post that has no place yet, those another worker holds or locks included, so that each finds its own turn free.
+CREATE FUNCTION app.operation_line_place(p_ws uuid, p_op uuid, p_step double precision, p_limit integer) RETURNS TABLE(wake_queue text, wake_at timestamp with time zone)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  head record;
+  ids uuid[];
+  places timestamptz[];
+  free uuid[];
+BEGIN
+  PERFORM app.ledger_caller();
+  IF p_ws IS NULL OR NOT p_ws = ANY (app.ws_ids()) THEN
+    RAISE EXCEPTION 'operation_line_place: refused' USING ERRCODE = '42501';
+  END IF;
+  IF p_step IS NULL OR p_step < 0 OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 500 THEN
+    RAISE EXCEPTION 'operation_line_place: the step is not negative, the limit is 1 to 500' USING ERRCODE = '22023';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'operation_line_place', true);
+  SELECT o.channel_id, o.next_attempt_at AS place INTO head FROM app.operations AS o
+    WHERE o.workspace_id = p_ws AND o.id = p_op AND o.state = 'pending' AND o.kind = 'publish' AND o.part_index = 0;
+  IF FOUND THEN
+    WITH line AS (
+      SELECT o.id, o.due_at, o.state, o.next_attempt_at AS place,
+          o.id = p_op OR (NOT o.priority AND (o.state = 'claimed' OR o.next_attempt_at <= o.due_at)) AS counted
+        FROM app.operations AS o
+        WHERE o.workspace_id = p_ws AND o.channel_id = head.channel_id AND o.kind = 'publish' AND o.part_index = 0
+          AND o.state IN ('pending', 'claimed') AND o.due_at <= clock_timestamp()
+          AND clock_timestamp() <= o.lateness_deadline + o.blocked_total
+    ), ranked AS (
+      SELECT l.id, l.due_at, l.state, l.place, l.counted,
+          count(*) FILTER (WHERE l.counted) OVER (ORDER BY l.due_at, l.id) AS turn
+        FROM line AS l
+    ), laid AS (
+      -- A step for each turn after the head's place, and behind every placed post that fell due earlier.
+      SELECT r.id, r.due_at, r.state, r.counted,
+          greatest(head.place + make_interval(secs => p_step * (r.turn - 1)),
+            max(r.place - make_interval(secs => p_step * r.turn))
+                FILTER (WHERE NOT r.counted AND r.state = 'pending' AND r.place > clock_timestamp())
+                OVER (ORDER BY r.due_at, r.id)
+              + make_interval(secs => p_step * r.turn)) AS place
+        FROM ranked AS r
+    ), chosen AS (
+      (SELECT l.id, l.place FROM laid AS l WHERE l.counted AND l.state = 'pending' AND l.id <> p_op
+        ORDER BY l.due_at, l.id LIMIT p_limit)
+      UNION ALL
+      SELECT l.id, l.place FROM laid AS l WHERE l.id = p_op
+    )
+    SELECT array_agg(c.id), array_agg(c.place) INTO ids, places FROM chosen AS c;
+    -- A row another transaction holds is left as it is: its turn stays free.
+    free := ARRAY(SELECT o.id FROM app.operations AS o
+      WHERE o.workspace_id = p_ws AND o.id = ANY (ids) AND o.state = 'pending'
+        AND (o.id = p_op OR o.next_attempt_at <= o.due_at)
+      ORDER BY o.id FOR UPDATE SKIP LOCKED);
+    RETURN QUERY
+      UPDATE app.operations AS o SET next_attempt_at = n.place
+        FROM unnest(ids, places) AS n (id, place)
+        WHERE o.workspace_id = p_ws AND o.id = ANY (free) AND o.id = n.id AND n.place > o.next_attempt_at
+        RETURNING o.queue, o.next_attempt_at;
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.operation_line_place(p_ws uuid, p_op uuid, p_step double precision, p_limit integer) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.claim_polls(p_queue text, p_limit integer, p_owner text, p_lease_seconds integer) RETURNS TABLE(id uuid, workspace_id uuid, fencing_token bigint, lease_expires_at timestamp with time zone, kind text, state text)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -997,8 +1103,8 @@ ALTER FUNCTION app.ledger_lock_target(p_ws uuid, p_op uuid, p_state text, p_toke
 
 -- The sends and uploads of an operation that the network did not take, for its limit or because the call never left:
 -- how many sends, how many uploads, and whether the latest of either was one. A call our own stop cut says nothing of
--- the network, and neither does a preparation with no file uploaded that named no error, whether it ended or its
--- worker died first. Only a send uses up a try, so only the sends are taken from the tries.
+-- the network, and neither does a preparation that named no error and either never ended or had no file
+-- uploaded. Only a send uses up a try, so only the sends are taken from the tries.
 CREATE FUNCTION app.ledger_refusals(p_ws uuid, p_op uuid, OUT refused integer, OUT refused_uploads integer,
     OUT last_refused boolean)
     LANGUAGE sql STABLE
@@ -1010,8 +1116,9 @@ CREATE FUNCTION app.ledger_refusals(p_ws uuid, p_op uuid, OUT refused integer, O
     FROM (SELECT a.attempt_no, a.step,
           coalesce(a.error_class = 'stopped', false)
           OR (a.step = 'prepare' AND a.error_class IS NULL
-            AND NOT EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = p_ws AND o.id = p_op
-              AND jsonb_array_length(coalesce(o.provider_refs -> 'media', '[]'::jsonb)) > 0)) AS silent,
+            AND (a.finished_at IS NULL OR NOT EXISTS (SELECT 1 FROM app.operations AS o
+              WHERE o.workspace_id = p_ws AND o.id = p_op
+              AND jsonb_array_length(coalesce(o.provider_refs -> 'media', '[]'::jsonb)) > 0))) AS silent,
           a.finished_at IS NOT NULL AND a.effect = 'none'
           AND coalesce(a.error_class IN ('rate_limited', 'retryable_before_send'), false) AS refused
         FROM app.operation_attempts AS a
@@ -1044,21 +1151,33 @@ $$;
 ALTER FUNCTION app.ledger_prelock(p_ws uuid, p_op uuid) OWNER TO shoutory_definer;
 
 -- Proof that a send made its post speaks for the whole part, the variant and part index of a publish operation.
+-- Each call is planned for the tables as they are: a plan kept from when they were small reads them whole, and every
+-- commit step of every send asks this.
 CREATE FUNCTION app.ledger_part_proven(p_ws uuid, p_op uuid) RETURNS boolean
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog', 'pg_temp'
+    SET plan_cache_mode TO force_custom_plan
     AS $$
 DECLARE
   prior text := current_setting('app.job_purpose', true);
-  held boolean;
+  mine record;
+  others uuid[];
+  held boolean := false;
 BEGIN
   PERFORM set_config('app.job_purpose', 'record_evidence', true);
-  held := EXISTS (SELECT 1 FROM app.operations AS mine
-    JOIN app.operations AS o ON o.workspace_id = mine.workspace_id AND o.variant_id = mine.variant_id
-      AND o.part_index = mine.part_index AND o.kind = 'publish' AND o.id <> mine.id
-    JOIN app.operation_evidence AS e ON e.workspace_id = o.workspace_id AND e.operation_id = o.id
-      AND e.kind IN ('accepted', 'verified', 'observed') AND e.outcome_kind IN ('post', 'draft_delivered')
-    WHERE mine.workspace_id = p_ws AND mine.id = p_op AND mine.kind = 'publish');
+  -- One step at a time, each by key: the operation, the other sends of its part, then the proof of those alone.
+  SELECT o.variant_id, o.part_index INTO mine FROM app.operations AS o
+    WHERE o.workspace_id = p_ws AND o.id = p_op AND o.kind = 'publish';
+  IF FOUND THEN
+    others := ARRAY(SELECT o.id FROM app.operations AS o
+      WHERE o.workspace_id = p_ws AND o.variant_id = mine.variant_id AND o.part_index = mine.part_index
+        AND o.kind = 'publish' AND o.id <> p_op);
+    IF cardinality(others) > 0 THEN
+      held := EXISTS (SELECT 1 FROM app.operation_evidence AS e
+        WHERE e.workspace_id = p_ws AND e.operation_id = ANY (others)
+          AND e.kind IN ('accepted', 'verified', 'observed') AND e.outcome_kind IN ('post', 'draft_delivered'));
+    END IF;
+  END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN held;
 END
@@ -1070,6 +1189,7 @@ ALTER FUNCTION app.ledger_part_proven(p_ws uuid, p_op uuid) OWNER TO shoutory_de
 CREATE FUNCTION app.ledger_lock_part(p_ws uuid, p_op uuid) RETURNS boolean
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog', 'pg_temp'
+    SET plan_cache_mode TO force_custom_plan
     AS $$
 DECLARE
   prior text := current_setting('app.job_purpose', true);
@@ -1097,6 +1217,7 @@ ALTER FUNCTION app.ledger_lock_part(p_ws uuid, p_op uuid) OWNER TO shoutory_defi
 CREATE FUNCTION app.ledger_apply_part_proof(p_ws uuid, p_op uuid, p_publish boolean DEFAULT true) RETURNS TABLE(stopped integer, published_id uuid)
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog', 'pg_temp'
+    SET plan_cache_mode TO force_custom_plan
     AS $$
 DECLARE
   prior text := current_setting('app.job_purpose', true);
@@ -1286,7 +1407,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = NEW.workspace_id
       AND o.variant_id = NEW.variant_id AND o.kind = 'publish' AND o.part_index = NEW.part_index
       AND o.state = 'published') THEN
-    RAISE EXCEPTION 'ledger_settled_guard: the part is already published' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'ledger_settled_guard: already_published' USING ERRCODE = 'SH409';
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   IF NEW.supersedes_operation_id IS NOT NULL THEN
@@ -1447,9 +1568,11 @@ BEGIN
       SELECT o.workspace_id, o.variant_id FROM app.operations AS o
         WHERE o.workspace_id = p_workspace AND p_variants IS NULL AND o.kind = 'publish' AND o.settled_at > p_from
       UNION ALL
-      SELECT o.workspace_id, o.variant_id FROM app.operations AS o
-        WHERE o.workspace_id = p_workspace AND o.variant_id = ANY (p_variants) AND o.kind = 'publish'
-          AND o.settled_at > p_from
+      -- Each named target by its own key, fenced: with no statistics the workspace's index of endings looks as good.
+      SELECT o.workspace_id, o.variant_id FROM unnest(p_variants) AS named (variant_id)
+        CROSS JOIN LATERAL (SELECT x.workspace_id, x.variant_id, x.settled_at FROM app.operations AS x
+          WHERE x.workspace_id = p_workspace AND x.variant_id = named.variant_id AND x.kind = 'publish' OFFSET 0) AS o
+        WHERE o.settled_at > p_from
       UNION ALL
       (SELECT o.workspace_id, o.variant_id FROM app.operations AS o
         WHERE o.provider_id = p_provider AND o.kind = 'publish' AND o.settled_at > p_from
@@ -1458,15 +1581,16 @@ BEGIN
   ), tries AS (
     -- Every publish operation of those targets: when it asked the network, and whether a person vouched for it.
     SELECT o.workspace_id, o.variant_id, o.id, o.part_index, o.provider_id, o.state, o.settled_at, o.created_at,
-        max(a.effect_started_at) AS asked_at, bool_or(s.operation_id IS NOT NULL) AS attested
+        (SELECT max(a.effect_started_at) FROM app.operation_attempts AS a
+          WHERE a.workspace_id = o.workspace_id AND a.operation_id = o.id AND o.state = 'published') AS asked_at,
+        EXISTS (SELECT 1 FROM app.operation_resolutions AS s
+          WHERE s.workspace_id = o.workspace_id AND s.operation_id = o.id AND s.kind = 'attest_published') AS attested
       FROM recent AS r
-      JOIN app.operations AS o ON o.workspace_id = r.workspace_id AND o.variant_id = r.variant_id
-      LEFT JOIN app.operation_attempts AS a
-        ON a.workspace_id = o.workspace_id AND a.operation_id = o.id AND o.state = 'published'
-      LEFT JOIN app.operation_resolutions AS s
-        ON s.workspace_id = o.workspace_id AND s.operation_id = o.id AND s.kind = 'attest_published'
-      WHERE o.kind = 'publish' AND (p_workspace IS NULL OR o.workspace_id = p_workspace)
-      GROUP BY o.id
+      -- Fenced: the planner would otherwise carry the one workspace over and read all of its operations.
+      CROSS JOIN LATERAL (SELECT x.workspace_id, x.variant_id, x.id, x.part_index, x.provider_id, x.state,
+            x.settled_at, x.created_at FROM app.operations AS x
+          WHERE x.workspace_id = r.workspace_id AND x.variant_id = r.variant_id AND x.kind = 'publish' OFFSET 0) AS o
+      WHERE p_workspace IS NULL OR r.workspace_id = p_workspace
   ), parts AS (
     -- One row of each part counts, the first here: its operation that published, or the newest one.
     SELECT x.*, row_number() OVER (PARTITION BY x.workspace_id, x.variant_id, x.part_index
@@ -1725,7 +1849,7 @@ BEGIN
   -- The due variants are read first and on their own: left to order the join itself, the planner starts from
   -- every post to find the few that wait.
   WITH waiting AS MATERIALIZED (
-    SELECT v.workspace_id, v.id, v.post_id, v.frozen_version_id,
+    SELECT v.workspace_id, v.id, v.post_id, v.frozen_version_id, v.due_at,
         app.ledger_window_start(v.workspace_id, v.id, v.due_at, v.publish_now) AS since
       FROM app.post_variants AS v
       WHERE v.schedule_state = 'scheduled' AND v.due_at <= p_now AND v.held_at IS NULL AND v.restore_held_at IS NULL
@@ -1737,7 +1861,7 @@ BEGIN
       JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
       WHERE w.archived_at IS NULL AND w.restore_hold_at IS NULL AND p.deleted_at IS NULL AND p.status <> 'archived'
         AND NOT EXISTS (SELECT 1 FROM app.queues AS q WHERE q.workspace_id = p.workspace_id AND q.id = p.queue_id
-          AND q.paused_at IS NOT NULL)
+          AND q.paused_at IS NOT NULL AND p.queue_slot_at = v.due_at)
         AND (p_now > v.since + w.lateness_tolerance
           OR NOT app.variant_held(v.workspace_id, v.id, v.frozen_version_id))
     UNION ALL
@@ -1974,14 +2098,14 @@ BEGIN
   END IF;
   IF seen.effect <> 'none' OR seen.state NOT IN ('pending', 'claimed', 'processing', 'retry_wait', 'paused',
       'blocked_reconnect') THEN
-    RAISE EXCEPTION 'operation_cancel: the operation cannot be cancelled' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'operation_cancel: not_cancellable' USING ERRCODE = 'SH409';
   END IF;
   UPDATE app.operations AS o SET state = 'cancelled', last_actor = 'U', reason_code = NULL, blocked_since = NULL,
       lease_owner = NULL, lease_expires_at = NULL, heartbeat_at = NULL, processing_deadline = NULL, poll_deadline = NULL
     WHERE o.workspace_id = operation_cancel.workspace_id AND o.id = operation_cancel.operation_id
       AND o.state = seen.state AND o.effect = 'none';
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'operation_cancel: the operation changed, try again' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'operation_cancel: version_changed' USING ERRCODE = 'SH409';
   END IF;
   INSERT INTO app.outbox (workspace_id, type, payload)
     VALUES (operation_cancel.workspace_id, 'operation.cancelled',
@@ -2615,6 +2739,7 @@ ALTER FUNCTION app.resolve_operation(p_ws uuid, p_op uuid, p_kind text, p_args j
 CREATE FUNCTION app.resolve_operation_core(p_ws uuid, p_op uuid, p_kind text, p_args jsonb DEFAULT '{}'::jsonb, p_again boolean DEFAULT false) RETURNS TABLE(new_operation_id uuid)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    SET plan_cache_mode TO force_custom_plan
     AS $$
 DECLARE
   prior text := current_setting('app.job_purpose', true);
@@ -2670,7 +2795,7 @@ BEGIN
   END IF;
   IF (p_kind = 'reschedule' AND (seen.kind <> 'publish' OR seen.part_index <> 0))
      OR (p_kind IN ('attest_published', 'attest_not_executed', 'supersede') AND seen.kind = 'delete') THEN
-    RAISE EXCEPTION 'resolve_operation: % is not allowed for this operation', p_kind USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'resolve_operation: resolution_not_allowed' USING ERRCODE = 'SH409';
   END IF;
   -- Nothing that would send the part again, at once or at a new time, while another send of it is proven out.
   proven := app.ledger_part_proven(p_ws, p_op);
@@ -2717,7 +2842,7 @@ BEGIN
     IF sends AND NOT only_given_up THEN
       SELECT c.connection_state INTO ch FROM app.channels AS c WHERE c.workspace_id = p_ws AND c.id = seen.channel_id FOR SHARE;
       IF ch IS DISTINCT FROM 'connected' THEN
-        RAISE EXCEPTION 'resolve_operation: the channel is not connected, reconnect it first' USING ERRCODE = 'SH409';
+        RAISE EXCEPTION 'resolve_operation: channel_not_connected' USING ERRCODE = 'SH409';
       END IF;
     END IF;
     part_held := app.ledger_lock_part(p_ws, p_op);
@@ -2739,7 +2864,7 @@ BEGIN
       WHEN 'supersede' THEN CASE WHEN st IN ('needs_human', 'unverified') THEN 'superseded_after_unknown_outcome' END
       WHEN 'confirm_removed' THEN CASE WHEN st = 'needs_human' AND seen.kind = 'delete' THEN 'published' END END;
     IF into_state IS NULL THEN
-      RAISE EXCEPTION 'resolve_operation: % is not allowed from this state', p_kind USING ERRCODE = 'SH409';
+      RAISE EXCEPTION 'resolve_operation: resolution_not_allowed' USING ERRCODE = 'SH409';
     END IF;
     SELECT w.lateness_tolerance, w.organization_id INTO tol, org FROM app.workspaces AS w WHERE w.id = p_ws;
     IF p_again OR (p_kind = 'supersede' AND NOT only_given_up) OR (p_kind = 'publish_late' AND st = 'missed') THEN
@@ -2980,6 +3105,8 @@ BEGIN
   DELETE FROM auth.device_code;
   DELETE FROM auth.verification;
   DELETE FROM auth.session;
+  -- No copy runs while a restore does, so each one the dump names has ended without saying so.
+  UPDATE app.worker_heartbeats AS w SET stopped_at = now() WHERE w.stopped_at IS NULL;
   PERFORM set_config('app.job_purpose', 'restore', true);
 END
 $$;
@@ -3075,9 +3202,7 @@ BEGIN
     WHERE x.id::text = p_target OR x.client_id = p_target OR x.user_id = p_user ORDER BY x.id FOR NO KEY UPDATE;
   PERFORM 1 FROM app.agent_policies AS x WHERE x.id::text = p_target FOR NO KEY UPDATE;
   -- Done already: what a person set since stays.
-  IF EXISTS (SELECT 1 FROM app.audit_logs AS l WHERE l.resource_kind = p_kind
-      AND l.resource_id = coalesce(p_target, p_user::text) AND l.actor_kind = 'job' AND l.actor_ref = 'restore'
-      AND l.metadata ->> 'replay_of' = p_entry::text) THEN
+  IF app.restore_access_done(p_entry, p_kind, coalesce(p_target, p_user::text)) THEN
     PERFORM set_config('app.job_purpose', 'restore', true);
     RETURN '';
   END IF;
@@ -3096,14 +3221,67 @@ BEGIN
       THEN app.restore_access_account(p_action, p_user, p_data)
     ELSE app.restore_access_resource(p_action, p_ws, p_target, p_data)
   END;
-  PERFORM app.audit_append(p_ws, p_org, 'job', 'restore', p_action, p_kind, coalesce(p_target, p_user::text), NULL,
-    NULL, jsonb_build_object('replay_of', p_entry));
+  PERFORM app.restore_access_record(p_entry, p_action, p_org, p_ws, p_kind, coalesce(p_target, p_user::text));
   PERFORM set_config('app.job_purpose', 'restore', true);
   RETURN note;
 END
 $$;
 
 ALTER FUNCTION app.restore_access(p_entry uuid, p_action text, p_org uuid, p_ws uuid, p_kind text, p_target text, p_user uuid, p_data jsonb) OWNER TO shoutory_definer;
+
+-- A client contact's access, done again. It stands apart from restore_access because a contact is locked after an
+-- approval grant, which the acts on a member reach.
+CREATE FUNCTION app.restore_access_contact(p_entry uuid, p_action text, p_ws uuid, p_target text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  org uuid;
+BEGIN
+  IF app.principal_kind() IS DISTINCT FROM 'job' OR app.job_purpose() IS DISTINCT FROM 'restore' THEN
+    RAISE EXCEPTION 'restore: refused' USING ERRCODE = '42501';
+  END IF;
+  IF p_action IS DISTINCT FROM 'portal.contact_disabled' AND p_action IS DISTINCT FROM 'portal.contact_enabled' THEN
+    RAISE EXCEPTION 'restore_access: no handler for %', p_action USING ERRCODE = '22023';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'restore_access', true);
+  SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = p_ws FOR NO KEY UPDATE;
+  IF NOT FOUND OR app.restore_access_done(p_entry, 'portal_contact', p_target) THEN
+    PERFORM set_config('app.job_purpose', 'restore', true);
+    RETURN '';
+  END IF;
+  PERFORM app.portal_contact_set(p_ws, p_target::uuid, p_action = 'portal.contact_enabled');
+  PERFORM app.restore_access_record(p_entry, p_action, org, p_ws, 'portal_contact', p_target);
+  PERFORM set_config('app.job_purpose', 'restore', true);
+  RETURN NULL;
+END
+$$;
+
+ALTER FUNCTION app.restore_access_contact(p_entry uuid, p_action text, p_ws uuid, p_target text) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.restore_access_done(p_entry uuid, p_kind text, p_resource text) RETURNS boolean
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+  RETURN EXISTS (SELECT 1 FROM app.audit_logs AS l WHERE l.resource_kind = p_kind AND l.resource_id = p_resource
+    AND l.actor_kind = 'job' AND l.actor_ref = 'restore' AND l.metadata ->> 'replay_of' = p_entry::text);
+END
+$$;
+
+ALTER FUNCTION app.restore_access_done(p_entry uuid, p_kind text, p_resource text) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.restore_access_record(p_entry uuid, p_action text, p_org uuid, p_ws uuid, p_kind text, p_resource text) RETURNS void
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+  PERFORM app.audit_append(p_ws, p_org, 'job', 'restore', p_action, p_kind, p_resource, NULL, NULL,
+    jsonb_build_object('replay_of', p_entry));
+END
+$$;
+
+ALTER FUNCTION app.restore_access_record(p_entry uuid, p_action text, p_org uuid, p_ws uuid, p_kind text, p_resource text) OWNER TO shoutory_definer;
 
 -- What leaving a workspace does, for a replay: the row, the keys, the app grants and what only this person could end.
 CREATE FUNCTION app.restore_access_leave(p_ws uuid, p_user uuid) RETURNS void
@@ -3139,7 +3317,8 @@ BEGIN
     WHERE m.workspace_id = p_ws AND m.user_id = p_user;
   IF held IS NULL AND p_action <> 'role.updated' THEN
     RETURN CASE p_action WHEN 'workspace.owner_transferred'
-      THEN 'the new Owner is not a member in this copy: set the Owner by hand' END;
+      THEN format('the new Owner is not a member in this copy: set the Owner by hand. Its Owner in this copy can hand '
+        'it over; where there is none, run: shoutory workspace set-owner %s --email <their address>', p_ws) END;
   END IF;
   IF p_action = 'workspace.owner_transferred' THEN
     UPDATE app.workspace_members AS m SET role_id = (SELECT w.id FROM app.role_by_key(p_ws, 'owner') AS w)
@@ -3573,7 +3752,7 @@ BEGIN
     RAISE EXCEPTION 'restore_went_out: refused' USING ERRCODE = '42501';
   END IF;
   IF seen.restore_held_at IS NULL THEN
-    RAISE EXCEPTION 'post: not_waiting' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'post: restore_not_held' USING ERRCODE = 'SH409';
   END IF;
   PERFORM 1 FROM app.operations AS o WHERE o.workspace_id = p_ws AND o.variant_id = p_variant
     ORDER BY o.id FOR NO KEY UPDATE;
@@ -3624,10 +3803,8 @@ DECLARE
   r record;
   root record;
   last record;
-  held record;
   top integer;
   plan jsonb := '[]'::jsonb;
-  stale jsonb := '[]'::jsonb;
   item jsonb;
   new_op uuid;
   due timestamptz;
@@ -3682,21 +3859,14 @@ BEGIN
     ELSIF r.resume_count >= 5 THEN
       RAISE EXCEPTION 'resume_target_parts: resume_cap_reached' USING ERRCODE = 'SH409';
     END IF;
-    SELECT g.id, g.fingerprint INTO held FROM app.approval_grants AS g
-      WHERE g.workspace_id = p_ws AND g.variant_id = r.id AND g.kind = 'publish' AND g.consumed_by_operation_id = root.id
-        AND g.revoked_at IS NULL FOR UPDATE;
-    item := jsonb_build_object('variant', r.id, 'locale', r.locale, 'part', top + 1,
+    -- The parts left come from the version of the first part, so its approval covers them.
+    plan := plan || jsonb_build_object('variant', r.id, 'locale', r.locale, 'part', top + 1,
       'parent', (SELECT o.id FROM app.operations AS o WHERE o.workspace_id = p_ws AND o.variant_id = r.id
         AND o.kind = 'publish' AND o.part_index = top AND o.state = 'published' ORDER BY o.settled_at DESC, o.id DESC LIMIT 1),
       'provider', root.provider_id, 'queue', root.queue, 'lease', root.lease_seconds,
       'version', root.frozen_version_id, 'hash', encode(root.frozen_snapshot_hash, 'hex'));
-    IF FOUND AND held.fingerprint IS DISTINCT FROM app.approval_fingerprint_for(p_ws, r.id, 'publish', NULL) THEN
-      stale := stale || item;
-    ELSE
-      plan := plan || item;
-    END IF;
   END LOOP;
-  IF jsonb_array_length(plan) + jsonb_array_length(stale) = 0 THEN
+  IF jsonb_array_length(plan) = 0 THEN
     IF left_held THEN
       RAISE EXCEPTION 'resume_target_parts: held_by_restore' USING ERRCODE = 'SH409';
     END IF;
@@ -3706,12 +3876,6 @@ BEGIN
     WHERE c.workspace_id = p_ws AND c.id = p_channel FOR SHARE;
   IF cstate IS DISTINCT FROM 'connected' THEN
     RAISE EXCEPTION 'resume_target_parts: channel_not_connected' USING ERRCODE = 'SH409';
-  END IF;
-  IF jsonb_array_length(stale) > 0 THEN
-    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
-    RETURN QUERY SELECT 'needs_approval', (s.item ->> 'variant')::uuid, s.item ->> 'locale', (s.item ->> 'part')::integer
-      FROM jsonb_array_elements(stale) AS s (item);
-    RETURN;
   END IF;
   SELECT w.lateness_tolerance INTO tolerance FROM app.workspaces AS w WHERE w.id = p_ws;
   actor := app.acting_user(app.principal_id());
@@ -3849,7 +4013,9 @@ BEGIN
   LOOP
     BEGIN
       IF app.ledger_lock_target(r.ows, r.oid, r.was, r.tok) THEN
-        UPDATE app.operations AS o SET state = 'failed', last_actor = 'S' WHERE o.workspace_id = r.ows AND o.id = r.oid;
+        UPDATE app.operations AS o SET state = 'failed', last_actor = 'S',
+            reason_code = CASE WHEN o.kind = 'publish' THEN 'send_refused' END
+          WHERE o.workspace_id = r.ows AND o.id = r.oid;
         INSERT INTO app.outbox (workspace_id, type, payload)
           VALUES (r.ows, 'operation.failed', jsonb_build_object('operation_id', r.oid, 'from', r.was, 'to', 'failed'));
         moved := moved + 1;
@@ -3938,7 +4104,8 @@ BEGIN
         entered := CASE WHEN r.spent THEN 'failed' ELSE 'retry_wait' END;
         UPDATE app.operations AS o SET state = entered, last_actor = CASE WHEN r.spent THEN 'S' ELSE 'X' END,
             lease_owner = NULL, lease_expires_at = NULL, heartbeat_at = NULL, processing_deadline = NULL,
-            next_attempt_at = CASE WHEN r.spent THEN o.next_attempt_at ELSE clock_timestamp() END
+            next_attempt_at = CASE WHEN r.spent THEN o.next_attempt_at ELSE clock_timestamp() END,
+            reason_code = CASE WHEN r.spent AND o.kind = 'publish' THEN 'send_refused' END
           WHERE o.workspace_id = r.ows AND o.id = r.oid;
         INSERT INTO app.outbox (workspace_id, type, payload)
           VALUES (r.ows, 'operation.' || entered, jsonb_build_object('operation_id', r.oid, 'from', r.was, 'to', entered));
@@ -4114,7 +4281,7 @@ CASE state
     WHEN 'provider_accepted'::text THEN ((reason_code IS NULL) OR (reason_code = 'awaiting_user_action'::text))
     WHEN 'needs_human'::text THEN ((reason_code IS NULL) OR (reason_code = ANY (ARRAY['past_due_after_reconnect'::text, 'awaiting_user_timeout'::text, 'media_unreachable'::text, 'no_remote_id'::text, 'credential_unavailable'::text, 'restored'::text])))
     WHEN 'cancelled'::text THEN ((reason_code IS NULL) OR (reason_code = ANY (ARRAY['policy'::text, 'workspace_deleted'::text, 'already_published'::text])))
-    WHEN 'failed'::text THEN ((reason_code IS NULL) OR (reason_code = ANY (ARRAY['media_rejected'::text, 'worker_stopped'::text])))
+    WHEN 'failed'::text THEN ((reason_code IS NULL) OR (reason_code = ANY (ARRAY['media_rejected'::text, 'worker_stopped'::text, 'send_refused'::text])))
     WHEN 'missed'::text THEN ((reason_code IS NULL) OR (reason_code = ANY (ARRAY['media_copy_failed'::text, 'provider_not_accepting'::text])))
     ELSE (reason_code IS NULL)
 END),
@@ -4188,7 +4355,8 @@ CREATE VIEW app.calendar_items_v WITH (security_invoker='true') AS
                    FROM app.post_versions n
                   WHERE ((n.workspace_id = s.workspace_id) AND (n.id = s.frozen_version_id)))
                 AND app.variant_held(s.workspace_id, s.id, s.frozen_version_id)) THEN 'held_media'::text
-            WHEN ((s.schedule_state = 'scheduled'::text) AND (EXISTS ( SELECT 1
+            WHEN ((s.schedule_state = 'scheduled'::text) AND (NOT (s.due_at IS DISTINCT FROM p.queue_slot_at))
+              AND (EXISTS ( SELECT 1
                FROM app.queues q
               WHERE ((q.workspace_id = p.workspace_id) AND (q.id = p.queue_id) AND (q.paused_at IS NOT NULL))))) THEN 'held_queue_paused'::text
             ELSE NULL::text
@@ -4206,14 +4374,22 @@ CREATE VIEW app.calendar_items_v WITH (security_invoker='true') AS
              JOIN app.labels l ON (((l.workspace_id = j.workspace_id) AND (l.id = j.label_id))))
           WHERE ((j.workspace_id = s.workspace_id) AND (j.post_id = s.post_id))), '[]'::jsonb) AS labels,
     s.locale,
-    ((s.published_at IS NULL) AND (b.body IS NOT NULL)) AS unscheduled_change
+    ((s.published_at IS NULL) AND (b.body IS NOT NULL)) AS unscheduled_change,
+    f.kind AS operation_kind,
+    f.reason_code AS operation_reason_code,
+    f.part_index AS operation_part_index
    FROM ((((app.post_variants s
      JOIN app.posts p ON (((p.workspace_id = s.workspace_id) AND (p.id = s.post_id))))
      JOIN app.channels c ON (((c.workspace_id = s.workspace_id) AND (c.id = s.channel_id))))
      LEFT JOIN LATERAL ( SELECT o.state,
-            o.effect
+            o.effect,
+            o.kind,
+            o.reason_code,
+            o.part_index
            FROM app.operations o
-          WHERE ((o.workspace_id = s.workspace_id) AND (o.variant_id = s.id) AND ((o.state <> ALL (ARRAY['published'::text, 'failed'::text, 'cancelled'::text, 'missed'::text, 'superseded_after_unknown_outcome'::text])) OR ((o.kind = 'publish'::text) AND (o.part_index = 0))))
+          WHERE ((o.workspace_id = s.workspace_id) AND (o.variant_id = s.id) AND ((o.state <> ALL (ARRAY['published'::text, 'failed'::text, 'cancelled'::text, 'missed'::text, 'superseded_after_unknown_outcome'::text])) OR ((o.kind = 'publish'::text) AND (o.part_index = 0))) AND ((o.state, o.reason_code) IS DISTINCT FROM ('cancelled'::text, 'already_published'::text)) AND (NOT ((o.kind = 'publish'::text) AND (o.state = ANY (ARRAY['failed'::text, 'missed'::text, 'cancelled'::text, 'superseded_after_unknown_outcome'::text])) AND (EXISTS ( SELECT 1
+                   FROM app.operations live
+                  WHERE ((live.workspace_id = o.workspace_id) AND (live.variant_id = o.variant_id) AND (live.kind = 'publish'::text) AND (live.part_index = o.part_index) AND (live.state = 'published'::text)))))))
           ORDER BY (o.state <> ALL (ARRAY['published'::text, 'failed'::text, 'cancelled'::text, 'missed'::text, 'superseded_after_unknown_outcome'::text])) DESC, o.created_at DESC, o.id DESC
          LIMIT 1) f ON (true))
      -- Asked only where it can differ from the post's present version: each call costs a read of the saved versions.
@@ -4580,6 +4756,9 @@ GRANT ALL ON FUNCTION app.admit_due_targets(p_limit integer, p_providers jsonb) 
 REVOKE ALL ON FUNCTION app.claim_operations(p_queue text, p_limit integer, p_owner text) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.claim_operations(p_queue text, p_limit integer, p_owner text) TO shoutory_worker;
 
+REVOKE ALL ON FUNCTION app.operation_line_place(p_ws uuid, p_op uuid, p_step double precision, p_limit integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.operation_line_place(p_ws uuid, p_op uuid, p_step double precision, p_limit integer) TO shoutory_worker;
+
 REVOKE ALL ON FUNCTION app.claim_polls(p_queue text, p_limit integer, p_owner text, p_lease_seconds integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.claim_polls(p_queue text, p_limit integer, p_owner text, p_lease_seconds integer) TO shoutory_worker;
 
@@ -4616,6 +4795,7 @@ GRANT ALL ON FUNCTION app.ledger_refusals(p_ws uuid, p_op uuid) TO shoutory_work
 
 REVOKE ALL ON FUNCTION app.ledger_prelock(p_ws uuid, p_op uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.ledger_part_proven(p_ws uuid, p_op uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.ledger_removals_to_continue(p_limit integer, p_providers jsonb) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.ledger_lock_part(p_ws uuid, p_op uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.ledger_apply_part_proof(p_ws uuid, p_op uuid, p_publish boolean) FROM PUBLIC;
 
@@ -4731,7 +4911,12 @@ GRANT ALL ON FUNCTION app.restore_access_known(p_ids uuid[], p_since timestamp w
 REVOKE ALL ON FUNCTION app.restore_access(p_entry uuid, p_action text, p_org uuid, p_ws uuid, p_kind text, p_target text, p_user uuid, p_data jsonb) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.restore_access(p_entry uuid, p_action text, p_org uuid, p_ws uuid, p_kind text, p_target text, p_user uuid, p_data jsonb) TO shoutory_worker;
 
--- The parts of a replay, for restore_access alone.
+REVOKE ALL ON FUNCTION app.restore_access_contact(p_entry uuid, p_action text, p_ws uuid, p_target text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.restore_access_contact(p_entry uuid, p_action text, p_ws uuid, p_target text) TO shoutory_worker;
+
+-- The parts of a replay, for restore_access and restore_access_contact alone.
+REVOKE ALL ON FUNCTION app.restore_access_done(p_entry uuid, p_kind text, p_resource text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.restore_access_record(p_entry uuid, p_action text, p_org uuid, p_ws uuid, p_kind text, p_resource text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.restore_access_leave(p_ws uuid, p_user uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.restore_access_member(p_action text, p_ws uuid, p_target text, p_user uuid, p_data jsonb) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.restore_access_org_leave(p_org uuid, p_user uuid) FROM PUBLIC;

@@ -195,6 +195,8 @@ and the page then shows an error. That size is an estimate from the time at one 
 
 ## Causes: what needs you
 
+What to do when publishing stands still, a key is gone, uploads fail or a release is bad: the [runbooks](runbooks.md).
+
 A cause is something wrong with the installation. One copy works them out at most once a minute, for all, and logs
 `operator_alert` when a cause appears or clears. A reader that finds the answer older than two minutes works it out
 itself. `restored_copy` and `ledger_unreadable` are checked on every read and log no alert. A cause that could not be
@@ -312,13 +314,39 @@ Shoutory has no command that moves stored files, so you copy them with your stor
 whether files are stored already or not yet, and the page gives no line to paste: the lines before the copy would leave
 files and records behind.
 
-1. Make the bucket, with the CORS rule and the lifecycle rule under [Configuration](../../README.md#configuration).
+1. Make the bucket and give it its two rules. These lines use the AWS command line, which also speaks to other
+   S3-compatible servers: add `--endpoint-url <endpoint>` to each for those. On AWS outside `us-east-1`, add
+   `--create-bucket-configuration LocationConstraint=<region>` to the first
+   ([create-bucket](https://docs.aws.amazon.com/cli/latest/reference/s3api/create-bucket.html)). Save this as
+   `cors.json`, with your own `SHOUTORY_PUBLIC_ORIGIN` as the origin. Browsers upload straight to the bucket, and all
+   four headers are needed: with one of them missing the browser refuses to send.
+
+   ```json
+   {
+     "CORSRules": [
+       {
+         "AllowedOrigins": ["https://shoutory.example.com"],
+         "AllowedMethods": ["PUT"],
+         "AllowedHeaders": ["content-type", "content-length", "if-none-match", "x-amz-checksum-sha256"],
+         "MaxAgeSeconds": 3000
+       }
+     ]
+   }
+   ```
+
+   ```
+   aws s3api create-bucket --bucket <bucket>
+   aws s3api put-bucket-cors --bucket <bucket> --cors-configuration file://cors.json
+   ```
+
+   Then set the lifecycle rule under [Storage](../../README.md#storage) that drops unfinished uploads. A server without
+   lifecycle rules refuses that line, and `storage check` warns `abort_rule_unreadable`.
 2. Stop what writes: `docker compose stop shoutory worker`.
 3. Copy both volumes out (`<project>` as in the [backup guide](backup-restore.md)):
 
    ```
-   docker run --rm -v <project>_shoutory-ledger:/from:ro -v "${PWD}/ledger-copy:/to" --entrypoint cp postgres:18.7-alpine -a /from/. /to/
-   docker run --rm -v <project>_shoutory-data:/from:ro -v "${PWD}/data-copy:/to" --entrypoint cp postgres:18.7-alpine -a /from/. /to/
+   docker run --rm -v <project>_shoutory-ledger:/from:ro -v "${PWD}/ledger-copy:/to" --entrypoint cp postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5 -a /from/. /to/
+   docker run --rm -v <project>_shoutory-data:/from:ro -v "${PWD}/data-copy:/to" --entrypoint cp postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5 -a /from/. /to/
    ```
 
 4. Upload to the bucket, under the same names, everything in `ledger-copy` (`marks/`, `access-ledger/`,
@@ -334,15 +362,15 @@ files and records behind.
 
 Before you start:
 
-- **Files are on S3.** Two machines do not share a volume.
-- **The database is reached over TLS.** The compose file publishes PostgreSQL to its own machine only and sets up no
-  TLS. Turn TLS on, open the port to the second machine alone and accept it from there only encrypted
-  ([secure connections](https://www.postgresql.org/docs/18/ssl-tcp.html)), or use a managed PostgreSQL that offers TLS.
+- **Files are on S3.** Two machines do not share a volume. A second machine that keeps its own files takes the
+  database for a restored copy and does nothing.
+- **The database is reached over TLS.** The simpler road is a managed PostgreSQL that offers TLS
+  ([a separate database](#a-bigger-or-separate-database)): both machines then point at it, with
+  `?sslmode=verify-full` at the end of each database address. To keep the compose file's PostgreSQL, set up TLS as
+  [below](#tls-for-the-compose-database).
 - **The same keys and secrets.** Copy `docker/keys.env` and `docker/.env` over a channel you trust: together they open
   everything. In the second machine's `.env`, point `SHOUTORY_DATABASE_URL_APP`, `_WORKER` and `_AUTH` at the
-  database and end each with `?sslmode=verify-full`. The certificate must name that host and be signed by an
-  authority the container trusts; for an authority of your own, mount its certificate into the container and add
-  `&sslrootcert=<its path there>`.
+  database.
 - **The same version** of the image.
 
 For a worker, set `SHOUTORY_WORKERS=1` in that `.env` and run:
@@ -354,6 +382,92 @@ docker compose up -d --no-deps worker
 For another web copy run `docker compose up -d --no-deps shoutory`. It too listens on `127.0.0.1` only, so put a proxy
 on that machine for your balancer to reach. `--no-deps` starts neither a database nor the migration there: never run a
 plain `up` on the second machine.
+
+### TLS for the compose database
+
+All of this is in the `docker` folder of the first machine, on Linux, with OpenSSL 3. `db.example.com` stands for the
+name the second machine will use for the first one. After it, the database takes encrypted sessions only, the first
+machine's own included.
+
+1. Make an authority of your own and a certificate for the database. It names `postgres` too, which is what the
+   containers of the first machine call it.
+
+   ```
+   mkdir tls
+   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 825 -keyout tls/ca.key -out tls/ca.crt -subj "/CN=Shoutory database CA"
+   openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout tls/server.key -out tls/server.csr -subj "/CN=db.example.com" -addext "subjectAltName=DNS:postgres,DNS:db.example.com"
+   openssl x509 -req -in tls/server.csr -CA tls/ca.crt -CAkey tls/ca.key -CAcreateserial -days 825 -copy_extensions copy -out tls/server.crt
+   ```
+
+   Keep `tls/ca.key` somewhere safe and off the machine. The certificate stops working after 825 days: note the date.
+2. Save as `tls/pg_hba.conf`. The first line is for commands run inside the database's container, such as the backup:
+
+   ```
+   local   all all               trust
+   hostssl all all all           scram-sha-256
+   ```
+
+3. Save as `database-tls.yml`:
+
+   ```yaml
+   services:
+     postgres:
+       command:
+         - postgres
+         - -c
+         - max_connections=${SHOUTORY_MAX_CONNECTIONS:-200}
+         - -c
+         - ssl=on
+         - -c
+         - ssl_cert_file=/tls/server.crt
+         - -c
+         - ssl_key_file=/tls/server.key
+         - -c
+         - hba_file=/tls/pg_hba.conf
+       ports: !override
+         - "${DATABASE_LISTEN_ADDRESS:?set DATABASE_LISTEN_ADDRESS}:5432:5432"
+       volumes:
+         - postgres-tls:/tls
+     migrate:
+       volumes:
+         - ./tls/ca.crt:/ca/ca.crt:ro
+     shoutory:
+       volumes:
+         - ./tls/ca.crt:/ca/ca.crt:ro
+     worker:
+       volumes:
+         - ./tls/ca.crt:/ca/ca.crt:ro
+
+   volumes:
+     postgres-tls:
+   ```
+
+4. In `.env`, add the two lines below, and put `?sslmode=verify-full&sslrootcert=/ca/ca.crt` at the end of every
+   `SHOUTORY_DATABASE_URL_` line. `COMPOSE_FILE` makes every `docker compose` command here use both files.
+
+   ```
+   COMPOSE_FILE=compose.yml:database-tls.yml
+   DATABASE_LISTEN_ADDRESS=<the first machine's private address>
+   ```
+
+5. Put the certificate where PostgreSQL may read it, and start:
+
+   ```
+   docker compose run --rm --no-deps -v "${PWD}/tls:/from:ro" --user root --entrypoint sh postgres -c 'cp /from/server.crt /from/server.key /from/pg_hba.conf /tls/ && chown postgres /tls/* && chmod 600 /tls/server.key'
+   docker compose up -d
+   ```
+
+6. Check it. Every line printed must end with `t`:
+
+   ```
+   docker compose exec -T postgres psql -U postgres -d shoutory -Atc "select distinct a.usename, s.ssl from pg_stat_ssl s join pg_stat_activity a using (pid) where a.usename like 'shoutory_%'"
+   ```
+
+Let port 5432 be reached from the second machine alone, at your network or cloud firewall. A port Docker publishes is
+not held back by `ufw` ([Docker and firewalls](https://docs.docker.com/engine/network/packet-filtering-firewalls/)).
+
+The second machine also needs `database-tls.yml` and `tls/ca.crt` (never the two `.key` files). In its `.env`, change
+`@postgres:5432` to `@db.example.com:5432` in the three addresses.
 
 ### Updating with several copies
 

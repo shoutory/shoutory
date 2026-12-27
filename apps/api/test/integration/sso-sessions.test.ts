@@ -155,7 +155,6 @@ const sweep = (fetchWith: typeof fetch = sim.fetch, now: () => number = Date.now
   sweepSsoSessions({
     ...(closing === undefined ? {} : { closing }),
     pool: fx.db.pool("worker"),
-    authPool: fx.db.pool("auth"),
     keys,
     fetch: fetchWith,
     logger: createLogger({ secrets: [REFRESH], stream: { write: () => undefined } }),

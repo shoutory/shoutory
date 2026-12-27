@@ -244,7 +244,7 @@ describe("workspace_avatar_set", () => {
     const image = await asset(ws);
     await commit(asUser(U.admin), SET, [ws, image]);
     const outcome = await tryAs(U.admin, "SELECT app.media_delete($1, $2)", [ws, image]);
-    expect(outcome.error).toMatchObject({ code: "SH409", message: "media_delete: in_use" });
+    expect(outcome.error).toMatchObject({ code: "SH409", message: "media_delete: media_in_use" });
   });
 });
 

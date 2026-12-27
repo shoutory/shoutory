@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { SealedSecret } from "@shoutory/core/crypto";
+import { writeCsv } from "@shoutory/core/export/csv";
+import { COLUMNS, IMPORT_LIMITS } from "@shoutory/core/import/columns";
+import { parseImportFile } from "@shoutory/core/import/csv";
 import { manifestSchema } from "@shoutory/provider-sdk/manifest";
 import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
 import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { plantPolicy } from "../support/board-plant.js";
 import { leaks } from "../support/canary.js";
 import { drainImport } from "../support/import-drain.js";
 import {
@@ -21,7 +25,7 @@ import { type Fixture, PEPPER, startFixture, WEB } from "./auth/harness.js";
 type User = { id: string; cookie: string };
 const manifest = manifestSchema.parse({
   ...fixtureOAuthManifest,
-  providerDefault: { max_length: 280, sensitive: false, tag: "x" },
+  providerDefault: { max_length: 280, sensitive: false, tag: "x", title: "", first_comment: "" },
   settingsAllowed: { tag: ["x", "y"] },
 });
 const adapter = createFixtureAdapter({ baseUrl: "http://127.0.0.1:1", clientId: "c" });
@@ -488,11 +492,11 @@ const REFUSED: [string, () => Response | Promise<Response>, [number, string, str
     () => raw(file(line({ text: "\u0001".repeat(16000) }))),
     [422, "unprocessable_content", "record_too_large"],
   ],
-  ["501 rows", () => raw(file(...rowsOf200(501))), [422, "unprocessable_content", "too_many_rows"]],
+  ["501 rows", () => raw(file(...rowsOf200(501))), [422, "unprocessable_content", "file_too_many_rows"]],
   [
     "a bad row after row 501",
     () => raw(`${file(...rowsOf200(501))}\n"unclosed,quote`),
-    [422, "unprocessable_content", "too_many_rows"],
+    [422, "unprocessable_content", "file_too_many_rows"],
   ],
   [
     "2 MiB and one byte",
@@ -688,7 +692,7 @@ describe("the template file", () => {
       200,
       "text/csv; charset=utf-8",
       "nosniff",
-      'attachment; filename="shoutory-posts-template.csv"',
+      "attachment; filename=\"shoutory-posts-template.csv\"; filename*=UTF-8''shoutory-posts-template.csv",
     ]);
     expect(startsWithBom(new Uint8Array(await answer.arrayBuffer()))).toBe(true);
   });
@@ -879,10 +883,10 @@ describe("the states of a job through the routes", () => {
       },
     ],
   ];
-  it.each(STATES)("%s is refused with wrong_state", async (_name, act) => {
+  it.each(STATES)("%s is refused with import_wrong_state", async (_name, act) => {
     const job = await staged(user("editor"), ws, file(line({ text: `state ${++counter}` })));
     const answered = await act(job);
-    expect(await refusal(answered)).toEqual([409, "conflict", "wrong_state"]);
+    expect(await refusal(answered)).toEqual([409, "conflict", "import_wrong_state"]);
   });
 });
 
@@ -1562,4 +1566,386 @@ describe("the slots of 500 rows", () => {
     );
     expect(all).toHaveLength(500);
   });
+});
+
+// A workspace of its own for each row of the tables below, so that a file holds only what the row put there.
+interface Space {
+  id: string;
+  channels: [string, string];
+}
+async function newSpace(): Promise<Space> {
+  const founder = await signedUser(fx, `export-${++counter}`);
+  const id = await seedWorkspace(fx, await seedOrganization(fx, founder.id));
+  for (const seat of ["owner", "editor", "viewer"]) await addWorkspaceMember(fx, id, user(seat).id, seat);
+  const channel = () => seedChannel(fx, id, "connected", `export-c${++counter}`, "fixture_oauth");
+  return { id, channels: [await channel(), await channel()] };
+}
+const csvPath = (space: string, query = "") => `${base(space)}/posts-csv${query}`;
+const exported = async (space: string, query = "") => {
+  const answer = await send(user("viewer"), "GET", csvPath(space, query));
+  expect(answer.status).toBe(200);
+  expect(answer.headers.get("content-type")).toContain("text/csv");
+  return new Uint8Array(await answer.arrayBuffer());
+};
+const cellsOf = (bytes: Uint8Array) => {
+  const parsed = parseImportFile(bytes);
+  if (!parsed.ok) throw new Error(`the export does not read back: ${parsed.reason}`);
+  return parsed.rows.map((row) => row.cells);
+};
+const sorted = (rows: unknown[]) => rows.map((row) => JSON.stringify(row)).sort();
+
+async function imported(space: Space, text: string | Uint8Array, mode: "schedule" | "drafts") {
+  const body = typeof text === "string" ? text : new TextDecoder("utf-8", { ignoreBOM: true }).decode(text);
+  const made = await upload(user("editor"), space.id, body);
+  expect(made.status).toBe(201);
+  const job = (await dataOf(made)).id as string;
+  const step = async (name: string, sent?: string) => {
+    await send(user("editor"), "POST", `${base(space.id)}/imports/${job}/${name}`, sent, {
+      "content-type": "application/json",
+      "idempotency-key": `${name}-${job}`,
+    });
+    await drainImport(fx, { providers }, job);
+  };
+  await step("validate");
+  await step("commit", JSON.stringify({ mode }));
+  return dataOf(await send(user("editor"), "GET", `${base(space.id)}/imports/${job}`));
+}
+const variantsOf = (channels: string[], text: string, parts: object[]) =>
+  channels.map((channel_id) => ({
+    channel_id,
+    locale: null,
+    post_type: "text",
+    text,
+    parts,
+    settings: {},
+    media: [],
+  }));
+const written = (space: Space, text: string, parts: object[] = [], channels = [space.channels[0]]) =>
+  send(
+    user("editor"),
+    "POST",
+    `${base(space.id)}/posts`,
+    JSON.stringify({ draft: { variants: variantsOf(channels, text, parts) } }),
+    { "content-type": "application/json", "idempotency-key": `post-${++counter}` },
+  );
+
+describe("what an import says it did", () => {
+  it.each([
+    ["with no approval policy", false, { scheduled: 2, waiting: 0 }],
+    ["under an approval policy", true, { scheduled: 0, waiting: 2 }],
+  ])("counts what it scheduled and what waits apart, %s", async (_when, policy, counts) => {
+    const space = await newSpace();
+    if (policy)
+      await fx.admin(async (client) => {
+        await plantPolicy(client, space.id, user("owner").id);
+        await client.query(
+          "UPDATE app.workspace_members SET needs_approval = true WHERE workspace_id = $1 AND user_id = $2",
+          [space.id, user("editor").id],
+        );
+      });
+    const channels = space.channels[0];
+    const done = await imported(
+      space,
+      file(line({ channels, text: "first" }), line({ channels, text: "second" })),
+      "schedule",
+    );
+    expect(done).toMatchObject({ imported: 2, ...counts });
+  });
+});
+
+describe("a row that repeats another of the file", () => {
+  it("is warned about, and kept", async () => {
+    const space = await newSpace();
+    const channels = space.channels[0];
+    const same = { channels, text: "twice" };
+    const job = (
+      await dataOf(
+        await upload(
+          user("editor"),
+          space.id,
+          file(
+            line(same),
+            line({ channels, text: "once" }),
+            line(same),
+            line({ ...same, local_time: "10:00" }),
+          ),
+        ),
+      )
+    ).id as string;
+    await send(user("editor"), "POST", `${base(space.id)}/imports/${job}/validate`);
+    await drainImport(fx, { providers }, job);
+    const answer = await send(user("editor"), "GET", `${base(space.id)}/imports/${job}/rows`);
+    const { items } = ((await answer.json()) as { data: { items: Record<string, unknown>[] } }).data;
+    expect(items.map((row) => [row.valid, row.repeats_row])).toEqual([
+      [true, null],
+      [true, null],
+      [true, 1],
+      [true, null],
+    ]);
+  });
+
+  it("takes a row whose channels are written in another order as the same row", async () => {
+    const space = await newSpace();
+    const [first, second] = space.channels;
+    const made = await upload(
+      user("editor"),
+      space.id,
+      file(
+        line({ channels: `${first};${second}`, text: "both" }),
+        line({ channels: `${second};${first.toUpperCase()}`, text: "both" }),
+      ),
+    );
+    const job = (await dataOf(made)).id as string;
+    const answer = await send(user("editor"), "GET", `${base(space.id)}/imports/${job}/rows`);
+    const { items } = ((await answer.json()) as { data: { items: Record<string, unknown>[] } }).data;
+    expect(items.map((row) => row.repeats_row)).toEqual([null, 1]);
+  });
+});
+
+describe("the posts of a filter as a file the import takes back", () => {
+  it.each([
+    ["draft", "drafts", { local_date: "", local_time: "" }],
+    ["scheduled", "schedule", { local_date: "2031-06-01", local_time: "09:00" }],
+  ] as const)("imports its own %s posts as the same posts again", async (status, mode, time) => {
+    const space = await newSpace();
+    const channels = space.channels.join(";");
+    await imported(
+      space,
+      file(line({ channels, text: `one ${status}`, ...time }), line({ channels, text: "two", ...time })),
+      mode,
+    );
+    const first = await exported(space.id, `?status=${status}`);
+    expect(cellsOf(first).map((cells) => [cells.text, cells.local_date, cells.local_time])).toEqual(
+      expect.arrayContaining([
+        [`one ${status}`, time.local_date, time.local_time],
+        ["two", time.local_date, time.local_time],
+      ]),
+    );
+    expect(cellsOf(first)).toHaveLength(2);
+    expect(await imported(space, first, mode)).toMatchObject({ imported: 2, failed: 0 });
+    expect(sorted(cellsOf(await exported(space.id, `?status=${status}`)))).toEqual(
+      sorted([...cellsOf(first), ...cellsOf(first)]),
+    );
+  });
+
+  it.each([
+    ["an equals sign", "=1+1"],
+    ["a plus", "+1"],
+    ["a minus", "-1"],
+    ["an at sign", "@handle"],
+    ["a tab", "\tindented"],
+    ["a quote", "'quoted"],
+    ["a quote before a formula sign", "'=kept"],
+  ])("gives back a text that starts with %s as it was", async (_what, text) => {
+    const space = await newSpace();
+    expect((await written(space, text)).status).toBe(201);
+    expect(cellsOf(await exported(space.id)).map((cells) => cells.text)).toEqual([text]);
+  });
+});
+
+const FULL = [...COLUMNS, "setting.tag"];
+const fileOf = (cells: Record<string, string>) => writeCsv(FULL, [FULL.map((name) => cells[name] ?? "")]);
+
+// A label, a campaign and a ready picture of the workspace's own, for a row that fills every column one post can.
+async function filled(space: Space): Promise<string> {
+  const media = randomUUID();
+  await fx.admin(async (client) => {
+    await client.query("INSERT INTO app.labels (workspace_id, name, colour) VALUES ($1, 'Spring', 'blue')", [
+      space.id,
+    ]);
+    await client.query(
+      "INSERT INTO app.campaigns (workspace_id, name, colour) VALUES ($1, 'Launch', 'blue')",
+      [space.id],
+    );
+    await client.query(
+      `INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, mime, width, height, byte_size, source,
+         created_by, state, sha256)
+       VALUES ($1::uuid, $2::uuid, 'ws/' || $2::text || '/' || $1::text || '/1/original', 'door.png', 'image/png', 400,
+         300, 1000, 'upload', $3, 'ready', sha256(convert_to($1::text, 'UTF8')))`,
+      [media, space.id, user("owner").id],
+    );
+    await client.query(
+      `INSERT INTO app.media_derivatives (workspace_id, media_id, profile, object_key, state, sha256, byte_size)
+       VALUES ($1::uuid, $2::uuid, 'stripped', 'ws/' || $1::text || '/' || $2::text || '/1/stripped', 'ready',
+         sha256(convert_to($2::text, 'UTF8')), 1000)`,
+      [space.id, media],
+    );
+  });
+  return media;
+}
+
+describe("a row with every column filled that one post can fill", () => {
+  it("comes back as it was", async () => {
+    const space = await newSpace();
+    const media = await filled(space);
+    const cells = {
+      channels: space.channels[0],
+      local_date: "2031-06-01",
+      local_time: "09:00",
+      text: "everything",
+      time_zone: "Asia/Tokyo",
+      media_ids: media,
+      labels: "Spring",
+      campaign: "Launch",
+      link: "https://example.org/page",
+      title: "A title",
+      alt_text: "A red door",
+      first_comment: "A first comment",
+      "setting.tag": "y",
+    };
+    expect(await imported(space, fileOf(cells), "schedule")).toMatchObject({ imported: 1 });
+    const first = await exported(space.id);
+    // The import puts a link at the end of the text, where it stays.
+    expect(cellsOf(first)).toEqual([
+      expect.objectContaining({ ...cells, text: "everything\nhttps://example.org/page", link: "" }),
+    ]);
+    expect(await imported(space, first, "schedule")).toMatchObject({ imported: 1, failed: 0 });
+    expect(cellsOf(await exported(space.id))).toEqual([...cellsOf(first), ...cellsOf(first)]);
+  });
+});
+
+describe("a sent post in the file", () => {
+  it.each([
+    [
+      "at the time it was given",
+      false,
+      { local_date: "2020-01-02", local_time: "10:00", time_zone: "Asia/Tokyo" },
+    ],
+    ["at once", true, { local_date: "2020-01-02", local_time: "01:30", time_zone: "UTC" }],
+  ])("that went out %s carries that time, and importing it sends nothing", async (_how, atOnce, time) => {
+    const space = await newSpace();
+    expect((await written(space, "sent")).status).toBe(201);
+    await fx.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query(
+        `UPDATE app.post_variants SET schedule_state = 'settled', presence = 'present', publish_now = $2,
+           local_due = '2020-01-02 10:00', due_tz = 'Asia/Tokyo', due_at = '2020-01-02T01:00:00Z',
+           published_at = '2020-01-02T01:30:00Z' WHERE workspace_id = $1`,
+        [space.id, atOnce],
+      );
+      await client.query("UPDATE app.posts SET status = 'published' WHERE workspace_id = $1", [space.id]);
+      await client.query("COMMIT");
+    });
+    const bytes = await exported(space.id);
+    expect(cellsOf(bytes)).toEqual([expect.objectContaining(time)]);
+    expect(await imported(space, bytes, "schedule")).toMatchObject({ imported: 0, valid: 0, invalid: 1 });
+  });
+});
+
+describe("what the file of a filter holds", () => {
+  it("writes one row for each distinct text of a post, and says what the columns do not hold", async () => {
+    const space = await newSpace();
+    const [first, second] = space.channels;
+    await written(space, "shared", [], [first, second]);
+    await written(space, "threaded", [{ kind: "thread_reply", text: "the second post" }]);
+    const bytes = await exported(space.id);
+    expect(sorted(cellsOf(bytes).map((cells) => [cells.text, cells.channels.split(";").length]))).toEqual(
+      sorted([
+        ["shared", 2],
+        ["threaded", 1],
+      ]),
+    );
+    const lines = new TextDecoder().decode(bytes).trim().split("\r\n");
+    expect(lines[0]?.endsWith(",errors")).toBe(true);
+    expect(lines.find((one) => one.includes("threaded"))?.endsWith(",")).toBe(false);
+    expect(lines.find((one) => one.includes("shared"))?.endsWith(",")).toBe(true);
+  });
+
+  it("writes a row for each of two channels that carry different texts of one post", async () => {
+    const space = await newSpace();
+    const [first, second] = space.channels;
+    const variants = [
+      ...variantsOf([first], "for the first", []),
+      ...variantsOf([second], "for the second", []),
+    ];
+    const made = await send(
+      user("editor"),
+      "POST",
+      `${base(space.id)}/posts`,
+      JSON.stringify({ draft: { variants } }),
+      {
+        "content-type": "application/json",
+        "idempotency-key": `post-${++counter}`,
+      },
+    );
+    expect(made.status).toBe(201);
+    expect(sorted(cellsOf(await exported(space.id)).map((cells) => [cells.text, cells.channels]))).toEqual(
+      sorted([
+        ["for the first", first],
+        ["for the second", second],
+      ]),
+    );
+  });
+});
+
+describe("the words of the errors column", () => {
+  const textOf = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+
+  it.each([
+    ["", "Not here: the later posts of the thread"],
+    ["?language=en", "Not here: the later posts of the thread"],
+    ["?language=ar", "غير موجود هنا: بقية منشورات السلسلة"],
+  ])("come in the language asked (%s)", async (query, words) => {
+    const space = await newSpace();
+    await written(space, "threaded", [{ kind: "thread_reply", text: "the second post" }]);
+    expect(textOf(await exported(space.id, query))).toContain(words);
+  });
+
+  it("say that the import will refuse a row too long for it, which is written whole", async () => {
+    const space = await newSpace();
+    const long = "x".repeat(IMPORT_LIMITS.recordChars + 10);
+    await written(space, "short");
+    await written(space, long);
+    const bytes = await exported(space.id);
+    const lines = textOf(bytes).trim().split("\r\n");
+    expect(lines.find((one) => one.includes(long))).toContain("import will refuse this row for its length");
+    expect(lines.find((one) => one.includes("short,"))?.endsWith(",")).toBe(true);
+    expect(parseImportFile(bytes).ok).toBe(false);
+  });
+});
+
+describe("what a spreadsheet would read as a formula", () => {
+  it("is in no cell of the file, a label's name included", async () => {
+    const space = await newSpace();
+    for (const text of ["=1+1", "+1", "-1", "@handle", "\tindented", "\rreturned"])
+      await written(space, text);
+    await fx.admin(async (client) => {
+      const label = await client.query(
+        "INSERT INTO app.labels (workspace_id, name, colour) VALUES ($1, '=cmd', 'blue') RETURNING id",
+        [space.id],
+      );
+      await client.query(
+        "INSERT INTO app.post_labels (workspace_id, post_id, label_id) SELECT workspace_id, id, $2 FROM app.posts WHERE workspace_id = $1",
+        [space.id, label.rows[0].id],
+      );
+    });
+    const bytes = await exported(space.id);
+    // Lines end with both characters, so a return inside a quoted cell stays in its line.
+    const lines = new TextDecoder().decode(bytes).split("\r\n");
+    expect(lines.filter((one) => /(^|,)"?[=+\-@\t\r]/.test(one))).toEqual([]);
+    expect(cellsOf(bytes).map((cells) => cells.labels)).toEqual(Array(6).fill("=cmd"));
+  });
+});
+
+describe("whose posts the file holds, and how many", () => {
+  it("never holds another workspace's posts, and answers not_found to its member", async () => {
+    const [mine, theirs] = [await newSpace(), await newSpace()];
+    await written(mine, "mine");
+    await written(theirs, "theirs");
+    expect(cellsOf(await exported(mine.id)).map((cells) => cells.text)).toEqual(["mine"]);
+    expect((await send(user("foreign"), "GET", csvPath(mine.id))).status).toBe(404);
+  });
+
+  it("writes 500 rows and refuses 501, asking for shorter dates", async () => {
+    const space = await newSpace();
+    const rows = Array.from({ length: 500 }, (_, at) =>
+      line({ channels: space.channels[0], local_date: "", local_time: "", text: `bulk ${at}` }),
+    );
+    expect(await imported(space, file(...rows), "drafts")).toMatchObject({ imported: 500 });
+    expect(cellsOf(await exported(space.id))).toHaveLength(500);
+    await written(space, "one too many");
+    const refused = await send(user("viewer"), "GET", csvPath(space.id));
+    expect([refused.status, (await errorOf(refused))?.details?.reason]).toEqual([422, "export_too_large"]);
+  }, 120_000);
 });

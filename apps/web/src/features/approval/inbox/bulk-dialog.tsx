@@ -2,23 +2,20 @@ import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { type BulkAnswer, bulkAnswer, type InboxItem } from "@shoutory/core/approval/view-model";
 import { useState } from "react";
-import { ApiError, request } from "../../../http/client";
+import { ApiError, outcomeUnknown, request } from "../../../http/client";
 import { formatNumber } from "../../../i18n/i18n";
+import { keyWords } from "../../../i18n/reason-words";
 import { useNeedsServer } from "../../../shell/offline-banner";
 import { Button } from "../../../ui/button";
 import { Dialog } from "../../../ui/dialog";
 import { DirText } from "../../../ui/dir-text";
 import { ErrorPanel } from "../../../ui/error-panel";
 import { useFormatPrefs } from "../../../ui/localized";
-import { useRefusalWord } from "../approval-words";
 
 // Before: what will be approved. After: one line per request, because each is decided on its own and one that is
 // refused leaves the others approved.
 type Phase =
-  | { at: "ask" }
-  | { at: "busy" }
-  | { at: "failed"; error: ApiError }
-  | { at: "done"; answer: BulkAnswer };
+  { at: "ask" } | { at: "busy" } | { at: "failed"; error: ApiError } | { at: "done"; answer: BulkAnswer };
 
 /** What the dialog shows of a request; the all-clients queue passes its own rows. */
 type BulkItem = Pick<InboxItem, "request_id" | "preview" | "version_no">;
@@ -60,9 +57,11 @@ function Summary({ items }: { items: BulkItem[] }) {
 
 function useOutcomeWord(): (row: BulkAnswer["results"][number]) => string {
   const { t } = useLingui();
-  const refusalWord = useRefusalWord();
   return (row) => {
-    if (row.outcome === "refused") return refusalWord(row.reason);
+    if (row.outcome === "refused") {
+      const said = keyWords(row.reason ?? "")?.message;
+      return said ?? t({ id: "approval.reason.refused", message: "This request could not be approved." });
+    }
     return {
       approved: t({ id: "approval.bulk.approved", message: "Approved." }),
       recorded: t({
@@ -135,7 +134,12 @@ export function BulkDialog({
           focusOnMount
           error={phase.error}
           what={<Trans id="approval.bulk.failed.what">We could not approve the requests</Trans>}
-          meaning={<Trans id="approval.bulk.failed.meaning">Check the list and try again.</Trans>}
+          // Where the answer was lost, some may have been approved: the list is what says.
+          meaning={
+            outcomeUnknown(phase.error) ? (
+              <Trans id="approval.bulk.failed.meaning">Check the list and try again.</Trans>
+            ) : undefined
+          }
         />
       ) : null}
       <div className="flex flex-wrap justify-end gap-3">

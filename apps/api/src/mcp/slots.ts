@@ -2,34 +2,16 @@ import { instantText } from "@shoutory/core/queue";
 import type { TenantTx } from "@shoutory/db/context";
 import type { ResolvedKey } from "../auth/api-key.js";
 import { Refusal } from "../errors/refusal.js";
-import type { Scoped } from "../routes/define-route.js";
-import { type LinkWarning, withShortLinks } from "../routes/posts/short-links.js";
-import { allocate, planOf } from "../routes/queues/queue-post.js";
-import { marginSeconds, type QueueRow, readQueues } from "../routes/queues/queues.js";
+import type { Scoped } from "../http/define-route.js";
+import { type LinkWarning, withShortLinks } from "../links/short-links.js";
+import { allocate, planOf } from "../queue/queue-post.js";
+import { holdingQueue, marginSeconds, type QueueRow } from "../queue/queues.js";
 import type { Call } from "./call.js";
-import { ToolFailure } from "./result.js";
+import { refusedAs, said } from "./result.js";
 
 const SECOND_MS = 1000;
 
-const NO_SLOT = {
-  no_queue: [
-    "No queue holds all of this post's channels.",
-    "Give a time with at, or ask a person to set up a queue for these channels in Shoutory.",
-  ],
-  queue_choice: [
-    "More than one queue holds all of this post's channels, or its queue is paused.",
-    "Give a time with at.",
-  ],
-  no_free_slot: [
-    "The queue has no free slot in the next year.",
-    "Give a time with at, or ask a person to add slots to the queue.",
-  ],
-} as const;
-
-function noSlot(reason: keyof typeof NO_SLOT): ToolFailure {
-  const [message, next] = NO_SLOT[reason];
-  return new ToolFailure("no_queue_slots", message, next);
-}
+const noSlot = (reason: "no_queue" | "queue_choice" | "no_free_slot") => said("no_queue_slots", reason);
 
 /** The one unpaused queue that holds every one of the channels. */
 export async function queueFor(
@@ -37,13 +19,9 @@ export async function queueFor(
   workspace: string,
   channels: readonly string[],
 ): Promise<QueueRow> {
-  const holders = (await readQueues(tx, workspace)).filter((queue) =>
-    channels.every((id) => queue.channel_ids.includes(id)),
-  );
-  const queue = holders[0];
-  if (queue === undefined) throw noSlot("no_queue");
-  if (holders.length !== 1 || queue.paused) throw noSlot("queue_choice");
-  return queue;
+  const held = await holdingQueue(tx, workspace, channels);
+  if (typeof held === "string") throw noSlot(held);
+  return held;
 }
 
 /**
@@ -111,7 +89,6 @@ async function slotted(
       workspaceId: args.workspaceId,
       postId: args.postId,
       given: args.given,
-      at: args.at,
       from: new Date(args.at.getTime() + args.lead * SECOND_MS),
     });
     return await allocate(tx, {
@@ -126,20 +103,13 @@ async function slotted(
     if (!(error instanceof Refusal)) throw error;
     const reason = error.details?.reason;
     if (reason === "no_free_slot") throw noSlot("no_free_slot");
-    // The reason is named here as it is when the same refusal comes back from the schedule route.
-    if (reason === "no_approval_policy" || reason === "approval_whole_post") throw askRefused(reason);
+    // Named here as it is when the same refusal comes back from the schedule route.
+    if (reason === "no_approval_policy" || reason === "approval_whole_post") {
+      throw refusedAs("conflict", error.code, reason);
+    }
     throw error;
   }
 }
-
-const askRefused = (reason: "no_approval_policy" | "approval_whole_post") =>
-  new ToolFailure(
-    "conflict",
-    `This post cannot be sent for approval. (${reason})`,
-    reason === "no_approval_policy"
-      ? "The workspace has no approval policy: schedule without require_approval, if the person agrees."
-      : "Send every channel of the post that is still to go out in one call.",
-  );
 
 async function auditQueued(
   call: Call,

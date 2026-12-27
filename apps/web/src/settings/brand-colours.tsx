@@ -126,9 +126,7 @@ export function ContrastFailure({ error }: { error: ApiError }) {
       what={<Trans id="org.branding.contrast.what">These colours are too faint to read</Trans>}
       meaning={
         <>
-          <Trans id="org.branding.contrast.meaning">
-            Choose colours with more contrast. Nothing was changed. Too faint:
-          </Trans>{" "}
+          <Trans id="org.branding.contrast.meaning">Choose colours with more contrast. Too faint:</Trans>{" "}
           {contrastPairs(error).map((pair) => (
             <span key={pair} className="block">
               <PairWords pair={pair} />

@@ -27,16 +27,15 @@ const GRACE = {
 };
 
 describe("the operator's workspaces", () => {
-  it("lists sizes and the state, naming the purge day in UTC for one in its grace", async () => {
-    const { host } = await openAdmin(
-      "/admin/workspaces",
-      withRows([row({}), row({ workspace_id: "w8", name: "Acme Eight", ...GRACE })]),
-    );
+  it("lists sizes and the state, naming the purge day in the reader's own zone for one in its grace", async () => {
+    localStorage.setItem("shoutory.zone", "Asia/Riyadh");
+    const rows = [row({}), row({ workspace_id: "w8", name: "Acme Eight", ...GRACE })];
+    const { host } = await openAdmin("/admin/workspaces", withRows(rows));
     const kept = host.querySelector('[data-testid="workspace-w9"]') as HTMLElement;
     const deleting = host.querySelector('[data-testid="workspace-w8"]') as HTMLElement;
     expect(kept.textContent).toMatch(/4.*120.*Active/);
     expect(deleting.getAttribute("data-state")).toBe("deleting");
-    expect(deleting.textContent).toMatch(/purged after December 31, 2099.*UTC/);
+    expect(deleting.textContent).toMatch(/purged after December 31, 2099.*GMT\+3/);
   });
 
   it("shows each workspace's channels, stored bytes and publishing, and has words for never", async () => {
@@ -47,7 +46,7 @@ describe("the operator's workspaces", () => {
         (cell) => cell.querySelector("[data-value]")?.textContent,
       );
     expect(cells("w9")).toEqual(["3", "5 MB", "12", expect.stringContaining("November 18, 2026")]);
-    expect(cells("w8")).toEqual(["3", "0 byte", "0", "Nothing published yet"]);
+    expect(cells("w8")).toEqual(["3", "0 bytes", "0", "Nothing published yet"]);
   });
 
   it("says a workspace past its grace is held by operations, and offers no restore for it", async () => {

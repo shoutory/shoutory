@@ -27,9 +27,12 @@ let channel: string;
 let second: string;
 let editor: User;
 let viewer: User;
+/** How far the app's clock runs ahead of the database's. */
+let ahead = 0;
 
 beforeAll(async () => {
   fx = await startFixture({
+    now: () => Date.now() + ahead,
     channels: {
       providers: {
         fixture_oauth: {
@@ -181,6 +184,25 @@ describe("the next free slots and adding a post", () => {
     const added = await send(editor, "POST", `/posts/${post}/queue`, { queue_id: queue });
     expect(added.status).toBe(200);
     expect((await dataOf(added)).slot_at).toBe(offered[0]);
+  });
+});
+
+describe("the last slot inside the horizon", () => {
+  it("is measured on the database's clock, so an app clock that runs ahead offers no slot it will refuse", async () => {
+    const soon = new Date(Math.ceil((Date.now() + 5_000) / 60_000) * 60_000);
+    const local = new Date(soon.getTime() + 9 * 3_600_000).toISOString().slice(11, 16);
+    const queue = await newQueue({
+      tz: "Asia/Tokyo",
+      slots: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, local_time: local })),
+    });
+    const post = await newPost();
+    ahead = 120_000;
+    try {
+      const added = await send(editor, "POST", `/posts/${post}/queue`, { queue_id: queue });
+      expect(added.status).toBe(200);
+    } finally {
+      ahead = 0;
+    }
   });
 });
 
@@ -384,6 +406,22 @@ describe("what the impact of a pause lists", () => {
     const detail = await dataOf(await send(viewer, "GET", `/posts/${post}`));
     expect((detail.targets as { hold_reason: string | null }[]).map((target) => target.hold_reason)).toEqual([
       "held_queue_paused",
+    ]);
+  });
+
+  it("the post detail says nothing of a paused queue for a variant that is no longer due at its slot", async () => {
+    const queue = await newQueue();
+    const post = await newPost();
+    await send(editor, "POST", `/posts/${post}/queue`, { queue_id: queue });
+    await send(editor, "POST", `/queues/${queue}/pause`, {});
+    await fx.admin((client) =>
+      client.query("UPDATE app.post_variants SET due_at = now() + interval '1 hour' WHERE post_id = $1", [
+        post,
+      ]),
+    );
+    const detail = await dataOf(await send(viewer, "GET", `/posts/${post}`));
+    expect((detail.targets as { hold_reason: string | null }[]).map((target) => target.hold_reason)).toEqual([
+      null,
     ]);
   });
 });

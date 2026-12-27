@@ -4,10 +4,11 @@ import { withAdvisoryLock } from "@shoutory/db/locks";
 import { z } from "zod";
 import type { CredentialService } from "../../channels/credentials.js";
 import type { HealthProvider } from "../../channels/health.js";
+import { definerRefusal } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, defineRoute } from "../define-route.js";
-import { definerRefusal } from "../definer-refusal.js";
-import { requireIdempotencyKey } from "../idempotency-key.js";
+import { type App, defineRoute } from "../../http/define-route.js";
+import { requireIdempotencyKey } from "../../http/idempotency-key.js";
+import { VARIANT_TEXT } from "../../posts/page.js";
 
 const uuid = z.uuid().transform((id) => id.toLowerCase());
 const channelParams = z.strictObject({ workspace_id: uuid, channel_id: uuid });
@@ -35,14 +36,17 @@ const OPEN_OPERATIONS = `SELECT o.id, o.state, v.post_id AS "postId", coalesce(c
       'pending', 'retry_wait', 'paused', 'blocked_reconnect')
   ORDER BY o.id LIMIT ${LIST_BOUND + 1}`;
 
-const SCHEDULED_TARGETS = `SELECT v.id AS "variantId", v.post_id AS "postId", v.due_at AS "dueAt"
-  FROM app.post_variants AS v
-  WHERE v.workspace_id = $1 AND v.channel_id = $2
-    AND (v.schedule_state IN ('scheduled', 'held')
-      OR (v.schedule_state = 'in_progress' AND EXISTS (SELECT 1 FROM app.operations AS o
-        WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id
+// The text is for who may read posts: managing channels does not by itself allow that.
+const SCHEDULED_TARGETS = `SELECT s.id AS "variantId", s.post_id AS "postId", s.due_at AS "dueAt",
+    CASE WHEN $3::boolean THEN ${VARIANT_TEXT} END AS excerpt
+  FROM app.post_variants AS s
+  JOIN app.posts AS p ON p.workspace_id = s.workspace_id AND p.id = s.post_id
+  WHERE s.workspace_id = $1 AND s.channel_id = $2
+    AND (s.schedule_state IN ('scheduled', 'held')
+      OR (s.schedule_state = 'in_progress' AND EXISTS (SELECT 1 FROM app.operations AS o
+        WHERE o.workspace_id = s.workspace_id AND o.variant_id = s.id
           AND o.state IN ('pending', 'retry_wait', 'paused', 'blocked_reconnect'))))
-  ORDER BY v.id LIMIT ${LIST_BOUND + 1}`;
+  ORDER BY s.id LIMIT ${LIST_BOUND + 1}`;
 
 const QUEUES_USING = `SELECT q.id, q.name FROM app.queue_channels AS qc
   JOIN app.queues AS q ON q.workspace_id = qc.workspace_id AND q.id = qc.queue_id
@@ -54,10 +58,15 @@ const RULES_USING = `SELECT r.id, r.name FROM app.recurrence_rules AS r
     WHERE v.workspace_id = r.workspace_id AND v.post_id = r.template_post_id AND v.channel_id = $2)
   ORDER BY r.created_at, r.id LIMIT ${LIST_BOUND + 1}`;
 
-async function impactAnswer(tx: TenantTx, workspaceId: string, channelId: string, revokes: boolean) {
+async function impactAnswer(
+  tx: TenantTx,
+  target: { workspaceId: string; channelId: string; readsPosts: boolean },
+  revokes: boolean,
+) {
+  const { workspaceId, channelId } = target;
   const scheduled = await tx.query<{ variantId: string; postId: string; dueAt: Date | null }>(
     SCHEDULED_TARGETS,
-    [workspaceId, channelId],
+    [workspaceId, channelId, target.readsPosts],
   );
   const operations = await tx.query<OperationRow>(OPEN_OPERATIONS, [workspaceId, channelId, null]);
   const rows = scheduled.rows.map((row) => ({
@@ -84,7 +93,12 @@ function registerImpact(app: App, deps: DisconnectDeps | undefined): void {
       const found = channelOf.safeParse(channel.rows[0]);
       if (!found.success) throw new Refusal("not_found", "channel row not visible");
       const provider = deps ? providerOf(deps, found.data.provider_id) : undefined;
-      return impactAnswer(tx, scope.workspaceId, params.channel_id, provider?.adapter.revoke !== undefined);
+      const target = {
+        workspaceId: scope.workspaceId,
+        channelId: params.channel_id,
+        readsPosts: scope.permissions.has("posts.view"),
+      };
+      return impactAnswer(tx, target, provider?.adapter.revoke !== undefined);
     },
   });
 }

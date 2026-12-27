@@ -3,6 +3,8 @@ import { useState } from "react";
 import { useInstanceMode } from "../auth/instance-mode";
 import { Switch } from "../ui/switch";
 
+const MAIL_GUIDE = "https://github.com/shoutory/shoutory/blob/main/README.md#mail";
+
 /**
  * Whether an invitation goes by mail. A server with no mail offers no choice; when that could not be read, the first
  * refusal of a mail turns the form to showing the link.
@@ -27,7 +29,15 @@ export function SendMailChoice({ mail }: { mail: ReturnType<typeof useSendMail> 
   if (!mail.offered) {
     return (
       <p role="status" className="text-sm text-text-muted">
-        <Trans id="invite.no_mail">This server sends no mail. You get a link to send yourself.</Trans>
+        <Trans id="invite.no_mail">This server sends no mail. You get a link to send yourself.</Trans>{" "}
+        <a
+          href={MAIL_GUIDE}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center text-link underline"
+        >
+          <Trans id="invite.mail_guide">How to set up mail (opens in a new tab)</Trans>
+        </a>
       </p>
     );
   }

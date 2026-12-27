@@ -18,7 +18,7 @@ import { postsPublish, postsUnschedule } from "./commands/publish.js";
 import { login, logout, whoami } from "./commands/session.js";
 import { postsValidate } from "./commands/validate.js";
 import { CliError, EXIT } from "./errors.js";
-import { BrokenOff } from "./http.js";
+import { BrokenOff, SIGN_IN_AGAIN } from "./http.js";
 import { jsonText, printable } from "./output.js";
 
 export const COMMANDS: readonly Command[] = [
@@ -82,7 +82,11 @@ function described(error: Error): CliError {
 function fail(deps: Deps, argv: readonly string[], error: unknown): number {
   if (!(error instanceof Error)) throw error;
   const failure = described(error);
-  const lines = [`error: ${failure.message}`, ...failure.details];
+  // A key from the environment is not a sign-in, so signing in again would change nothing.
+  const fromVariable = Boolean(deps.env[KEY_VARIABLE]?.trim());
+  const refused = `Check the key in ${KEY_VARIABLE}, or make a new one in Shoutory.`;
+  const details = failure.details.map((line) => (fromVariable && line === SIGN_IN_AGAIN ? refused : line));
+  const lines = [`error: ${failure.message}`, ...details];
   if (failure.exit === EXIT.usage && argv.some((word) => word.includes("shy_"))) {
     lines.push("A key typed on the command line stays in your shell history: rotate this key.");
   }
@@ -105,6 +109,11 @@ async function noteKey(deps: Deps): Promise<void> {
 export async function runCli(argv: readonly string[], deps: Deps): Promise<number> {
   if (argv[0] === "--help") {
     writeLines(deps.stdout, HELP);
+    return EXIT.ok;
+  }
+  if (argv.includes("--help")) {
+    const asked = COMMANDS.find((one) => one.name.split(" ").every((word, at) => argv[at] === word));
+    writeLines(deps.stdout, asked ? [`usage: shoutory-cli ${asked.usage}`] : HELP);
     return EXIT.ok;
   }
   try {

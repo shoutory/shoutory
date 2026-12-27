@@ -356,7 +356,7 @@ describe("what an adapter is told of a link card", () => {
 describe("a file the network refuses when the post is sent", () => {
   it.each([
     ["where the answer names the file", { fileRefused: true } as const, "media_rejected"],
-    ["where it does not", {}, null],
+    ["where it does not", {}, "send_refused"],
   ])("keeps the reason %s", async (_name, said, reason) => {
     const e = await makeEnv({
       adapter: (base) => ({
@@ -378,7 +378,7 @@ describe("a file the network refuses when the post is sent", () => {
 describe("a file the network refuses before the post is sent", () => {
   it.each([
     ["where the answer names the file", { fileRefused: true } as const, "media_rejected"],
-    ["where the refusal is of something else", {}, null],
+    ["where the refusal is of something else", {}, "send_refused"],
   ])("keeps the reason %s", async (_name, said, reason) => {
     const e = await makeEnv({
       adapter: (base) => ({

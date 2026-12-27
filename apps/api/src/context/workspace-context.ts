@@ -5,7 +5,8 @@ import type { HealthProvider } from "../channels/health.js";
 import { channelManifest, type StoredLimits, storedLimitsOf } from "../channels/stored-limits.js";
 import { outcomeOfPost, REMOVED, titleOf } from "../mcp/outcome.js";
 import type { Outcome } from "../mcp/result.js";
-import { freeSlots, type QueueRow, readQueues } from "../routes/queues/queues.js";
+import { CHANGED_SINCE, POST_TEXT, speaks } from "../posts/page.js";
+import { freeSlots, type QueueRow, readQueues } from "../queue/queues.js";
 import { type AttentionInput, type AttentionItem, attentionOf, EXPIRY_DAYS } from "./attention.js";
 
 export type ContextPart =
@@ -70,9 +71,8 @@ interface Reader {
   readonly cut: Set<string>;
 }
 
-// The post's current text: the first variant of its current version, cut in the database so a long text never travels.
-const EXCERPT = `(SELECT left(v.snapshot -> 'draft' -> 'variants' -> 0 ->> 'text', 600) FROM app.post_versions AS v
-  WHERE v.workspace_id = p.workspace_id AND v.id = p.current_version_id)`;
+// The text that goes out for the post, cut in the database so a long text never travels.
+const EXCERPT = `left(${POST_TEXT}, 600)`;
 
 // Each target of a post: the state of its latest send (else its schedule state), whether that send has a read-back, and
 // whether the network accepted it and still holds it.
@@ -83,7 +83,8 @@ const TARGETS = `(SELECT coalesce(jsonb_agg(jsonb_build_object('state', coalesce
     ORDER BY s.id), '[]'::jsonb)
   FROM app.post_variants AS s
   LEFT JOIN LATERAL (SELECT x.id, x.workspace_id, x.state FROM app.operations AS x
-    WHERE x.workspace_id = s.workspace_id AND x.variant_id = s.id ORDER BY x.created_at DESC, x.id DESC LIMIT 1) AS o ON true
+    WHERE x.workspace_id = s.workspace_id AND x.variant_id = s.id AND ${speaks("x")}
+    ORDER BY x.created_at DESC, x.id DESC LIMIT 1) AS o ON true
   WHERE s.workspace_id = p.workspace_id AND s.post_id = p.id)`;
 
 const NEEDS_PERSON = `
@@ -91,8 +92,11 @@ const NEEDS_PERSON = `
   FROM app.posts AS p
   WHERE p.workspace_id = $1 AND p.deleted_at IS NULL AND (p.status = ANY ($2::text[]) OR EXISTS (
     SELECT 1 FROM app.post_variants AS s, LATERAL (SELECT x.state FROM app.operations AS x
-      WHERE x.workspace_id = s.workspace_id AND x.variant_id = s.id ORDER BY x.created_at DESC, x.id DESC LIMIT 1) AS o
-    WHERE s.workspace_id = p.workspace_id AND s.post_id = p.id AND o.state IN ('needs_human', 'unknown_external_state')))
+      WHERE x.workspace_id = s.workspace_id AND x.variant_id = s.id AND ${speaks("x")}
+      ORDER BY x.created_at DESC, x.id DESC LIMIT 1) AS o
+    WHERE s.workspace_id = p.workspace_id AND s.post_id = p.id AND o.state IN ('needs_human', 'unknown_external_state'))
+    OR EXISTS (SELECT 1 FROM app.post_variants AS h
+      WHERE h.workspace_id = p.workspace_id AND h.post_id = p.id AND h.restore_held_at IS NOT NULL))
   ORDER BY p.updated_at DESC, p.id DESC LIMIT ${POST_LIST_BOUND + 1}`;
 
 // An outcome is dated by the latest time one of its targets was published; a post never published (failed, missed)
@@ -114,18 +118,21 @@ const APPROVALS = `
   WHERE r.workspace_id = $1 AND r.state = 'open' AND p.deleted_at IS NULL
   ORDER BY r.created_at, r.id LIMIT ${POST_LIST_BOUND + 1}`;
 
-// The posts whose newest request to publish ended because nobody may decide it, while a channel still waits.
+// The posts whose request ended because nobody may decide it: one to publish while it is the newest of those and a
+// channel still waits, one to edit or delete while it is the newest of all and no change has gone through since.
 const UNAPPROVABLE = `
   SELECT r.post_id, r.created_at, ${EXCERPT} AS excerpt
   FROM app.approval_requests AS r
   JOIN app.posts AS p ON p.workspace_id = r.workspace_id AND p.id = r.post_id
-  WHERE r.workspace_id = $1 AND r.state = 'no_eligible_approver' AND r.kind IN ('publish', 'budget')
-    AND p.deleted_at IS NULL
-    AND EXISTS (SELECT 1 FROM app.post_variants AS v
-      WHERE v.workspace_id = r.workspace_id AND v.post_id = r.post_id AND v.schedule_state = 'needs_approval')
+  WHERE r.workspace_id = $1 AND r.state = 'no_eligible_approver' AND p.deleted_at IS NULL
     AND NOT EXISTS (SELECT 1 FROM app.approval_requests AS n
-      WHERE n.workspace_id = r.workspace_id AND n.post_id = r.post_id AND n.kind IN ('publish', 'budget')
+      WHERE n.workspace_id = r.workspace_id AND n.post_id = r.post_id
+        AND (r.kind IN ('edit', 'delete') OR n.kind IN ('publish', 'budget'))
         AND (n.created_at, n.id) > (r.created_at, r.id))
+    AND CASE WHEN r.kind IN ('publish', 'budget')
+      THEN EXISTS (SELECT 1 FROM app.post_variants AS v
+        WHERE v.workspace_id = r.workspace_id AND v.post_id = r.post_id AND v.schedule_state = 'needs_approval')
+      ELSE NOT ${CHANGED_SINCE} END
   ORDER BY r.created_at, r.id LIMIT ${POST_LIST_BOUND + 1}`;
 
 interface PostRow {
@@ -208,7 +215,7 @@ async function readClaims(reader: Reader, queues: readonly QueueRow[]) {
 
 async function openSlotsOf(reader: Reader, queue: QueueRow): Promise<string[]> {
   const until = reader.now.getTime() + OPEN_SLOT_DAYS * DAY_MS;
-  const free = await freeSlots(reader.tx, reader.workspace, queue, reader.now, reader.now);
+  const free = await freeSlots(reader.tx, reader.workspace, queue, reader.now);
   return free.filter((slot) => Date.parse(slot) <= until).slice(0, OPEN_SLOTS_PER_QUEUE);
 }
 

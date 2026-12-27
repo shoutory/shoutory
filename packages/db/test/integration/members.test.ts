@@ -38,6 +38,76 @@ beforeAll(async () => {
 });
 afterAll(() => db.drop());
 
+describe("naming an Owner is for the server's console alone", () => {
+  it.each(
+    (["app", "worker", "auth"] as const).flatMap((role) =>
+      [
+        ["workspace_owner_set", WA],
+        ["organization_owner_set", OA],
+      ].map(([definer = "", target = ""]) => [role, definer, target] as const),
+    ),
+  )("the %s role cannot call %s", async (role, definer, target) => {
+    const sql = `SELECT app.${definer}($1::uuid, $2)`;
+    const answer = await attempt(db.pool(role), asUser(U.owner), sql, [target, "a@example.test"]);
+    expect(answer.error).toMatchObject({ code: "42501" });
+  });
+});
+
+const plantSession = async (user: string): Promise<string> => {
+  const [row] = await rows(
+    `INSERT INTO auth.session (token, expires_at, user_id)
+     VALUES ($1, now() + interval '1 day', $2) RETURNING id`,
+    [`session-${randomUUID()}`, user],
+  );
+  return row.id as string;
+};
+const sessionsOf = async (user: string) =>
+  (await rows("SELECT id FROM auth.session WHERE user_id = $1", [user])).map((row) => row.id as string);
+
+describe("the worker ends sessions without the auth role", () => {
+  it("ends every session of one person and leaves another person's", async () => {
+    await plantSession(U.editor);
+    await plantSession(U.editor);
+    const other = await plantSession(U.viewer);
+
+    await db.pool("worker").query("SELECT app.sessions_end_user($1)", [U.editor]);
+
+    expect(await sessionsOf(U.editor)).toEqual([]);
+    expect(await sessionsOf(U.viewer)).toContain(other);
+  });
+
+  it("ends one session by its id", async () => {
+    const ended = await plantSession(U.approver);
+    const kept = await plantSession(U.approver);
+
+    await db.pool("worker").query("SELECT app.session_end($1)", [ended]);
+
+    expect(await sessionsOf(U.approver)).toEqual([kept]);
+  });
+
+  it.each([
+    ["app", "SELECT app.sessions_end_user($1)"],
+    ["app", "SELECT app.session_end($1)"],
+    ["app", "SELECT id FROM auth.session WHERE user_id = $1"],
+    ["worker", "SELECT id FROM auth.session WHERE user_id = $1"],
+  ] as const)("the %s role is refused: %s", async (role, sql) => {
+    await expect(db.pool(role).query(sql, [U.admin])).rejects.toMatchObject({ code: "42501" });
+  });
+});
+
+describe("a step-up is recorded only for the person's own session", () => {
+  const RECORD = "SELECT app.step_up_record($1, $2, 'password')";
+
+  it("takes the person's own session and refuses another person's", async () => {
+    const own = await plantSession(U.admin);
+    const theirs = await plantSession(U.owner);
+    const auth = db.pool("auth");
+
+    await expect(auth.query(RECORD, [theirs, U.admin])).rejects.toMatchObject({ code: "42501" });
+    await expect(auth.query(RECORD, [own, U.admin])).resolves.toBeDefined();
+  });
+});
+
 const SET_ROLE = "SELECT app.member_role_set($1::uuid, $2::uuid, $3, NULL, NULL)";
 const REMOVE = "SELECT app.member_remove($1::uuid, $2::uuid, NULL, NULL)";
 

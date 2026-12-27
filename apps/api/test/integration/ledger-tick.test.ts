@@ -139,7 +139,6 @@ describe("the worker's ledger tick", () => {
     const worker = await startWorker({
       connectionString: db.url("worker"),
       pool: db.pool("worker"),
-      authPool: db.pool("auth"),
       logger,
       media,
       ledger: media.storage,
@@ -172,7 +171,6 @@ describe("the publish subscription", () => {
     const worker = await startWorker({
       connectionString: db.url("worker"),
       pool: db.pool("worker"),
-      authPool: db.pool("auth"),
       logger,
       media,
       ledger: media.storage,
@@ -207,7 +205,6 @@ describe("a worker that starts with posts already due", () => {
     const worker = await startWorker({
       connectionString: db.url("worker"),
       pool: db.pool("worker"),
-      authPool: db.pool("auth"),
       logger,
       media,
       ledger: media.storage,
@@ -252,7 +249,6 @@ describe("a post admitted ahead of its time", () => {
     const worker = await startWorker({
       connectionString: db.url("worker"),
       pool: db.pool("worker"),
-      authPool: db.pool("auth"),
       logger,
       media,
       ledger: media.storage,
@@ -302,7 +298,6 @@ describe("a provider added without a migrate", () => {
     const worker = await startWorker({
       connectionString: db.url("worker"),
       pool: db.pool("worker"),
-      authPool: db.pool("auth"),
       logger,
       media,
       ledger: media.storage,
@@ -564,42 +559,59 @@ describe("a post held while its channel is away", () => {
   });
 });
 
-describe("the notices of the tick", () => {
-  it("a token that expires in five days gets its card and mail on a tick, and not again on the next", async () => {
-    const channel = await connectChannel(db.pool("worker"), {
-      workspace: ws,
-      provider: fixtureManifest.id,
-      account: "tick-notice-account",
-    });
+async function expiringChannel(account: string): Promise<string> {
+  const channel = await connectChannel(db.pool("worker"), {
+    workspace: ws,
+    provider: fixtureManifest.id,
+    account,
+  });
+  await admin((a) =>
+    a.query(
+      "UPDATE app.channel_credentials SET access_expires_at = now() + interval '5 days' WHERE channel_id = $1",
+      [channel],
+    ),
+  );
+  return channel;
+}
+const cardsOf = async (channel: string) =>
+  (
     await admin((a) =>
-      a.query(
-        "UPDATE app.channel_credentials SET access_expires_at = now() + interval '5 days' WHERE channel_id = $1",
-        [channel],
-      ),
-    );
-    const queue = boss();
-    await queue.start();
-    try {
-      const tick = createLedgerTick({
-        pool: db.pool("worker"),
-        boss: queue,
-        registry,
-        logger,
-        credentials: credentials(),
-      });
-      await tick.tick();
-      await tick.tick();
-    } finally {
-      await queue.stop({ graceful: true });
-    }
-    const cards = await admin((a) =>
       a.query(
         `SELECT n.kind, n.level FROM app.notifications n
          JOIN app.channel_credentials k ON k.id = n.subject_id WHERE k.channel_id = $1`,
         [channel],
       ),
-    );
-    expect(cards.rows).toEqual([{ kind: "token_expiry", level: "g1:7d" }]);
+    )
+  ).rows;
+async function carded(channel: string): Promise<void> {
+  for (let tries = 0; tries < 100 && (await cardsOf(channel)).length === 0; tries++) await sleep(50);
+  expect((await cardsOf(channel)).length).toBeGreaterThan(0);
+}
+
+describe("the notices of the tick", () => {
+  it("a token that expires in five days gets its card and mail on a round of the notices, and not again on the next", async () => {
+    const channel = await expiringChannel("tick-notice-account");
+    const queue = boss();
+    await queue.start();
+    const tick = createLedgerTick({
+      pool: db.pool("worker"),
+      boss: queue,
+      registry,
+      logger,
+      credentials: credentials(),
+      intervalMs: 50,
+    });
+    tick.start();
+    try {
+      await carded(channel);
+      // A second expiring channel is carded only by a later round, which looks at the first one again.
+      await carded(await expiringChannel("tick-notice-later-account"));
+    } finally {
+      // Stopping waits for the round in flight.
+      await tick.stop();
+      await queue.stop({ graceful: true });
+    }
+    expect(await cardsOf(channel)).toEqual([{ kind: "token_expiry", level: "g1:7d" }]);
   });
 });
 
@@ -677,16 +689,23 @@ describe("a tick whose notices are slow", () => {
   });
 });
 
+// The tests before this one left over a hundred events no worker ever read, and wake-ups for queues this worker does
+// not read. Only the events of this run's move are waited for, so a slow host cannot fail the test by draining that
+// backlog at the relay's rate; and a wake-up past two minutes old is job lag.
+async function dropLeftovers() {
+  await admin((a) => a.query("UPDATE app.outbox SET dead_at = now() WHERE dispatched_at IS NULL"));
+  await admin((a) =>
+    a.query("DELETE FROM pgboss.job WHERE name LIKE 'publish.%' OR name LIKE 'reconcile.%'"),
+  );
+}
+
 describe("the outbox after a ledger move", () => {
   it("a worker run that moves one operation leaves /statusz nothing to name after 60 s", async () => {
-    // The tests before this one left over a hundred events no worker ever read. Only the events of this run's move are
-    // waited for, so a slow host cannot fail the test by draining that backlog at the relay's rate.
-    await admin((a) => a.query("UPDATE app.outbox SET dead_at = now() WHERE dispatched_at IS NULL"));
+    await dropLeftovers();
     const target = await admin((a) => seedDueTarget(a, ws));
     const worker = await startWorker({
       connectionString: db.url("worker"),
       pool: db.pool("worker"),
-      authPool: db.pool("auth"),
       logger,
       media,
       ledger: media.storage,

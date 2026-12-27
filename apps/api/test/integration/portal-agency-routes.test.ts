@@ -106,6 +106,60 @@ describe("the agency routes", { timeout: 30_000 }, () => {
   });
 });
 
+describe("turning a contact off and on", { timeout: 30_000 }, () => {
+  it("is for portal.manage alone, and a link asked for a contact who is off says why", async () => {
+    const { id: contact } = await addContact();
+    await issue(contact);
+    expect((await call("editor", "POST", `/contacts/${contact}/disable`)).status).toBe(403);
+    expect((await call("admin", "POST", `/contacts/${contact}/disable`)).status).toBe(200);
+    expect((await grantsOf(contact)).every((grant) => grant.revoked_at !== null)).toBe(true);
+    const { answer: refused } = await issue(contact);
+    const { error } = (await refused.json()) as { error: { details?: { reason?: string } } };
+    expect([refused.status, error.details?.reason]).toEqual([409, "contact_disabled"]);
+    expect((await call("admin", "POST", `/contacts/${contact}/enable`)).status).toBe(200);
+    expect((await issue(contact)).answer.status).toBe(201);
+  });
+});
+
+// Each step: its number, how many approvals it needs and who may give them.
+const planPolicy = (steps: readonly (readonly [number, number, readonly string[]])[]) =>
+  fx.admin(async (client) => {
+    const insert = "INSERT INTO app.approval_policies (workspace_id) VALUES ($1) RETURNING id";
+    const policy = (await client.query(insert, [ws])).rows[0].id;
+    for (const [step, needed, contacts] of steps) {
+      const made = await client.query(
+        `INSERT INTO app.approval_policy_steps (workspace_id, policy_id, step_no, kind, min_approvals)
+         VALUES ($1, $2, $3, 'portal', $4) RETURNING id`,
+        [ws, policy, step, needed],
+      );
+      await client.query(
+        `INSERT INTO app.approval_step_portal_contacts (workspace_id, step_id, portal_contact_id)
+         SELECT $1, $2, unnest($3::uuid[])`,
+        [ws, made.rows[0].id, contacts],
+      );
+    }
+  });
+
+const neededIn = async (...contacts: string[]) => {
+  const listed = (await (await call("admin", "GET", "/contacts?limit=100")).json()) as {
+    data: { id: string; needed_in_steps: number[] }[];
+  };
+  return contacts.map((id) => listed.data.find((row) => row.id === id)?.needed_in_steps);
+};
+
+describe("the steps that would have too few people without a contact", { timeout: 30_000 }, () => {
+  it("names none without an active policy, then each step the contact cannot be spared from", async () => {
+    const [{ id: first }, { id: second }] = [await addContact(), await addContact()];
+    expect(await neededIn(first, second)).toEqual([[], []]);
+    await planPolicy([
+      [1, 1, [first]],
+      [2, 1, [first, second]],
+      [3, 2, [first, second]],
+    ]);
+    expect(await neededIn(first, second)).toEqual([[1, 3], [3]]);
+  });
+});
+
 describe("the key of a grant", { timeout: 30_000 }, () => {
   it("a grant issued twice under one key is one grant and one mail, and the repeat is a replay; a missing key is 400", async () => {
     const { id: contact } = await addContact();

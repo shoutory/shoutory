@@ -127,6 +127,25 @@ describe("the password change answers", () => {
   });
 });
 
+const CHROME =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
+const IPHONE =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1 Version/18.0 Safari/604.1";
+const FIREFOX = "Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0";
+
+describe("a signed-in device's name", () => {
+  it.each([
+    [CHROME, "Chrome on Windows"],
+    [IPHONE, "Safari on iPhone"],
+    [FIREFOX, "Firefox on Linux"],
+  ])("is its browser on its system (%#)", async (userAgent, words) => {
+    stubApi({ sessions: () => json({ data: [{ ...DEVICES[0], userAgent }] }) });
+    const { host } = await openApp(PATH);
+    expect(rows(host)[0]?.textContent).toContain(words);
+    expect(rows(host)[0]?.textContent).not.toContain("Mozilla");
+  });
+});
+
 describe("the signed-in devices", () => {
   it("lists them in the order given, the current one named and with no button, each user agent left to right", async () => {
     stubApi();
@@ -136,10 +155,9 @@ describe("the signed-in devices", () => {
     expect(listed[0]?.textContent).toContain("This device");
     expect(listed[0]?.querySelector("button")).toBeNull();
     expect(listed.slice(1).every((row) => row.querySelector("button"))).toBe(true);
-    const agent = [...host.querySelectorAll('[dir="ltr"]')].find((node) =>
-      node.textContent?.includes("iPhone"),
-    );
-    expect(agent?.textContent).toBe("Mozilla/5.0 (iPhone) Safari/604.1");
+    const named = listed.find((row) => row.textContent?.includes("iPhone"));
+    const parts = [...(named?.querySelectorAll('[dir="ltr"]') ?? [])].map((node) => node.textContent);
+    expect(parts).toEqual(["Safari", "iPhone"]);
     expect(rows(host)[2]?.textContent).toMatch(/unknown device/i);
     expect(host.querySelector("table")?.getAttribute("aria-label")).toBe("Signed-in devices");
     expect(host.querySelectorAll("thead th")).toHaveLength(3);

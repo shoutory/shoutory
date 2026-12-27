@@ -1,8 +1,8 @@
 import { createAppPool } from "@shoutory/db/pool";
 import { streamSSE } from "hono/streaming";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { RouteRegister } from "../../src/http/define-route.js";
 import { createLogger } from "../../src/logging/logger.js";
-import type { RouteRegister } from "../../src/routes/define-route.js";
 import { createCopyReporter } from "../../src/telemetry/copy.js";
 import { createRequestMinutes, p95, type RequestMinutes } from "../../src/telemetry/requests.js";
 import { type Fixture, startFixture } from "./auth/harness.js";

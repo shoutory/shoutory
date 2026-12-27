@@ -23,4 +23,13 @@
   locale = locale || "en";
   root.lang = locale;
   root.dir = directions[locale];
+
+  // The words are asked for beside the app's code, not after it has run. The build names the files.
+  const words = window.shoutoryCatalogs?.[locale];
+  if (words) {
+    const link = document.createElement("link");
+    link.rel = "modulepreload";
+    link.href = words;
+    document.head.append(link);
+  }
 })();

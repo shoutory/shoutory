@@ -171,6 +171,42 @@ describe("the share links manager: names and languages", () => {
   });
 });
 
+describe("the share links manager: turning a contact off and on", () => {
+  const press = async (id: string, scope: ParentNode = document) => {
+    click(scope.querySelector(`[data-testid="${id}"]`) as HTMLElement);
+    await settle();
+  };
+
+  it.each([
+    ["active", "contact-disable", "disable", /share links stay open/i],
+    ["disabled", "contact-enable", "enable", /no earlier link comes back/i],
+  ])("asks before changing an %s contact, and says what stays", async (status, button, action, words) => {
+    const contacts = PORTAL_CONTACTS.map((one) => ({ ...one, status }));
+    const stub = stubApi({ workspaces: roleOf("admin"), portalContacts: pageOf(contacts) });
+    await openApp(PATH);
+    await press(button);
+    expect(dialog().textContent).toMatch(words);
+    await press("contact-confirm", dialog());
+    const path = `${BASE}/contacts/${PORTAL_CONTACTS[0]?.id}/${action}`;
+    expect(callsTo(stub, "POST", path)).toHaveLength(1);
+  });
+});
+
+describe("the share links manager: the approval steps a contact holds alone", () => {
+  it.each([
+    ["names the steps and what happens to posts", [1, 3], /steps? 1 and 3.*will be refused/i],
+    ["says nothing where there is none", [], null],
+  ])("the disable dialog %s", async (_name, needed, words) => {
+    const contacts = PORTAL_CONTACTS.map((one) => ({ ...one, needed_in_steps: needed }));
+    stubApi({ workspaces: roleOf("admin"), portalContacts: pageOf(contacts) });
+    await openApp(PATH);
+    click(document.querySelector('[data-testid="contact-disable"]') as HTMLElement);
+    await settle();
+    if (words) expect(dialog().textContent).toMatch(words);
+    else expect(dialog().textContent).not.toMatch(/will be refused/i);
+  });
+});
+
 describe("the share links manager: adding a contact", () => {
   it("preselects the workspace's default language for a new contact's review pages", async () => {
     const stub = stubApi({
@@ -399,7 +435,12 @@ describe("the share links manager: the link shown once", () => {
 
 describe("the share links manager: a link that cannot be made", () => {
   it.each([
-    ["copying was turned off", "handed_links_off", "Copying links is turned off", "An Owner can turn it on."],
+    [
+      "copying was turned off",
+      "handed_links_off",
+      "Copying links is turned off",
+      "ask the Owner to allow it.",
+    ],
   ])("has words for a link refused because %s", async (_name, reason, what, meaning) => {
     stubApi({
       workspaces: roleOf("admin"),

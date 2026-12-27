@@ -7,20 +7,33 @@ import { type ApiError, keyedPost } from "../../http/client";
 import { Banner } from "../../ui/banner";
 import { Button } from "../../ui/button";
 import { ErrorPanel } from "../../ui/error-panel";
-import { type Doc, type Issue, substitute, type Target, toDraft, variantKey } from "./composer-data";
+import {
+  type Doc,
+  type Issue,
+  isSending,
+  isStuck,
+  substitute,
+  type Target,
+  toDraft,
+  variantKey,
+} from "./composer-data";
 import { useValues } from "./helpers/variables-context";
 import { PublishRefusal } from "./publish-refusal";
 
 const answerSchema = z.object({
   id: z.string(),
+  version_id: z.string(),
   operation_ids: z.array(z.string()),
   outcome: z.string().optional(),
+  request_id: z.string().nullable().optional(),
 });
+export type EditAnswer = z.infer<typeof answerSchema>;
 
 const keyOf = (channelId: string, locale: string | null | undefined) =>
   variantKey({ channelId: channelId.toLowerCase(), locale: locale ?? null });
 
-const editableKeys = (targets: readonly Target[]) =>
+/** The variant keys of the channels an edit changes. */
+export const editableKeys = (targets: readonly Target[]) =>
   new Set(
     targets
       .filter((target) => target.actions.includes("edit"))
@@ -57,6 +70,8 @@ function useEdit(props: EditProps) {
 }
 
 export interface EditProps {
+  /** An edit can be written and sent now; without it only the answer to the last one shows. */
+  offered: boolean;
   workspace: string;
   postId: string;
   doc: Doc;
@@ -65,6 +80,9 @@ export interface EditProps {
   issues: readonly Issue[];
   online: boolean;
   version: () => string | null;
+  /** A save of the channels still to go is not through, so the edit would be made against the version before it. */
+  unsaved: boolean;
+  onSent: (answer: EditAnswer) => void;
   onDuplicate: () => void;
   onReload: () => void;
 }
@@ -95,21 +113,58 @@ function Answer({ sent, open }: { sent: Sent; open: () => void }) {
   );
 }
 
+function Intro() {
+  return (
+    <>
+      <h2 id="composer-edit" className="font-heading text-xl">
+        <Trans id="composer.edit.heading">Change a post that is live</Trans>
+      </h2>
+      <p>
+        <Trans id="composer.edit.explain">
+          Your change is sent to each channel as an edit. Until the channel confirms it, the post there stays
+          as it was.
+        </Trans>
+      </p>
+    </>
+  );
+}
+
+// Why the change cannot be sent now; the server takes no edit of a post while one of its channels is being written.
+function useWhyNot(props: EditProps, changed: boolean, blocking: number): string | null {
+  const { t } = useLingui();
+  if (!props.online) return t({ id: "auth.offline", message: "You are offline. This needs the server." });
+  if (props.targets.some(isStuck)) {
+    return t({
+      id: "composer.edit.decide",
+      message: "The last change to a channel needs a decision. Settle it on the post first.",
+    });
+  }
+  if (props.targets.some(isSending)) {
+    return t({ id: "composer.edit.sending", message: "A change is being sent. Send this one when it ends." });
+  }
+  if (props.unsaved) {
+    return t({ id: "composer.publish.wait_save", message: "Wait for your changes to be saved first." });
+  }
+  if (blocking > 0) {
+    return t({ id: "composer.publish.fix", message: `Fix ${blocking} problems in the checks first.` });
+  }
+  return changed ? null : t({ id: "composer.edit.unchanged", message: "There are no changes to send." });
+}
+
 /** Sends a change to a post that is already live, as an edit of what each channel shows. */
 export function EditBar(props: EditProps) {
-  const { t } = useLingui();
   const navigate = useNavigate();
   const call = useActions();
   const [post] = useState(keyedPost);
   const [sent, setSent] = useState<Sent>(null);
+  // The answer is about the change that was sent, so it goes when the person writes again.
+  const [written, setWritten] = useState(props.doc);
+  if (written !== props.doc) {
+    setWritten(props.doc);
+    setSent(null);
+  }
   const { sending, changed, blocking } = useEdit(props);
-  const reason = !props.online
-    ? t({ id: "auth.offline", message: "You are offline. This needs the server." })
-    : blocking > 0
-      ? t({ id: "composer.publish.fix", message: `Fix ${blocking} problems in the checks first.` })
-      : !changed
-        ? t({ id: "composer.edit.unchanged", message: "There are no changes to send." })
-        : null;
+  const reason = useWhyNot(props, changed, blocking);
   const open = useCallback(
     () => void navigate(`/w/${props.workspace}/posts/${props.postId}`),
     [navigate, props],
@@ -120,22 +175,20 @@ export function EditBar(props: EditProps) {
       const headers = { "If-Match": `"${props.version()}"` };
       const done = await post(answerSchema, path, { draft: sending }, { headers });
       setSent(done.outcome === "needs_approval" ? "waiting" : "queued");
+      props.onSent(done);
     });
+  // With nothing to show it takes no room, and its live region stays for the next answer.
+  const empty = !props.offered && sent === null && call.failure === null;
   return (
-    <section aria-labelledby="composer-edit" className="flex flex-col gap-4">
-      <h2 id="composer-edit" className="font-heading text-xl">
-        <Trans id="composer.edit.heading">Change a post that is live</Trans>
-      </h2>
-      <p>
-        <Trans id="composer.edit.explain">
-          Your change is sent to each channel as an edit. Until the channel confirms it, the post there stays
-          as it was.
-        </Trans>
-      </p>
+    <section
+      {...(props.offered ? { "aria-labelledby": "composer-edit" } : {})}
+      className={empty ? "sr-only" : "flex flex-col gap-4"}
+    >
+      {props.offered ? <Intro /> : null}
       <div role="status" data-testid="edit-live">
         <Answer sent={sent} open={open} />
       </div>
-      {sent !== null ? null : (
+      {sent !== null || !props.offered ? null : (
         <div>
           <Button
             data-testid="edit-submit"
@@ -161,11 +214,6 @@ function Failure({ props, error }: { props: EditProps; error: ApiError | null })
         <ErrorPanel
           error={error}
           what={<Trans id="composer.edit.stale.what">This post changed since you opened it</Trans>}
-          meaning={
-            <Trans id="composer.edit.stale.meaning">
-              Nothing was sent. Reload to see the latest version.
-            </Trans>
-          }
         />
         <Button onPress={props.onReload}>
           <Trans id="composer.edit.reload">Reload</Trans>

@@ -72,7 +72,8 @@ const link = () =>
 function layoutOf(template, locale) {
   const vars = SAMPLES.find((sample) => template.vars.safeParse(sample).success);
   if (vars === undefined) throw new Error("no sample variables fit a template");
-  const link = template.sealedLink ? LINK : "";
+  // A sealed link, or the link a notice gets at the send.
+  const link = template.sealedLink || template.workspaceVar === "workspace_name" ? LINK : "";
   const { text } = template.render(locale, link, vars);
   return text.trim().split(/\n{2,}/);
 }

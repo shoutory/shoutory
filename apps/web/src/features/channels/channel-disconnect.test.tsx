@@ -202,6 +202,15 @@ describe("the posts the impact lists", () => {
     expect(dialogText()).toContain("No posts are scheduled for this channel.");
   });
 
+  it("shows what each scheduled post says beside its date", async () => {
+    setZone("UTC");
+    const one = { ...scheduled(POST, "2026-12-01T09:00:00.000Z"), excerpt: "Autumn menu is here" };
+    await open({ impact: () => impact({ scheduled: [one] }) });
+    const row = dialog()?.querySelector("li")?.textContent ?? "";
+    expect(row).toContain("Autumn menu is here");
+    expect(row).toContain("2026");
+  });
+
   it("shows the first five posts and the rest on request", async () => {
     const many = Array.from({ length: 7 }, (_, n) => scheduled(`post-${n}`, "2026-12-01T09:00:00.000Z"));
     await open({ impact: () => impact({ scheduled: many }) });

@@ -69,7 +69,7 @@ async function plantAsset(o: Planted = {}): Promise<string> {
     `INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, source, created_by, state, sha256,
        created_at, in_library, deleted_at, object_removed_at, unreferenced_since)
      VALUES ($1::uuid, $2::uuid, 'ws/' || $2::text || '/' || $1::text || '/1/original', 'gc.png', 'upload', $3::uuid, $4::text,
-       CASE WHEN $4::text IN ('uploaded', 'scanning', 'processing', 'ready') THEN sha256(convert_to($1::text, 'UTF8')) END,
+       CASE WHEN $4::text IN ('uploaded', 'scanning', 'processing', 'ready', 'deleted') THEN sha256(convert_to($1::text, 'UTF8')) END,
        now() - make_interval(secs => $5::float8 * 86400), $6,
        CASE WHEN $4::text = 'deleted' THEN now() - make_interval(secs => $7::float8 * 86400) END,
        CASE WHEN $8 THEN now() END,

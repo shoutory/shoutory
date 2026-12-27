@@ -20,17 +20,18 @@ import { createHealthChecker } from "../channels/health.js";
 import { providerLimits } from "../evergreen/facts.js";
 import type { FeedFetch } from "../feeds/read.js";
 import type { Logger } from "../logging/logger.js";
+import type { ImportFetch } from "../media/fetch.js";
 import type { TargetFetchFor } from "../notify/targets/send.js";
-import type { ImportFetch } from "../routes/media/import.js";
 import { STOP_WAIT_MS } from "../shutdown.js";
+import type { S3Multipart } from "../storage/s3-driver.js";
 import type { WebhookEgress } from "../webhooks/address.js";
 import { accessLedgerHandler } from "./access-ledger.js";
 import { auditExportHandler, sweepAuditExports } from "./audit-export.js";
-import { type CloseDeps, closeAuditHeads } from "./audit-head-close.js";
+import { closeAuditHeads } from "./audit-head-close.js";
 import { createBoss } from "./boss.js";
 import { checkDueChannels } from "./channel-checks.js";
 import { confirmationHandler } from "./confirmation-read-back.js";
-import { type ChallengePollDeps, runChallengePoll } from "./connect-challenge.js";
+import { runChallengePoll } from "./connect-challenge.js";
 import { runDigests } from "./digest.js";
 import { ledgerHandler, runErasures, sweepLedger } from "./erasure.js";
 import { fillPools } from "./evergreen-fill.js";
@@ -54,7 +55,7 @@ import { runPurgeJob } from "./purge.js";
 import { revokeWorkspaceTokens } from "./purge-revoke.js";
 import { expandRecurrences } from "./recurrence-expand.js";
 import { JOB_QUEUES, PROVIDER_QUEUE_OPTIONS, parseJobPayload } from "./registry.js";
-import { type RetentionDeps, runRetention } from "./retention.js";
+import { runRetention } from "./retention.js";
 import { fetchDueFeeds } from "./rss-fetch.js";
 import { runOver } from "./run-over.js";
 import { sessionsRevokeHandler } from "./sessions-revoke.js";
@@ -68,8 +69,6 @@ import { recomputeZones } from "./zone-recompute.js";
 export interface WorkerOptions {
   readonly connectionString: string;
   readonly pool: AppPool;
-  /** The auth role's pool: every worker that runs the outbox relay ends a removed member's sessions with it. */
-  readonly authPool: AppPool;
   readonly logger: Logger;
   /** Names this process as the owner of the leases it takes. */
   readonly workerId?: string;
@@ -78,10 +77,12 @@ export interface WorkerOptions {
   readonly media: Pick<PipelineDeps, "storage" | "scan" | "video" | "scratchDir"> & {
     // Set only for the filesystem driver: the nightly sweep of upload parts runs over it.
     readonly partsRoot?: string;
+    // Set only for the S3 driver.
+    readonly multipart?: S3Multipart;
   };
   readonly mail: Pick<
     MailSenderOptions,
-    "keys" | "pepper" | "smtpUrl" | "from" | "marketingFrom" | "publicOrigin"
+    "keys" | "pepper" | "smtpUrl" | "from" | "marketingFrom" | "publicOrigin" | "originPolicy"
   > & {
     /** Peppers this instance used before; what was made under one is still recognised. */
     readonly previousPeppers?: readonly MailSenderOptions["pepper"][];
@@ -169,194 +170,138 @@ function logged(logger: Logger, queue: string, run: () => Promise<unknown>): Pro
   );
 }
 
-async function scheduleAuditClose(boss: PgBoss, deps: Omit<CloseDeps, "now">): Promise<void> {
-  await boss.work("audit_head_close", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
-    logged(deps.logger as Logger, "audit_head_close", async () => {
-      for (const job of jobs) parseJobPayload("audit_head_close", job.data);
-      await closeAuditHeads({ ...deps, now: new Date() });
-    }),
-  );
-  await boss.schedule("audit_head_close", JOB_QUEUES.audit_head_close.cron, {}, { missed: "once" });
-  await boss.work("audit_export_sweep", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
-    logged(deps.logger as Logger, "audit_export_sweep", async () => {
-      for (const job of jobs) parseJobPayload("audit_export_sweep", job.data);
-      await sweepAuditExports({ pool: deps.pool, storage: deps.storage, now: new Date() });
-    }),
-  );
-  await boss.schedule("audit_export_sweep", JOB_QUEUES.audit_export_sweep.cron, {}, { missed: "once" });
+/** One queue the worker serves; with no `run`, its schedule is removed. */
+interface Upkeep {
+  readonly queue: keyof typeof JOB_QUEUES;
+  readonly run: ((signal: AbortSignal) => Promise<unknown>) | null;
+  readonly pollingIntervalSeconds?: number;
+  /** A person waits for this one: a run is queued as the worker starts, for the cron can be 90 seconds away. */
+  readonly atStart?: true;
 }
 
-interface LifecycleDeps {
-  readonly pool: AppPool;
-  readonly media: WorkerOptions["media"];
-  readonly ledger: StorageDriver;
-  readonly logger: Logger;
+type UpkeepDeps = Pick<WorkerOptions, "pool" | "logger" | "ledger" | "media" | "mail"> & {
+  readonly feedFetch: WorkerOptions["feedFetch"] | undefined;
+  readonly sso: WorkerOptions["sso"] | undefined;
+  readonly resolveTxt: WorkerOptions["resolveTxt"] | undefined;
+  readonly auditEnv: NodeJS.ProcessEnv;
+  readonly registry: Registry;
+  readonly adapters: AdapterMap;
   readonly credentials: CredentialService;
   readonly providers: Readonly<Record<string, ChannelProvider>>;
+  readonly limits: ProviderLimits;
+  readonly fetchFor: NonNullable<WorkerOptions["fetchFor"]>;
   readonly closing: AbortSignal;
+};
+
+const digestsOf = (registry: Registry, now: Date) =>
+  Object.fromEntries(
+    registry.manifests.map((manifest) => [manifest.id, snapshotOf(manifest, now).settingsDigest]),
+  );
+
+function contentUpkeep({ pool, logger, media, limits, closing }: UpkeepDeps): Upkeep[] {
+  const { storage, multipart, partsRoot } = media;
+  const now = () => new Date();
+  const retention = (signal: AbortSignal) =>
+    runRetention({ pool, logger, storage, now: Date.now, signal: AbortSignal.any([signal, closing]) });
+  return [
+    { queue: "media_gc", run: () => collectMedia({ pool, storage, multipart, logger }) },
+    { queue: "zone_recompute", run: () => recomputeZones({ pool, logger }) },
+    { queue: "digest", run: () => runDigests({ pool, logger, closing }) },
+    {
+      queue: "recurrence_expand",
+      run: () => expandRecurrences({ pool, logger, margins: limits.margins, now }),
+    },
+    { queue: "evergreen_fill", run: () => fillPools({ pool, logger, limits, now }) },
+    { queue: "ensure_partitions", run: () => ensurePartitions(pool) },
+    // One run goes over every retention class; a stopping process or an expired job starts no further one.
+    { queue: "purge_expired", run: retention },
+    // Another driver removes a stale schedule: one left from a time the instance ran on the filesystem would never be
+    // worked and the queue lag would grow.
+    {
+      queue: "sweep_upload_parts",
+      run: partsRoot === undefined ? null : () => sweepUploadParts(partsRoot, logger),
+    },
+    { queue: "import_sweep", run: () => sweepImports(pool) },
+  ];
+}
+
+function recordUpkeep({ pool, logger, media, registry, auditEnv }: UpkeepDeps): Upkeep[] {
+  const { storage } = media;
+  return [
+    {
+      queue: "audit_head_close",
+      run: () => closeAuditHeads({ pool, logger, storage, env: auditEnv, now: new Date() }),
+    },
+    { queue: "audit_export_sweep", run: () => sweepAuditExports({ pool, storage, now: new Date() }) },
+    {
+      queue: "manifest_fingerprint_recheck",
+      run: () => recheckManifests({ pool, logger, digests: digestsOf(registry, new Date()) }),
+    },
+  ];
 }
 
 // Erasures, purges and the sweep of expired exports: each queue is a wake-up, and the database rows are the truth.
-async function scheduleLifecycle(boss: PgBoss, deps: LifecycleDeps): Promise<void> {
-  const { pool, ledger, logger, credentials, providers, closing } = deps;
-  const { storage } = deps.media;
+function lifecycleUpkeep(deps: UpkeepDeps): Upkeep[] {
+  const { pool, ledger, logger, media, credentials, providers, closing } = deps;
+  const { storage } = media;
   const revoke = (workspaceId: string) =>
     revokeWorkspaceTokens({ pool, credentials, providers, logger, closing }, workspaceId);
-  const runs: [keyof typeof JOB_QUEUES, (signal: AbortSignal) => Promise<unknown>][] = [
-    [
-      "erasure_apply",
-      async (signal) => {
-        const over = runOver(Date.now, signal);
-        try {
-          await runErasures({ pool, storage, now: new Date(), logger, revoke, closing, over });
-        } finally {
-          await sweepLedger({ pool, storage: ledger, now: new Date(), logger });
-        }
-      },
-    ],
-    [
-      "purge",
-      (signal) => {
-        const over = runOver(Date.now, signal);
-        return runPurgeJob({ pool, storage, now: new Date(), logger, revoke, closing, over });
-      },
-    ],
-    ["export_sweep", () => runExportSweep({ pool, storage, ledger, now: new Date(), logger })],
+  const erase = async (signal: AbortSignal) => {
+    const over = runOver(Date.now, signal);
+    try {
+      await runErasures({ pool, storage, ledger, now: new Date(), logger, revoke, closing, over });
+    } finally {
+      await sweepLedger({ pool, storage: ledger, now: new Date(), logger });
+    }
+  };
+  const purge = (signal: AbortSignal) => {
+    const over = runOver(Date.now, signal);
+    return runPurgeJob({ pool, storage, ledger, now: new Date(), logger, revoke, closing, over });
+  };
+  return [
+    { queue: "erasure_apply", run: erase },
+    { queue: "purge", run: purge },
+    { queue: "export_sweep", run: () => runExportSweep({ pool, storage, ledger, now: new Date(), logger }) },
   ];
-  for (const [queue, run] of runs) {
-    await boss.work(queue, { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
-      logged(logger, queue, async () => {
-        for (const job of jobs) {
-          parseJobPayload(queue, job.data);
-          await run(job.signal);
-        }
-      }),
-    );
-    await boss.schedule(queue, JOB_QUEUES[queue].cron, {}, { missed: "once" });
+}
+
+function feedUpkeep({ pool, logger, registry, feedFetch: getFeed, closing }: UpkeepDeps): Upkeep[] {
+  if (getFeed === undefined) return [];
+  const run = () => {
+    const manifestDigests = digestsOf(registry, new Date());
+    const providers = Object.fromEntries(registry.manifests.map((manifest) => [manifest.id, { manifest }]));
+    const now = () => new Date();
+    return fetchDueFeeds({ pool, logger, getFeed, now, manifestDigests, providers, closing });
+  };
+  return [{ queue: "rss_fetch", run }];
+}
+
+function ssoUpkeep({ pool, logger, mail, sso, closing }: UpkeepDeps): Upkeep[] {
+  if (sso === undefined) {
+    return [
+      { queue: "sso_domain_reverify", run: null },
+      { queue: "sso_session_sweep", run: null },
+    ];
   }
-}
-
-// Another driver removes a stale schedule: one left from a time the instance ran on the filesystem would never be
-// worked and the queue lag would grow.
-async function scheduleSweep(boss: PgBoss, logger: Logger, partsRoot: string | undefined): Promise<void> {
-  if (partsRoot === undefined) return boss.unschedule("sweep_upload_parts");
-  await boss.work("sweep_upload_parts", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
-    logged(logger, "sweep_upload_parts", async () => {
-      for (const job of jobs) parseJobPayload("sweep_upload_parts", job.data);
-      await sweepUploadParts(partsRoot, logger);
-    }),
-  );
-  await boss.schedule("sweep_upload_parts", JOB_QUEUES.sweep_upload_parts.cron, {}, { missed: "once" });
-}
-
-async function scheduleFeeds(
-  boss: PgBoss,
-  options: { pool: AppPool; logger: Logger; registry: Registry; getFeed: FeedFetch; closing: AbortSignal },
-): Promise<void> {
-  const { pool, logger, registry, getFeed, closing } = options;
-  await boss.work("rss_fetch", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
-    logged(logger, "rss_fetch", async () => {
-      for (const job of jobs) parseJobPayload("rss_fetch", job.data);
-      const now = new Date();
-      const manifestDigests = Object.fromEntries(
-        registry.manifests.map((manifest) => [manifest.id, snapshotOf(manifest, now).settingsDigest]),
-      );
-      const providers = Object.fromEntries(registry.manifests.map((manifest) => [manifest.id, { manifest }]));
-      const clock = () => new Date();
-      await fetchDueFeeds({ pool, logger, getFeed, now: clock, manifestDigests, providers, closing });
-    }),
-  );
-  await boss.schedule("rss_fetch", JOB_QUEUES.rss_fetch.cron, {}, { missed: "once" });
-}
-
-async function scheduleManifestRecheck(
-  boss: PgBoss,
-  options: { pool: AppPool; logger: Logger; registry: Registry },
-): Promise<void> {
-  const { pool, logger, registry } = options;
-  await boss.work("manifest_fingerprint_recheck", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
-    logged(logger, "manifest_fingerprint_recheck", async () => {
-      for (const job of jobs) parseJobPayload("manifest_fingerprint_recheck", job.data);
-      const now = new Date();
-      const digests = Object.fromEntries(
-        registry.manifests.map((manifest) => [manifest.id, snapshotOf(manifest, now).settingsDigest]),
-      );
-      await recheckManifests({ pool, logger, digests });
-    }),
-  );
-  await boss.schedule(
-    "manifest_fingerprint_recheck",
-    JOB_QUEUES.manifest_fingerprint_recheck.cron,
-    {},
-    { missed: "once" },
-  );
-}
-
-async function scheduleSso(
-  boss: PgBoss,
-  options: {
-    pool: AppPool;
-    authPool: AppPool;
-    logger: Logger;
-    mail: Pick<WorkerOptions["mail"], "keys" | "pepper" | "previousPeppers">;
-    sso: NonNullable<WorkerOptions["sso"]>;
-    closing: AbortSignal;
-  },
-): Promise<void> {
-  const { pool, authPool, logger, mail, sso, closing } = options;
-  const { resolveTxt } = sso;
-  await boss.work("sso_domain_reverify", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
-    logged(logger, "sso_domain_reverify", async () => {
-      for (const job of jobs) parseJobPayload("sso_domain_reverify", job.data);
-      const { pepper, previousPeppers } = mail;
-      await reverifyDomains({ pool, logger, pepper, previousPeppers, resolveTxt });
-    }),
-  );
-  await boss.schedule("sso_domain_reverify", JOB_QUEUES.sso_domain_reverify.cron, {}, { missed: "once" });
-  await boss.work("sso_session_sweep", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
-    logged(logger, "sso_session_sweep", async () => {
-      for (const job of jobs) parseJobPayload("sso_session_sweep", job.data);
-      await sweepSsoSessions({
-        pool,
-        authPool,
-        logger,
-        keys: mail.keys,
-        fetch: sso.fetch,
-        now: Date.now,
-        closing,
-        ...(sso.operator === undefined ? {} : { operator: sso.operator }),
-      });
-    }),
-  );
-  await boss.schedule("sso_session_sweep", JOB_QUEUES.sso_session_sweep.cron, {}, { missed: "once" });
-}
-
-// The jobs that run only in a worker that was given what they call out with.
-async function scheduleOptional(
-  boss: PgBoss,
-  options: Pick<WorkerOptions, "pool" | "authPool" | "logger" | "mail"> & {
-    registry: Registry;
-    feedFetch: WorkerOptions["feedFetch"] | undefined;
-    sso: WorkerOptions["sso"] | undefined;
-    closing: AbortSignal;
-  },
-): Promise<void> {
-  const { pool, authPool, logger, registry, mail, feedFetch, sso, closing } = options;
-  if (feedFetch) await scheduleFeeds(boss, { pool, logger, registry, getFeed: feedFetch, closing });
-  if (sso) return scheduleSso(boss, { pool, authPool, logger, mail, sso, closing });
-  await boss.unschedule("sso_domain_reverify");
-  await boss.unschedule("sso_session_sweep");
-}
-
-async function scheduleRefresh(boss: PgBoss, closing: AbortSignal, options: LoopOptions): Promise<void> {
-  const { pool, logger, credentials } = options;
-  await boss.work("credential_refresh", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
-    logged(logger, "credential_refresh", async () => {
-      for (const job of jobs) parseJobPayload("credential_refresh", job.data);
-      await sweepCredentials({ pool, credentials, logger, limit: REFRESH_BATCH, closing });
-    }),
-  );
-  await boss.schedule("credential_refresh", JOB_QUEUES.credential_refresh.cron, {}, { missed: "once" });
+  const { pepper, previousPeppers, keys } = mail;
+  const { resolveTxt, operator } = sso;
+  const sweep = () =>
+    sweepSsoSessions({
+      pool,
+      logger,
+      keys,
+      fetch: sso.fetch,
+      now: Date.now,
+      closing,
+      ...(operator === undefined ? {} : { operator }),
+    });
+  return [
+    {
+      queue: "sso_domain_reverify",
+      run: () => reverifyDomains({ pool, logger, pepper, previousPeppers, resolveTxt }),
+    },
+    { queue: "sso_session_sweep", run: sweep },
+  ];
 }
 
 const CHALLENGE_POLL_WINDOW_MS = 55_000;
@@ -367,6 +312,8 @@ const CHALLENGE_FETCH_SECONDS = 2;
 
 const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
+    // A signal that has already fired calls no listener.
+    if (signal.aborted) return resolve();
     const timer = setTimeout(resolve, ms);
     signal.addEventListener(
       "abort",
@@ -378,147 +325,69 @@ const pause = (ms: number, signal: AbortSignal) =>
     );
   });
 
-type LoopOptions = Pick<ChallengePollDeps, "pool" | "keys" | "fetchFor" | "resolveTxt" | "logger"> & {
-  registry: Registry;
-  adapters: AdapterMap;
-  credentials: CredentialService;
-};
-
 // The most channels one run of the check takes; the rest wait for the next minute.
 const CHECK_BATCH = 50;
 
-async function scheduleChecks(boss: PgBoss, closing: AbortSignal, options: LoopOptions): Promise<void> {
-  const { pool, logger, credentials, registry, adapters } = options;
-  const checker = createHealthChecker({ credentials, now: () => new Date() });
-  const providers = channelProvidersOf(registry, adapters);
-  await boss.work("channel_check", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
-    logged(logger, "channel_check", async () => {
-      for (const job of jobs) parseJobPayload("channel_check", job.data);
-      await checkDueChannels({ pool, logger, checker, providers, limit: CHECK_BATCH, closing });
-    }),
-  );
-  await boss.schedule("channel_check", JOB_QUEUES.channel_check.cron, {}, { missed: "once" });
-}
-
 // The jobs that run on a cron and loop inside their run.
-async function scheduleLoops(boss: PgBoss, closing: AbortSignal, options: LoopOptions): Promise<void> {
-  await scheduleRefresh(boss, closing, options);
-  await scheduleChecks(boss, closing, options);
-  await scheduleChallengePoll(boss, closing, options);
+function channelUpkeep(deps: UpkeepDeps): Upkeep[] {
+  const { pool, logger, credentials, providers, closing, mail, fetchFor, resolveTxt } = deps;
+  const now = () => new Date();
+  const checker = createHealthChecker({ credentials, now });
+  const limit = CHECK_BATCH;
+  const poll = { pool, logger, providers, keys: mail.keys, fetchFor, resolveTxt, now, closing };
+  const pollForARun = async () => {
+    const end = Date.now() + CHALLENGE_POLL_WINDOW_MS;
+    while (!closing.aborted && Date.now() < end) {
+      await runChallengePoll(poll);
+      await pause(CHALLENGE_POLL_GAP_MS, closing);
+    }
+  };
+  return [
+    {
+      queue: "credential_refresh",
+      run: () => sweepCredentials({ pool, credentials, logger, limit: REFRESH_BATCH, closing }),
+    },
+    {
+      queue: "channel_check",
+      run: () => checkDueChannels({ pool, logger, checker, providers, limit, closing }),
+    },
+    {
+      queue: "connect_challenge_poll",
+      run: pollForARun,
+      pollingIntervalSeconds: CHALLENGE_FETCH_SECONDS,
+      atStart: true,
+    },
+  ];
 }
 
-async function scheduleChallengePoll(
-  boss: PgBoss,
-  closing: AbortSignal,
-  options: LoopOptions,
-): Promise<void> {
-  const { registry, adapters, credentials: _credentials, ...rest } = options;
-  const providers = channelProvidersOf(registry, adapters);
-  const deps = { ...rest, providers, now: () => new Date(), closing };
-  await boss.work("connect_challenge_poll", { pollingIntervalSeconds: CHALLENGE_FETCH_SECONDS }, (jobs) =>
-    logged(deps.logger, "connect_challenge_poll", async () => {
-      for (const job of jobs) parseJobPayload("connect_challenge_poll", job.data);
-      const end = Date.now() + CHALLENGE_POLL_WINDOW_MS;
-      while (!closing.aborted && Date.now() < end) {
-        await runChallengePoll(deps);
-        await pause(CHALLENGE_POLL_GAP_MS, closing);
-      }
-    }),
+// Every queue of the worker, in the order they start.
+const upkeepOf = (deps: UpkeepDeps): Upkeep[] =>
+  [contentUpkeep, recordUpkeep, lifecycleUpkeep, feedUpkeep, ssoUpkeep, channelUpkeep].flatMap((part) =>
+    part(deps),
   );
-  await boss.schedule(
-    "connect_challenge_poll",
-    JOB_QUEUES.connect_challenge_poll.cron,
-    {},
-    { missed: "once" },
-  );
-}
 
-async function registerImportSweep(boss: PgBoss, pool: AppPool, logger: Logger): Promise<void> {
-  await boss.work("import_sweep", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
-    logged(logger, "import_sweep", async () => {
-      for (const job of jobs) parseJobPayload("import_sweep", job.data);
-      await sweepImports(pool);
-    }),
-  );
-  await boss.schedule("import_sweep", JOB_QUEUES.import_sweep.cron, {}, { missed: "once" });
-}
-
-async function register(
-  boss: PgBoss,
-  pool: AppPool,
-  logger: Logger,
-  media: WorkerOptions["media"],
-  limits: ProviderLimits,
-  closing: AbortSignal,
-): Promise<void> {
-  const options = { pollingIntervalSeconds: POLL_SECONDS };
-  await boss.work("media_gc", options, (jobs) =>
-    logged(logger, "media_gc", async () => {
-      for (const job of jobs) parseJobPayload("media_gc", job.data);
-      await collectMedia({ pool, storage: media.storage, logger });
-    }),
-  );
-  await boss.work("zone_recompute", options, (jobs) =>
-    logged(logger, "zone_recompute", async () => {
-      for (const job of jobs) parseJobPayload("zone_recompute", job.data);
-      await recomputeZones({ pool, logger });
-    }),
-  );
-  await boss.work("digest", options, (jobs) =>
-    logged(logger, "digest", async () => {
-      for (const job of jobs) parseJobPayload("digest", job.data);
-      await runDigests({ pool, logger, closing });
-    }),
-  );
-  await boss.work("recurrence_expand", options, (jobs) =>
-    logged(logger, "recurrence_expand", async () => {
-      for (const job of jobs) parseJobPayload("recurrence_expand", job.data);
-      await expandRecurrences({ pool, logger, margins: limits.margins, now: () => new Date() });
-    }),
-  );
-  await boss.work("evergreen_fill", options, (jobs) =>
-    logged(logger, "evergreen_fill", async () => {
-      for (const job of jobs) parseJobPayload("evergreen_fill", job.data);
-      await fillPools({ pool, logger, limits, now: () => new Date() });
-    }),
-  );
-  await boss.work("ensure_partitions", options, (jobs) =>
-    logged(logger, "ensure_partitions", async () => {
-      for (const job of jobs) parseJobPayload("ensure_partitions", job.data);
-      await ensurePartitions(pool);
-    }),
-  );
-  await registerRetention(boss, { pool, logger, storage: media.storage }, closing);
-  const missed = { missed: "once" } as const;
-  await boss.schedule("ensure_partitions", JOB_QUEUES.ensure_partitions.cron, {}, missed);
-  await boss.schedule("media_gc", JOB_QUEUES.media_gc.cron, {}, missed);
-  await boss.schedule("zone_recompute", JOB_QUEUES.zone_recompute.cron, {}, missed);
-  await boss.schedule("digest", JOB_QUEUES.digest.cron, {}, missed);
-  await boss.schedule("recurrence_expand", JOB_QUEUES.recurrence_expand.cron, {}, missed);
-  await boss.schedule("evergreen_fill", JOB_QUEUES.evergreen_fill.cron, {}, missed);
-  await scheduleSweep(boss, logger, media.partsRoot);
-}
-
-// One run goes over every retention class; a stopping process or an expired job starts no further one.
-async function registerRetention(
-  boss: PgBoss,
-  deps: Omit<RetentionDeps, "now" | "signal">,
-  closing: AbortSignal,
-): Promise<void> {
-  await boss.work("purge_expired", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
-    logged(deps.logger, "purge_expired", async () => {
-      for (const job of jobs) {
-        parseJobPayload("purge_expired", job.data);
-        const signal = AbortSignal.any([job.signal, closing]);
-        await runRetention({ ...deps, now: Date.now, signal });
-      }
-    }),
-  );
+async function scheduleUpkeep(boss: PgBoss, logger: Logger, table: readonly Upkeep[]): Promise<void> {
   // An earlier version kept one schedule for each retention class.
   for (const { key } of await boss.getSchedules("purge_expired")) {
     if (key) await boss.unschedule("purge_expired", key);
   }
-  await boss.schedule("purge_expired", JOB_QUEUES.purge_expired.cron, {}, { missed: "once" });
+  for (const { queue, run, pollingIntervalSeconds = POLL_SECONDS, atStart } of table) {
+    if (run === null) {
+      await boss.unschedule(queue);
+      continue;
+    }
+    if (atStart) await boss.send(queue, {});
+    // No queue asks for a batch, so one delivery holds one job.
+    await boss.work(queue, { pollingIntervalSeconds }, (jobs) =>
+      logged(logger, queue, async () => {
+        for (const job of jobs) {
+          parseJobPayload(queue, job.data);
+          await run(job.signal);
+        }
+      }),
+    );
+    await boss.schedule(queue, JOB_QUEUES[queue].cron, {}, { missed: "once" });
+  }
 }
 
 // The mail sender's key ring is the instance's, and it also opens the credentials of the channels a send is for; no
@@ -563,7 +432,6 @@ type RelayHandlerDeps = Pick<
   WorkerOptions,
   "pool" | "logger" | "ledger" | "media" | "adapters" | "resolveTxt" | "importMedia"
 > & {
-  readonly authPool: AppPool;
   readonly registry: Registry;
   readonly credentials: ReturnType<typeof createCredentialService>;
   readonly fetchFor: NonNullable<WorkerOptions["fetchFor"]>;
@@ -594,11 +462,11 @@ function importHandlers(
 
 // One handler for each outbox type a worker acts on.
 function relayHandlers({ providers, importMedia, pepper, ...base }: RelayHandlerDeps) {
-  const { pool, logger, ledger, media, adapters = {}, credentials, registry, authPool, ...egress } = base;
+  const { pool, logger, ledger, media, adapters = {}, credentials, registry, ...egress } = base;
   const handlers = {
     ...importHandlers(base, providers, importMedia),
     ...notificationHandlers({ pool }),
-    ...sessionsRevokeHandler(authPool),
+    ...sessionsRevokeHandler(pool),
     "media.uploaded": mediaUploadedHandler({ pool, logger, ...media }),
     "media.fit": mediaFitHandler({ pool, logger, ...media }),
     "audit.export_requested": auditExportHandler({ pool, storage: media.storage, logger }),
@@ -613,7 +481,6 @@ function relayHandlers({ providers, importMedia, pepper, ...base }: RelayHandler
 export async function startWorker({
   connectionString,
   pool,
-  authPool,
   logger,
   workerId = randomUUID(),
   ledger,
@@ -641,7 +508,7 @@ export async function startWorker({
   const providers = channelProvidersOf(registry, adapters);
   const limits = providerLimits(registry.manifests);
   const credentials = createCredentialService({ ...egress, ...mailSecrets(mail), pool, logger, providers });
-  const relayDeps = { pool, authPool, logger, ledger, media, registry, adapters, credentials, providers };
+  const relayDeps = { pool, logger, ledger, media, registry, adapters, credentials, providers };
   const { pepper } = mail;
   const handlers = relayHandlers({ ...relayDeps, ...egress, importMedia, pepper });
   const relays = createRelays({ pool, handlers, logger, intervalMs: relayIntervalMs });
@@ -656,14 +523,8 @@ export async function startWorker({
     await boss.start();
     // Idempotent: a provider added without `shoutory migrate` must not stall admission on a queue that is missing.
     for (const name of registry.allQueueNames()) await boss.createQueue(name, PROVIDER_QUEUE_OPTIONS);
-    await register(boss, pool, logger, media, limits, closing.signal);
-    await registerImportSweep(boss, pool, logger);
-    await scheduleAuditClose(boss, { pool, logger, storage: media.storage, env: auditEnv });
-    await scheduleManifestRecheck(boss, { pool, logger, registry });
-    const stops = { closing: closing.signal };
-    await scheduleLifecycle(boss, { pool, logger, ledger, media, credentials, providers, ...stops });
-    await scheduleOptional(boss, { pool, authPool, logger, registry, mail, feedFetch, sso, ...stops });
-    await scheduleLoops(boss, closing.signal, { ...sends, keys: mail.keys });
+    const given = { ...relayDeps, ...egress, mail, feedFetch, sso, auditEnv, limits };
+    await scheduleUpkeep(boss, logger, upkeepOf({ ...given, closing: closing.signal }));
     await subscribePublish({ ...sends, owner: `worker-${workerId}`, closing: closing.signal });
   } catch (error) {
     await boss

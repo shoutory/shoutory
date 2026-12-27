@@ -9,10 +9,8 @@ import { tokenRequest } from "../auth/sso/token-request.js";
 import type { Logger } from "../logging/logger.js";
 
 export interface SsoSweepDeps {
-  /** The worker role: it claims and settles through the sweep definers. */
+  /** The worker role: it claims, settles and ends the refused sessions through definers. */
   readonly pool: AppPool;
-  /** The auth role's pool: the sessions live in its schema, so it ends the ones the provider refused. */
-  readonly authPool: AppPool;
   readonly keys: KeyProvider;
   /** The egress fetch of the provider calls, redirects refused. */
   readonly fetch: typeof fetch;
@@ -169,7 +167,7 @@ function settle(deps: SsoSweepDeps, claimed: Claimed, outcome: Outcome): Promise
 }
 
 const endSession = (deps: SsoSweepDeps, sessionId: string) =>
-  deps.authPool.query("DELETE FROM auth.session WHERE id = $1", [sessionId]);
+  deps.pool.query("SELECT app.session_end($1)", [sessionId]);
 
 // A session is ended as soon as its settle marks it, so a slow provider call later in the run never keeps it. This
 // ends every marked one that is left, so a run that died after the mark finishes it next time.

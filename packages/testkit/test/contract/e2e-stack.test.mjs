@@ -66,6 +66,51 @@ test("the DNS sidecar is pinned by digest, logs every query, forwards none, and 
   assert.deepEqual(withDns("docker/compose.yml"), [], "the self-host file sets no resolver");
 });
 
+test("the browser tests' database logs its slow statements and checkpoints, never a parameter, and the log is kept", () => {
+  const database = (file) => parse(readFileSync(join(root, file), "utf8")).services.postgres;
+  const settings = database(OVERRIDE).command.join(" ");
+  for (const setting of [
+    "log_min_duration_statement=1000",
+    "log_checkpoints=on",
+    "log_parameter_max_length=0",
+    "log_parameter_max_length_on_error=0",
+  ]) {
+    assert.ok(settings.includes(`-c ${setting}`), setting);
+  }
+  // The override replaces the command, so it must keep what the self-host file sets, and only it logs statements.
+  const own = database("docker/compose.yml").command;
+  assert.deepEqual(database(OVERRIDE).command.slice(0, own.length), own);
+  assert.doesNotMatch(own.join(" "), /log_/);
+  const stack = readFileSync(join(root, "e2e/support/stack.ts"), "utf8");
+  assert.match(stack, /saveLog\([^)]*"postgres\.log",\s*\["postgres"\]\)/);
+  assert.match(stack, /saveLog\([^)]*"simulators\.log",\s*\["simulators"\]\)/);
+});
+
+// The image names two volumes, and a service that puts nothing of its own there gets a new nameless one at each start.
+test("every database image a self-host guide runs is the one the compose file pins, digest included", () => {
+  const { services } = parse(readFileSync(join(root, "docker/compose.yml"), "utf8"), { merge: true });
+  const folder = join(root, "docs/self-host");
+  const named = readdirSync(folder).flatMap(
+    (file) => readFileSync(join(folder, file), "utf8").match(/postgres:\d+\.\d[\w.@:-]*/g) ?? [],
+  );
+  assert.ok(named.length > 0, "a guide runs the database image");
+  assert.deepEqual([...new Set(named)], [services.postgres.image]);
+});
+
+test("every service of the app's image covers both of the image's volumes", () => {
+  const { services } = parse(readFileSync(join(root, "docker/compose.yml"), "utf8"), { merge: true });
+  const ours = Object.entries(services).filter(([, service]) => service.image.includes("SHOUTORY_IMAGE"));
+  assert.deepEqual(
+    ours.map(([name]) => name),
+    ["migrate", "shoutory", "worker"],
+  );
+  for (const [name, service] of ours) {
+    const covered = [...(service.tmpfs ?? []), ...(service.volumes ?? []).map((line) => line.split(":")[1])];
+    for (const volume of ["/data", "/ledger"])
+      assert.ok(covered.includes(volume), `${name} covers no ${volume}`);
+  }
+});
+
 test("the e2e and image-smoke steps are Docker steps, so a missing Docker is named before Playwright starts", () => {
   for (const name of ["e2e", "image-smoke"]) {
     assert.equal(STEPS.find((step) => step.name === name).docker, true, name);

@@ -36,7 +36,10 @@ const lostName = ({ others, connectTimeouts, probe, dnsAsked, delivered, events 
   rule("no delivery reached the name", when(delivered !== 0, `${delivered} were delivered`)),
 ];
 
-const refused = ({ posts, overRate, plantedRefusedAgain, mostRefusals }) => [
+const unrecorded = (unclaimed) =>
+  when(unclaimed !== 0, `${unclaimed ?? "an unrecorded number of"} sends have no recorded claim`);
+
+const refused = ({ posts, overRate, unclaimed, plantedRefusedAgain, mostRefusals }) => [
   rule("no post ended failed and no refused post was left", [
     ...when(posts.failed !== 0, `${posts.failed} failed: a network that refuses for minutes ends posts`),
     ...when(posts.left !== 0, `${posts.left ?? "an unrecorded number of"} refused posts were left`),
@@ -51,7 +54,10 @@ const refused = ({ posts, overRate, plantedRefusedAgain, mostRefusals }) => [
       ),
     ],
   ),
-  rule("the network was never sent more than its rate", when(overRate !== 0, `${overRate} sends over it`)),
+  rule("the network was never sent more than its rate", [
+    ...when(overRate !== 0, `${overRate} sends over it`),
+    ...unrecorded(unclaimed),
+  ]),
   rule(
     "a post with four refusals was refused once more",
     when(!(plantedRefusedAgain > 0), "none was, so the fifth refusal was not tried"),
@@ -144,8 +150,8 @@ const lined = ({ lines, others }) => [
   perLine(
     "no line went above the network's rate",
     lines,
-    (one) => one.overRate !== 0,
-    (one) => `${one.overRate} sends over it`,
+    (one) => one.overRate !== 0 || one.unclaimed !== 0,
+    (one) => [`${one.overRate} sends over it`, ...unrecorded(one.unclaimed)].join(", "),
   ),
   perLine(
     "each line's last post was in time",

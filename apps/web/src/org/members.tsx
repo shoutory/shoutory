@@ -12,16 +12,16 @@ import { NotFoundPage } from "../pages/system-pages";
 import { SESSION_ROUTE_ID, type Session } from "../session/session";
 import { endedCopy, InvitationActions, thenReadAgain } from "../settings/invitation-actions";
 import { InviteDialog, type InviteDoors, useInvite } from "../settings/invite-dialog";
-import { ConfirmChange, changeCopy, Listed, useHeadingFocus } from "../settings/member-actions";
 import { NewLink } from "../settings/new-link";
 import { ORG_ROLES } from "../settings/roles";
 import { InviteSubmitWords, SendMailChoice, useSendMail } from "../settings/send-mail";
 import { type Organization, useShellData } from "../shell/shell-data";
 import { Button } from "../ui/button";
+import { ConfirmChange, changeCopy, Listed, useHeadingFocus } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
-import { LocalizedDateTime } from "../ui/localized";
+import { DATE_CELL, LocalizedDateTime } from "../ui/localized";
 import { Select } from "../ui/select";
 import { TextField } from "../ui/text-field";
 
@@ -31,7 +31,7 @@ const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const INVITABLE = ["admin", "member", "billing"] as const;
 
 const membersSchema = z.array(z.object({ user_id: z.string(), name: z.string(), org_role: z.string() }));
-const invitationsSchema = z.array(
+export const invitationsSchema = z.array(
   z.object({
     id: z.string(),
     email: z.string(),
@@ -68,11 +68,6 @@ function removeCopy(error: ApiError) {
   if (error.details?.reason !== "workspace_owner") return undefined;
   return {
     what: <Trans id="org.members.workspace_owner.what">That person is the Owner of a workspace</Trans>,
-    meaning: (
-      <Trans id="org.members.workspace_owner.meaning">
-        Hand that workspace to someone else first. Nothing was changed.
-      </Trans>
-    ),
   };
 }
 
@@ -140,14 +135,16 @@ function MemberRow({
   const soleOwner = member.org_role === "owner" && owners === 1;
   return (
     <tr>
-      <td className="py-2 pe-5 wrap-anywhere">
-        <DirText>{member.name}</DirText>
-        {member.user_id === me ? (
-          <>
-            {" "}
-            <Trans id="members.you">(you)</Trans>
-          </>
-        ) : null}
+      <td className="py-2 pe-5">
+        <div className="min-w-40 max-w-80 break-words">
+          <DirText>{member.name}</DirText>
+          {member.user_id === me ? (
+            <>
+              {" "}
+              <Trans id="members.you">(you)</Trans>
+            </>
+          ) : null}
+        </div>
       </td>
       <td className="py-2 pe-5">
         {word(member.org_role)}
@@ -157,7 +154,7 @@ function MemberRow({
           </p>
         ) : null}
       </td>
-      <td className="py-2">
+      <td className="py-2 [&_button]:whitespace-nowrap">
         {!soleOwner && mayRemove(org.org_role, member, me) ? (
           <RemoveMember org={org} member={member} onDone={onRemoved} />
         ) : null}
@@ -217,14 +214,7 @@ function MemberTable({
 
 function inviteCopy(error: ApiError) {
   if (error.details?.reason !== "pending_duplicate") return changeCopy(error);
-  return {
-    what: <Trans id="invite.duplicate.what">That person is already invited</Trans>,
-    meaning: (
-      <Trans id="invite.duplicate.meaning">
-        An invitation to that address is still pending. Revoke it to send a new one. Nothing was changed.
-      </Trans>
-    ),
-  };
+  return { what: <Trans id="invite.duplicate.what">That person is already invited</Trans> };
 }
 
 function InviteForm({ org, onSent, onShown, onPending }: { org: Organization } & InviteDoors) {
@@ -306,17 +296,21 @@ interface InvitationActs {
   onNewLink: (invitation: Invitation) => void;
 }
 
-function InvitationRow({ invitation, onRevoke, onNewLink }: { invitation: Invitation } & InvitationActs) {
+type RowProps = { invitation: Invitation; now: number } & InvitationActs;
+
+function InvitationRow({ invitation, now, onRevoke, onNewLink }: RowProps) {
   const word = useRoleWord();
   const at = new Date(invitation.expires_at);
   return (
     <tr>
-      <td className="py-2 pe-5 wrap-anywhere">
-        <DirText dir="ltr">{invitation.email}</DirText>
+      <td className="py-2 pe-5">
+        <div className="min-w-40 max-w-80 break-words">
+          <DirText dir="ltr">{invitation.email}</DirText>
+        </div>
       </td>
       <td className="py-2 pe-5">{word(invitation.org_role)}</td>
-      <td className="py-2 pe-5">
-        {at.getTime() < Date.now() ? (
+      <td className={`py-2 pe-5 ${DATE_CELL}`}>
+        {at.getTime() < now ? (
           <Trans id="invitations.expired">Expired</Trans>
         ) : (
           <LocalizedDateTime value={at} timeZone={readZone()} />
@@ -339,6 +333,7 @@ function InvitationTable({
   onNewLink,
 }: { invitations: Invitation[] } & InvitationActs) {
   const { t } = useLingui();
+  const now = Date.now();
   return (
     <div className="relative overflow-x-auto" data-testid="org-invitations-scroll">
       <table
@@ -366,6 +361,7 @@ function InvitationTable({
             <InvitationRow
               key={invitation.id}
               invitation={invitation}
+              now={now}
               onRevoke={onRevoke}
               onNewLink={onNewLink}
             />

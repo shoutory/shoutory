@@ -87,7 +87,13 @@ const revokeWorkspace = (ws: string) =>
     ws,
   );
 const purge = () =>
-  runPurges({ pool: fx.db.pool("worker"), storage: store.storage, now: new Date(), revoke: revokeWorkspace });
+  runPurges({
+    pool: fx.db.pool("worker"),
+    storage: store.storage,
+    ledger: store.storage,
+    now: new Date(),
+    revoke: revokeWorkspace,
+  });
 
 beforeAll(async () => {
   store = await headStore();

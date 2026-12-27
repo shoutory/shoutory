@@ -12,18 +12,6 @@ export function SaveFailure({ error }: { error: ApiError }) {
       focusOnMount
       error={error}
       what={<Trans id="composer.helpers.save_failed.what">We could not save this</Trans>}
-      meaning={
-        error.code === "conflict" ? (
-          <Trans id="composer.helpers.save_failed.conflict">
-            This name is already used, or it was changed by someone else. Nothing was changed. Use another
-            name.
-          </Trans>
-        ) : (
-          <Trans id="composer.helpers.save_failed.meaning">
-            Nothing was changed. Check the fields and try again.
-          </Trans>
-        )
-      }
     />
   );
 }
@@ -35,7 +23,6 @@ export function LoadFailure({ error, onRetry }: { error: ApiError; onRetry: () =
       error={error}
       onRetry={onRetry}
       what={<Trans id="composer.helpers.load_failed.what">We could not load this list</Trans>}
-      meaning={<Trans id="composer.helpers.load_failed.meaning">Nothing was changed. Try again.</Trans>}
     />
   );
 }
@@ -74,7 +61,6 @@ export function DeleteAsk({
         <ErrorPanel
           error={failure}
           what={<Trans id="composer.helpers.delete_failed.what">We could not delete this</Trans>}
-          meaning={<Trans id="composer.helpers.delete_failed.meaning">Nothing was changed. Try again.</Trans>}
         />
       ) : null}
       <div className="flex flex-wrap gap-3">

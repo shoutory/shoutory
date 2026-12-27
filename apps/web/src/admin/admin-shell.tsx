@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { NavLink, Outlet, useRevalidator } from "react-router";
-import { authCopy } from "../auth/auth-copy";
+import { shellCopy } from "../auth/auth-copy";
 import { ApiError } from "../http/client";
 import { NotFoundPage } from "../pages/system-pages";
 import { AttentionDot, useAttention } from "../shell/attention";
@@ -37,7 +37,7 @@ export function AdminShell() {
       <ErrorPanel
         error={failure}
         onRetry={() => void revalidator.revalidate()}
-        {...authCopy("link", failure)}
+        {...shellCopy("link", failure)}
       />
     );
   if ("error" in data || data.admin !== true) return <NotFoundPage />;

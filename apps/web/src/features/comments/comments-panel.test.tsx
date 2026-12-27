@@ -129,7 +129,7 @@ describe("the list", () => {
 
   it("says the person has no access when the list answers 403, with no retry", async () => {
     await visit((call) => (call.method === "GET" ? refusal("forbidden", 403) : undefined));
-    expect(document.body.textContent).toContain("You do not have access to the comments of this post.");
+    expect(document.body.textContent).toContain("You are not allowed to do this.");
     const retry = [...document.querySelectorAll("button")].find((b) => b.textContent === "Retry");
     expect(retry).toBeUndefined();
   });
@@ -342,7 +342,7 @@ describe("a suggestion", () => {
   it.each([
     ["anchor_moved", "The text changed, so this suggestion cannot be applied."],
     ["not_open_suggestion", "Someone already applied or resolved this suggestion."],
-    ["request_already_open", "Withdraw it, or have it decided, then try again."],
+    ["request_already_open", "Wait for the decision, or take the request back."],
   ])("explains a refusal of %s", async (reason, words) => {
     await visit((call) => {
       if (call.method === "POST") return refusal("conflict", 409, { reason });
@@ -512,14 +512,14 @@ describe("editing and deleting a comment", () => {
 describe("a refused change of visibility", () => {
   it("changes who sees a comment only through the server, and says when it is refused", async () => {
     const { stub } = await visit((call) =>
-      call.method === "PATCH" ? refusal("forbidden", 403) : list([row(1)]),
+      call.method === "PATCH" ? refusal("forbidden", 403, { reason: "not_author" }) : list([row(1)]),
     );
     await click(radios()?.item(1) as HTMLElement);
     await settle();
     await click(byTestId("comment-visibility-confirm") as HTMLElement);
     await settle();
     expect(called(stub, "PATCH", `/comments/${COMMENT(1)}`)[0]?.body).toEqual({ visibility: "client" });
-    expect(document.body.textContent).toContain("Only the author or an admin can do that.");
+    expect(document.body.textContent).toContain("You cannot make this change to someone else's comment.");
     expect(shown("comment-chip")).toBe("Team only");
   });
 });

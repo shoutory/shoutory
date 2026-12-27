@@ -401,10 +401,13 @@ export async function figuresPhase(run, world, apis = bothApis(world)) {
 // Case 10: both api copies restarted under a thousand streams, each client coming back as the web app does.
 
 // One client of a stream: it opens again after the stream ends, and waits longer after a refusal.
-function streamClient(workspace, cookie) {
-  const client = { stream: null, ended: 0, next: 0, opening: false };
+export function streamClient(workspace, cookie, open = openStream) {
+  const client = { stream: null, ended: 0, next: 0, opening: false, events: 0, resets: 0 };
   client.tick = async (now) => {
     if (client.stream?.state.ended) {
+      // What a stream that ended had received is kept, for the count over all the client's streams.
+      client.events += client.stream.state.events;
+      client.resets += client.stream.state.resets;
       client.stream = null;
       client.ended += 1;
       client.next = now + STREAM_RETRY_MS;
@@ -412,7 +415,7 @@ function streamClient(workspace, cookie) {
     if (client.stream || client.opening || now < client.next) return;
     client.opening = true;
     try {
-      client.stream = await openStream(workspace, cookie);
+      client.stream = await open(workspace, cookie);
     } catch (error) {
       client.next = Date.now() + (error.status ? STREAM_REFUSED_MS : STREAM_RETRY_MS);
     }

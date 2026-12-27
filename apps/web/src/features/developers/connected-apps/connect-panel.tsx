@@ -109,9 +109,7 @@ function Grants({ apps }: { apps: readonly AppGroup[] }) {
 }
 
 type Checked =
-  | { status: "idle" | "busy" }
-  | { status: "done"; apps: AppGroup[] }
-  | { status: "failed"; error: ApiError };
+  { status: "idle" | "busy" } | { status: "done"; apps: AppGroup[] } | { status: "failed"; error: ApiError };
 
 function Check({ read }: { read: () => Promise<AppGroup[]> }) {
   const [checked, setChecked] = useState<Checked>({ status: "idle" });
@@ -142,7 +140,6 @@ function Check({ read }: { read: () => Promise<AppGroup[]> }) {
         <ErrorPanel
           error={checked.error}
           what={<Trans id="connect.failed.what">We could not check the connection</Trans>}
-          meaning={<Trans id="connect.failed.meaning">Nothing was changed. Try again.</Trans>}
           onRetry={() => void check()}
         />
       ) : null}

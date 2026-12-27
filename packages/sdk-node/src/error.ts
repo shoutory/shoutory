@@ -6,6 +6,8 @@ export interface Failed {
   readonly code?: string | undefined;
   readonly requestId?: string | undefined;
   readonly details?: Readonly<Record<string, unknown>> | undefined;
+  readonly nextStep?: string | undefined;
+  readonly fixUrl?: string | null | undefined;
   readonly idempotencyKey?: string | undefined;
   readonly outcome?: Outcome | undefined;
 }
@@ -17,6 +19,10 @@ export class ShoutoryError extends Error {
   readonly code: string | undefined;
   readonly requestId: string | undefined;
   readonly details: Readonly<Record<string, unknown>> | undefined;
+  /** What to do about a refusal, in English; a server of an older release sends none. */
+  readonly nextStep: string | undefined;
+  /** The page that mends it, or null where there is none. */
+  readonly fixUrl: string | null | undefined;
   /** The key the write was sent with: repeating it with the same key within 24 hours is safe. */
   readonly idempotencyKey: string | undefined;
   readonly outcome: Outcome | undefined;
@@ -27,6 +33,8 @@ export class ShoutoryError extends Error {
     this.code = failed.code;
     this.requestId = failed.requestId;
     this.details = failed.details;
+    this.nextStep = failed.nextStep;
+    this.fixUrl = failed.fixUrl;
     this.idempotencyKey = failed.idempotencyKey;
     this.outcome = failed.outcome;
   }

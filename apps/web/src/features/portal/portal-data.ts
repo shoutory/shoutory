@@ -8,7 +8,7 @@ import { useFormatPrefs } from "../../ui/localized";
 
 // What the client pages read and send. The server answers each of these from an allow-list, so the schemas here are
 // the whole of what a page can show.
-const commentPage = z.object({
+export const commentPage = z.object({
   data: z.array(portalComment),
   meta: z.object({ next_cursor: z.string().nullable() }),
 });

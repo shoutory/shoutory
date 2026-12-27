@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Form } from "react-aria-components";
 import { z } from "zod";
 import { useLoad } from "../account/use-load";
-import { authCopy } from "../auth/auth-copy";
+import { shellCopy } from "../auth/auth-copy";
 import { SubmitButton, useAction } from "../auth/auth-frame";
 import { request } from "../http/client";
 import { Button } from "../ui/button";
@@ -90,7 +90,7 @@ function Failure({
   onLatest: () => void;
 }) {
   if (failure.code !== "conflict")
-    return <ErrorPanel focusOnMount error={failure} {...authCopy("link", failure)} />;
+    return <ErrorPanel focusOnMount error={failure} {...shellCopy("link", failure)} />;
   return (
     <>
       <ErrorPanel
@@ -189,7 +189,7 @@ export function WorkspaceNotes({ workspace, canEdit }: { workspace: string; canE
         <LoadingStatus shape="form" label={<Trans id="system.loading">Loading</Trans>} retry={reload} />
       ) : null}
       {state.status === "failed" ? (
-        <ErrorPanel focusOnMount error={state.error} onRetry={reload} {...authCopy("link", state.error)} />
+        <ErrorPanel focusOnMount error={state.error} onRetry={reload} {...shellCopy("link", state.error)} />
       ) : null}
       {state.status === "done" ? (
         <NotesForm workspace={workspace} first={state.data} canEdit={canEdit} />

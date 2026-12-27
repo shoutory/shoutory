@@ -4,7 +4,7 @@ import { SealedSecret } from "@shoutory/core/crypto";
 import { withUser } from "@shoutory/db/context/scope";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateApiKey, keyDigest } from "../../../src/auth/api-key.js";
-import { requestLogSettled } from "../../../src/routes/define-route.js";
+import { requestLogSettled } from "../../../src/http/define-route.js";
 import { leaks as canaryLeaks } from "../../support/canary.js";
 import {
   behaviour,

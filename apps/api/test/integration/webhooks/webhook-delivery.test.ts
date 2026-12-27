@@ -350,8 +350,78 @@ describe("the count of failed events", () => {
       "SELECT user_id, subject_id FROM app.notifications WHERE kind = 'webhook_disabled'",
     );
     expect(told).toEqual([{ user_id: w.owner.id, subject_id: made.id }]);
-    const mails = await worker.rows("SELECT 1 FROM app.email_outbox WHERE template = 'webhook_disabled'");
-    expect(mails).toHaveLength(1);
+    const mails = await worker.rows(
+      "SELECT vars ->> 'endpoint_id' AS endpoint FROM app.email_outbox WHERE template = 'webhook_disabled'",
+    );
+    expect(mails).toEqual([{ endpoint: made.id }]);
+  });
+});
+
+// The delivery as the worker runs it: its own loop, on a clock that stands still so that nothing else falls due.
+const running = (fetch: typeof receiver.fetch, intervalMs: number) =>
+  createWebhookDelivery({
+    pool: w.fx.db.pool("worker"),
+    keys,
+    egress: { fetch, lookup: publicLookup },
+    logger: createLogger({ secrets: [], stream: { write: () => undefined } }),
+    intervalMs,
+    now: () => worker.clock.at,
+  });
+
+const backlog = async (workspace: string, count: number) => {
+  for (let n = 0; n < count; n += 1) await worker.emit(workspace, "post.created", post());
+};
+
+// One claim for each interval would need five intervals for twenty events of one endpoint.
+describe("a backlog of the running delivery", () => {
+  it("is drained within two intervals, never with more than four sends of the endpoint open", async () => {
+    await makeEndpoint(w);
+    await backlog(w.ws, 20);
+    const open: (() => void)[] = [];
+    let peak = 0;
+    // Answers come a moment after the fourth request is open, so that a fifth would be seen beside them.
+    const inFours: typeof receiver.fetch = async (request) => {
+      await new Promise<void>((answer) => {
+        peak = Math.max(peak, open.push(answer));
+        if (open.length === 4)
+          setTimeout(() => {
+            for (const one of open.splice(0)) one();
+          }, 50);
+      });
+      return receiver.fetch(request);
+    };
+    const delivery = running(inFours, 1_500);
+    delivery.start();
+    try {
+      await vi.waitFor(() => expect(receiver.sent).toHaveLength(20), { timeout: 3_000 });
+      expect(peak).toBe(4);
+    } finally {
+      await delivery.stop();
+    }
+  });
+
+  it("is drained while the endpoint of another workspace hangs", async () => {
+    await makeEndpoint(w, { url: "https://hangs.example.test/in" });
+    await makeEndpoint(w, { workspace: w.other });
+    await backlog(w.ws, 8);
+    await backlog(w.other, 20);
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const oneHangs: typeof receiver.fetch = async (request) => {
+      if (new URL(request.url).host === "hangs.example.test") await held;
+      return receiver.fetch(request);
+    };
+    const delivery = running(oneHangs, 1_200);
+    delivery.start();
+    try {
+      // The hung sends cost their claim one interval; the claims after it do not wait.
+      await vi.waitFor(() => expect(receiver.sent).toHaveLength(20), { timeout: 3_600 });
+    } finally {
+      release();
+      await delivery.stop();
+    }
   });
 });
 

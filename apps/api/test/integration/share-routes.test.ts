@@ -490,6 +490,25 @@ async function plantFitted(w: { ws: string; version: string }, media: string): P
   await createFsDriver(storageDir).put(`ws/${w.ws}/${media}/1/fit-9-9`, bytes, 1_000_000);
 }
 
+describe("share media a browser already holds", () => {
+  it("answers 304 to its own ETag, and a revoked link gets none", async () => {
+    const { content, share } = await shown("preview");
+    const cookie = await opened(share);
+    const media = await plantThumb(content, BYTES.length);
+    const ask = (etag: string) =>
+      fx.request(`${SHARE_MEDIA}/${media}/thumb`, { headers: { cookie, "if-none-match": etag } });
+    const first = await ask('"other"');
+    const etag = first.headers.get("etag") ?? "";
+    expect(first.status).toBe(200);
+    const again = await ask(etag);
+    expect([again.status, await again.text(), again.headers.get("etag")]).toEqual([304, "", etag]);
+    await fx.admin((client) =>
+      client.query("UPDATE app.share_links SET revoked_at = now() WHERE id = $1", [share.link]),
+    );
+    expect((await ask(etag)).status).toBe(401);
+  });
+});
+
 describe("share media of a smaller copy", () => {
   it("serves the one the shared version names, and no other", async () => {
     const { content, share } = await shown("preview");

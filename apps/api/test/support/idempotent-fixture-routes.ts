@@ -1,7 +1,7 @@
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import { Refusal } from "../../src/errors/refusal.js";
-import type { RouteRegister } from "../../src/routes/define-route.js";
+import type { RouteRegister } from "../../src/http/define-route.js";
 import { WS_TEMPLATE } from "./public-fixture-routes.js";
 
 // Effect routes for the idempotency tests, registered only in a test app. Each effect is one row of `idem_effects`, so

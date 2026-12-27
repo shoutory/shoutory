@@ -4,27 +4,43 @@
 import { leaksIn } from "../../e2e/support/canary.ts";
 
 // The settings the measurement run adds with ALTER SYSTEM; the shipped compose file keeps its defaults. Parameters are
-// never logged (a statement's values are customer content). auto_explain is sampled so the lean breakpoint pass is not
-// slowed by per-node timing.
+// never logged (a statement's values are customer content). A lock wait is logged once it lasts as long as
+// deadlock_timeout, whose default of 1 s would hide the shorter ones.
 export const OVERLAY = {
-  shared_preload_libraries: ["pg_stat_statements", "auto_explain"],
+  shared_preload_libraries: ["pg_stat_statements"],
   "pg_stat_statements.track": "all",
+  "pg_stat_statements.track_utility": "off",
+  "pg_stat_statements.track_planning": "on",
   compute_query_id: "on",
   track_io_timing: "on",
-  "auto_explain.log_min_duration": "500ms",
-  "auto_explain.sample_rate": "0.05",
-  "auto_explain.log_parameter_max_length": "0",
+  track_wal_io_timing: "on",
+  log_min_duration_statement: "200ms",
   log_lock_waits: "on",
+  deadlock_timeout: "100ms",
   logging_collector: "on",
   log_destination: "jsonlog",
   log_parameter_max_length: "0",
   log_parameter_max_length_on_error: "0",
 };
 
+// The plan of every statement over 200 ms, those inside database functions too. It times every statement, so only a
+// diagnosis run loads it.
+export const EXPLAIN_OVERLAY = {
+  shared_preload_libraries: ["pg_stat_statements", "auto_explain"],
+  "auto_explain.log_min_duration": "200ms",
+  "auto_explain.sample_rate": "1",
+  "auto_explain.log_nested_statements": "on",
+  "auto_explain.log_analyze": "on",
+  "auto_explain.log_timing": "off",
+  "auto_explain.log_parameter_max_length": "0",
+  // The app's own connections run without it.
+  jit: "off",
+};
+
 // A list setting takes one quoted name per item: a single quoted "a,b" is read as one library called "a,b".
 // https://www.postgresql.org/docs/18/sql-altersystem.html (read 2026-12-08)
-export const overlaySql = () =>
-  Object.entries(OVERLAY).map(
+export const overlaySql = (explain = false) =>
+  Object.entries(explain ? { ...OVERLAY, ...EXPLAIN_OVERLAY } : OVERLAY).map(
     ([name, value]) =>
       `ALTER SYSTEM SET ${name} = ${[value]
         .flat()
@@ -43,7 +59,7 @@ const DATABASE_COUNTERS = [
   "temp_files",
   "temp_bytes",
 ];
-const IO_COUNTERS = ["reads", "writes", "hits", "evictions", "fsyncs"];
+const IO_COUNTERS = ["reads", "writes", "hits", "evictions", "fsyncs", "fsync_time", "write_time"];
 const numbers = (record, names) => Object.fromEntries(names.map((name) => [name, Number(record[name] ?? 0)]));
 
 // Checkpoints by the clock against those the server was asked for, mostly because the WAL filled up.
@@ -228,6 +244,16 @@ const watchedRow = (name, why) => ({
   violations: why === undefined ? [] : [why],
 });
 
+/** The mean of the syncs of the WAL the server timed in a phase: a figure for the reader, never a verdict. */
+export function walSyncRow(name, found) {
+  const wal = Object.entries(found.changes?.io ?? {}).filter(([key]) => key.split("/")[1] === "wal");
+  const total = (field) => wal.reduce((sum, [, one]) => sum + one[field], 0);
+  const syncs = total("fsyncs");
+  const value = syncs > 0 ? Math.round((total("fsync_time") / syncs) * 1000) / 1000 : null;
+  const unseen = value === null && { notRun: "no WAL sync was timed" };
+  return { name: `${name}: mean WAL sync time`, value, unit: "ms", info: true, ...unseen };
+}
+
 /** Snapshots, a per-second sampler and a statement reset around one piece of work; the diff and the sample go to a file. */
 export async function observed(run, world, name, work) {
   await resetStatements(world.watch);
@@ -237,8 +263,9 @@ export async function observed(run, world, name, work) {
     return await work();
   } finally {
     const sampled = await sampler.stop();
+    if (run.sampled) run.sampled[name] = sampled;
     const found = await after(world.watch, before);
-    run.rows.push(watchedRow(name, sampled.stoppedEarly ?? found.unread));
+    run.rows.push(watchedRow(name, sampled.stoppedEarly ?? found.unread), walSyncRow(name, found));
     run.statements.push(...found.statements.map((one) => ({ ...one, phase: name })));
     run.write(`db-${name}.json`, { ...found, sampled, disk: `${run.freeGiB(run.disk)} GiB free` });
   }

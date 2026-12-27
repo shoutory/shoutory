@@ -3,8 +3,8 @@ import { type ReactNode, useState } from "react";
 import { type ZodType, z } from "zod";
 import { useStepUp } from "../auth/step-up";
 import { request } from "../http/client";
-import { changeCopy, useChange } from "../settings/member-actions";
 import { Button } from "../ui/button";
+import { changeCopy, useChange } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 

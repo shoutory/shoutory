@@ -187,9 +187,14 @@ describe("a refused delete", () => {
     [
       "a part that went out already",
       () => refusedWith("conflict", 409, "already_published"),
-      /already published.*not sent again/i,
+      /already published.*Open the post to see it/i,
     ],
     ["a post that changed", () => refusal("precondition_failed", 412), /changed while you were looking/],
+    [
+      "someone else's post that is about to go out",
+      () => refusedWith("forbidden", 403, "publish_resolve_needed"),
+      /Ask its author, an Admin or an Owner to stop it/,
+    ],
     [
       "a role that may not",
       () => refusal("forbidden", 403),

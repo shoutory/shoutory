@@ -192,18 +192,21 @@ const failureNote = (result: { error?: Error; status: number | null }): string =
   return result.status === 0 ? "" : `\n[the call ended with exit ${result.status}]\n`;
 };
 
-function saveServerSide(project: string, env: NodeJS.ProcessEnv): void {
-  mkdirSync(SERVER_RESULTS_DIR, { recursive: true });
-  const logs = compose(
-    project,
-    env,
-    ["logs", "--no-color", "--timestamps", "shoutory", "worker"],
-    true,
-    LOG_BUFFER_BYTES,
-  );
+function saveLog(project: string, env: NodeJS.ProcessEnv, file: string, services: string[]): void {
+  const args = ["logs", "--no-color", "--timestamps", ...services];
+  const logs = compose(project, env, args, true, LOG_BUFFER_BYTES);
   // The folder is uploaded for anyone to read, so a log that holds a secret of the stack is not written.
   const log = publishable(`${logs.stdout}${logs.stderr}`, stackSecrets(env));
-  writeFileSync(`${SERVER_RESULTS_DIR}/shoutory.log`, `${log}${failureNote(logs)}`);
+  writeFileSync(`${SERVER_RESULTS_DIR}/${file}`, `${log}${failureNote(logs)}`);
+}
+
+function saveServerSide(project: string, env: NodeJS.ProcessEnv): void {
+  mkdirSync(SERVER_RESULTS_DIR, { recursive: true });
+  saveLog(project, env, "shoutory.log", ["shoutory", "worker"]);
+  // Apart from the app's, so that one being withheld does not take the other with it.
+  saveLog(project, env, "postgres.log", ["postgres"]);
+  // The front end's broken connections are in this one.
+  saveLog(project, env, "simulators.log", ["simulators"]);
   const asSuperuser = ["psql", "-U", "postgres", "-d", "shoutory", "-v", "ON_ERROR_STOP=1"];
   for (const [file, query] of Object.entries(LEDGER_DUMPS)) {
     const copy = `COPY (${query}) TO STDOUT WITH CSV HEADER`;

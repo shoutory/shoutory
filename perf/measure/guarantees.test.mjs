@@ -626,6 +626,7 @@ test("the suite input has exactly the suites the run accepts, and the guarantees
     /name: measure-\$\{\{ inputs\.suite \|\| 'soak' \}\}-\$\{\{ inputs\.scale \|\| 'full' \}\}/,
   );
   const { full, smoke } = SUITE_MINUTES.guarantees;
-  assert.equal(wholeGuaranteesMinutes(full), 121);
-  assert.equal(wholeGuaranteesMinutes(smoke), 48);
+  assert.equal(wholeGuaranteesMinutes(full), 128);
+  assert.equal(wholeGuaranteesMinutes(smoke), 50);
+  assert.match(workflow, /inputs\.suite == 'guarantees' && \(inputs\.scale == 'full' && 137 \|\| 60\)/);
 });

@@ -35,8 +35,7 @@ BEGIN
      OR asset.byte_size IS NULL OR asset.byte_size > 262144
      OR asset.copy_size IS NULL OR asset.copy_size > 262144
      OR asset.width IS NULL OR asset.width > 1024 OR asset.height IS NULL OR asset.height > 1024 THEN
-    RAISE EXCEPTION '%: the logo must be a ready PNG or JPEG of at most 256 KiB and 1024 pixels a side', fname
-      USING ERRCODE = '22023';
+    RAISE EXCEPTION '%: logo_unsuitable', fname USING ERRCODE = 'SH422';
   END IF;
 END
 $$;
@@ -57,7 +56,7 @@ BEGIN
   SELECT m.org_role INTO mine FROM app.organization_members AS m
     WHERE m.organization_id = org AND m.user_id = caller;
   IF mine IS NULL THEN RAISE EXCEPTION '%: refused', fname USING ERRCODE = '42501'; END IF;
-  IF mine NOT IN ('owner', 'admin') THEN RAISE EXCEPTION '%: rank too low', fname USING ERRCODE = 'SH403'; END IF;
+  IF mine NOT IN ('owner', 'admin') THEN RAISE EXCEPTION '%: rank_too_low', fname USING ERRCODE = 'SH403'; END IF;
   PERFORM 1 FROM app.organizations AS o WHERE o.id = org FOR NO KEY UPDATE;
 END
 $$;
@@ -275,8 +274,7 @@ BEGIN
   END IF;
   IF logo IS NOT NULL THEN
     IF NOT EXISTS (SELECT 1 FROM app.workspaces AS w WHERE w.id = logo_ws AND w.organization_id = org) THEN
-      RAISE EXCEPTION 'organization_branding_save: the logo is not a medium of this organization'
-        USING ERRCODE = '22023';
+      RAISE EXCEPTION 'organization_branding_save: unknown_media' USING ERRCODE = 'SH422';
     END IF;
     PERFORM app.branding_logo_lock('organization_branding_save', logo_ws, logo);
   END IF;
@@ -768,6 +766,27 @@ $$;
 
 ALTER FUNCTION app.replay_ownerless_workspaces() OWNER TO shoutory_definer;
 
+CREATE FUNCTION app.replay_ownerless_organizations() RETURNS TABLE(organization_id uuid)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  IF app.principal_kind() IS DISTINCT FROM 'job' OR prior IS DISTINCT FROM 'erasure' THEN
+    RAISE EXCEPTION 'replay_ownerless_organizations: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'replay_ownerless', true);
+  RETURN QUERY SELECT o.id FROM app.organizations AS o
+    WHERE NOT EXISTS (SELECT 1 FROM app.organization_members AS m
+                      WHERE m.organization_id = o.id AND m.org_role = 'owner')
+    ORDER BY o.id LIMIT 1000;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.replay_ownerless_organizations() OWNER TO shoutory_definer;
+
 -- The person's own organizations: personal, theirs, with nobody else in it or in any of its workspaces.
 CREATE FUNCTION app.personal_organizations(p_user uuid) RETURNS uuid[]
     LANGUAGE plpgsql SECURITY DEFINER
@@ -836,8 +855,9 @@ BEGIN
         AND NOT EXISTS (SELECT 1 FROM app.organization_members AS o
           WHERE o.organization_id = m.organization_id AND o.org_role = 'owner' AND o.user_id <> caller);
     IF owned_workspaces IS NOT NULL OR owned_organizations IS NOT NULL THEN
-      RAISE EXCEPTION 'request_erasure: sole_owner workspaces=% organizations=%',
-        coalesce(owned_workspaces, 'none'), coalesce(owned_organizations, 'none') USING ERRCODE = 'SH409';
+      RAISE EXCEPTION 'request_erasure: sole_owner' USING ERRCODE = 'SH409',
+        DETAIL = format('workspaces=%s organizations=%s', coalesce(owned_workspaces, 'none'),
+          coalesce(owned_organizations, 'none'));
     END IF;
   ELSE
     PERFORM app.permission_enter('request_erasure', p_workspace, caller, 'portal.manage');
@@ -908,10 +928,10 @@ BEGIN
   END IF;
   SELECT x.name, x.type, x.deletion_requested_at INTO o FROM app.organizations AS x WHERE x.id = p_organization FOR UPDATE;
   IF o.type = 'personal' THEN
-    RAISE EXCEPTION 'request_organization_deletion: personal' USING ERRCODE = '22023';
+    RAISE EXCEPTION 'request_organization_deletion: personal_organization' USING ERRCODE = 'SH422';
   END IF;
   IF o.name IS DISTINCT FROM p_typed_name THEN
-    RAISE EXCEPTION 'request_organization_deletion: typed_name' USING ERRCODE = '22023';
+    RAISE EXCEPTION 'request_organization_deletion: typed_name_mismatch' USING ERRCODE = 'SH422';
   END IF;
   IF o.deletion_requested_at IS NULL THEN
     UPDATE app.workspaces AS x SET archived_before_deletion = x.archived_at, archived_at = NULL
@@ -945,7 +965,7 @@ BEGIN
     RAISE EXCEPTION 'request_user_export: refused' USING ERRCODE = '42501';
   END IF;
   IF (SELECT count(*) FROM app.data_export_jobs AS j WHERE j.user_id = caller AND j.expires_at > p_now) >= 20 THEN
-    RAISE EXCEPTION 'request_user_export: limit_reached' USING ERRCODE = '54000';
+    RAISE EXCEPTION 'request_user_export: export_limit' USING ERRCODE = '54000';
   END IF;
   INSERT INTO app.data_export_jobs (id, scope, user_id, requested_by, state, lease_expires_at, created_at, expires_at)
     VALUES (new_id, 'user', caller, caller, 'queued', p_now + interval '10 minutes', p_now, p_now + interval '7 days');
@@ -976,7 +996,7 @@ BEGIN
   SELECT x.name, x.organization_id, x.deletion_requested_at, x.archived_at INTO w
     FROM app.workspaces AS x WHERE x.id = p_workspace FOR UPDATE;
   IF w.name IS DISTINCT FROM p_typed_name THEN
-    RAISE EXCEPTION 'request_workspace_deletion: typed_name' USING ERRCODE = '22023';
+    RAISE EXCEPTION 'request_workspace_deletion: typed_name_mismatch' USING ERRCODE = 'SH422';
   END IF;
   IF w.deletion_requested_at IS NULL THEN
     IF w.archived_at IS NOT NULL THEN
@@ -1013,7 +1033,7 @@ BEGIN
   PERFORM app.permission_enter_any('request_workspace_export', p_workspace, caller, 'data.export');
   IF (SELECT count(*) FROM app.data_export_jobs AS j
       WHERE j.workspace_id = p_workspace AND j.expires_at > p_now) >= 20 THEN
-    RAISE EXCEPTION 'request_workspace_export: limit_reached' USING ERRCODE = '54000';
+    RAISE EXCEPTION 'request_workspace_export: export_limit' USING ERRCODE = '54000';
   END IF;
   INSERT INTO app.data_export_jobs (id, scope, workspace_id, requested_by, state, lease_expires_at, created_at, expires_at)
     VALUES (new_id, 'workspace', p_workspace, caller, 'queued', p_now + interval '10 minutes', p_now,
@@ -1646,6 +1666,9 @@ GRANT ALL ON FUNCTION app.replay_mark_deletion(p_kind text, p_subject uuid, p_su
 
 REVOKE ALL ON FUNCTION app.replay_ownerless_workspaces() FROM PUBLIC;
 GRANT ALL ON FUNCTION app.replay_ownerless_workspaces() TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.replay_ownerless_organizations() FROM PUBLIC;
+GRANT ALL ON FUNCTION app.replay_ownerless_organizations() TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.personal_organizations(p_user uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.personal_organizations(p_user uuid) TO shoutory_app, shoutory_worker;

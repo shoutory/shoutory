@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   byText,
   callsTo,
@@ -32,6 +32,9 @@ const archivedList = () =>
     ),
     meta: { next_cursor: null },
   });
+// The banners' code is asked for only in an archived workspace, so a banner follows the page.
+const bannerShown = (host: ParentNode, testId: string) =>
+  vi.waitFor(() => expect(host.querySelector(`[data-testid="${testId}"]`)).not.toBeNull());
 
 const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"]') as HTMLElement;
 const field = () =>
@@ -137,7 +140,8 @@ describe("who sees the danger zone and what it says", () => {
     expect(host.querySelector('[data-testid="deletion-open"]')).toBeNull();
   });
 
-  it("in its grace states the day in UTC and offers the Owner a restore that sends a keyed POST", async () => {
+  it("in its grace states the day in the reader's own zone and offers the Owner a restore that sends a keyed POST", async () => {
+    localStorage.setItem("shoutory.zone", "Asia/Riyadh");
     const stub = stubApi({
       workspaces: archivedList,
       lifecycle: { grace: () => json(IN_GRACE), restoreWorkspace: () => json({ data: { id: "w1" } }) },
@@ -145,7 +149,7 @@ describe("who sees the danger zone and what it says", () => {
     const { host } = await openApp(PATH);
     await settle();
     expect(host.querySelector('[data-testid="deletion-state"]')?.textContent).toMatch(
-      /December 31, 2026.*UTC/,
+      /December 31, 2026.*12:00.*GMT\+3/,
     );
     expect(host.querySelector('[data-testid="deletion-open"]')).toBeNull();
     click(host.querySelector('[data-testid="deletion-restore"]') as HTMLElement);
@@ -159,6 +163,7 @@ describe("who sees the danger zone and what it says", () => {
     stubApi({ workspaces: archivedList, lifecycle: { grace: () => json(IN_GRACE) } });
     const { host } = await openApp("/w/w1/settings/general");
     await settle();
+    await bannerShown(host, "deletion-banner");
     expect(host.querySelector('[data-testid="deletion-banner"]')?.textContent).toMatch(
       /will be deleted for good/,
     );
@@ -168,12 +173,14 @@ describe("who sees the danger zone and what it says", () => {
 
 describe("the banners of an archived workspace", () => {
   it("holds the room of a banner, with no Restore, until it is known which banner it is", async () => {
-    stubApi({
+    const stub = stubApi({
       workspaces: archivedList,
       lifecycle: { grace: () => new Promise<Response>(() => undefined) as unknown as Response },
     });
     const { host } = await openApp("/w/w1/settings/general");
     await settle();
+    // The room is also there while the banners' code is coming; the question has to be on its way.
+    await vi.waitFor(() => expect(callsTo(stub, "GET", DELETION)).toHaveLength(1));
     const room = host.querySelector('[data-testid="banner-room"]');
     expect(room?.getAttribute("aria-hidden")).toBe("true");
     expect(host.querySelector('[data-testid="deletion-restore"]')).toBeNull();
@@ -183,6 +190,7 @@ describe("the banners of an archived workspace", () => {
     stubApi({ workspaces: archivedList });
     const { host } = await openApp("/w/w1/settings/general");
     await settle();
+    await bannerShown(host, "archived-banner");
     expect(host.querySelector('[data-testid="archived-banner"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="deletion-banner"]')).toBeNull();
   });
@@ -194,6 +202,6 @@ describe("the danger zone in Arabic", () => {
     await openDialog({}, "ar");
     expect(document.documentElement.getAttribute("dir")).toBe("rtl");
     expect(document.querySelector("h1")?.textContent).toBe("حذف مساحة العمل");
-    expect(dialog().textContent).toMatch(/30 يوماً/);
+    expect(dialog().textContent).toMatch(/30 يومًا/);
   });
 });

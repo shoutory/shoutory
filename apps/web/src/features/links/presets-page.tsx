@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { useParams } from "react-router";
 import { z } from "zod";
 import { useLoad } from "../../account/use-load";
@@ -113,12 +113,12 @@ function SaveFailed({ error }: { error: ApiError }) {
       focusOnMount
       error={error}
       what={<Trans id="links.presets.save_failed.what">We could not save this preset</Trans>}
-      meaning={<SaveFailedMeaning error={error} />}
+      meaning={saveFailedMeaning(error)}
     />
   );
 }
 
-function SaveFailedMeaning({ error }: { error: ApiError }) {
+function saveFailedMeaning(error: ApiError): ReactNode {
   if (error.details?.reason === "preset_cap") {
     return (
       <Trans id="links.presets.save_failed.cap">
@@ -126,16 +126,7 @@ function SaveFailedMeaning({ error }: { error: ApiError }) {
       </Trans>
     );
   }
-  if (error.code === "conflict") {
-    return (
-      <Trans id="links.presets.save_failed.conflict">
-        A preset with this name already exists. Nothing was changed. Use another name.
-      </Trans>
-    );
-  }
-  return (
-    <Trans id="links.presets.save_failed.meaning">Nothing was changed. Check the fields and try again.</Trans>
-  );
+  return undefined;
 }
 
 function SaveButton({ busy, blocked }: { busy: boolean; blocked: boolean }) {
@@ -427,7 +418,6 @@ export function PresetsPage() {
         focusOnMount
         error={loaded.state.error}
         what={<Trans id="links.presets.load.what">We could not load the UTM presets</Trans>}
-        meaning={<Trans id="links.presets.load.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={loaded.reload}
       />
     );

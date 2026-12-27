@@ -279,7 +279,6 @@ export function IdeasPage() {
         focusOnMount
         error={ideas.state.error}
         what={<Trans id="ideas.load.what">We could not load the ideas</Trans>}
-        meaning={<Trans id="ideas.load.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={ideas.reload}
       />
     );

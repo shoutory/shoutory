@@ -48,6 +48,15 @@ const SCALAR_ROWS: [string, string, string | undefined, string | null][] = [
   ["job_purpose", "app.job_purpose", "", null],
 ];
 
+// A value that holds a random id is named by what it is, so a row has the same title in every run.
+const NAMED = new Map<string | null | undefined, string>([
+  [ID, "a bare id"],
+  [ID.toUpperCase(), "upper case"],
+  [`${ID} `, "an id with a trailing space"],
+  [`{${ID}}`, "an id in braces"],
+]);
+const said = (value: string | null | undefined) => NAMED.get(value) ?? JSON.stringify(value);
+
 // The last column is the expected array, or the expected length for the 500-entry boundary row.
 const ARRAY_ROWS: [string, string | undefined, string[] | number][] = [
   ["a missing setting", undefined, []],
@@ -86,7 +95,12 @@ describe("tenant setting helpers", () => {
     }
   }
 
-  it.each(SCALAR_ROWS)("app.%s() reads %s=%j as %j", async (helper, setting, value, expected) => {
+  it.each(
+    SCALAR_ROWS.map(
+      ([helper, setting, value, expected]) =>
+        [helper, setting, said(value), said(expected), value, expected] as const,
+    ),
+  )("app.%s() reads %s=%s as %s", async (helper, setting, _given, _read, value, expected) => {
     expect(await answer(`app.${helper}()::text`, setting, value)).toBe(expected);
   });
 

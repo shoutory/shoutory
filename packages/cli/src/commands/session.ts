@@ -102,7 +102,8 @@ async function withKey(context: Context, api: Api): Promise<Credential> {
   }
   const key = (await context.stdin()).trim();
   if (!/^shy_\S+$/.test(key)) {
-    throw new CliError(EXIT.usage, "give the API key on standard input, for example from a secret store");
+    const meant = "standard input holds something that is not an API key";
+    throw new CliError(EXIT.usage, `${meant}; give the key, for example from a secret store`);
   }
   await readPrincipal({ ...api, token: key });
   return { kind: "key", server: api.server.origin, key };

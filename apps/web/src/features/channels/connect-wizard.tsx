@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import { z } from "zod";
 import { ApiError, request } from "../../http/client";
+import { useSignIn } from "../../session/use-sign-in";
 import { useNeedsServer } from "../../shell/offline-banner";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
@@ -11,11 +12,11 @@ import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { TextField } from "../../ui/text-field";
-import { useSignIn } from "./channels-hub";
+import { secretSourceSchema } from "./channel-facts";
 import { SecretStep } from "./connect-secret";
 import { StartError, useStart } from "./connect-start";
 
-const platformSchema = z.object({
+export const platformSchema = z.object({
   id: z.string(),
   display_name: z.string(),
   lifecycle: z.string(),
@@ -25,6 +26,7 @@ const platformSchema = z.object({
   needs_login_hint: z.boolean().default(false),
   needs_public_origin: z.boolean().default(false),
   secret_kind: z.enum(["bot_token", "webhook_url"]).nullable().default(null),
+  secret_help: secretSourceSchema,
 });
 type Platform = z.infer<typeof platformSchema>;
 const OAUTH = new Set(["oauth2", "oauth2_pkce"]);
@@ -36,9 +38,7 @@ const asksFirst = (one: Platform) =>
   one.needs_instance_host || one.needs_login_hint || one.needs_public_origin || one.secret_kind !== null;
 
 type PlatformsState =
-  | { status: "loading" }
-  | { status: "failed"; error: ApiError }
-  | { status: "ready"; platforms: Platform[] };
+  { status: "loading" } | { status: "failed"; error: ApiError } | { status: "ready"; platforms: Platform[] };
 
 function usePlatforms(ws: string) {
   const [state, setState] = useState<PlatformsState>({ status: "loading" });
@@ -373,7 +373,6 @@ function Body({ ws, only, onDone }: { ws: string; only: string | undefined; onDo
       <div data-testid="wizard-state" data-state="failed" className="flex flex-col items-start gap-3">
         <ErrorPanel
           what={<Trans id="connect.wizard.failed.what">We could not load the platforms</Trans>}
-          meaning={<Trans id="connect.wizard.failed.meaning">Nothing was changed. Try again.</Trans>}
           error={state.error}
         />
         <Button data-testid="wizard-retry" onPress={retry}>

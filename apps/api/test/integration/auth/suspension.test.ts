@@ -31,6 +31,12 @@ const lastSignIn = (email: string) =>
         ?.last_sign_in_at as Date | null,
   );
 
+const SUSPENDED = [403, "forbidden", "account_suspended"];
+const refusalOf = async (answer: Response) => {
+  const { error } = (await answer.json()) as { error: { code: string; details?: { reason?: string } } };
+  return [answer.status, error.code, error.details?.reason];
+};
+
 const passwordSignIn = (email: string) =>
   fx.request("/api/auth/sign-in/email", { body: { email, password: PASSWORD } });
 
@@ -85,7 +91,7 @@ describe("a suspended person gets no session by any way of signing in", () => {
       before = await fx.sessionCount(email);
       await setSuspension(email, true);
     });
-    expect(refused.status, name).toBeGreaterThanOrEqual(400);
+    expect(await refusalOf(refused), name).toEqual(SUSPENDED);
     expect(sessionCookie(refused)).toBeUndefined();
     expect(await fx.sessionCount(email)).toBe(before);
   });
@@ -117,8 +123,24 @@ describe("a suspended person gets no session by any way of signing in", () => {
     await setSuspension(email, true);
     const before = await fx.sessionCount(email);
     const refused = await signIn(email);
+    // A federated door answers by sending the browser on, with the reason in the address it goes to.
+    expect(refused.headers.get("location") ?? (await refused.text()), name).toContain("account_suspended");
     expect(sessionCookie(refused), name).toBeUndefined();
     expect(await fx.sessionCount(email)).toBe(before);
+  });
+});
+
+describe("what a suspension leaves as it was", () => {
+  it("answers a wrong password like any wrong password", async () => {
+    const [suspended, known] = ["suspended-wrong-1@example.test", "suspended-wrong-2@example.test"];
+    await fx.signedIn(suspended);
+    await fx.signedIn(known);
+    await setSuspension(suspended, true);
+    const wrong = async (email: string) =>
+      refusalOf(
+        await fx.request("/api/auth/sign-in/email", { body: { email, password: `${PASSWORD}-not` } }),
+      );
+    expect(await wrong(suspended)).toEqual(await wrong(known));
   });
 
   it("signs in again once the suspension is lifted", async () => {

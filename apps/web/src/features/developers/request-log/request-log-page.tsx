@@ -199,7 +199,6 @@ function Calls({ workspace }: { workspace: string }) {
         <ErrorPanel
           error={state.error}
           what={<Trans id="request_log.failed.what">We could not load the calls</Trans>}
-          meaning={<Trans id="request_log.failed.meaning">Nothing was changed. Try again.</Trans>}
           onRetry={retry}
         />
       ) : null}

@@ -193,10 +193,10 @@ describe("what a hold does with the operation that was admitted", () => {
     ["reconciling", "possible", "already_being_sent"],
     ["unverified", "possible", "already_being_sent"],
     ["needs_human", "possible", "already_being_sent"],
-    ["needs_human", "none", "not_waiting"],
-    ["published", "confirmed", "not_waiting"],
-    ["failed", "none", "not_waiting"],
-    ["missed", "none", "not_waiting"],
+    ["needs_human", "none", "hold_not_possible"],
+    ["published", "confirmed", "hold_not_possible"],
+    ["failed", "none", "hold_not_possible"],
+    ["missed", "none", "hold_not_possible"],
   ])("%s with effect %s: refused %s, and no note is written", async (state, effect, refusal) => {
     const w = await admitted();
     await putIn(w, state, effect);
@@ -206,18 +206,18 @@ describe("what a hold does with the operation that was admitted", () => {
     expect(await notesOf(w)).toEqual([]);
   });
 
-  it("a post returned to draft is refused not_waiting", async () => {
+  it("a post returned to draft is refused hold_not_possible", async () => {
     const w = await approvedByClient(t);
     await t.exec(seat(U.editor, w.ws), "SELECT app.post_unschedule($1, $2, NULL)", [w.ws, w.post]);
-    expect(said(await hold(t, w))).toContain("not_waiting");
+    expect(said(await hold(t, w))).toContain("hold_not_possible");
     expect((await markOf(t, w.variant)).held_at).toBeNull();
     expect(await notesOf(w)).toEqual([]);
   });
 
-  it("a deleted post is refused not_waiting", async () => {
+  it("a deleted post is refused hold_not_possible", async () => {
     const w = await approvedByClient(t);
     await t.rows("UPDATE app.posts SET deleted_at = now() WHERE id = $1", [w.post]);
-    expect(said(await hold(t, w))).toContain("not_waiting");
+    expect(said(await hold(t, w))).toContain("hold_not_possible");
     expect((await markOf(t, w.variant)).held_at).toBeNull();
     expect(await notesOf(w)).toEqual([]);
   });

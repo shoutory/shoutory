@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { AUDIT_ACTIONS } from "@shoutory/core/audit/actions";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
@@ -112,7 +112,7 @@ function Row({ row, columns }: { row: AuditRow; columns: ColumnOptions }) {
     <>
       <tr data-testid="audit-row" className="border-b border-border align-top">
         <td className="p-2 whitespace-nowrap">
-          <LocalizedDateTime value={new Date(row.at)} timeZone="UTC" />
+          <LocalizedDateTime value={new Date(row.at)} />
         </td>
         <td className="p-2">
           <Who row={row} />
@@ -210,9 +210,22 @@ function useWorkspaceNames(enabled: boolean): ReadonlyMap<string, string> | unde
 }
 
 /** The log of one workspace or organization, with the filters above it and "show more" below, never a total. */
-export function AuditLog({ base, workspaceColumn = false }: { base: string; workspaceColumn?: boolean }) {
+export function AuditLog({
+  base,
+  workspaceColumn = false,
+  onRefused,
+}: {
+  base: string;
+  workspaceColumn?: boolean;
+  /** The server refused the read for want of a permission: the page is then a refusal, not a failed load. */
+  onRefused: () => void;
+}) {
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const { state, loadMore, retry } = useAuditLog(base, filters);
+  const refused = state.status === "failed" && state.error.state === "forbidden";
+  useEffect(() => {
+    if (refused) onRefused();
+  }, [refused, onRefused]);
   const names = useWorkspaceNames(workspaceColumn);
   const empty = state.status === "ready" && state.rows.length === 0;
   return (
@@ -232,7 +245,6 @@ export function AuditLog({ base, workspaceColumn = false }: { base: string; work
       {state.status === "failed" ? (
         <ErrorPanel
           what={<Trans id="audit.failed.what">We could not load the audit log</Trans>}
-          meaning={<Trans id="audit.failed.meaning">Nothing was changed. Try again.</Trans>}
           error={state.error}
         />
       ) : null}

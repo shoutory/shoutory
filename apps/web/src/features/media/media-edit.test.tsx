@@ -107,16 +107,18 @@ describe("editing one media file", () => {
     expect(document.activeElement).toBe(byId(host, "detail-edit"));
   });
 
-  it.each<[string, () => Response, string]>([
-    ["a 400", () => refusal("validation_failed", 400), "The name or a tag was not accepted"],
-    ["a 500", () => refusal("internal_error", 500), "We could not save your changes"],
-  ])("%s keeps the dialog open and says nothing changed", async (_name, answer, words) => {
+  const badInput = () => refusal("validation_failed", 400);
+  const fault = () => refusal("internal_error", 500);
+  it.each<[string, () => Response, string, string]>([
+    ["a 400", badInput, "The name or a tag was not accepted", "Check what you entered"],
+    ["a 500", fault, "We could not save your changes", "Check whether it was done"],
+  ])("%s keeps the dialog open and says what to do", async (_name, answer, words, next) => {
     const { host } = await visit({ mediaPatch: answer });
     await openEdit(host);
     await click(byId(document.body, "edit-save") as HTMLElement);
     await settle();
     expect(byId(document.body, "edit-dialog")?.textContent).toContain(words);
-    expect(byId(document.body, "edit-dialog")?.textContent).toContain("Nothing was changed.");
+    expect(byId(document.body, "edit-dialog")?.textContent).toContain(next);
     expect(byId(host, "detail-name")?.textContent).toBe("photo.png");
   });
 
@@ -179,8 +181,8 @@ describe("the delete dialog and a file in use", () => {
     expect(callsTo(stub, "DELETE", `/media/${ID}`)).toHaveLength(0);
   });
 
-  it("an in_use refusal at no counted post names the pending send and keeps the file (floor)", async () => {
-    const { host } = await visit({ mediaDelete: () => refusal("conflict", 409, { reason: "in_use" }) });
+  it("a media_in_use refusal at no counted post names the pending send and keeps the file (floor)", async () => {
+    const { host } = await visit({ mediaDelete: () => refusal("conflict", 409, { reason: "media_in_use" }) });
     await confirmDelete(host);
     expect(byId(document.body, "delete-error")?.textContent).toContain(
       "A post, a pending send or the workspace picture still uses this file.",

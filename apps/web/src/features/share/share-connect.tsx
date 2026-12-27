@@ -13,7 +13,7 @@ import { ShareGate } from "./share-gate";
 import { useShareOpen } from "./use-share-open";
 
 const PAGE = "/api/share/connect";
-const pageSchema = z.object({
+export const pageSchema = z.object({
   provider: z.object({ id: z.string(), name: z.string() }),
   instance_host: z.string().nullable(),
   expires_at: z.string(),
@@ -28,33 +28,41 @@ const RESULT_WORDS: Readonly<Record<string, ReactNode>> = {
       Your account is connected. It starts working once a member of the team confirms it.
     </Trans>
   ),
-  wrong_account: (
+  renewed: (
+    <Trans id="share.connect.result.renewed">Your account is connected. You can close this page.</Trans>
+  ),
+  connect_wrong_account: (
     <Trans id="share.connect.result.wrong_account">
       That is not the account the team asked for. Nothing was connected.
     </Trans>
   ),
-  start_again: (
+  connect_start_again: (
     <Trans id="share.connect.result.start_again">
       That attempt ended or was already used. Press Connect to start again.
     </Trans>
   ),
-  refused: (
+  connect_not_accepted: (
+    <Trans id="share.connect.result.not_accepted">
+      The server did not accept this sign-in. Press Connect to try again.
+    </Trans>
+  ),
+  connect_refused: (
     <Trans id="share.connect.result.refused">
       This account cannot be connected through this link. Contact the team who sent it.
     </Trans>
   ),
-  failed: (
+  connect_failed: (
     <Trans id="share.connect.result.failed">We could not finish connecting. Nothing was connected.</Trans>
   ),
-  provider_error: (
+  connect_provider_error: (
     <Trans id="share.connect.result.provider_error">
       The platform did not allow the connection. Nothing was connected.
     </Trans>
   ),
-  rate_limited: (
+  connect_rate_limited: (
     <Trans id="share.connect.result.rate_limited">Too many tries. Wait a while, then try again.</Trans>
   ),
-  unavailable: (
+  connect_unavailable: (
     <Trans id="share.connect.result.unavailable">We could not finish connecting right now. Try again.</Trans>
   ),
 };

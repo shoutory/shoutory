@@ -465,7 +465,9 @@ describe("the password check on a sensitive change", () => {
       await settle();
       expect(callsTo(stub, method, "/members/u3")).toHaveLength(1);
       expect(callsTo(stub, "POST", "/api/auth/verify-password")).toHaveLength(0);
-      expect(host.textContent).toMatch(/nothing was changed/i);
+      expect(host.textContent).toContain(
+        "Nothing was changed. Do it again and enter your password or sign-in code.",
+      );
       expect(rowOf(host, "Editor Three")).toBeDefined();
     },
   );

@@ -283,10 +283,31 @@ test("provenance is attested without a storage record and the SBOM is a cosign a
   assert.equal(provenance.with["create-storage-record"], false);
   assert.equal(provenance.with["push-to-registry"], true);
   assert.equal(usesOf(image, "anchore/sbom-action").with["upload-release-assets"], false);
-  assert.ok(
-    runs(image).some((text) => /cosign attest\b[^\n]*--type spdxjson/.test(text)),
-    "no SBOM attestation",
-  );
+  // Every published image, the debug one too, has its own SBOM attached to its own digest.
+  for (const output of ["digest", "debug_digest"]) {
+    const from = `\${{ steps.merge.outputs.${output} }}`;
+    const made = steps(image).find(
+      (step) =>
+        step.uses?.startsWith("anchore/sbom-action@") && step.with.image === `\${{ env.IMAGE }}@${from}`,
+    );
+    assert.ok(made, `no SBOM of ${output}`);
+    assert.equal(made.with["upload-release-assets"], false, output);
+    const attached = steps(image).find(
+      (step) => step.env?.DIGEST === from && /cosign attest\b[^\n]*--type spdxjson/.test(step.run ?? ""),
+    );
+    assert.ok(attached, `no SBOM attestation of ${output}`);
+    assert.match(attached.run, new RegExp(`--predicate ${made.with["output-file"]} `), output);
+  }
+});
+
+test("a nightly of a commit that is already published is not built again", () => {
+  const { image, green } = workflow("nightly.yml").jobs;
+  const asked = steps(green).find((step) => /nightly-moved\.mjs/.test(step.run ?? ""));
+  assert.ok(asked, "the green job never compares");
+  assert.equal(green.outputs.moved, `\${{ steps.${asked.id}.outputs.moved }}`);
+  assert.ok(image.if.includes("needs.green.outputs.moved == 'true'"), "the image job does not ask");
+  const pushed = usesOf(image, "docker/build-push-action").with.labels;
+  assert.equal(pushed, "org.opencontainers.image.revision=${{ github.sha }}");
 });
 
 const DAILY = "17 3 * * *";
@@ -309,7 +330,9 @@ test("nightly.yml has no id-token and no tag trigger, signs nothing, and only it
       );
       assert.deepEqual(job.permissions, { contents: "read", packages: "write" });
     } else {
-      const reads = id === "green" ? { contents: "read", checks: "read" } : { contents: "read" };
+      // The green job reads the published nightly's label beside the commit's check run.
+      const green = { contents: "read", checks: "read", packages: "read" };
+      const reads = id === "green" ? green : { contents: "read" };
       assert.deepEqual(job.permissions, reads, `${id}: it writes something`);
     }
   }
@@ -467,7 +490,9 @@ const GUARD = "node scripts/require-green-ci.mjs";
 const guardOf = (file) => {
   const job = workflow(file).jobs.green;
   assert.ok(job, `${file}: no green job`);
-  assert.deepEqual(job.permissions, { contents: "read", checks: "read" }, file);
+  // The nightly's guard also reads the label of the published image.
+  const extra = file === "nightly.yml" ? { packages: "read" } : {};
+  assert.deepEqual(job.permissions, { contents: "read", checks: "read", ...extra }, file);
   const step = steps(job).find((one) => (one.run ?? "").startsWith(GUARD));
   assert.match(step.env?.GH_TOKEN ?? "", /github\.token/, file);
   assert.equal(job["continue-on-error"] ?? step["continue-on-error"], undefined, file);

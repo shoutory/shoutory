@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { ApiError, request } from "../../http/client";
+import { signInPath } from "../../session/return-to";
 import { answerSchema, type CalendarItem } from "./calendar-data";
 
 export type ItemsState =
@@ -45,7 +46,7 @@ export function useCalendarItems(path: string | null) {
         if (controller.signal.aborted) return;
         if (!(error instanceof ApiError)) throw error;
         if (error.state === "session_expired") {
-          void navigate(`/sign-in?return-to=${encodeURIComponent(here.current)}`);
+          void navigate(signInPath(here.current));
         } else if (shown.current === path) {
           setBehind(true);
         } else {

@@ -76,6 +76,47 @@ describe("search and fetch read only the grant's workspaces", () => {
   });
 });
 
+describe("the excerpt of a long post", () => {
+  it("is cut between characters, never inside one", async () => {
+    const id = await post(w.ws, w.channel, `${"x".repeat(139)}😀 tail`);
+    const reader = await keyFor(w, ["posts:read"]);
+    const answer = await call(w, reader.key, "list_posts", { workspace_id: w.ws });
+    const listed = (parsed(answer).posts as { id: string; excerpt: string }[]).find((p) => p.id === id);
+    expect(listed?.excerpt).toBe(`${"x".repeat(139)}😀`);
+  });
+});
+
+describe("the title of a post edited after it was scheduled", () => {
+  it("is the text that goes out, in fetch", async () => {
+    const id = await post(w.ws, w.channel, "the frozen words");
+    await w.fx.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      const later = await client.query(
+        `INSERT INTO app.post_versions (workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by)
+         SELECT v.workspace_id, v.post_id, v.version_no + 1, v.kind,
+           jsonb_set(v.snapshot, '{draft,variants,0,text}', '"the words since"'), v.snapshot_hash, v.created_by
+         FROM app.post_versions AS v JOIN app.posts AS p ON p.current_version_id = v.id WHERE p.id = $1
+         RETURNING id`,
+        [id],
+      );
+      await client.query(
+        `UPDATE app.post_variants AS s SET schedule_state = 'scheduled', frozen_version_id = p.current_version_id,
+           text = 'the words since' FROM app.posts AS p WHERE p.id = s.post_id AND s.post_id = $1`,
+        [id],
+      );
+      await client.query("UPDATE app.posts SET current_version_id = $2 WHERE id = $1", [
+        id,
+        later.rows[0].id,
+      ]);
+      await client.query("COMMIT");
+    });
+    const reader = await keyFor(w, ["posts:read"]);
+    const answer = await call(w, reader.key, "fetch", { id });
+    expect(answer.data?.title).toBe("the frozen words");
+  });
+});
+
 describe("search over many workspaces", () => {
   it("looks in at most 20 workspaces of the grant, the first twenty by id", async () => {
     const spare: string[] = [];

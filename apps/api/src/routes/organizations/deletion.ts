@@ -1,8 +1,8 @@
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
-import { type App, defineRoute } from "../define-route.js";
-import { callDefiner } from "../definer-refusal.js";
-import { requireIdempotencyKey } from "../idempotency-key.js";
+import { callDefiner } from "../../errors/definer-refusal.js";
+import { type App, defineRoute } from "../../http/define-route.js";
+import { requireIdempotencyKey } from "../../http/idempotency-key.js";
 
 const params = z.strictObject({ organization_id: z.uuid().transform((id) => id.toLowerCase()) });
 const typedName = z.strictObject({ typed_name: z.string().min(1).max(256) });

@@ -1,14 +1,18 @@
 import { type Aad, open, type SealedSecret, type StoredSecret } from "@shoutory/core/crypto";
+import { defaultOriginPolicy, type OriginPolicy } from "@shoutory/core/http/origin-policy";
 import type { KeyProvider } from "@shoutory/core/keys";
 import type { StorageDriver } from "@shoutory/core/storage";
+import { withTenant } from "@shoutory/db/context";
 import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
 import { createTransport, type Transporter } from "nodemailer";
 import type { Logger } from "../logging/logger.js";
 import { emailLinkAad } from "../mail/enqueue.js";
 import { LOGO_CID, mailHtml } from "../mail/html.js";
+import { noticePage } from "../mail/notice-link.js";
 import { type MailTemplate, mailLocale, TEMPLATES } from "../mail/templates.js";
-import { unsubscribeToken } from "../routes/unsubscribe.js";
+import { unsubscribeToken } from "../mail/unsubscribe-token.js";
+import { linkBaseOf } from "../security/origin-policy.js";
 import { STOP_WAIT_MS } from "../shutdown.js";
 import { intervalLoop } from "./outbox-relay.js";
 
@@ -23,6 +27,8 @@ export interface MailSenderOptions {
   readonly marketingFrom?: string | undefined;
   // A worker may lack it, and then marketing mail is refused.
   readonly publicOrigin?: string | undefined;
+  // Builds the links of notice mails; without it they are built on `publicOrigin`, and with neither there is none.
+  readonly originPolicy?: OriginPolicy | undefined;
   // Where a client mail's logo is read from; without it a client mail goes without its logo.
   readonly storage?: StorageDriver | undefined;
   readonly logger: Logger;
@@ -143,7 +149,7 @@ function logFailure(logger: Logger, row: Claimed, error: unknown): void {
     {
       id: row.id,
       error: error instanceof Error ? error.name : "NonError",
-      ...(typeof code === "string" && SAFE_CODE.test(code) ? { code } : {}),
+      ...(typeof code === "string" && SAFE_CODE.test(code) ? { errorCode: code } : {}),
     },
     "mail send failed",
   );
@@ -233,14 +239,46 @@ function refusedSender(error: unknown): boolean {
   return code === "EENVELOPE" && command === "MAIL FROM" && SENDER_REFUSALS.includes(responseCode);
 }
 
+// The workspace's name as it is at the send, under the same row rules as any read of it.
+async function workspaceOf(ctx: Sending, ws: string) {
+  const who = { principalKind: "job", jobPurpose: "mail_sender", workspaceIds: [ws] } as const;
+  const found = await withTenant(ctx.options.pool, who, (tx) =>
+    tx.query<{ name: string; organization_id: string }>(
+      "SELECT name, organization_id FROM app.workspaces WHERE id = $1",
+      [ws],
+    ),
+  );
+  return found.rows[0];
+}
+
+function noticeLink(options: MailSenderOptions, row: Claimed, organizationId: string): string {
+  const { originPolicy, publicOrigin } = options;
+  const policy = originPolicy ?? (publicOrigin === undefined ? undefined : defaultOriginPolicy(publicOrigin));
+  const page = noticePage(row.template, row.vars);
+  if (policy === undefined || page === undefined) return "";
+  return `${linkBaseOf(policy, "app", organizationId)}/w/${row.workspace_id}/${page}`;
+}
+
+// What the copy is rendered with: the sealed link, or a notice's own, and the workspace's name where the mail has it.
+async function filling(ctx: Sending, row: Claimed, template: MailTemplate) {
+  const sealed = template.sealedLink ? openLink(row, ctx.options.keys) : "";
+  const { workspaceVar } = template;
+  if (workspaceVar === undefined || row.workspace_id === null) return { link: sealed, vars: row.vars };
+  const workspace = await workspaceOf(ctx, row.workspace_id);
+  if (workspace === undefined) return { link: sealed, vars: row.vars };
+  const vars = { ...(row.vars as object), [workspaceVar]: workspace.name };
+  const link = template.sealedLink ? sealed : noticeLink(ctx.options, row, workspace.organization_id);
+  return { link, vars };
+}
+
 async function send(ctx: Sending, server: MailServer, row: Claimed): Promise<void> {
   const found = ctx.templates[row.template];
   if (!found) throw new Error("the mail template is not registered");
   // The guard runs before the link is opened: a refused mail never touches the sealed link or the network.
   const envelope = envelopeOf(ctx.options, server.from, found, row.recipient);
-  const link = found.sealedLink ? openLink(row, ctx.options.keys) : "";
+  const { link, vars } = await filling(ctx, row, found);
   const locale = mailLocale(row.locale);
-  const { subject, text } = found.render(locale, link, row.vars);
+  const { subject, text } = found.render(locale, link, vars);
   const brand = await brandOf(ctx, row, found);
   const logo = brand === undefined ? undefined : await logoOf(ctx, row, brand);
   const look = brand && { accent: brand.accent, name: brand.product_name, logo: logo !== undefined };

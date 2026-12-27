@@ -493,7 +493,31 @@ const ssoActs: Act[] = [
   },
 ];
 
+// A client contact added through the API, turned off before the backup where the act turns them on again.
+function contactAct(action: "disable" | "enable"): Act {
+  return {
+    action: `portal.contact_${action}d`,
+    kept: action === "disable" ? "disabled" : "active",
+    prepare: async (at, live) => {
+      const contacts = `/api/v1/workspaces/${at.workspace}/portal/contacts`;
+      const body = { email: `${randomUUID()}@example.test`, display_name: "A Client", locale: "en" };
+      const made = await as(at, contacts, { body })(live);
+      const path = `${contacts}/${(made.body.data as { id: string }).id}`;
+      if (action === "enable") await as(at, `${path}/disable`, { method: "POST" })(live);
+      return {
+        act: as(at, `${path}/${action}`, { method: "POST" }),
+        look: () =>
+          column(at, "SELECT status AS value FROM app.portal_contacts WHERE workspace_id = $1", [
+            at.workspace,
+          ]),
+      };
+    },
+  };
+}
+
 export const REPLAYED: readonly Act[] = [
+  contactAct("disable"),
+  contactAct("enable"),
   ...memberActs,
   ...keyActs,
   ...targetActs,

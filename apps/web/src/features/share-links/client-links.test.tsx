@@ -253,7 +253,7 @@ describe("the form of a client link", () => {
     await settle();
     click(byId("client-link-create") as HTMLElement);
     await settle();
-    expect(dialog().textContent).toContain("Revoke one first");
+    expect(dialog().textContent).toContain("Remove one you no longer use");
   });
 });
 

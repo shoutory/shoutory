@@ -7,12 +7,12 @@ import { readZone } from "../../../account/prefs";
 import { useLoad } from "../../../account/use-load";
 import { request, requestPages } from "../../../http/client";
 import { NotFoundPage } from "../../../pages/system-pages";
-import { ConfirmChange, Listed, useHeadingFocus } from "../../../settings/member-actions";
 import { useShellData, type Workspace } from "../../../shell/shell-data";
 import { Button } from "../../../ui/button";
+import { ConfirmChange, Listed, useHeadingFocus } from "../../../ui/change-actions";
 import { DirText } from "../../../ui/dir-text";
 import { EmptyState } from "../../../ui/empty-state";
-import { LocalizedDateTime } from "../../../ui/localized";
+import { DATE_CELL, LocalizedDateTime } from "../../../ui/localized";
 import {
   type ApiKeyRow,
   keySchema,
@@ -25,7 +25,7 @@ import {
 } from "./api-keys-data";
 import { CreateKeyDialog } from "./create-key-dialog";
 
-const listSchema = z.array(keySchema);
+export const listSchema = z.array(keySchema);
 const readAll = (_schema: z.ZodType<ApiKeyRow[]>, path: string) => requestPages(listSchema, path);
 const isScope = (code: string): code is Scope => (SCOPES as readonly string[]).includes(code);
 
@@ -49,54 +49,61 @@ function ExpiryCell({ row, zone }: { row: ApiKeyRow; zone: string }) {
   return <When at={row.expires_at} zone={zone} />;
 }
 
-function StateBadge({ row }: { row: ApiKeyRow }) {
-  const state = stateOf(row, Date.now());
+function StateBadge({ state }: { state: ReturnType<typeof stateOf> }) {
   if (state === "revoked") return <Trans id="api_keys.row.revoked">Revoked</Trans>;
   if (state === "expired") return <Trans id="api_keys.row.expired">Expired</Trans>;
   return null;
 }
 
-function KeyRow({ row, zone, onRevoke }: { row: ApiKeyRow; zone: string; onRevoke: () => void }) {
+type KeyRowProps = { row: ApiKeyRow; zone: string; now: number; onRevoke: () => void };
+
+function KeyRow({ row, zone, now, onRevoke }: KeyRowProps) {
   const { i18n } = useLingui();
-  const state = stateOf(row, Date.now());
+  const state = stateOf(row, now);
   const scopes = new Intl.ListFormat(i18n.locale, { type: "unit", style: "short" }).format(
     row.scopes.map((code) => (isScope(code) ? i18n._(SCOPE_NAMES[code]) : code)),
   );
   return (
     <tr data-testid="key-row" data-state={state}>
-      <td className="py-2 pe-5 wrap-anywhere">
-        <DirText>{row.name}</DirText>
-        <span className="block text-sm text-text-muted">
-          <StateBadge row={row} />
-        </span>
+      <td className="py-2 pe-5">
+        <div className="min-w-40 max-w-80 break-words">
+          <DirText>{row.name}</DirText>
+          <span className="block text-sm text-text-muted">
+            <StateBadge state={state} />
+          </span>
+        </div>
       </td>
       <td className="py-2 pe-5">
         <code dir="ltr" data-testid="key-prefix">
           {prefixOf(row)}
         </code>
       </td>
-      <td className="py-2 pe-5 wrap-anywhere">{scopes}</td>
+      <td className="py-2 pe-5">
+        <div className="min-w-40 max-w-80 break-words">{scopes}</div>
+      </td>
       <td className="py-2 pe-5" data-testid="key-workspaces">
         {row.workspace_count}
       </td>
-      <td className="py-2 pe-5">
+      <td className={`py-2 pe-5 ${DATE_CELL}`}>
         <ExpiryCell row={row} zone={zone} />
       </td>
-      <td className="py-2 pe-5">
+      <td className={`py-2 pe-5 ${DATE_CELL}`}>
         {row.last_used_at === null ? (
           <Trans id="api_keys.row.never_used">Never used</Trans>
         ) : (
           <When at={row.last_used_at} zone={zone} />
         )}
       </td>
-      <td className="py-2 pe-5 wrap-anywhere">
-        {row.creator_name === null ? (
-          <Trans id="api_keys.row.creator_gone">A member who has left</Trans>
-        ) : (
-          <DirText>{row.creator_name}</DirText>
-        )}
+      <td className="py-2 pe-5">
+        <div className="max-w-80 break-words">
+          {row.creator_name === null ? (
+            <Trans id="api_keys.row.creator_gone">A member who has left</Trans>
+          ) : (
+            <DirText>{row.creator_name}</DirText>
+          )}
+        </div>
       </td>
-      <td className="py-2">
+      <td className="py-2 whitespace-nowrap">
         {state === "active" ? (
           <Button data-testid={`key-revoke-${row.id}`} onPress={onRevoke}>
             <Trans id="api_keys.row.revoke">Revoke</Trans>
@@ -114,6 +121,7 @@ function KeyRow({ row, zone, onRevoke }: { row: ApiKeyRow; zone: string; onRevok
 function KeysTable({ keys, onRevoke }: { keys: readonly ApiKeyRow[]; onRevoke: (row: ApiKeyRow) => void }) {
   const { t } = useLingui();
   const zone = readZone();
+  const now = Date.now();
   return (
     <div className="relative overflow-x-auto" data-testid="api-keys-scroll">
       <table aria-label={t({ id: "api_keys.title", message: "API keys" })} className="w-full text-start">
@@ -147,7 +155,7 @@ function KeysTable({ keys, onRevoke }: { keys: readonly ApiKeyRow[]; onRevoke: (
         </thead>
         <tbody>
           {keys.map((row) => (
-            <KeyRow key={row.id} row={row} zone={zone} onRevoke={() => onRevoke(row)} />
+            <KeyRow key={row.id} row={row} zone={zone} now={now} onRevoke={() => onRevoke(row)} />
           ))}
         </tbody>
       </table>
@@ -165,7 +173,7 @@ function FirstCall({ workspace }: { workspace: string }) {
     <pre
       dir="ltr"
       data-testid="key-first-call"
-      className="overflow-x-auto rounded-md bg-surface-muted p-3 text-sm"
+      className="overflow-x-auto rounded-md bg-surface-2 p-3 text-sm"
     >
       {`curl \\\n  -H "Authorization: Bearer YOUR_KEY" \\\n  ${origin}/api/v1/workspaces/${workspace}/posts`}
     </pre>

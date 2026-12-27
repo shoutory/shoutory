@@ -248,11 +248,13 @@ describe("opening a workspace", () => {
     expect(localStorage.getItem(WORKSPACE_KEY)).toBe("w2");
   });
 
-  it("an id that is not one of my workspaces is the not-found page", async () => {
+  // A workspace one was removed from and one that never existed read the same.
+  it("an id that is not one of my workspaces says it cannot be opened", async () => {
     stubApi();
     const { host } = await openApp("/w/nope");
-    expect(host.querySelector("h1")?.textContent).toBe("Page not found");
-    expect(document.title).toBe("Page not found - Shoutory");
+    expect(host.querySelector("h1")?.textContent).toBe("You cannot open this workspace");
+    expect(host.textContent).toMatch(/removed from it, or it does not exist/);
+    expect(document.title).toBe("You cannot open this workspace - Shoutory");
   });
 
   it("the workspace page shows the first-use state when there is nothing to show", async () => {
@@ -281,7 +283,10 @@ describe("an archived workspace", () => {
   it("an archived workspace shows the read-only banner with Restore on its screens, and the switcher marks it", async () => {
     stubApi({ workspaces: archivedOnly(["w1"]) });
     const { host } = await openApp("/w/w1");
-    const banner = host.querySelector('main [data-testid="archived-banner"]');
+    // The banner's code is asked for only in an archived workspace, so it follows the page.
+    const shown = () => host.querySelector('main [data-testid="archived-banner"]');
+    await vi.waitFor(() => expect(shown()).not.toBeNull());
+    const banner = shown();
     expect(banner?.textContent).toMatch(/acme one is archived\. it is read-only/i);
     expect(banner?.querySelector('[data-testid="workspace-restore"]')).not.toBeNull();
     click(byText(host, "button", "Ctrl/Cmd+K"));
@@ -291,6 +296,7 @@ describe("an archived workspace", () => {
     stubApi({ workspaces: archivedOnly(["w1"]) });
     const other = await openApp("/w/w2");
     expect(other.host.querySelector('[data-testid="archived-banner"]')).toBeNull();
+    expect(other.host.querySelector('[data-testid="banner-room"]')).toBeNull();
   });
 });
 

@@ -248,7 +248,10 @@ describe("a move the server has no action for", () => {
     const [first, second] = h.channels as [string, string];
     const mixed = await plant(h, {
       status: "partially_published",
-      targets: [scheduled(first), published(second)],
+      targets: [
+        { channel: first, scheduleState: "in_progress", opState: "dispatching", effect: "possible" },
+        published(second),
+      ],
     });
     const card = await cardOf(user("editor"), h, "needs_attention", mixed);
     expect([card?.moves, card?.move_reason]).toEqual([[], "post_in_flight"]);
@@ -271,7 +274,7 @@ describe("a move the server has no action for", () => {
         )
       ).rows.map((row) => row.schedule_state as string),
     );
-    expect(states.sort()).toEqual(["scheduled", "settled"]);
+    expect(states.sort()).toEqual(["in_progress", "settled"]);
   });
 });
 

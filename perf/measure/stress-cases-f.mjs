@@ -5,6 +5,7 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { APP_URL } from "../baseline/api-latency.mjs";
 import { plantStatements } from "../calendar-kit.mjs";
+import { recordRefusals } from "./records.mjs";
 import { atRate, disturbed, exchange, noisePng, PROBE_EVERY_MS, principal } from "./stress-cases-c.mjs";
 import { receipts } from "./stress-cases-d.mjs";
 import { connectBluesky, posted } from "./stress-cases-e.mjs";
@@ -38,8 +39,6 @@ export const FAULT_CASE_SECONDS = Object.fromEntries(
 // Webhook numbers past those of the other suites' workspaces.
 const NUMBERS = { F3: 300, F5: 310 };
 const ENDED = new Set(["published", "failed", "missed", "unknown_external_state", "needs_human"]);
-// A send's start is noted a moment before it leaves, so two sends a window apart can read a little closer.
-const RATE_SLACK_MS = 100;
 const STATUS_TOKEN = "measurement-status-token-of-no-worth";
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -110,15 +109,35 @@ async function lineHistory(world, posts) {
 }
 
 /**
- * How many of the sends were more than a bucket of one of the network's limits gives: from any earlier send to this one,
- * both counted, at most the whole burst and what has refilled in between.
+ * When the try under way was claimed: the first `claimed` write since the post last had another state. A try can write
+ * `claimed` twice, and may move on before it sends. `writes` are the operation's writes up to the send, in order.
  */
-export function overRate(times, limits) {
-  const sorted = [...times].sort((a, b) => a - b);
-  return sorted.filter((time, at) =>
+export function claimedAt(writes) {
+  const states = (writes ?? []).map((write) => write.state);
+  let from = states.lastIndexOf("claimed");
+  if (from === -1) return null;
+  while (states[from - 1] === "claimed") from -= 1;
+  return writes[from].at;
+}
+
+// The earliest claim among the sends of a span that starts at a send with a claim: they may start in another order than
+// they claimed.
+const spanStart = (span) =>
+  Math.min(...span.map((send) => send.claimed).filter((claimed) => claimed !== null));
+
+/**
+ * How many of the sends were more than a bucket of one of the network's limits gives. The bucket counts from when a
+ * sender takes its place, so from the earliest claim of a run of sends to the start of its last, all counted, at most the
+ * whole burst and what has refilled in between. A send with no recorded claim starts no such run.
+ */
+export function overRate(sends, limits) {
+  const sorted = [...sends].sort((a, b) => a.at - b.at);
+  return sorted.filter((send, at) =>
     limits.some(({ max, windowSeconds }) =>
       sorted.slice(0, at + 1).some((first, from) => {
-        const refilled = (max * (time - first + RATE_SLACK_MS)) / (windowSeconds * 1000);
+        if (first.claimed === null) return false;
+        const claimed = spanStart(sorted.slice(from, at + 1));
+        const refilled = (max * (send.at - claimed)) / (windowSeconds * 1000);
         return at - from + 1 > max + refilled;
       }),
     ),
@@ -211,9 +230,14 @@ const onLoad = (world, count, each = 1) =>
 async function faultCase(run, world, number, work) {
   const name = `case-${number.toLowerCase()}`;
   const evidence = { case: number, cuts: [], requests: [] };
+  // What a case answers is the record it wants made, once its load has stopped.
+  let record;
   await observing({ run, world }, name, evidence, () =>
-    disturbed(world, `case${number}`, evidence, LONGEST[number], () => work(world, evidence)),
+    disturbed(world, `case${number}`, evidence, LONGEST[number], async () => {
+      record = await work(world, evidence);
+    }),
   );
+  if (typeof record === "function") await record(run);
   await concluded(run, name, evidence);
 }
 
@@ -319,24 +343,43 @@ const REFUSALS_SQL = `SELECT o.id AS operation, o.channel_id AS channel, o.state
   JOIN app.operations o ON o.workspace_id = a.workspace_id AND o.id = a.operation_id
   WHERE o.channel_id = ANY ($1::uuid[]) AND o.kind = 'publish' AND a.error_class = 'rate_limited'
     AND a.started_at >= $2 ORDER BY a.finished_at`;
-const LINE_SQL = `SELECT o.id AS operation, o.channel_id AS channel, o.state,
+// Posts not yet refused or sent, with what the claim orders them by.
+const UNTRIED_SQL = `SELECT id AS operation, channel_id AS channel, priority,
+    extract(epoch FROM next_attempt_at)::float8 * 1000 AS next, extract(epoch FROM due_at)::float8 * 1000 AS due
+  FROM app.operations
+  WHERE channel_id = ANY ($1::uuid[]) AND kind = 'publish' AND state = 'pending' AND attempt_count = 0`;
+const LINE_SQL = `SELECT o.id AS operation, o.channel_id AS channel, o.state, o.priority,
     extract(epoch FROM o.due_at)::float8 * 1000 AS due,
     (SELECT extract(epoch FROM max(a.finished_at))::float8 * 1000 FROM app.operation_attempts a
       WHERE a.operation_id = o.id AND a.step = 'commit') AS at
   FROM app.operations o
   WHERE o.channel_id = ANY ($1::uuid[]) AND o.kind = 'publish' AND o.part_index = 0 AND o.due_at >= $2`;
-const SENDS_SQL = `SELECT v.channel_id AS channel, extract(epoch FROM a.started_at)::float8 * 1000 AS at
+const SENDS_SQL = `SELECT v.channel_id AS channel, extract(epoch FROM a.started_at)::float8 * 1000 AS at,
+    (SELECT json_agg(json_build_object('state', w.state, 'at', extract(epoch FROM w.at)::float8 * 1000) ORDER BY w.at)
+      FROM public.perf_writes w WHERE w.operation_id = o.id AND w.kind = 'operations' AND w.at <= a.started_at) AS writes
   FROM app.operation_attempts a
   JOIN app.operations o ON o.workspace_id = a.workspace_id AND o.id = a.operation_id
   JOIN app.post_variants v ON v.workspace_id = o.workspace_id AND v.id = o.variant_id
   WHERE v.channel_id = ANY ($1::uuid[]) AND a.step = 'commit' AND a.started_at >= $2`;
 
 async function sendsOver(world, channels, since, network) {
-  const sends = await rows(world, SENDS_SQL, [channels, since]);
+  const found = await rows(world, SENDS_SQL, [channels, since]);
+  const sends = found.map((one) => ({ ...one, claimed: claimedAt(one.writes) }));
   const byChannel = Object.values(Object.groupBy(sends, (one) => one.channel));
   const { rateLimits } = manifestOf(network);
-  const times = byChannel.map((one) => one.map((send) => send.at));
-  return times.reduce((sum, one) => sum + overRate(one, rateLimits), 0);
+  return {
+    overRate: byChannel.reduce((sum, one) => sum + overRate(one, rateLimits), 0),
+    unclaimed: sends.filter((one) => one.claimed === null).length,
+  };
+}
+
+/** The post that stands first on each channel, in the order the claim takes them. */
+export function standingFirst(waiting) {
+  const inOrder = [...waiting].sort(
+    (a, b) =>
+      b.priority - a.priority || a.next - b.next || a.due - b.due || a.operation.localeCompare(b.operation),
+  );
+  return Object.values(Object.groupBy(inOrder, (one) => one.channel)).map((own) => own[0].operation);
 }
 
 // Keeps a few refusals armed ahead of what the network has been sent, since an armed one cannot be taken back.
@@ -358,16 +401,24 @@ const MOST_WAIT_F2 = 730;
 const PAST_LIMIT_SECONDS = 2;
 
 /**
- * The publishes standing in each channel's line with the case's own: due no later than the case's last there, and not
- * gone when its first fell due.
+ * The publishes standing in each channel's line with the case's own: due no later than the case's last there, or sent
+ * before `leftBy` as publish-now posts, which the claim takes first; and not gone when the case's first fell due.
  */
-export function standingInLine(line, own) {
+export function standingInLine(line, own, leftBy = Infinity) {
   const dues = Object.groupBy(own, (one) => one.channel);
   return line.filter((one) => {
     const times = (dues[one.channel] ?? []).map((post) => post.due);
     const waited = one.at === null ? !ENDED.has(one.state) : one.at >= Math.min(...times);
-    return times.length > 0 && one.due <= Math.max(...times) && waited;
+    const ahead = one.due <= Math.max(...times) || (one.priority && one.at !== null && one.at < leftBy);
+    return times.length > 0 && ahead && waited;
   });
+}
+
+/** What a channel's line costs at the network's rate for one post of it, or for one not yet out. */
+export function rateOfLine(line, own, rateLimits) {
+  const mine = Object.groupBy(own, (one) => one.channel);
+  return (channel, post) =>
+    rateSeconds(standingInLine(line, mine[channel] ?? [], post?.at ?? Infinity), rateLimits);
 }
 
 const latestOn = (refusals, channel, by = Infinity) =>
@@ -378,13 +429,26 @@ const latestOn = (refusals, channel, by = Infinity) =>
  * there before it went out.
  */
 export function sinceOwnRefusal(found, refusals, rateOf) {
-  const timed = published(found).map((one) => {
-    const from = Math.max(one.due, latestOn(refusals, one.channel, one.at));
-    return { secondsAfterRefusals: (one.at - from) / 1000, rateSeconds: rateOf(one.channel) };
-  });
-  const past = (one) => one.secondsAfterRefusals - one.rateSeconds;
-  const none = { secondsAfterRefusals: 0, rateSeconds: 0 };
-  return timed.sort((a, b) => past(b) - past(a))[0] ?? none;
+  const furthest = furthestPast(found, refusals, rateOf);
+  if (!furthest) return { secondsAfterRefusals: 0, rateSeconds: 0 };
+  return { secondsAfterRefusals: furthest.seconds, rateSeconds: furthest.rate };
+}
+
+const furthestPast = (found, refusals, rateOf) =>
+  published(found)
+    .map((post) => {
+      const from = Math.max(post.due, latestOn(refusals, post.channel, post.at));
+      return { post, seconds: (post.at - from) / 1000, rate: rateOf(post.channel, post) };
+    })
+    .sort((a, b) => b.seconds - b.rate - (a.seconds - a.rate))[0];
+
+/** The post `sinceOwnRefusal` judged, with the refusal on its channel it was timed from; null when none was published. */
+export function worstSinceRefusal(found, refusals, rateOf) {
+  const furthest = furthestPast(found, refusals, rateOf);
+  if (!furthest) return null;
+  const { operation, channel, due, at } = furthest.post;
+  const refused = latestOn(refusals, channel, at);
+  return { operation, channel, due, at, refusedAt: Number.isFinite(refused) ? refused : null };
 }
 
 export const timesRefused = (refusals) =>
@@ -443,26 +507,34 @@ export function refusalWaitOver({ found, refusals, now, limitSeconds }) {
     });
 }
 
-// The latest refusal moves while armed ones are still being met, so it is read anew each second.
-async function afterRefusals(world, posts, channels, since, limitSeconds) {
+// Each channel's rate counts everything in its line, the load's posts too.
+async function lineRates(world, made, since) {
+  const channels = [...new Set(made.map((one) => one.channel))];
+  const line = await rows(world, LINE_SQL, [channels, since]);
+  const rateOf = rateOfLine(line, made, manifestOf("discord").rateLimits);
+  return { channels, rateOf, most: Math.max(0, ...channels.map((channel) => rateOf(channel))) };
+}
+
+// The latest refusal and the line both move while posts are still going out, so they are read anew each second.
+async function afterRefusals(world, posts, made, { since, worse }) {
   const stop = Date.now() + MOST_WAIT_F2 * 1000;
   for (;;) {
     const found = await publications(world, posts);
-    const refusals = await rows(world, REFUSALS_SQL, [channels, since]);
+    const { channels, rateOf, most } = await lineRates(world, made, since);
+    const refusals = await rows(world, REFUSALS_SQL, [channels, worse]);
+    const limitSeconds = REFUSAL_SECONDS + most;
     const over = refusalWaitOver({ found, refusals, now: await dbNow(world), limitSeconds });
-    if (over || Date.now() >= stop) return { found, refusals };
+    if (over || Date.now() >= stop) return { found, refusals, rateOf };
     await world.sleep(1000);
   }
 }
 
-// Each channel's rate counts everything in its line, the load's posts too.
-async function lineRates(world, made, since) {
+// Gives ten channels' first posts the four refusals, whoever's posts they are, and answers which.
+async function wear(world, made) {
   const channels = [...new Set(made.map((one) => one.channel))];
-  const line = standingInLine(await rows(world, LINE_SQL, [channels, since]), made);
-  const { rateLimits } = manifestOf("discord");
-  const held = Object.groupBy(line, (one) => one.channel);
-  const rateOf = (channel) => rateSeconds(held[channel] ?? [], rateLimits);
-  return { channels, rateOf, most: rateSeconds(line, rateLimits) };
+  const worn = standingFirst(await rows(world, UNTRIED_SQL, [channels])).slice(0, WORN_F2);
+  for (const sql of WEAR_SQL) await world.client.query(sql, [worn]);
+  return worn;
 }
 
 function refusalFigures({ found, refusals }, worn, rateOf) {
@@ -498,19 +570,15 @@ async function longRefusal(world, evidence) {
     "the admission of the posts",
     50,
   );
-  const worn = made.slice(0, WORN_F2).map((one) => one.operation);
-  for (const sql of WEAR_SQL) await world.client.query(sql, [worn]);
+  const worn = await wear(world, made);
   const worse = await nowSql(world);
   await refusing(world, REFUSING_SECONDS);
-  const { channels, rateOf, most } = await lineRates(world, made, since);
-  const seen = await afterRefusals(world, posts, channels, worse, REFUSAL_SECONDS + most);
-  Object.assign(evidence, refusalFigures(seen, worn, rateOf));
-  evidence.overRate = await sendsOver(
-    world,
-    world.targets.map((one) => one.channel),
-    since,
-    "discord",
-  );
+  const seen = await afterRefusals(world, posts, made, { since, worse });
+  Object.assign(evidence, refusalFigures(seen, worn, seen.rateOf));
+  const channels = world.targets.map((one) => one.channel);
+  Object.assign(evidence, await sendsOver(world, channels, since, "discord"));
+  const worst = worstSinceRefusal(seen.found, seen.refusals, seen.rateOf);
+  return (run) => recordRefusals(run, world, { network: "discord", since, worst });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -829,7 +897,7 @@ async function lineResult(world, line, found, since) {
     missed: found.filter((one) => one.state === "missed").length,
     outOfOrder: ahead,
     passed,
-    overRate: await sendsOver(world, [lineOf(world, line).channel], since, line.network),
+    ...(await sendsOver(world, [lineOf(world, line).channel], since, line.network)),
     lastSeconds: (Math.max(...out.map((one) => one.at)) - first) / 1000,
     limitSeconds: line.posts * slowest,
   };

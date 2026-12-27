@@ -160,6 +160,8 @@ INSERT INTO app.audit_access_actions (action, answer) VALUES
   ('campaign.updated', 'none'), ('channel.connect_refused', 'none'), ('channel.confirmed', 'none'),
   ('channel.defaults_set', 'none'), ('channel.connected', 'none'), ('channel.disabled', 'name'),
   ('channel.disconnected', 'replay'), ('channel.enabled', 'none'), ('channel.reconnect_needed', 'none'),
+  ('channel.renamed', 'none'), ('workspace.updated', 'none'),
+  ('organization.owner_set', 'none'), ('workspace.owner_set', 'none'),
   ('comment.visibility_changed', 'none'), ('comment.deleted', 'none'), ('erasure.applied', 'none'),
   ('erasure.requested', 'none'), ('evergreen.item_added', 'none'), ('evergreen.item_removed', 'none'),
   ('evergreen.pool_created', 'none'), ('evergreen.pool_deleted', 'none'), ('evergreen.pool_updated', 'none'),
@@ -179,7 +181,8 @@ INSERT INTO app.audit_access_actions (action, answer) VALUES
   ('organization.deletion_restored', 'replay'), ('organization.invitation_accepted', 'none'),
   ('organization.invitation_created', 'none'), ('organization.invitation_revoked', 'none'),
   ('organization.member_removed', 'replay'), ('organization.purged', 'none'), ('portal.comment_created', 'none'),
-  ('portal.contact_added', 'none'), ('portal.grant_issued', 'none'), ('portal.grant_revoked', 'none'),
+  ('portal.contact_added', 'none'), ('portal.contact_disabled', 'replay'), ('portal.contact_enabled', 'replay'),
+('portal.grant_issued', 'none'), ('portal.grant_revoked', 'none'),
   ('portal.handed_links_off', 'replay'), ('portal.handed_links_on', 'none'),
   ('portal.link_locked', 'none'), ('portal.link_opened', 'none'), ('portal.new_link_requested', 'none'),
   ('post.campaign_set', 'none'), ('post.delete_requested', 'none'), ('post.discarded', 'none'),
@@ -742,6 +745,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('channels', 'update', 'resolve_operation', true),
   ('channels', 'update', 'sweep_blocked_moves', true),
   ('channels', 'delete', 'purge_rows', false),
+  ('client_review_items', 'select', 'approval_core', false),
   ('client_review_items', 'select', 'portal_grant_admin', false),
   ('client_review_items', 'select', 'portal_session', false),
   ('client_review_items', 'select', 'post_autosave', false),
@@ -1036,6 +1040,13 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('invitations', 'select', 'invitation_accept', false),
   ('invitations', 'select', 'invitation_create', false),
   ('invitations', 'select', 'invitation_peek', false),
+  ('invitations', 'select', 'my_invitations', false),
+  ('organization_invitations', 'select', 'my_invitations', false),
+  ('organization_members', 'select', 'my_invitations', false),
+  ('organizations', 'select', 'my_invitations', false),
+  ('roles', 'select', 'my_invitations', false),
+  ('workspace_members', 'select', 'my_invitations', false),
+  ('workspaces', 'select', 'my_invitations', false),
   ('invitations', 'select', 'invitation_revoke', false),
   ('invitations', 'select', 'purge_expired', false),
   ('invitations', 'select', 'purge_rows', false),
@@ -1318,6 +1329,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('operations', 'select', 'operation_attempt_finish', false),
   ('operations', 'select', 'operation_attempt_start', false),
   ('operations', 'select', 'operation_cancel', false),
+  ('operations', 'select', 'operation_line_place', false),
   ('operations', 'select', 'operation_media_lock', false),
   ('operations', 'select', 'operation_media_pin', false),
   ('operations', 'select', 'operation_record_progress', false),
@@ -1356,6 +1368,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('operations', 'update', 'notice_escalation_advance', true),
   ('operations', 'update', 'operation_attempt_start', true),
   ('operations', 'update', 'operation_cancel', true),
+  ('operations', 'update', 'operation_line_place', true),
   ('operations', 'update', 'operation_record_progress', true),
   ('operations', 'update', 'operation_transition', true),
   ('operations', 'update', 'post_reschedule', true),
@@ -1884,11 +1897,16 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('post_variants', 'select', 'confirming_operations', false),
   ('post_variants', 'select', 'evergreen_fill_apply', false),
   ('post_variants', 'select', 'evergreen_item_add', false),
+  ('post_variants', 'select', 'evergreen_pool_preview', false),
+  ('post_variants', 'select', 'evergreen_pools_page', false),
   ('post_variants', 'select', 'export_run', false),
   ('post_variants', 'select', 'first_post_confirmed', false),
   ('post_variants', 'select', 'ledger_guard', false),
   ('post_variants', 'select', 'ledger_prelock', false),
   ('post_variants', 'select', 'notice_candidates', false),
+  ('post_variants', 'select', 'notice_published_done', false),
+  ('post_variants', 'update', 'notice_candidates', true),
+  ('post_variants', 'update', 'notice_published_done', true),
   ('post_variants', 'select', 'notice_recipients', false),
   ('post_variants', 'select', 'notification_fan_out', false),
   ('post_variants', 'select', 'operation_cancel', false),
@@ -2161,6 +2179,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('queue_slot_claims', 'insert', 'allocate_queue_slot', false),
   ('queue_slot_claims', 'insert', 'commit_import', false),
   ('queue_slot_claims', 'insert', 'evergreen_fill_apply', false),
+  ('queue_slot_claims', 'insert', 'zone_recompute_apply', false),
   ('queue_slot_claims', 'delete', 'allocate_queue_slot', false),
   ('queue_slot_claims', 'delete', 'approval_core', false),
   ('queue_slot_claims', 'delete', 'post_reschedule', false),
@@ -2740,6 +2759,8 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('worker_heartbeats', 'select', 'copy_status', false),
   ('worker_heartbeats', 'select', 'copy_dismiss', false),
   ('worker_heartbeats', 'select', 'worker_status', false),
+  ('worker_heartbeats', 'select', 'restore_revoke', false),
+  ('worker_heartbeats', 'update', 'restore_revoke', true),
   ('worker_heartbeats', 'insert', 'copy_report', false),
   ('worker_heartbeats', 'update', 'copy_report', true),
   ('worker_heartbeats', 'update', 'copy_dismiss', true),
@@ -3276,6 +3297,23 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
       'posts', 'roles', 'workspace_members', 'workspaces']) AS t (name)
   ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
 
+-- Naming an Owner from the server's console, and listing the organizations a replay left with none.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
+  ('organizations', 'select', 'workspace_owner_set', false),
+  ('organizations', 'update', 'workspace_owner_set', false),
+  ('roles', 'select', 'workspace_owner_set', false),
+  ('workspace_members', 'select', 'workspace_owner_set', false),
+  ('workspace_members', 'update', 'workspace_owner_set', true),
+  ('workspaces', 'select', 'workspace_owner_set', false),
+  ('workspaces', 'update', 'workspace_owner_set', false),
+  ('organizations', 'select', 'organization_owner_set', false),
+  ('organizations', 'update', 'organization_owner_set', false),
+  ('organization_members', 'select', 'organization_owner_set', false),
+  ('organization_members', 'update', 'organization_owner_set', true),
+  ('organizations', 'select', 'replay_ownerless', false),
+  ('organization_members', 'select', 'replay_ownerless', false)
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
 -- The person behind an actor: the creator of a key, or the user itself.
 INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
   ('api_keys', 'select', 'acting_user', false),
@@ -3360,11 +3398,9 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('post_undo', 'delete', 'purge_rows', false)
   ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
 
--- Resuming the unpublished parts of a partially published target: who may call, which rows are read and locked, the
--- grant that a changed fingerprint revokes, and the one operation inserted for each partial variant.
+-- Resuming the unpublished parts of a partially published target: who may call, which rows are read and locked, and
+-- the one operation inserted for each partial variant.
 INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
-  ('approval_grants', 'select', 'resume_target_parts', false),
-  ('approval_grants', 'update', 'resume_target_parts', true),
   ('channels', 'select', 'resume_target_parts', false),
   ('channels', 'update', 'resume_target_parts', true),
   ('operations', 'select', 'resume_target_parts', false),

@@ -9,7 +9,7 @@ import { Box } from "../../../ui/box";
 import { Button } from "../../../ui/button";
 import { Choice, Choices } from "../../../ui/choices";
 import { Dialog } from "../../../ui/dialog";
-import { DirText } from "../../../ui/dir-text";
+import { isolate } from "../../../ui/dir-text";
 import { ErrorPanel } from "../../../ui/error-panel";
 import { LoadingStatus } from "../../../ui/loading-status";
 import { Select } from "../../../ui/select";
@@ -47,7 +47,7 @@ export function useContactName(contacts: ContactRead) {
   return (id: string): string => {
     const contact = known.get(id);
     if (contact === undefined) return t({ id: "approval.contact_gone", message: "a former contact" });
-    const name = contactLabel(contact);
+    const name = isolate(contactLabel(contact));
     if (isActiveContact(contact)) return name;
     return t({ id: "approval.contact_inactive", message: `${name} (can no longer approve)` });
   };
@@ -77,7 +77,6 @@ function ContactBoxes({
       <ErrorPanel
         error={contacts.state.error}
         what={<Trans id="approval.contacts_failed">We could not load the contacts</Trans>}
-        meaning={<Trans id="approval.contacts_failed.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={contacts.reload}
       />
     );
@@ -107,7 +106,7 @@ function ContactBoxes({
           className="group flex min-h-6 pointer-coarse:min-h-11 items-center gap-3 outline-none"
         >
           <Box />
-          <DirText>{nameOf(contact.id)}</DirText>
+          <span>{nameOf(contact.id)}</span>
         </Checkbox>
       ))}
     </fieldset>
@@ -135,8 +134,8 @@ export function useMemberName(members: readonly Member[]) {
   return (id: string): string => {
     const member = known.get(id);
     if (member === undefined) return t({ id: "approval.member_gone", message: "a former member" });
-    if (canDecide(member)) return member.name;
-    const name = member.name;
+    const name = isolate(member.name);
+    if (canDecide(member)) return name;
     return t({ id: "approval.cannot_approve", message: `${name} (can no longer approve)` });
   };
 }
@@ -187,7 +186,6 @@ function MemberBoxes({
       <ErrorPanel
         error={members.state.error}
         what={<Trans id="approval.members_failed">We could not load the members</Trans>}
-        meaning={<Trans id="approval.members_failed.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={members.reload}
       />
     );
@@ -211,7 +209,7 @@ function MemberBoxes({
             className="group flex min-h-6 pointer-coarse:min-h-11 items-center gap-3 outline-none"
           >
             <Box />
-            <DirText>{nameOf(member.user_id)}</DirText>
+            <span>{nameOf(member.user_id)}</span>
           </Checkbox>
         ))}
     </fieldset>
@@ -242,7 +240,6 @@ function RolePick({
       <ErrorPanel
         error={roles.state.error}
         what={<Trans id="approval.roles_failed">We could not load the roles</Trans>}
-        meaning={<Trans id="approval.roles_failed.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={roles.reload}
       />
     );

@@ -1,10 +1,13 @@
 import { act, useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { byText, click, closeApp, json, mountRouted, refusal, type } from "../../test/support/app";
 import { ApiError, request } from "../http/client";
+import { loadReasonWords } from "../i18n/reason-words";
 import { StepUpProvider, useStepUp } from "./step-up";
 
+// The shell loads the words of a refusal; the dialog is mounted here without it.
+beforeAll(() => loadReasonWords("en"));
 afterEach(closeApp);
 
 const PASSWORD = "correct horse battery 7";

@@ -1,9 +1,9 @@
 import type { AuthService } from "../../auth/auth.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import { requireMail } from "../../mail/configured.js";
 import { checkMailDns } from "../../mail/dns-check.js";
 import { enqueueMail } from "../../mail/enqueue.js";
 import { requestLocale } from "../../mail/templates.js";
-import { type App, defineRoute } from "../define-route.js";
 import { asAdmin, asAdminWrite } from "./admin.js";
 
 export interface MailSettings {

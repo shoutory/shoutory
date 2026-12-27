@@ -74,6 +74,11 @@ describe("the stored search text", () => {
     });
   });
 
+  it("the Persian yeh and keheh are searched as the Arabic letters", async () => {
+    const found = await admin((client) => client.query("SELECT app.search_fold(U&'\\06CC\\06A9') AS folded"));
+    expect(found.rows[0].folded).toBe("\u064a\u0643");
+  });
+
   it("a variant is searched by its text and the texts of its parts together", async () => {
     const found = await admin((client) =>
       client.query(

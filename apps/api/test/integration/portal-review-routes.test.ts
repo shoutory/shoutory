@@ -805,33 +805,34 @@ describe("the portal reads", () => {
   });
 });
 
-describe("portal media of a covered post", () => {
-  const BYTES = Buffer.from("not a real picture, only bytes");
-  // Plants a ready medium with a thumbnail whose stored body is `stored` and whose recorded size is `recorded`.
-  async function plantThumb(r: Reviewer, stored: Buffer, recorded: number) {
-    const media = randomUUID();
-    const key = `ws/${r.world.ws}/${media}/thumb`;
-    await createFsDriver(storageDir).put(key, new Blob([new Uint8Array(stored)]).stream(), 1_000_000);
-    await fx.admin(async (client) => {
-      await client.query(
-        `INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, mime, byte_size, sha256, state, source, created_by)
-         VALUES ($1, $2, $3, 'a.png', 'image/png', 10, $4, 'ready', 'upload', $5)`,
-        [media, r.world.ws, `ws/${r.world.ws}/${media}`, createHash("sha256").update(media).digest(), owner],
-      );
-      await client.query(
-        `INSERT INTO app.media_derivatives (workspace_id, media_id, profile, object_key, state, sha256, byte_size)
-         VALUES ($1, $2, 'thumb', $3, 'ready', $4, $5)`,
-        [r.world.ws, media, key, createHash("sha256").update(stored).digest(), recorded],
-      );
-      await client.query(
-        `UPDATE app.post_versions SET snapshot = jsonb_set(snapshot, '{draft,variants,0,media}', $2::jsonb)
-         WHERE id = $1`,
-        [r.version, JSON.stringify([{ media_id: media }])],
-      );
-    });
-    return media;
-  }
+const BYTES = Buffer.from("not a real picture, only bytes");
 
+// Plants a ready medium with a thumbnail whose stored body is `stored` and whose recorded size is `recorded`.
+async function plantThumb(r: Reviewer, stored: Buffer, recorded: number) {
+  const media = randomUUID();
+  const key = `ws/${r.world.ws}/${media}/thumb`;
+  await createFsDriver(storageDir).put(key, new Blob([new Uint8Array(stored)]).stream(), 1_000_000);
+  await fx.admin(async (client) => {
+    await client.query(
+      `INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, mime, byte_size, sha256, state, source, created_by)
+         VALUES ($1, $2, $3, 'a.png', 'image/png', 10, $4, 'ready', 'upload', $5)`,
+      [media, r.world.ws, `ws/${r.world.ws}/${media}`, createHash("sha256").update(media).digest(), owner],
+    );
+    await client.query(
+      `INSERT INTO app.media_derivatives (workspace_id, media_id, profile, object_key, state, sha256, byte_size)
+         VALUES ($1, $2, 'thumb', $3, 'ready', $4, $5)`,
+      [r.world.ws, media, key, createHash("sha256").update(stored).digest(), recorded],
+    );
+    await client.query(
+      `UPDATE app.post_versions SET snapshot = jsonb_set(snapshot, '{draft,variants,0,media}', $2::jsonb)
+         WHERE id = $1`,
+      [r.version, JSON.stringify([{ media_id: media }])],
+    );
+  });
+  return media;
+}
+
+describe("portal media of a covered post", () => {
   it("serves a covered thumbnail as an image that cannot run as a page", async () => {
     const r = await reviewer();
     const media = await plantThumb(r, BYTES, BYTES.length);
@@ -843,6 +844,26 @@ describe("portal media of a covered post", () => {
       ),
     ).toEqual(["image/webp", "nosniff", "sandbox"]);
     expect(Buffer.from(await answer.arrayBuffer()).equals(BYTES)).toBe(true);
+  });
+
+  it("answers 304 to its own ETag, and a revoked grant gets none", async () => {
+    const r = await reviewer();
+    const media = await plantThumb(r, BYTES, BYTES.length);
+    const first = await call(r, "GET", `/api/portal/media/${media}/thumb`);
+    const ask = () =>
+      fx.request(`/api/portal/media/${media}/thumb`, {
+        headers: { cookie: r.cookie ?? "", "if-none-match": first.headers.get("etag") ?? "" },
+      });
+    const again = await ask();
+    expect([again.status, await again.text(), again.headers.get("cache-control")]).toEqual([
+      304,
+      "",
+      "private, no-cache",
+    ]);
+    await fx.admin((client) =>
+      client.query("UPDATE app.portal_grants SET revoked_at = now() WHERE id = $1", [r.world.grant]),
+    );
+    expect((await ask()).status).toBe(401);
   });
 
   it("refuses a thumbnail whose stored body is not the size on record, as it refuses a missing one", async () => {

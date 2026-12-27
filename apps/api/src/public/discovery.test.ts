@@ -53,9 +53,12 @@ describe("server.json", () => {
   });
 
   it("has its version kept by the release tool", () => {
-    const entry = { type: "json", path: "docs/developers/server.json", jsonpath: "$.version" };
+    const entries = [
+      "docs/developers/server.json",
+      "integrations/claude-plugin/.claude-plugin/plugin.json",
+    ].map((path) => ({ type: "json", path, jsonpath: "$.version" }));
     for (const file of ["release-please-config.json", "release-please-config.beta.json"]) {
-      expect(JSON.parse(repositoryFile(file)).packages["."]["extra-files"]).toEqual([entry]);
+      expect(JSON.parse(repositoryFile(file)).packages["."]["extra-files"]).toEqual(entries);
     }
   });
 });

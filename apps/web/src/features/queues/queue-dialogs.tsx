@@ -35,14 +35,14 @@ export function ResetDialog({
       isOpen
       role="alertdialog"
       onOpenChange={(open) => !open && onClose()}
-      title={<Trans id="queues.move.reset_title">Ask for approval again?</Trans>}
+      title={<Trans id="queues.move.reset_title">Ask for approval?</Trans>}
     >
       <p data-testid="queue-confirm-text">
         {t({
           id: "queues.move.reset",
           message: plural(count, {
-            one: "1 post goes back to approval and waits for it before it publishes.",
-            other: `${shown} posts go back to approval and wait for it before they publish.`,
+            one: "1 post will wait for approval before it publishes.",
+            other: `${shown} posts will wait for approval before they publish.`,
           }),
         })}
       </p>

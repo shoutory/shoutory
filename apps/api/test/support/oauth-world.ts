@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
-import type { RouteRegister } from "../../src/routes/define-route.js";
+import type { RouteRegister } from "../../src/http/define-route.js";
 import { type Fixture, type FixtureOptions, ORIGIN, startFixture } from "../integration/auth/harness.js";
 import { TABLE_SQL as EFFECTS_SQL } from "./idempotent-fixture-routes.js";
 import { WS_TEMPLATE } from "./public-fixture-routes.js";

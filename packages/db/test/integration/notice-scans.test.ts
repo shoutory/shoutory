@@ -10,6 +10,7 @@ import {
 } from "../../src/testing/template.js";
 import { plantAgent } from "../support/agent-seed.js";
 import { seedMembers, U, WA, WB } from "../support/members-seed.js";
+import { lookSql } from "../support/notice-look.js";
 import { openTx } from "../support/race.js";
 
 const env = readTestEnv();
@@ -48,9 +49,7 @@ interface Candidate {
   vars: Record<string, unknown>;
 }
 const candidates = async (subject: string) =>
-  (await run("SELECT * FROM app.notice_candidates(500)")).filter(
-    (row) => row.subject_id === subject,
-  ) as unknown as Candidate[];
+  (await run(lookSql(500))).filter((row) => row.subject_id === subject) as unknown as Candidate[];
 const levelsOf = async (subject: string) => (await candidates(subject)).map((row) => row.level);
 
 interface Channel {
@@ -109,14 +108,15 @@ describe("token expiry candidates use the expiry predicate and the smallest cros
   });
 
   it("names the channel and the days, and leaves out a level that was already sent", async () => {
-    const credential = await credentialOf(await plantChannel({ tokenIn: "5 days" }));
+    const channel = await plantChannel({ tokenIn: "5 days" });
+    const credential = await credentialOf(channel);
     const [first] = await candidates(credential);
     expect(first).toMatchObject({
       kind: "token_expiry",
       workspace_id: WA,
       level: "g1:7d",
     });
-    expect(first?.vars).toEqual({ name: "Shop page", days: 7 });
+    expect(first?.vars).toEqual({ name: "Shop page", days: 7, channel_id: channel });
     await run("SELECT app.notice_create($1, $2, 'token_expiry', $3, 'g1:7d', '{}'::jsonb)", [
       WA,
       U.admin,
@@ -412,7 +412,7 @@ async function askedOfHeld(): Promise<number> {
       [LEDGER.principalId],
     );
     await client.query("SET LOCAL ROLE shoutory_worker");
-    await client.query("SELECT * FROM app.notice_candidates(500)");
+    await client.query(lookSql(500));
     await client.query("RESET ROLE");
     const [seen] = (
       await client.query("SELECT calls::int FROM pg_stat_xact_user_functions WHERE funcname = 'variant_held'")
@@ -472,6 +472,34 @@ describe("the post of a held target that reconnect did not save", () => {
   });
 });
 
+describe("a candidate about a post names it, for the link of its mail", () => {
+  it.each(["needs_human", "unverified"])("an operation in %s", async (state) => {
+    const planted = await plantTarget({ state });
+    const [only] = await candidates(planted.operation);
+    expect(only?.vars).toEqual({ name: "Shop page", post_id: planted.post });
+  });
+
+  it("held media", async () => {
+    const planted = await plantTarget({
+      schedule: "scheduled",
+      dueAgo: "1 minute",
+      media: await asset("processing"),
+    });
+    const [only] = await candidates(planted.variant);
+    expect(only?.vars).toEqual({ name: "Shop page", post_id: planted.post });
+  });
+
+  it("a draft of thirty days", async () => {
+    const planted = await plantTarget({ state: "cancelled" });
+    await rows(
+      "UPDATE app.channels SET connection_state = 'disconnected', reconnect_deadline = now() - interval '1 hour' WHERE id = $1",
+      [planted.channel],
+    );
+    const [only] = await candidates(planted.post);
+    expect(only?.vars).toEqual({ name: "Shop page", days: 30, post_id: planted.post });
+  });
+});
+
 describe("who may call the scans", () => {
   it.each([
     ["the app role", "app"],
@@ -483,7 +511,9 @@ describe("who may call the scans", () => {
         : { principalKind: "job", principalId: randomUUID(), jobPurpose: "credential_refresh" };
     const client = await openTx(db.pool(pool), ctx);
     try {
-      await expect(client.query("SELECT * FROM app.notice_candidates(10)")).rejects.toMatchObject({
+      await expect(
+        client.query("SELECT * FROM app.notice_candidates('token_expiry', 10)"),
+      ).rejects.toMatchObject({
         code: expect.stringMatching(/^42501$/),
       });
     } finally {
@@ -493,7 +523,18 @@ describe("who may call the scans", () => {
   });
 
   it("refuses a limit outside 1 to 500", async () => {
-    await expect(run("SELECT * FROM app.notice_candidates(0)")).rejects.toMatchObject({ code: "22023" });
+    await expect(run("SELECT * FROM app.notice_candidates('token_expiry', 0)")).rejects.toMatchObject({
+      code: "22023",
+    });
+  });
+
+  it.each([
+    ["a kind it does not know", "'nonsense'"],
+    ["no kind", "NULL"],
+  ])("refuses %s", async (_name, kind) => {
+    await expect(run(`SELECT * FROM app.notice_candidates(${kind}, 10)`)).rejects.toMatchObject({
+      code: "22023",
+    });
   });
 });
 
@@ -535,7 +576,8 @@ const tell = (posts: string[]) =>
     [WA, U.editor, posts],
   );
 
-// What one look for notices added to `counter`, with the planner kept from reading the whole table.
+// What one look for published posts added to `counter`, with the planner kept from reading the whole table. The
+// other kinds are left out: what they read of the same table follows their own plans and the rows of other tests.
 async function addedByOneLook(counter: string): Promise<number> {
   return admin(async (client) => {
     const look = async () => Number((await client.query(counter)).rows[0].n);
@@ -551,7 +593,7 @@ async function addedByOneLook(counter: string): Promise<number> {
     );
     const before = await look();
     await client.query("SET LOCAL ROLE shoutory_worker");
-    await client.query("SELECT * FROM app.notice_candidates(500)");
+    await client.query("SELECT * FROM app.notice_candidates('post_published', 500)");
     await client.query("RESET ROLE");
     const read = (await look()) - before;
     await client.query("ROLLBACK");
@@ -573,7 +615,7 @@ const peopleAsked = () =>
 
 const publishedNamed = async () =>
   new Set(
-    (await run("SELECT * FROM app.notice_candidates(500)"))
+    (await run(lookSql(500)))
       .filter((row) => row.kind === "post_published")
       .map((row) => row.subject_id as string),
   );
@@ -683,7 +725,7 @@ describe("who a published post is told to", () => {
       await post("5 minutes"),
     ];
     const ours = new Set([newest, oldest, middle]);
-    const listed = (await run("SELECT * FROM app.notice_candidates(500)"))
+    const listed = (await run(lookSql(500)))
       .map((row) => row.subject_id as string)
       .filter((id) => ours.has(id));
     expect(listed).toEqual([oldest, middle, newest]);
@@ -700,18 +742,25 @@ describe("the cost of looking for published posts to tell", () => {
       author: randomUUID(),
       ago: "4 hours",
     });
+    // Nothing of what is there waits to be looked at, so that only the posts planted next do.
+    await rows("UPDATE app.post_variants SET notice_next_at = 'infinity' WHERE published_at IS NOT NULL");
     const before = await variantsRead();
     const posts = await plantPublished({ posts: 50, channels, author: U.editor, ago: "3 hours" });
     await tell(posts);
     const more = (await variantsRead()) - before;
+    // Each target is taken, and read once more beside the others of its post: counting them would read them a third time.
     expect(more).toBeGreaterThanOrEqual(150);
-    expect(more).toBeLessThanOrEqual(225);
+    expect(more).toBeLessThanOrEqual(300);
+    await publishedNamed();
+    expect((await variantsRead()) - before).toBe(0);
   });
 
   it("still names the newest post that can be told behind 500 older ones that cannot", async () => {
     const channels = [await plantChannel()];
     await plantPublished({ posts: 500, channels, author: randomUUID(), ago: "3 hours" });
     const [newest] = await plantPublished({ posts: 1, channels, author: U.editor, ago: "1 minute" });
+    // A look takes one batch of five hundred; the next one reaches the post behind it.
+    await publishedNamed();
     expect((await candidates(newest as string)).map((row) => row.kind)).toEqual(["post_published"]);
   });
 });

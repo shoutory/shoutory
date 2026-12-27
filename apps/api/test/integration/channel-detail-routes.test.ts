@@ -120,7 +120,7 @@ describe("the channel detail read", () => {
       "sunset_at",
     ]);
     expect(body.data.operations.map((row) => Object.keys(row).sort())).toEqual([
-      ["id", "kind", "state", "updated_at"],
+      ["excerpt", "id", "kind", "state", "updated_at"],
     ]);
   });
 

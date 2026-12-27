@@ -5,7 +5,7 @@ import {
   decideInput,
   type RequestAnswer,
 } from "@shoutory/core/approval/view-model";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { z } from "zod";
 import { readZone } from "../../../account/prefs";
 import { useStepUp } from "../../../auth/step-up";
@@ -17,7 +17,7 @@ import { Dialog } from "../../../ui/dialog";
 import { ErrorPanel } from "../../../ui/error-panel";
 import { LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
 import { TextArea } from "../../../ui/text-area";
-import { useReasonWord, useRefusalWord } from "../approval-words";
+import { useReasonWord } from "../approval-words";
 
 // What a person does to one request. Every action waits for the server's answer before the screen changes; a decision
 // that lost a race (someone decided first, the request closed) is told as such and the screen reads the request again.
@@ -122,9 +122,7 @@ function useAct({ ws, view, onDone }: Props) {
 }
 
 function Failure({ error }: { error: ApiError }) {
-  const refusalWord = useRefusalWord();
   const lost = error.status === 409;
-  const reason = error.details?.reason;
   return (
     <ErrorPanel
       focusOnMount
@@ -134,13 +132,6 @@ function Failure({ error }: { error: ApiError }) {
           <Trans id="approval.fail.lost.what">This request changed before your answer arrived</Trans>
         ) : (
           <Trans id="approval.fail.what">We could not record your answer</Trans>
-        )
-      }
-      meaning={
-        lost || reason !== undefined ? (
-          refusalWord(reason)
-        ) : (
-          <Trans id="approval.fail.meaning">Nothing was recorded. Try again.</Trans>
         )
       }
     />
@@ -258,21 +249,69 @@ function ActionDialog({
   );
 }
 
-export function ActionBar(props: Props) {
+/** Whether the reader's approval is the last one the request waits for. */
+function completes({ can_decide, current_step, steps }: RequestAnswer): boolean {
+  const last = steps.at(-1);
+  return can_decide && last?.step_no === current_step && last.approvals + 1 >= last.min_approvals;
+}
+
+// What approving does to a time that has already passed: inside the workspace's window the post goes out at once,
+// past it the post is not sent by itself.
+function LateNote({ view }: { view: RequestAnswer }) {
+  const [readAt] = useState(() => Date.now());
+  if (view.state !== "open" || (view.kind !== "publish" && view.kind !== "budget")) return null;
+  const late = view.variants.flatMap((one) => {
+    const by = one.schedule.due_at === null ? -1 : readAt - Date.parse(one.schedule.due_at);
+    return by > 0 ? [by] : [];
+  });
+  if (late.length === 0) return null;
+  const missed = late.some((by) => by > view.lateness_tolerance_minutes * 60_000);
+  return (
+    <p data-testid="approval-late" data-state={missed ? "missed" : "now"}>
+      {missed ? (
+        <Trans id="approval.late.missed">
+          A time here is too far past, so approving will not send it. Choose a new time on the post.
+        </Trans>
+      ) : completes(view) ? (
+        <Trans id="approval.late.now">The time has passed, so approving sends the post at once.</Trans>
+      ) : (
+        <Trans id="approval.late.later">
+          The time has passed. The post is sent at once when it is fully approved.
+        </Trans>
+      )}
+    </p>
+  );
+}
+
+// Why the buttons are off. The reason the decisions share is said once, under the row, and they point to it; a button
+// with another reason says its own.
+function useGate(view: RequestAnswer) {
   const reasonWord = useReasonWord();
+  const needs = useNeedsServer();
+  const id = useId();
+  const offline = "reason" in needs ? needs.reason : undefined;
+  const why = view.decide_reason === null ? undefined : reasonWord(view.decide_reason);
+  const shared = view.can_decide ? offline : (why ?? offline);
+  const gate = (allowed: boolean) => {
+    if (allowed && offline === undefined) return {};
+    const reason = allowed ? offline : (why ?? offline);
+    const said =
+      reason !== undefined && reason === shared ? { "aria-describedby": id } : reason ? { reason } : {};
+    return { "aria-disabled": true as const, ...said };
+  };
+  return { gate, id, shared };
+}
+
+export function ActionBar(props: Props) {
   const { view } = props;
   const act = useAct(props);
-  const needs = useNeedsServer();
   const specs = useSpecs(view);
   const [open, setOpen] = useState<DialogSpec["act"] | null>(null);
   const decide = view.can_decide;
-  const why = view.decide_reason === null ? undefined : reasonWord(view.decide_reason);
-  const gate = (allowed: boolean) =>
-    allowed && !("aria-disabled" in needs)
-      ? {}
-      : { "aria-disabled": true as const, ...(why && !allowed ? { reason: why } : needs) };
+  const { gate, id, shared } = useGate(view);
   return (
     <div className="flex flex-col gap-3" data-testid="approval-actions">
+      <LateNote view={view} />
       <div className="flex flex-wrap items-start gap-3">
         <Button
           data-testid="approval-approve"
@@ -305,6 +344,11 @@ export function ActionBar(props: Props) {
           </Button>
         ) : null}
       </div>
+      {shared === undefined ? null : (
+        <p id={id} className="text-sm text-text-muted">
+          {shared}
+        </p>
+      )}
       {act.failed ? <Failure error={act.failed} /> : null}
       {open === null ? null : (
         <ActionDialog

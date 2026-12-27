@@ -1,6 +1,7 @@
 import { isAPIError } from "better-auth/api";
 import { isUnavailable, Refusal } from "../errors/refusal.js";
 import { authCookies, liveSessionCookie } from "./cookie.js";
+import { SUSPENDED_CODE } from "./error-map.js";
 import { audit, type Ctx, type Handler, libraryHeaders, respond, sessionAfter, text } from "./forward.js";
 import { AUTH_BASE } from "./paths.js";
 import { LINKED_ACCOUNT, revokeSession, sessionStands } from "./sessions.js";
@@ -22,6 +23,7 @@ type Reason =
   | "closed"
   | "state"
   | "provider_refused"
+  | "account_suspended"
   | "denied"
   | "throttled"
   | "unavailable";
@@ -37,6 +39,7 @@ const LIBRARY_ERRORS: Readonly<Record<string, Reason>> = {
   email_does_not_match: "not_linked",
   account_already_linked_to_different_user: "not_linked",
   email_not_verified: "unverified",
+  [SUSPENDED_CODE]: "account_suspended",
 };
 
 /** The browser is sent to a fixed place of the web app; nothing the provider or the library said is put in it. */

@@ -5,12 +5,12 @@ import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { HealthProvider } from "../../channels/health.js";
+import { callDefiner } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
 import { factsOf, type PoolRow, providerLimits } from "../../evergreen/facts.js";
-import { type App, type AppEnv, defineRoute, EDIT } from "../define-route.js";
-import { callDefiner } from "../definer-refusal.js";
-import { requireIdempotencyKey } from "../idempotency-key.js";
-import { requireNoVariables } from "../posts/resolve.js";
+import { type App, type AppEnv, defineRoute, EDIT } from "../../http/define-route.js";
+import { requireIdempotencyKey } from "../../http/idempotency-key.js";
+import { requireNoVariables } from "../../posts/resolve.js";
 
 // A pool of published posts that refills the free slots of one queue. Reads need posts.view and every write posts.edit;
 // the definers write and check the caller again. The preview of a pool's next picks is planned by the code the worker
@@ -33,6 +33,10 @@ const POOLS = `SELECT p.id, p.queue_id, q.name AS queue_name, p.min_gap_days, p.
     p.last_fill_status, p.created_by, pv.facts,
     coalesce((SELECT jsonb_agg(jsonb_build_object('id', i.id, 'post_id', i.post_id, 'last_used_at', i.last_used_at,
         'uses', i.uses, 'text', left(coalesce(f.snapshot #>> '{draft,variants,0,text}', ''), 140))
+        -- A post removed from a channel is passed over, so the screen says so on its row.
+        || CASE WHEN EXISTS (SELECT 1 FROM app.post_variants AS v WHERE v.workspace_id = i.workspace_id
+            AND v.post_id = i.post_id AND v.presence <> 'present')
+          THEN jsonb_build_object('blocked', 'source_deleted') ELSE '{}'::jsonb END
         ORDER BY i.last_used_at, i.id)
       FROM app.evergreen_items AS i
       JOIN app.post_versions AS f ON f.workspace_id = i.workspace_id AND f.id = i.source_version_id

@@ -528,3 +528,143 @@ describe("the Owner's notice of a budget request", () => {
     );
   });
 });
+
+// A post is taken up to the margin before its time: from then until a worker takes it, nothing has left.
+async function admittedAhead() {
+  const h = await home({});
+  const [p] = h.posts as [Planted];
+  const soon = new Date(Date.now() + 200_000).toISOString();
+  const args = [h.ws, p.post, null, soon.slice(0, 19), soon, p.version];
+  expect((await t.exec(keySeat(h.key, h.ws), SCHEDULE, args)).error).toBeUndefined();
+  await t.admit();
+  expect(await sendsOf(p)).toEqual(["pending"]);
+  return { h, p, day: (await unitOf(p))?.day as string };
+}
+const sendsOf = async (p: Planted) =>
+  (
+    await t.rows(
+      `SELECT o.state FROM app.operations o JOIN app.post_variants v ON v.id = o.variant_id WHERE v.post_id = $1`,
+      [p.post],
+    )
+  ).map((row) => row.state as string);
+const STOPS = {
+  unschedule: (h: Home, p: Planted) => [UNSCHEDULE, [h.ws, p.post, null]] as const,
+  delete: (h: Home, p: Planted) =>
+    ["SELECT app.post_discard($1, $2, $3)", [h.ws, p.post, p.version]] as const,
+};
+// The send becomes due and a worker takes it.
+async function taken(p: Planted) {
+  await t.admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(
+      `UPDATE app.operations o SET due_at = now(), next_attempt_at = now() FROM app.post_variants v
+       WHERE v.id = o.variant_id AND v.post_id = $1`,
+      [p.post],
+    );
+    await client.query("COMMIT");
+  });
+}
+const claim = () =>
+  t.exec(LEDGER, "SELECT * FROM app.claim_operations('publish.approval-floor', 500, 'w1')", [], "worker");
+
+const EDIT = "SELECT * FROM app.post_edit($1, $2, $3, $4::jsonb, $5, $6::jsonb, $7, $8)";
+const anotherAgent = (h: Home) =>
+  t.admin((client) =>
+    plantAgent(client, {
+      ws: h.ws,
+      createdBy: U.editor,
+      scopes: ["posts:schedule"],
+      policy: { mode: "bounded" },
+    }),
+  );
+
+describe("a send admitted ahead of its time that no worker has taken", () => {
+  it.each(
+    (["unschedule", "delete"] as const).flatMap((stop) =>
+      (["another agent", "a person who may not resolve"] as const).map((who) => [stop, who] as const),
+    ),
+  )("is not %s-d by %s", async (stop, who) => {
+    const { h, p } = await admittedAhead();
+    const by = who === "another agent" ? keySeat((await anotherAgent(h)).key, h.ws) : seat(U.editor, h.ws);
+    const [sql, params] = STOPS[stop](h, p);
+    expect((await t.exec(by, sql, [...params])).error?.message).toContain("publish_resolve_needed");
+    expect(await sendsOf(p)).toEqual(["pending"]);
+  });
+
+  it.each(["unschedule", "delete"] as const)("is out of reach of another workspace's %s", async (stop) => {
+    const { h, p } = await admittedAhead();
+    const other = await home({});
+    // Their own workspace with this post's id.
+    const [sql, params] = STOPS[stop]({ ...h, ws: other.ws }, p);
+    expect((await t.exec(seat(U.admin, other.ws), sql, [...params])).error?.code).toBe("42501");
+    expect(await sendsOf(p)).toEqual(["pending"]);
+  });
+});
+
+describe("what may still be done with a send admitted ahead of its time", () => {
+  it("refuses an edit", async () => {
+    const { h, p } = await admittedAhead();
+    const [variant] = await t.rows("SELECT channel_id FROM app.post_variants WHERE post_id = $1", [p.post]);
+    const snapshot = {
+      draft: { variants: [{ channel_id: variant?.channel_id, locale: null, text: "new" }] },
+    };
+    const params = [h.ws, p.post, p.version, JSON.stringify(snapshot), Buffer.alloc(32), "{}", null, null];
+    expect((await t.exec(seat(U.admin, h.ws), EDIT, params)).error?.message).toContain("post_in_flight");
+  });
+
+  it("makes exactly one send when it is scheduled again after the cancel", async () => {
+    const { h, p } = await admittedAhead();
+    expect((await t.exec(keySeat(h.key, h.ws), UNSCHEDULE, [h.ws, p.post, null])).error).toBeUndefined();
+    const soon = new Date(Date.now() + 200_000).toISOString();
+    const args = [h.ws, p.post, null, soon.slice(0, 19), soon, p.version];
+    expect((await t.exec(keySeat(h.key, h.ws), SCHEDULE, args)).error).toBeUndefined();
+    await t.admit();
+    await t.admit();
+    expect((await sendsOf(p)).sort()).toEqual(["cancelled", "pending"]);
+  });
+
+  it.each(
+    (["unschedule", "delete"] as const).flatMap((stop) =>
+      (["the agent that wrote it", "a person"] as const).map((who) => [stop, who] as const),
+    ),
+  )("is cancelled by %s from %s, never goes out, and gives the budget back", async (stop, who) => {
+    const { h, p, day } = await admittedAhead();
+    // The agent's post is another author's to the person: they need the right to resolve sends.
+    const by = who === "a person" ? seat(U.admin, h.ws) : keySeat(h.key, h.ws);
+    const [sql, params] = STOPS[stop](h, p);
+    expect((await t.exec(by, sql, [...params])).error).toBeUndefined();
+    expect(await sendsOf(p)).toEqual(["cancelled"]);
+    await taken(p);
+    await claim();
+    expect(await sendsOf(p)).toEqual(["cancelled"]);
+    expect(await used(h, day)).toBe(0);
+  });
+});
+
+describe("a worker and a cancel of a send admitted ahead of its time", () => {
+  it.each(["unschedule", "delete"] as const)(
+    "is left to go out, and %s is refused, once a worker took it",
+    async (stop) => {
+      const { h, p, day } = await admittedAhead();
+      await taken(p);
+      await claim();
+      const [sql, params] = STOPS[stop](h, p);
+      expect((await t.exec(seat(U.admin, h.ws), sql, [...params])).error?.message).toContain(
+        "post_in_flight",
+      );
+      expect(await sendsOf(p)).toEqual(["claimed"]);
+      expect(await used(h, day)).toBe(1);
+    },
+  );
+
+  it("goes to one side only when an unschedule and the claim run at once", async () => {
+    const { h, p } = await admittedAhead();
+    await taken(p);
+    const [stopped] = await Promise.all([
+      t.exec(seat(U.admin, h.ws), UNSCHEDULE, [h.ws, p.post, null]),
+      claim(),
+    ]);
+    expect(await sendsOf(p)).toEqual([stopped.error ? "claimed" : "cancelled"]);
+  });
+});

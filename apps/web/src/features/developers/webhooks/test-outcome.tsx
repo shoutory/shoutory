@@ -27,7 +27,7 @@ export function TestOutcome({ outcome }: { outcome: Outcome }) {
         </p>
       )}
       {outcome.excerpt === "" ? null : (
-        <code dir="ltr" className="block break-all rounded-md bg-surface-muted p-3">
+        <code dir="ltr" className="block wrap-anywhere rounded-md bg-surface-2 p-3">
           {outcome.excerpt}
         </code>
       )}

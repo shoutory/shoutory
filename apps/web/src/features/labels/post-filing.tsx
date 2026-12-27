@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { LABEL_LIMITS } from "@shoutory/core/content/labels";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Checkbox } from "react-aria-components";
 import { Link } from "react-router";
 import { type ZodType, z } from "zod";
@@ -19,22 +19,18 @@ import { campaignSchema, type Filing, filingSchema, labelSchema } from "./label-
 // The labels and the campaign of a saved post, beside its schedule and outside its draft: each change is saved at once,
 // never makes a new version, and never changes who must approve. A viewer sees the names and changes nothing.
 const NO_CAMPAIGN = "none";
-const labelList = z.array(labelSchema);
-const campaignList = z.array(campaignSchema);
+export const labelList = z.array(labelSchema);
+export const campaignList = z.array(campaignSchema);
 const set = z.looseObject({});
 const labelsAnswer = z.object({ labels: z.array(z.object({ id: z.string() })) });
 
 function Failure({ error }: { error: ApiError }) {
   const reason = String(error.details?.reason ?? "");
   const perPost = LABEL_LIMITS.perPost;
-  let meaning: ReactNode = <Trans id="labels.filing.failed.meaning">Nothing was changed. Try again.</Trans>;
-  if (reason === "post_label_cap") {
-    meaning = (
+  const meaning =
+    reason === "post_label_cap" ? (
       <Trans id="labels.filing.failed.cap">A post holds at most {perPost} labels. Take one off first.</Trans>
-    );
-  } else if (reason === "campaign_archived") {
-    meaning = <Trans id="labels.filing.failed.archived">That campaign is archived. Choose another.</Trans>;
-  }
+    ) : undefined;
   return (
     <ErrorPanel
       focusOnMount
@@ -105,7 +101,6 @@ function LabelPicker({
       <ErrorPanel
         error={labels.state.error}
         what={<Trans id="labels.load.what">We could not load the labels</Trans>}
-        meaning={<Trans id="labels.load.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={labels.reload}
       />
     );
@@ -184,7 +179,6 @@ function CampaignChoice({
       <ErrorPanel
         error={campaigns.state.error}
         what={<Trans id="campaigns.load.what">We could not load the campaigns</Trans>}
-        meaning={<Trans id="campaigns.load.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={campaigns.reload}
       />
     );
@@ -240,7 +234,6 @@ export function SavedPostFiling({
       <ErrorPanel
         error={filing.state.error}
         what={<Trans id="labels.filing.load.what">We could not load the labels and campaign</Trans>}
-        meaning={<Trans id="labels.filing.load.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={filing.reload}
       />
     );

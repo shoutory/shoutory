@@ -2,7 +2,14 @@ import { z } from "zod";
 import type { keyedPost } from "../../http/client";
 import type { CalendarItem } from "./calendar-data";
 
-const movedSchema = z.object({ post_id: z.string(), variant_id: z.string() });
+const movedSchema = z.object({
+  post_id: z.string(),
+  variant_id: z.string(),
+  outcome: z.string().default("scheduled"),
+});
+
+/** The refusal a move gets until the person confirms that the post will wait for approval. */
+export const ASKS_FIRST = "approval_reset_needs_confirm";
 
 /**
  * The one call that moves a target to a new wall time in a zone, shared by the quick view, move mode and a drop on the

@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import { z } from "zod";
-import { authCopy } from "../auth/auth-copy";
+import { shellCopy } from "../auth/auth-copy";
 import { useAction } from "../auth/auth-frame";
 import { request } from "../http/client";
 import { Button } from "../ui/button";
@@ -9,6 +9,7 @@ import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { LoadingStatus } from "../ui/loading-status";
 import { LocalizedDateTime } from "../ui/localized";
+import { deviceOf } from "./device-name";
 import { StepHeading } from "./recovery-codes";
 import { useLoad } from "./use-load";
 
@@ -35,28 +36,40 @@ function EndSession({ id, onEnded }: { id: string; onEnded: () => void }) {
         <Trans id="account.security.end_session">End session</Trans>
       </Button>
       {end.failure ? (
-        <ErrorPanel focusOnMount error={end.failure} {...authCopy("link", end.failure)} />
+        <ErrorPanel focusOnMount error={end.failure} {...shellCopy("link", end.failure)} />
       ) : null}
     </>
   );
 }
 
+// The browser on its system; a string that names neither is shown as it came, so two such devices still differ.
+function DeviceName({ userAgent }: { userAgent: string | null }) {
+  if (!userAgent) return <Trans id="account.security.unknown_device">Unknown device</Trans>;
+  const { browser, system } = deviceOf(userAgent);
+  if (browser && system) {
+    return (
+      <Trans id="account.security.browser_on_system">
+        <DirText dir="ltr">{browser}</DirText> on <DirText dir="ltr">{system}</DirText>
+      </Trans>
+    );
+  }
+  return <DirText dir="ltr">{browser ?? userAgent}</DirText>;
+}
+
 function DeviceRow({ device, onEnded }: { device: Device; onEnded: () => void }) {
   return (
     <tr>
-      <td className="py-2 pe-5 wrap-anywhere">
-        {device.current ? (
-          <strong>
-            <Trans id="account.security.this_device">This device</Trans>
-          </strong>
-        ) : null}{" "}
-        {device.userAgent ? (
-          <DirText dir="ltr">{device.userAgent}</DirText>
-        ) : (
-          <Trans id="account.security.unknown_device">Unknown device</Trans>
-        )}
-      </td>
       <td className="py-2 pe-5">
+        <div className="min-w-40 max-w-80 break-words">
+          {device.current ? (
+            <strong>
+              <Trans id="account.security.this_device">This device</Trans>
+            </strong>
+          ) : null}{" "}
+          <DeviceName userAgent={device.userAgent} />
+        </div>
+      </td>
+      <td className="py-2 pe-5 whitespace-nowrap">
         <LocalizedDateTime value={new Date(device.createdAt)} timeZone={zone} />
       </td>
       <td className="py-2">{device.current ? null : <EndSession id={device.id} onEnded={onEnded} />}</td>
@@ -86,7 +99,7 @@ export function Sessions() {
         <LoadingStatus shape="rows" label={<Trans id="system.loading">Loading</Trans>} retry={reload} />
       ) : null}
       {state.status === "failed" ? (
-        <ErrorPanel focusOnMount error={state.error} onRetry={reload} {...authCopy("link", state.error)} />
+        <ErrorPanel focusOnMount error={state.error} onRetry={reload} {...shellCopy("link", state.error)} />
       ) : null}
       {state.status === "done" ? (
         <>
@@ -132,7 +145,7 @@ export function Sessions() {
             </div>
           ) : null}
           {others.failure ? (
-            <ErrorPanel focusOnMount error={others.failure} {...authCopy("link", others.failure)} />
+            <ErrorPanel focusOnMount error={others.failure} {...shellCopy("link", others.failure)} />
           ) : null}
         </>
       ) : null}

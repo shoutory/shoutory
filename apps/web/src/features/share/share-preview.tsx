@@ -26,19 +26,30 @@ const thumbPath = (media: string) => `/api/share/media/${media}/thumb`;
 
 type Variant = SharePreview["variants"][number];
 
+/** A post that is out says when it went, never when it was meant to. */
+function When({ variant: { schedule, published_at } }: { variant: Variant }) {
+  const at = published_at ?? schedule?.due_at;
+  if (at === undefined) return null;
+  return (
+    <p className="text-sm text-text-muted">
+      {published_at === null ? (
+        <Trans id="share.preview.planned">Planned for</Trans>
+      ) : (
+        <Trans id="share.preview.published">Published on</Trans>
+      )}{" "}
+      {/* A post published at once names no zone, so the reader's own is used. */}
+      <LocalizedDateTime value={new Date(at)} {...(schedule ? { timeZone: schedule.due_tz } : {})} />
+    </p>
+  );
+}
+
 function VariantBlock({ variant }: { variant: Variant }) {
-  const { schedule } = variant;
   return (
     <section className="flex flex-col gap-3 rounded-md border border-border p-4" data-testid="share-variant">
       <h2 className="font-heading text-lg">
         <DirText>{variant.channel_name}</DirText>
       </h2>
-      {schedule === null ? null : (
-        <p className="text-sm text-text-muted">
-          <Trans id="share.preview.planned">Planned for</Trans>{" "}
-          <LocalizedDateTime value={new Date(schedule.due_at)} timeZone={schedule.due_tz} />
-        </p>
-      )}
+      <When variant={variant} />
       <ShownWarning warning={variant.warning} sensitive={variant.sensitive} />
       <div dir="auto" className="whitespace-pre-wrap text-md">
         <Tokens tokens={variant.text} />

@@ -343,7 +343,6 @@ export function CampaignsPage() {
         focusOnMount
         error={campaigns.state.error}
         what={<Trans id="campaigns.load.what">We could not load the campaigns</Trans>}
-        meaning={<Trans id="campaigns.load.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={campaigns.reload}
       />
     );

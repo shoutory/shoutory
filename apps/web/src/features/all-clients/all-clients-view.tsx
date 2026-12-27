@@ -57,7 +57,6 @@ function Missing() {
 export function ListBody<T>({
   state,
   what,
-  meaning,
   loading,
   empty,
   retry,
@@ -66,7 +65,6 @@ export function ListBody<T>({
 }: {
   state: ListState<T>;
   what: ReactNode;
-  meaning: ReactNode;
   loading: ReactNode;
   empty: ReactNode;
   retry: () => void;
@@ -78,7 +76,7 @@ export function ListBody<T>({
   if (state.status === "failed") {
     if (state.error.state === "not_found") return <Missing />;
     if (state.error.state === "forbidden") return <ForbiddenPage />;
-    return <ErrorPanel focusOnMount error={state.error} what={what} meaning={meaning} onRetry={retry} />;
+    return <ErrorPanel focusOnMount error={state.error} what={what} onRetry={retry} />;
   }
   if (state.rows.length === 0) return empty;
   return (

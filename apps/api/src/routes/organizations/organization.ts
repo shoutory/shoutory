@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
-import { type App, defineRoute } from "../define-route.js";
-import { createdAnswer, createKey, nameSchema, pageAnswer, pageQuery } from "../input.js";
+import { type App, defineRoute } from "../../http/define-route.js";
+import { createdAnswer, createKey, nameSchema, pageAnswer, pageQuery } from "../../http/input.js";
 
 const create = z.strictObject({ name: nameSchema, type: z.enum(["agency", "team", "personal"]) });
 

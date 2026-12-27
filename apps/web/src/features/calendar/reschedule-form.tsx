@@ -1,13 +1,18 @@
+import { useLingui } from "@lingui/react";
 import { Trans } from "@lingui/react/macro";
 import { useState } from "react";
 import { ApiError, keyedPost } from "../../http/client";
 import { Button } from "../../ui/button";
 import { ErrorPanel } from "../../ui/error-panel";
-import { wallClock } from "../composer/composer-data";
-import { problemOf, ScheduleField } from "../composer/publish-bar";
+import { useFormatPrefs } from "../../ui/localized";
+import { toasts } from "../../ui/toast";
+import { browserKnowsZone } from "../../zones/known-zone";
+import { wallClock } from "../../zones/wall-clock";
+import { problemOf, ScheduleField } from "../composer/schedule-field";
 import { refusalWords } from "../posts/post-words";
 import type { CalendarItem } from "./calendar-data";
-import { rescheduleCall } from "./schedule-call";
+import { ASKS_FIRST, rescheduleCall } from "./schedule-call";
+import { whenOf } from "./use-move-mode";
 
 const wholeMinute = (local: string) => local.slice(0, 16);
 
@@ -30,6 +35,10 @@ function useReschedule(workspace: string, item: CalendarItem, onDone: () => void
   );
   const [failure, setFailure] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
+  // The server asks for posts the calendar does not mark: the next save carries the answer.
+  const [asked, setAsked] = useState(start?.reason === ASKS_FIRST);
+  const confirms = item.approval_covers || asked;
+  const sayWaits = useSayWaits(item);
   const [post] = useState(keyedPost);
   const edit = (change: () => void) => {
     change();
@@ -39,27 +48,46 @@ function useReschedule(workspace: string, item: CalendarItem, onDone: () => void
   const refused = (error: unknown) => {
     if (!(error instanceof ApiError)) throw error;
     const inline = problemOf(false, error.details?.reason ?? "");
-    if (inline === null) setFailure(error);
+    if (error.details?.reason === ASKS_FIRST) setAsked(true);
+    else if (inline === null) setFailure(error);
     else setProblem(inline);
     setBusy(false);
   };
   const save = async () => {
-    if (busy) return;
+    if (busy || !browserKnowsZone(zone)) return;
     if (local === "" || local <= wallClock(zone, new Date())) return setProblem("passed");
     setBusy(true);
     try {
-      await rescheduleCall(post, workspace, item, {
+      const done = await rescheduleCall(post, workspace, item, {
         local,
         zone,
         fold,
-        confirmedReset: item.approval_covers,
+        confirmedReset: confirms,
       });
+      if (done.outcome === "needs_approval") sayWaits(local, zone);
       onDone();
     } catch (error) {
       refused(error);
     }
   };
-  return { local, zone, fold, problem, failure, busy, edit, save, setLocal, setZone, setFold };
+  return { local, zone, fold, problem, failure, busy, confirms, edit, save, setLocal, setZone, setFold };
+}
+
+// A saved time whose post now waits is said, since the form closes on it.
+function useSayWaits(item: CalendarItem) {
+  const { i18n } = useLingui();
+  const prefs = useFormatPrefs();
+  return (local: string, zone: string) => {
+    const when = whenOf({ item: { ...item, due_tz: zone }, local }, prefs);
+    toasts.show({
+      kind: "success",
+      title: i18n._({
+        id: "calendar.reschedule.waits",
+        message: "Moved to {when}. It waits for approval.",
+        values: { when },
+      }),
+    });
+  };
 }
 
 /**
@@ -105,9 +133,9 @@ export function RescheduleForm({
         onFold={(next) => r.edit(() => r.setFold(next))}
         hint={r.problem === "local_time_nonexistent" ? (start?.next ?? null) : null}
       />
-      {item.approval_covers ? (
+      {r.confirms ? (
         <p data-testid="reschedule-approval-note" role="note">
-          <Trans id="calendar.reschedule.approval">Moving this post will ask for approval again.</Trans>
+          <Trans id="calendar.reschedule.approval">Moving this post will send it for approval.</Trans>
         </p>
       ) : null}
       {r.failure !== null && words !== null ? (

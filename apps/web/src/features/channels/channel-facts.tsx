@@ -4,6 +4,10 @@ import { z } from "zod";
 import { ApiError, request } from "../../http/client";
 import { LocalizedDateTime } from "../../ui/localized";
 
+/** Where a pasted secret is found, in the words of the network's own package. */
+export const secretSourceSchema = z.object({ en: z.string(), ar: z.string() }).nullable().default(null);
+export type SecretSource = z.infer<typeof secretSourceSchema>;
+
 export const channelSchema = z.object({
   id: z.uuid(),
   provider_id: z.string(),
@@ -50,11 +54,12 @@ const settingSchema = z.object({
 /** A setting a platform declares for its posts: its key, type, default and, for text, the values it takes. */
 export type DeclaredSetting = z.infer<typeof settingSchema>;
 
-const providersSchema = z.array(
+export const providersSchema = z.array(
   z.object({
     id: z.string(),
     display_name: z.string(),
     secret_kind: z.enum(["bot_token", "webhook_url"]).nullable().default(null),
+    secret_help: secretSourceSchema,
     capabilities: z.array(z.string()).default([]),
     linkable: z.boolean().default(false),
     needs_instance_host: z.boolean().default(false),
@@ -66,6 +71,7 @@ export interface ProviderInfo {
   readonly settings: readonly DeclaredSetting[];
   readonly name: string;
   readonly secretKind: "bot_token" | "webhook_url" | null;
+  readonly secretSource: SecretSource;
   readonly capabilities: readonly string[];
   /** A client can connect it through a link. */
   readonly linkable: boolean;
@@ -95,6 +101,7 @@ export function useProviders(
               {
                 name: one.display_name,
                 secretKind: one.secret_kind,
+                secretSource: one.secret_help,
                 capabilities: one.capabilities,
                 linkable: one.linkable,
                 needsHost: one.needs_instance_host,

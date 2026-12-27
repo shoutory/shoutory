@@ -68,3 +68,24 @@ describe("the replication of the 500 real workspaces", () => {
     expect(covered(await plan())).toContain(table);
   });
 });
+
+// A running installation has told its authors of what it published, so a look for notices finds none of them new.
+describe("the published posts of a seeded workspace", () => {
+  it("are all marked as told, at the level the look asks for", async () => {
+    const id = await t.admin(async (client) => {
+      const made = await freshWorkspace(client);
+      await client.query(seedOne(made, 40));
+      return made;
+    });
+    const [found] = await t.rows(
+      `SELECT count(*)::int AS published,
+           count(*) FILTER (WHERE v.notice_next_at IS DISTINCT FROM 'infinity')::int AS waiting,
+           count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM app.notifications n
+           WHERE n.workspace_id = v.workspace_id AND n.kind = 'post_published' AND n.subject_id = v.post_id
+             AND n.level = 'd' || extract(epoch FROM v.due_at)::bigint))::int AS untold
+         FROM app.post_variants v WHERE v.workspace_id = $1 AND v.published_at IS NOT NULL`,
+      [id],
+    );
+    expect([found?.published, found?.untold, found?.waiting]).toEqual([5, 0, 0]);
+  });
+});

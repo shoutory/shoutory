@@ -39,11 +39,7 @@ export function SecretShown({
             The secret is shown only now and is gone after you close this. Copy it and keep it somewhere safe.
           </Trans>
         </p>
-        <code
-          dir="ltr"
-          data-testid="webhook-secret"
-          className="block break-all rounded-md bg-surface-muted p-3"
-        >
+        <code dir="ltr" data-testid="webhook-secret" className="block break-all rounded-md bg-surface-2 p-3">
           {secret}
         </code>
         {unresolved ? (

@@ -7,8 +7,8 @@ import { type EgressRequest, egressFetch } from "@shoutory/provider-sdk/egress";
 import { createOperatorPolicy } from "@shoutory/provider-sdk/egress/policy";
 import { listenLoopback } from "@shoutory/provider-sdk/loopback";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { requestLogSettled } from "../../../src/http/define-route.js";
 import { processAsset } from "../../../src/jobs/media/pipeline.js";
-import { requestLogSettled } from "../../../src/routes/define-route.js";
 import { createFsDriver } from "../../../src/storage/fs-driver.js";
 import { createS3Presigner } from "../../../src/storage/s3-driver.js";
 import { leaks } from "../../support/canary.js";
@@ -381,7 +381,7 @@ describe("media on update_post", () => {
         | undefined;
       expect([data?.outcome, data?.reason, data?.items?.[0]?.reason]).toEqual([
         "refused",
-        "media_not_ready",
+        "media_unavailable",
         reason,
       ]);
       expect(data?.next_step).toContain("Nothing was changed.");

@@ -25,7 +25,6 @@ function Failed({ error, retry }: { error: ApiError; retry: () => void }) {
     <div className="flex flex-col items-start gap-3">
       <ErrorPanel
         what={<Trans id="notices.failed.what">We could not load your notices</Trans>}
-        meaning={<Trans id="notices.failed.meaning">Nothing was changed. Try again.</Trans>}
         error={error}
       />
       <Button data-testid="notices-retry" onPress={retry}>
@@ -117,7 +116,6 @@ function MarkAll({
       {marking.failed ? (
         <ErrorPanel
           what={<Trans id="notices.mark_failed.what">We could not mark your notices as read</Trans>}
-          meaning={<Trans id="notices.mark_failed.meaning">Nothing was changed. Try again.</Trans>}
           error={marking.failed}
         />
       ) : null}

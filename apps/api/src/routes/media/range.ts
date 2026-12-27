@@ -31,8 +31,24 @@ function rangeOf(request: Request, { size, sha256 }: StoredBytes): ByteRange {
   return parseRange(request.headers.get("range") ?? undefined, size);
 }
 
+/**
+ * 304 when the caller already holds this version, else null. Only call it once the caller may read the object; the
+ * answer keeps the caching headers of the full one.
+ */
+export function notModified(
+  ifNoneMatch: string | null | undefined,
+  headers: { etag: string; "cache-control": string },
+): Response | null {
+  return ifNoneMatch === headers.etag ? new Response(null, { status: 304, headers }) : null;
+}
+
 /** The object whole or in the one range asked for; null when storage does not hold it. HEAD reads nothing. */
 export async function rangedAnswer(request: Request, stored: StoredBytes): Promise<Response | null> {
+  const held = notModified(request.headers.get("if-none-match"), {
+    etag: `"${stored.sha256}"`,
+    "cache-control": stored.headers["cache-control"] ?? "private, no-cache",
+  });
+  if (held) return held;
   const range = rangeOf(request, stored);
   if (range === "unsatisfiable")
     return new Response(null, { status: 416, headers: { "content-range": `bytes */${stored.size}` } });

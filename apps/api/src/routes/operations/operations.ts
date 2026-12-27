@@ -1,11 +1,12 @@
-import { nextValidLocal, resolveLocal } from "@shoutory/core/time";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
+import { refusedTime, workspaceDue } from "../../context/workspace-time.js";
+import { definerRefusal } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, defineRoute, EDIT } from "../define-route.js";
-import { definerRefusal } from "../definer-refusal.js";
-import { requireIdempotencyKey } from "../idempotency-key.js";
+import { type App, defineRoute, EDIT } from "../../http/define-route.js";
+import { requireIdempotencyKey } from "../../http/idempotency-key.js";
 import { type ResolutionFacts, resolutionsOf, STEP_UP_KINDS } from "../posts/actions.js";
+import { partOutElsewhere } from "../posts/post-detail.js";
 
 // The definer `resolve_operation` is the authority on rank and on the post's author; the workspace access
 // only narrows the transaction, which lets the audit row be written with the resolution in the same transaction.
@@ -70,13 +71,8 @@ async function awaitingApproval(tx: TenantTx, workspaceId: string, operationId: 
   return rows[0]?.schedule_state === "needs_approval";
 }
 
-// Another publish of the part holds proof of its post, so replacing this one made nothing.
 const PART_OUT = `SELECT 1 FROM app.operations AS mine
-  JOIN app.operations AS o ON o.workspace_id = mine.workspace_id AND o.variant_id = mine.variant_id
-    AND o.part_index = mine.part_index AND o.kind = 'publish' AND o.id <> mine.id
-  JOIN app.operation_evidence AS e ON e.workspace_id = o.workspace_id AND e.operation_id = o.id
-    AND e.kind IN ('accepted', 'verified', 'observed') AND e.outcome_kind IN ('post', 'draft_delivered')
-  WHERE mine.workspace_id = $1 AND mine.id = $2 LIMIT 1`;
+  WHERE mine.workspace_id = $1 AND mine.id = $2 AND ${partOutElsewhere("mine")}`;
 
 async function alreadyOut(
   tx: TenantTx,
@@ -105,50 +101,6 @@ async function requireOffered(
   if (!resolutionsOf(operation, true).some((offered) => offered.kind === body.kind)) {
     throw new Refusal("conflict", `${body.kind} is not offered for this operation`);
   }
-}
-
-const refusedTime = (reason: string, more: Record<string, string> = {}) =>
-  new Refusal("unprocessable_content", `reschedule refused: ${reason}`, { details: { reason, ...more } });
-
-export async function zoneOf(tx: TenantTx, workspaceId: string): Promise<string> {
-  const { rows } = await tx.query<{ default_tz: string }>(
-    "SELECT default_tz FROM app.workspaces WHERE id = $1",
-    [workspaceId],
-  );
-  return rows[0]?.default_tz ?? "UTC";
-}
-
-export async function isPast(tx: TenantTx, instant: string): Promise<boolean> {
-  const { rows } = await tx.query<{ past: boolean }>("SELECT $1::timestamptz <= clock_timestamp() AS past", [
-    instant,
-  ]);
-  return rows[0]?.past === true;
-}
-
-// A wall time and a zone give the instant; the zone is the one named or else the workspace's, and the database refuses
-// an instant that is not ahead. `chosen` is the side of a fold the person picked, kept only when the time is a fold.
-export async function workspaceDue(
-  tx: TenantTx,
-  workspaceId: string,
-  localDue: string,
-  fold: "earlier" | "later" | undefined,
-  named?: string,
-  // A caller that maps many times in one request reads the workspace zone once and passes it here.
-  workspaceZone?: string,
-): Promise<{ local_due: string; due_tz: string; due_at: string; chosen: "earlier" | "later" | null }> {
-  const zone = named ?? workspaceZone ?? (await zoneOf(tx, workspaceId));
-  const resolved = resolveLocal(localDue, zone, { user: fold ?? null });
-  if (!resolved.ok) {
-    const next = resolved.code === "local_time_nonexistent" ? nextValidLocal(localDue, zone) : null;
-    throw refusedTime(resolved.code, next === null ? {} : { next_valid_local: next });
-  }
-  const folded = resolved.resolution === "fold_earlier" || resolved.resolution === "fold_later";
-  return {
-    local_due: localDue,
-    due_tz: zone,
-    due_at: resolved.instant,
-    chosen: folded ? (fold ?? null) : null,
-  };
 }
 
 async function newTime(

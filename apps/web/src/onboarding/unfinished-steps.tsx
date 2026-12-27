@@ -48,7 +48,6 @@ export function UnfinishedSteps({ ws, permissions }: { ws: string; permissions: 
         <Title />
         <ErrorPanel
           what={<Trans id="onboarding.unfinished.failed">We could not check what is left to set up</Trans>}
-          meaning={<Trans id="today.failed.meaning">Nothing was changed. Try again.</Trans>}
           error={failure}
           onRetry={retry}
         />

@@ -111,6 +111,7 @@ afterEach(async () => {
   await rows(
     `DELETE FROM app.approval_requests WHERE post_id IN (SELECT id FROM app.posts WHERE origin IN ('evergreen', 'ui'))`,
   );
+  await rows("DELETE FROM app.operations");
   await rows(
     `DELETE FROM app.post_variants WHERE post_id IN (SELECT id FROM app.posts WHERE origin IN ('evergreen', 'ui'))`,
   );
@@ -391,7 +392,31 @@ describe("what a join refuses", () => {
     const answer = await exec(EDITOR, ITEM_ADD, [WA, await newPool(queue), post]);
     expect(answer.error?.code).toBe("SH422");
   });
+});
 
+describe("a join of a post that not every channel got and still has", () => {
+  it.each([
+    [
+      "one channel of the kept version never got",
+      "UPDATE app.post_variants SET published_at = NULL WHERE post_id = $1 AND channel_id = $2",
+    ],
+    [
+      "was removed from one of its channels",
+      "UPDATE app.post_variants SET presence = 'removed_at_provider' WHERE post_id = $1 AND channel_id = $2",
+    ],
+  ])("refuses a post that %s", async (_what, damage) => {
+    const { post } = await plantPublished([
+      { channel: channelA, daysAgo: 40, version: 1 },
+      { channel: channelB, daysAgo: 40, version: 1 },
+    ]);
+    await rows(damage, [post, channelB]);
+    const answer = await exec(EDITOR, ITEM_ADD, [WA, await newPool(await plantQueue()), post]);
+    expect(answer.error?.message).toMatch(/^evergreen: /);
+    expect(await rows("SELECT id FROM app.evergreen_items")).toEqual([]);
+  });
+});
+
+describe("the pools of a queue", () => {
   it("allows one pool for a queue", async () => {
     const queue = await plantQueue();
     await newPool(queue);
@@ -468,6 +493,14 @@ describe("a copy of an evergreen source answers for who saved the version it cop
 });
 
 describe("applying a fill plan", () => {
+  it("makes nothing from a pool named with another workspace", async () => {
+    const fill = await plantFill();
+    const picks = await picksFor(fill, [daysFromNow(1)]);
+    await asWorker(APPLY, [WB, fill.pool, 1, picks, "ok"]);
+    expect(await madeOf(fill)).toEqual([]);
+    expect(await poolRowOf(fill.pool)).toMatchObject({ last_fill_at: null });
+  });
+
   it("makes a scheduled post for each pick, holding its slot, and moves the item's last use and count", async () => {
     const fill = await plantFill();
     const slots = [daysFromNow(1), daysFromNow(40)];
@@ -489,6 +522,17 @@ describe("applying a fill plan", () => {
     expect((await itemOf(fill.item)).uses).toBe(2);
     expect((await poolRowOf(fill.pool))?.last_fill_status).toBe("ok");
   });
+
+  it.each(["removal_pending", "removal_unknown", "removed_at_provider", "removal_reported"])(
+    "makes no copy of a source with the presence %s",
+    async (presence) => {
+      const fill = await plantFill();
+      await rows("UPDATE app.post_variants SET presence = $2 WHERE post_id = $1", [fill.post, presence]);
+      const answer = await apply(fill, 1, await picksFor(fill, [daysFromNow(1)]));
+      expect(answer[0]?.created).toBe(0);
+      expect(await madeOf(fill)).toEqual([]);
+    },
+  );
 
   it("writes nothing for a plan read at another version of the pool", async () => {
     const fill = await plantFill();
@@ -767,6 +811,35 @@ describe("a fill from a source that is gone", () => {
 });
 
 const itemsOf = async () => (await mustRun(JOB, PAGE, [], "worker"))[0]?.items as Record<string, unknown>[];
+// Removed, being removed, or a removal nobody can confirm; a removal that failed leaves the post present.
+const GONE = ["removal_pending", "removal_unknown", "removed_at_provider", "removal_reported"];
+
+// A removal that a worker had taken and that then ended with nothing removed.
+async function failRemoval(post: string): Promise<void> {
+  const [variant] = await rows(
+    "SELECT id, channel_id, frozen_version_id FROM app.post_variants WHERE post_id = $1",
+    [post],
+  );
+  const marker = `removal-${randomUUID()}`;
+  await admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(
+      `INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, state, effect,
+         fencing_token, last_actor, idempotency_marker, requested_by, due_at, lateness_deadline)
+       VALUES ($1, $2, $3, 'evergreen-floor', 'publish.evergreen-floor', 'delete', 'dispatching', 'none', 1, 'W', $4,
+         $5, now(), now() + interval '2 hours')`,
+      [WA, variant?.id, variant?.channel_id, marker, U.editor],
+    );
+    await client.query("UPDATE app.post_variants SET presence = 'removal_pending' WHERE id = $1", [
+      variant?.id,
+    ]);
+    await client.query("COMMIT");
+  });
+  await rows("UPDATE app.operations SET state = 'failed', settled_at = now() WHERE idempotency_marker = $1", [
+    marker,
+  ]);
+}
 
 describe("what the page says about an item", () => {
   const BLOCKS: [string, string, string][] = [
@@ -791,10 +864,25 @@ describe("what the page says about an item", () => {
          '{"image":{"media_id":"00000000-0000-4000-8000-0000000000fe"}}') WHERE post_id = $1`,
       "media_unavailable",
     ],
+    ...GONE.map((presence): [string, string, string] => [
+      `a post with the presence ${presence} on a channel`,
+      `UPDATE app.post_variants SET presence = '${presence}' WHERE post_id = $1`,
+      "source_deleted",
+    ]),
   ];
   it("lists an item that can be used with its providers and no block", async () => {
     await plantFill();
     expect(await itemsOf()).toMatchObject([{ blocked: null, uses: 0, provider_ids: ["evergreen-floor"] }]);
+  });
+
+  it("goes on with an item whose removal failed, in the facts and in the fill", async () => {
+    const fill = await plantFill();
+    await failRemoval(fill.post);
+    expect(await rows("SELECT presence FROM app.post_variants WHERE post_id = $1", [fill.post])).toEqual([
+      { presence: "present" },
+    ]);
+    expect(await itemsOf()).toMatchObject([{ blocked: null }]);
+    expect((await apply(fill, 1, await picksFor(fill, [daysFromNow(1)])))[0]?.created).toBe(1);
   });
 
   it.each(BLOCKS)("blocks an item for %s", async (_what, damage, blocked) => {

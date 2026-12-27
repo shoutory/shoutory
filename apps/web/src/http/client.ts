@@ -87,6 +87,8 @@ function partsOf(raw: Record<string, unknown> | undefined) {
 }
 
 const TIMEOUT_MS = 15_000;
+// A file of up to 2 MiB on a slow link.
+const FILE_TIMEOUT_MS = 60_000;
 
 export interface RequestInit {
   method?: string;
@@ -142,24 +144,42 @@ async function bodyOf(response: Response): Promise<unknown> {
   }
 }
 
-export async function request<T>(schema: ZodType<T>, path: string, init: RequestInit = {}): Promise<T> {
-  let response: Response;
-  let body: unknown;
+/** A call that leaves the browser: a lost connection or a time-out is the one network failure every screen knows. */
+export async function overNetwork<T>(call: () => Promise<T>): Promise<T> {
   try {
-    response = await send(path, init);
-    body = await bodyOf(response);
+    return await call();
   } catch (error) {
     if (isNetworkFailure(error)) throw new ApiError("network", 0, undefined, { cause: error });
     throw error;
   }
-  if (!response.ok) {
-    const failure = errorEnvelope.safeParse(body);
-    if (failure.success) {
-      const { code, requestId, details } = failure.data.error;
-      throw new ApiError(code, response.status, requestId, partsOf(details));
-    }
-    throw new ApiError("invalid_response", response.status);
-  }
+}
+
+/** The call and the reading of its body: a connection lost in either is the same failure. */
+const exchange = <B>(path: string, init: RequestInit, read: (response: Response) => Promise<B>) =>
+  overNetwork(async () => {
+    const response = await send(path, init);
+    return { response, body: await read(response) };
+  });
+
+function refusalOf(response: Response, body: unknown): ApiError {
+  const failure = errorEnvelope.safeParse(body);
+  if (!failure.success) return new ApiError("invalid_response", response.status);
+  const { code, requestId, details } = failure.data.error;
+  return new ApiError(code, response.status, requestId, partsOf(details));
+}
+
+/** A file the server makes: its bytes, or its refusal as of any other call. */
+export async function requestFile(path: string): Promise<Blob> {
+  const { response, body } = await exchange<unknown>(path, { timeoutMs: FILE_TIMEOUT_MS }, (answer) =>
+    answer.ok ? answer.blob() : bodyOf(answer),
+  );
+  if (!response.ok) throw refusalOf(response, body);
+  return body as Blob;
+}
+
+export async function request<T>(schema: ZodType<T>, path: string, init: RequestInit = {}): Promise<T> {
+  const { response, body } = await exchange(path, init, bodyOf);
+  if (!response.ok) throw refusalOf(response, body);
   const bare = init.envelope === false;
   const answer = bare ? schema : z.object({ data: schema }).transform((envelope) => envelope.data);
   const parsed = answer.safeParse(body);

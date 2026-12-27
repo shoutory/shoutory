@@ -218,6 +218,35 @@ describe.each(["fs", "s3"] as const)("%s driver: the range read of the copy a pl
   });
 });
 
+it.each(["original", "derivatives/stripped"])(
+  "answers %s with 304 to its own ETag, and a member who has lost the workspace with 404",
+  async (path) => {
+    const r = rigs.get("fs") as Rig;
+    const member = await signedUser(r.fx, `read-304-${randomUUID()}`);
+    await addWorkspaceMember(r.fx, r.ws, member.id, "viewer");
+    const id = path === "original" ? r.asset : r.video;
+    const ask = (etag: string) =>
+      r.fx.request(`/api/v1/workspaces/${r.ws}/media/${id}/${path}`, {
+        method: "GET",
+        headers: { cookie: member.cookie, "if-none-match": etag },
+      });
+    const first = await ask('"other"');
+    expect(first.status).toBe(200);
+    const open = vi.spyOn(r.storage, "get");
+    const again = await ask(`"${SHA}"`);
+    expect([again.status, await again.text(), open.mock.calls.length]).toEqual([304, "", 0]);
+    expect([again.headers.get("etag"), again.headers.get("cache-control")]).toEqual([
+      `"${SHA}"`,
+      first.headers.get("cache-control"),
+    ]);
+    open.mockRestore();
+    await r.fx.admin((client) =>
+      client.query("UPDATE app.workspace_members SET status = 'suspended' WHERE user_id = $1", [member.id]),
+    );
+    expect((await ask(`"${SHA}"`)).status).toBe(404);
+  },
+);
+
 // Who may read does not depend on the driver, so it runs on one rig.
 it("lets a Viewer read, and answers an outsider, an asset still pending and an unknown asset with 404", async () => {
   const r = rigs.get("s3") as Rig;

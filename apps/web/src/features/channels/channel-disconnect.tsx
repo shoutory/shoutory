@@ -9,6 +9,7 @@ import { useAction } from "../../auth/auth-frame";
 import { useStepUp } from "../../auth/step-up";
 import { ApiError, keyedPost, request } from "../../http/client";
 import { formatNumber } from "../../i18n/i18n";
+import { useSignIn } from "../../session/use-sign-in";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
@@ -19,7 +20,6 @@ import { hasNoPassword, NoPassword } from "../../ui/no-password";
 import { wordOf } from "../posts/post-facts";
 import { TargetLabel } from "../posts/post-words";
 import { dateOf } from "./channel-facts";
-import { useSignIn } from "./channels-hub";
 
 const blockingSchema = z.object({
   id: z.string(),
@@ -40,8 +40,15 @@ const refusedItem = z
     }),
   );
 
-const impactSchema = z.object({
-  scheduled: z.array(z.object({ variantId: z.string(), postId: z.string(), dueAt: z.string().nullable() })),
+export const impactSchema = z.object({
+  scheduled: z.array(
+    z.object({
+      variantId: z.string(),
+      postId: z.string(),
+      dueAt: z.string().nullable(),
+      excerpt: z.string().nullish(),
+    }),
+  ),
   blocking: z.array(blockingSchema),
   queues: z.array(z.object({ id: z.string(), name: z.string() })),
   recurrences: z.array(z.object({ id: z.string(), name: z.string() })),
@@ -174,6 +181,11 @@ function Scheduled({ ws, impact }: { ws: string; impact: Impact }) {
                   </Trans>
                 )}
               </Link>
+              {row.excerpt ? (
+                <p dir="auto" className="line-clamp-2 break-words text-text-muted">
+                  {row.excerpt}
+                </p>
+              ) : null}
             </li>
           );
         })}
@@ -444,7 +456,6 @@ function Content(
               We could not check what this channel is used for
             </Trans>
           }
-          meaning={<Trans id="channels.disconnect.unreadable.meaning">Nothing was changed. Try again.</Trans>}
           error={step.error}
         />
         <Button data-testid="disconnect-retry" onPress={props.onRetry}>

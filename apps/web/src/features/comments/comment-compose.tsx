@@ -24,37 +24,13 @@ interface Where {
 }
 
 function Failure({ error }: { error: ApiError }) {
-  if (error.details?.reason === "comment_cap") {
-    return (
-      <ErrorPanel
-        focusOnMount
-        error={error}
-        what={<Trans id="comments.send.cap.what">This version has the most comments it can hold</Trans>}
-        meaning={
-          <Trans id="comments.send.cap.meaning">
-            Resolve a thread or comment on a newer version. Nothing was sent.
-          </Trans>
-        }
-      />
+  const what =
+    error.details?.reason === "comment_cap" ? (
+      <Trans id="comments.send.cap.what">This version has the most comments it can hold</Trans>
+    ) : (
+      <Trans id="comments.send.failed.what">We could not send this comment</Trans>
     );
-  }
-  const stale = error.state === "not_found";
-  return (
-    <ErrorPanel
-      focusOnMount
-      error={error}
-      what={<Trans id="comments.send.failed.what">We could not send this comment</Trans>}
-      meaning={
-        stale ? (
-          <Trans id="comments.send.failed.gone">
-            This post or its text is no longer here. Reload the page.
-          </Trans>
-        ) : (
-          <Trans id="comments.send.failed.meaning">Nothing was sent. Try again.</Trans>
-        )
-      }
-    />
-  );
+  return <ErrorPanel focusOnMount error={error} what={what} />;
 }
 
 function VisibilityChip({ value, onChange }: { value: Visibility; onChange: (next: Visibility) => void }) {

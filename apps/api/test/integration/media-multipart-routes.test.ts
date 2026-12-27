@@ -2,6 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { parseStorageEnv, type StorageConfig } from "@shoutory/core/config";
 import { type StorageDriver, StorageError, type StorageErrorKind } from "@shoutory/core/storage";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { collectMedia } from "../../src/jobs/media/gc.js";
+import { createLogger } from "../../src/logging/logger.js";
 import { createStorageDriver } from "../../src/storage/driver.js";
 import { createS3Multipart, createS3Presigner, type S3Multipart } from "../../src/storage/s3-driver.js";
 import { createBucket, s3Env } from "../support/s3.js";
@@ -22,6 +24,7 @@ let fx: Fixture;
 let ws: string;
 let other: string;
 let real: StorageDriver;
+let server: S3Multipart;
 const users: Record<string, User> = {};
 const user = (name: string): User => users[name] as User;
 
@@ -76,7 +79,7 @@ beforeAll(async () => {
       return faked.head === null ? null : { size: faked.head };
     },
   };
-  const server = createS3Multipart(config);
+  server = createS3Multipart(config);
   const multipart: S3Multipart = {
     ...server,
     createUpload: async (key) => {
@@ -355,7 +358,7 @@ describe("what a part request may name", () => {
     [
       "a session that expired",
       `UPDATE app.media_uploads SET expires_at = now() - interval '1 minute' WHERE media_id = $1`,
-      "expired",
+      "upload_expired",
     ],
     [
       "an upload that is no longer pending",
@@ -428,6 +431,48 @@ describe("complete takes the part list from storage, never from the client (floo
       expect((await assetOf(id)).state).toBe("pending_upload");
     },
   );
+});
+
+const remove = (id: string) =>
+  fx.request(`${base(ws)}/${id}`, { method: "DELETE", headers: { cookie: user("editor").cookie } });
+
+describe("an upload in parts whose sum is under the registered size", () => {
+  it("is refused at completion, and can be removed and registered again with the same file", async () => {
+    const digest = sha(randomUUID());
+    const first = await startBig({ digest });
+    faked.parts = listed(PART, PART, PART, PART, 6 * MIB - 1);
+    const refused = await complete(user("editor"), first);
+    expect([refused.status, (await errorOf(refused)).code]).toEqual([409, "conflict"]);
+    expect((await remove(first)).status).toBe(204);
+    const second = await startBig({ digest });
+    faked.parts = listed(...EXACT);
+    faked.head = 70 * MIB;
+    faked.complete = "skip";
+    expect((await complete(user("editor"), second)).status).toBe(200);
+  });
+});
+
+describe("the parts of an upload that is removed or left", () => {
+  it.each(["removed", "left"])("are given up in storage when a %s upload is collected", async (how) => {
+    const id = await startBig();
+    const body = Buffer.alloc(PART, "given-up-");
+    expect((await putTo(await signedPart(id, 1, body), body)).status).toBe(200);
+    const uploadId = (await assetOf(id)).multipart_upload_id;
+    if (how === "removed") expect((await remove(id)).status).toBe(204);
+    await fx.admin((client) =>
+      client.query("UPDATE app.media_assets SET created_at = now() - interval '25 hours' WHERE id = $1", [
+        id,
+      ]),
+    );
+    await collectMedia({
+      pool: fx.db.pool("worker"),
+      storage: real,
+      multipart: server,
+      logger: createLogger({ secrets: [], stream: { write: () => undefined } }),
+    });
+    expect(await server.listParts(`ws/${ws}/${id}/1/original`, uploadId)).toBeNull();
+    expect((await assetOf(id)).state).toBe("deleted");
+  });
 });
 
 describe("a repeated complete after the answer was lost", () => {

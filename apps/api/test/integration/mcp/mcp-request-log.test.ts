@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { requestLogSettled } from "../../../src/routes/define-route.js";
+import { requestLogSettled } from "../../../src/http/define-route.js";
 import { argsFor, call, keyFor, type McpWorld, rpc, startMcpWorld, TOOLS } from "../../support/mcp-world.js";
 
 let w: McpWorld;

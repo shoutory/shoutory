@@ -18,6 +18,8 @@ class ShoutoryError(Exception):
         details: Mapping[str, object] | None = None,
         idempotency_key: str | None = None,
         outcome: Outcome | None = None,
+        next_step: str | None = None,
+        fix_url: str | None = None,
     ) -> None:
         super().__init__(message)
         self.message = message
@@ -25,6 +27,9 @@ class ShoutoryError(Exception):
         self.code = code
         self.request_id = request_id
         self.details = details
+        # What the server says to do next, and the page that does it; an older server says neither.
+        self.next_step = next_step
+        self.fix_url = fix_url
         # The key the write was sent with: repeating it with the same key within 24 hours is safe.
         self.idempotency_key = idempotency_key
         self.outcome: Outcome | None = outcome

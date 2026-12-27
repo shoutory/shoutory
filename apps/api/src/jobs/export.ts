@@ -83,6 +83,7 @@ function tableStream(
 interface MediaEntry {
   readonly asset_id: string;
   readonly object_key: string;
+  readonly file_name: string;
   readonly byte_size: number;
   readonly path: string;
 }
@@ -90,6 +91,7 @@ interface MediaEntry {
 const mediaRow = z.object({
   id: z.uuid(),
   object_key: z.string().min(1),
+  file_name: z.string(),
   byte_size: z.coerce.number().nullable(),
   deleted_at: z.unknown(),
   object_removed_at: z.unknown(),
@@ -99,10 +101,11 @@ const mediaRow = z.object({
 function mediaEntry(data: unknown, ids: { exportId: string; workspaceId: string }): MediaEntry | undefined {
   const row = mediaRow.safeParse(data);
   if (!row.success || row.data.deleted_at != null || row.data.object_removed_at != null) return undefined;
-  const { id, object_key, byte_size } = row.data;
+  const { id, object_key, file_name, byte_size } = row.data;
   return {
     asset_id: id,
     object_key,
+    file_name,
     byte_size: byte_size ?? 0,
     path: `/api/v1/workspaces/${ids.workspaceId}/data-exports/${ids.exportId}/assets/${id}`,
   };

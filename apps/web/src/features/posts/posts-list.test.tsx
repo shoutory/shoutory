@@ -66,6 +66,62 @@ describe("the posts list rows", () => {
   });
 });
 
+describe("the names on a posts list row", () => {
+  it("names the channel by the list's own answer where the channels cannot be read", async () => {
+    const { host } = await visit({
+      channelList: () => refusal("forbidden", 403),
+      postList: () => page([listRow(1, { targets: [target(1, { channel_name: "Shop front" })] })]),
+    });
+    expect(byId(host, "post-target")?.textContent).toContain("Shop front");
+    expect(byId(host, "post-target")?.textContent).not.toContain("a channel");
+  });
+
+  it("names the author, not only the kind", async () => {
+    const { host } = await visit({ postList: () => page([listRow(1, { author_name: "Mona Adel" })]) });
+    expect(byId(host, "post-row")?.textContent).toContain("Mona Adel");
+  });
+});
+
+describe("the export of the posts list", () => {
+  it.each([
+    ["", "en", "?language=en"],
+    ["?show=scheduled", "en", "?status=scheduled&language=en"],
+    ["", "ar", "?language=ar"],
+  ] as const)(
+    "offers the file of the filter in force (%s) in the screen's language (%s)",
+    async (query, locale, sent) => {
+      const { host } = await visit({ postList: () => page([listRow(1)]) }, locale, `${PATH}${query}`);
+      expect(byId(host, "posts-export")?.getAttribute("href")).toBe(
+        `/api/v1/workspaces/${POST_WS}/posts-csv${sent}`,
+      );
+      expect(host.textContent).toContain(locale === "en" ? "Importing the file makes new posts" : "استيراد");
+    },
+  );
+
+  const brokenBody = () =>
+    new Response(new ReadableStream({ start: (body) => body.error(new TypeError("broke off")) }), {
+      status: 200,
+    });
+
+  it.each([
+    [
+      "too many posts",
+      () => refusal("unprocessable_content", 422, { reason: "export_too_large" }),
+      "Narrow the list with a filter",
+    ],
+    ["another reason", () => refusal("validation_failed", 422, { reason: "range_too_long" }), "The range"],
+    ["a server's failure", () => refusal("internal_error", 500), "We could not make the file"],
+    ["a body that breaks off", brokenBody, "We could not make the file"],
+  ])("says on the screen why no file came: %s", async (_why, answer, words) => {
+    const { host } = await visit({ postList: () => page([listRow(1)]) });
+    vi.stubGlobal("fetch", () => Promise.resolve(answer()));
+    click(byId(host, "posts-export") as HTMLElement);
+    await settle();
+    expect(byId(host, "posts-export-failed")?.textContent).toContain(words);
+    expect(byId(host, "posts-export")?.getAttribute("aria-busy")).toBe("false");
+  });
+});
+
 const search = async (host: HTMLElement, text: string) => {
   typeInto(byId(host, "posts-search") as HTMLInputElement, text);
   click(byId(host, "posts-search-submit") as HTMLElement);

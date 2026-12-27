@@ -475,7 +475,7 @@ describe("the callback issuer of a flow (floor)", () => {
   ])("%s is refused before the code exchange", async (_name, iss) => {
     const state = await startFlow();
     const exchanges = issuerExchanges;
-    expect(await callback(state, iss)).toBe("refused");
+    expect(await callback(state, iss)).toBe("connect_refused");
     expect(issuerExchanges).toBe(exchanges);
   });
 

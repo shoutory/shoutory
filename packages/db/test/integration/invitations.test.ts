@@ -12,6 +12,7 @@ import {
   attempt,
   commitAs as commit,
   digestOf,
+  OA,
   type Planted,
   plantInvitation,
   seedMembers,
@@ -327,5 +328,165 @@ describe("a caller outside the workspace gets the same 42501 and message for a r
     for (const error of errors) expect(error).toMatchObject({ code: "42501" });
     expect(new Set(errors.map((e) => (e as Error).message)).size).toBe(1);
     expect((errors[0] as Error).message).toMatch(new RegExp(`^${name}:`));
+  });
+});
+
+const MINE = "SELECT kind, id FROM app.my_invitations()";
+const BY_ID = {
+  workspace: "SELECT app.invitation_accept_by_id($1::uuid, NULL, NULL) AS id",
+  organization: "SELECT app.organization_invitation_accept_by_id($1::uuid, NULL, NULL) AS id",
+};
+
+/** A new account, and one open invitation of each kind to its address. */
+async function invitedPerson(tag: string, verified = true) {
+  const user = randomUUID();
+  const email = `${tag}${TAKE}`;
+  await rows('INSERT INTO auth."user" (id, name, email, email_verified) VALUES ($1, $2, $2, $3)', [
+    user,
+    email,
+    verified,
+  ]);
+  const workspace = await plant({ token: `${tag}-ws`, email, role: "viewer" });
+  const [organization] = await rows(
+    `INSERT INTO app.organization_invitations (organization_id, email, org_role, token_hash, invited_by, expires_at)
+     VALUES ($1, $2, 'member', $3, $4, now() + interval '1 day') RETURNING id`,
+    [OA, email, digestOf(`${tag}-org`), U.orgOwner],
+  );
+  return { user, email, ids: { workspace, organization: String(organization?.id) } };
+}
+
+const mine = async (ctx: Parameters<typeof attempt>[1]) => {
+  const answer = await attempt(app(), ctx, MINE);
+  return answer.error ? answer.error : answer.rows?.map((row) => row.kind).sort();
+};
+
+describe("the invitations made to a person's own address", () => {
+  it("are listed to that person alone, once the address is confirmed", async () => {
+    const [me, unconfirmed] = [await invitedPerson("mine-a"), await invitedPerson("mine-b", false)];
+    expect(await mine(asUser(me.user))).toEqual(["organization", "workspace"]);
+    expect(await mine(asUser(unconfirmed.user))).toEqual([]);
+    expect(await mine(asUser(U.outsider))).toEqual([]);
+  });
+
+  it.each(["service", "portal"] as const)("are not listed to a %s", async (principalKind) => {
+    const me = await invitedPerson(`mine-${principalKind}`);
+    expect(await mine({ principalKind, principalId: me.user })).toEqual([]);
+  });
+
+  it("leave out one of a workspace and an organization the person already belongs to", async () => {
+    const me = await invitedPerson("mine-member");
+    await rows(
+      `INSERT INTO app.workspace_members (workspace_id, user_id, role_id) VALUES ($1, $2, ${VIEWER_ROLE})`,
+      [WA, me.user],
+    );
+    await rows(
+      "INSERT INTO app.organization_members (organization_id, user_id, org_role) VALUES ($1, $2, 'member')",
+      [OA, me.user],
+    );
+    expect(await mine(asUser(me.user))).toEqual([]);
+  });
+
+  it.each([
+    ["used", "SET accepted_at = now(), accepted_by = invited_by"],
+    ["revoked", "SET revoked_at = now()"],
+    ["expired", "SET expires_at = now() - interval '1 second'"],
+  ])("leave out a %s one", async (title, change) => {
+    const me = await invitedPerson(`mine-${title}`);
+    await rows(`UPDATE app.invitations ${change} WHERE id = $1`, [me.ids.workspace]);
+    await rows(`UPDATE app.organization_invitations ${change} WHERE id = $1`, [me.ids.organization]);
+    expect(await mine(asUser(me.user))).toEqual([]);
+  });
+
+  it("leave out an archived workspace and an inviter who lost the right", async () => {
+    const me = await invitedPerson("mine-lost");
+    await rows("UPDATE app.invitations SET invited_by = $2 WHERE id = $1", [me.ids.workspace, U.viewer]);
+    expect(await mine(asUser(me.user))).toEqual(["organization"]);
+    await rows("UPDATE app.invitations SET invited_by = $2 WHERE id = $1", [me.ids.workspace, U.admin]);
+    await rows("UPDATE app.workspaces SET archived_at = now() WHERE id = $1", [WA]);
+    expect(await mine(asUser(me.user))).toEqual(["organization"]);
+    await rows("UPDATE app.workspaces SET archived_at = NULL WHERE id = $1", [WA]);
+  });
+});
+
+describe("accepting an invitation by its id", () => {
+  it.each(["workspace", "organization"] as const)("joins the invited %s", async (kind) => {
+    const me = await invitedPerson(`byid-${kind}`);
+    const joined = await commitAs(me.user, BY_ID[kind], [me.ids[kind]]);
+    expect(joined[0]?.id).toBe(kind === "workspace" ? WA : OA);
+    expect((await attempt(app(), asUser(me.user), MINE)).rows?.map((row) => row.kind)).not.toContain(kind);
+  });
+
+  it.each(["workspace", "organization"] as const)(
+    "answers another person's %s id as an unknown one",
+    async (kind) => {
+      const me = await invitedPerson(`other-${kind}`);
+      const errors = await Promise.all(
+        [me.ids[kind], randomUUID()].map(
+          async (id) => (await attempt(app(), asUser(U.outsider), BY_ID[kind], [id])).error,
+        ),
+      );
+      expect(errors.map((e) => (e as { code?: string }).code)).toEqual(["42501", "42501"]);
+      expect(new Set(errors.map((e) => (e as Error).message)).size).toBe(1);
+      expect((errors[0] as Error).message).not.toContain("email_mismatch");
+    },
+  );
+
+  it.each(["workspace", "organization"] as const)("makes one member of two %s presses", async (kind) => {
+    const me = await invitedPerson(`race-${kind}`);
+    const outcome = await holdThenRace(
+      rows,
+      await openTx(app(), asUser(me.user)),
+      await openTx(app(), asUser(me.user)),
+      (client) => client.query(BY_ID[kind], [me.ids[kind]]),
+    );
+    expect(outcome.secondError).toMatchObject({ code: "SH410" });
+    const table = kind === "workspace" ? "workspace_members" : "organization_members";
+    const members = `SELECT count(*)::int AS n FROM app.${table} WHERE user_id = $1`;
+    expect(await rows(members, [me.user])).toEqual([{ n: 1 }]);
+  });
+});
+
+describe("an invitation that cannot be accepted by its id", () => {
+  it.each([
+    ["revoked", "SET revoked_at = now()"],
+    ["expired", "SET expires_at = now() - interval '1 second'"],
+  ])("refuses a %s invitation of each kind", async (title, change) => {
+    const me = await invitedPerson(`byid-${title}`);
+    await rows(`UPDATE app.invitations ${change} WHERE id = $1`, [me.ids.workspace]);
+    await rows(`UPDATE app.organization_invitations ${change} WHERE id = $1`, [me.ids.organization]);
+    for (const kind of ["workspace", "organization"] as const) {
+      const answer = await attempt(app(), asUser(me.user), BY_ID[kind], [me.ids[kind]]);
+      expect(answer.error).toMatchObject({ code: "SH410" });
+    }
+  });
+
+  it("refuses one whose inviter lost the right", async () => {
+    const me = await invitedPerson("byid-lost");
+    await rows("UPDATE app.invitations SET invited_by = $2 WHERE id = $1", [me.ids.workspace, U.viewer]);
+    const answer = await attempt(app(), asUser(me.user), BY_ID.workspace, [me.ids.workspace]);
+    expect(answer.error).toMatchObject({ code: "SH410" });
+  });
+
+  it("refuses one of an archived workspace", async () => {
+    const me = await invitedPerson("byid-archived");
+    await rows("UPDATE app.workspaces SET archived_at = now() WHERE id = $1", [WA]);
+    const answer = await attempt(app(), asUser(me.user), BY_ID.workspace, [me.ids.workspace]);
+    await rows("UPDATE app.workspaces SET archived_at = NULL WHERE id = $1", [WA]);
+    expect(answer.error).toMatchObject({ code: "SH409" });
+  });
+
+  it.each(["service", "portal"] as const)("cannot be done by a %s", async (principalKind) => {
+    const me = await invitedPerson(`byid-${principalKind}`);
+    for (const kind of ["workspace", "organization"] as const) {
+      const ctx = { principalKind, principalId: me.user };
+      const answer = await attempt(app(), ctx, BY_ID[kind], [me.ids[kind]]);
+      expect(answer.error).toMatchObject({ code: "42501" });
+    }
+  });
+
+  it("refuses an unconfirmed address", async () => {
+    const me = await invitedPerson("byid-unconfirmed", false);
+    const answer = await attempt(app(), asUser(me.user), BY_ID.workspace, [me.ids.workspace]);
+    expect((answer.error as Error).message).toMatch(/email_unverified/);
   });
 });

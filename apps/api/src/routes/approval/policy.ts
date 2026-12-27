@@ -4,9 +4,9 @@ import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
+import { callDefiner } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, type AppEnv, defineRoute } from "../define-route.js";
-import { callDefiner } from "../definer-refusal.js";
+import { type App, type AppEnv, defineRoute } from "../../http/define-route.js";
 
 // The approval policy of a workspace. Every route needs settings.manage, so only Owner and Admin read or edit it. The
 // definers check the caller again. A step that names clients also needs portal.manage.

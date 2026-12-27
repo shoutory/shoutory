@@ -1,7 +1,7 @@
 import type { AppPool } from "@shoutory/db/pool";
 import { migrationStatus } from "../../health/migrations.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import { readVersion } from "../../telemetry/version.js";
-import { type App, defineRoute } from "../define-route.js";
 import { asAdmin } from "./admin.js";
 
 export function registerSystem(app: App, pool: AppPool, channel: string): void {

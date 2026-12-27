@@ -1,5 +1,6 @@
 import type { AppPool } from "@shoutory/db/pool";
 import { describe, expect, it, vi } from "vitest";
+import type { Logger } from "../../logging/logger.js";
 import type { Throttle } from "../throttle.js";
 import { cimdOptions } from "./cimd.js";
 
@@ -10,6 +11,7 @@ const make = () => {
     throttle: { tryTake } as unknown as Throttle,
     pool: {} as AppPool,
     audit: { registered: vi.fn(), refused: vi.fn(), paced: vi.fn() },
+    logger: {} as Logger,
   });
   const gate = options.isMetadataDocumentUrlAllowed as (url: string) => Promise<boolean>;
   return { gate, tryTake };

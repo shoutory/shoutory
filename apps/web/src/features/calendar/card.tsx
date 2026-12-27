@@ -8,7 +8,7 @@ import type { Colour } from "../labels/label-data";
 import { wordOf } from "../posts/post-facts";
 import { LocaleTag, TargetLabel, UnscheduledMark } from "../posts/post-words";
 import { type CalendarItem, colourOf } from "./calendar-data";
-import { factsOfItem, needsAttention } from "./status-groups";
+import { awaitsSending, factsOfItem, needsAttention } from "./status-groups";
 
 // Full class names, so the stylesheet scan finds each one. The stripe is the first label's colour, beside its name in the
 // quick view; a colour the card does not know is the neutral one and no member text reaches a style attribute.
@@ -105,7 +105,7 @@ export function CalendarCard({
       <p className="text-xs text-text-muted wrap-anywhere">
         <span aria-hidden="true">{attention ? "! " : ""}</span>
         <TargetLabel word={wordOf(factsOfItem(item), at)} provider={provider ?? ""} channel={channel ?? ""} />
-        {reconnect ? (
+        {reconnect && awaitsSending(item) ? (
           <>
             {" "}
             <span data-testid="card-plug">

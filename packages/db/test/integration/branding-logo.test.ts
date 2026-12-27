@@ -124,13 +124,13 @@ describe("the organization logo", () => {
   it.each(REFUSED)("refuses %s", async (_what, planted) => {
     const media = await plantAsset(planted);
     const answer = await orgLogo(OA, planted.ws ?? WA, media);
-    expect(answer.error?.code).toBe("22023");
+    expect(answer.error?.code).toBe("SH422");
   });
 
   it("refuses a medium that does not exist and a workspace of another organization", async () => {
     const real = await plantAsset();
-    expect((await orgLogo(OA, WA, randomUUID())).error?.code).toBe("22023");
-    expect((await orgLogo(OA, WB, real)).error?.code).toBe("22023");
+    expect((await orgLogo(OA, WA, randomUUID())).error?.code).toBe("SH422");
+    expect((await orgLogo(OA, WB, real)).error?.code).toBe("SH422");
   });
 
   it("a refused logo changes nothing: the row keeps the logo it had", async () => {
@@ -156,11 +156,11 @@ describe("the workspace logo", () => {
   });
 
   it.each(REFUSED.filter(([, planted]) => planted.ws === undefined))("refuses %s", async (_what, planted) => {
-    expect((await wsLogo(WA, await plantAsset(planted))).error?.code).toBe("22023");
+    expect((await wsLogo(WA, await plantAsset(planted))).error?.code).toBe("SH422");
   });
 
   it("refuses a medium of another workspace", async () => {
-    expect((await wsLogo(WA, await plantAsset({ ws: WB }))).error?.code).toBe("22023");
+    expect((await wsLogo(WA, await plantAsset({ ws: WB }))).error?.code).toBe("SH422");
   });
 });
 
@@ -280,7 +280,10 @@ describe("a logo is never deleted or marked unused", () => {
     async (_what, set) => {
       const [logo, control] = [await plantAsset(), await plantAsset()];
       await set(logo);
-      expect((await remove(logo)).error).toMatchObject({ code: "SH409", message: "media_delete: in_use" });
+      expect((await remove(logo)).error).toMatchObject({
+        code: "SH409",
+        message: "media_delete: media_in_use",
+      });
       expect((await remove(control)).error).toBeUndefined();
       const states = await t.rows("SELECT id, state FROM app.media_assets WHERE id = ANY ($1)", [
         [logo, control],

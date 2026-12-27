@@ -296,6 +296,117 @@ describe("the published notice beside a broken thread and a full batch", () => {
   });
 });
 
+describe("one tick and the published posts", () => {
+  it("tells more posts than one look holds", async () => {
+    const posts = (
+      await rows(
+        `WITH due AS (
+           INSERT INTO app.posts (workspace_id, author_kind, author_id, status)
+           SELECT $1, 'user', $3, 'published' FROM generate_series(1, 501) RETURNING id),
+         targets AS (
+           INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state, due_at, published_at)
+           SELECT $1, id, $2, 'settled', now() - interval '2 hours', now() - interval '2 hours' FROM due)
+         SELECT id FROM due`,
+        [ws, channels[0], people.editor],
+      )
+    ).map((row) => row.id);
+    await run();
+    const [told] = await rows(
+      "SELECT count(*)::int AS n FROM app.notifications WHERE kind = 'post_published' AND subject_id = ANY ($1)",
+      [posts],
+    );
+    expect(told?.n).toBe(501);
+  }, 60_000);
+
+  // The look is replaced by one that always names something, and counts how often it is asked.
+  it("looks at them ten times at most", async () => {
+    const [look] = await rows(
+      "SELECT pg_get_functiondef('app.notice_candidates(text, integer)'::regprocedure) AS def",
+    );
+    await rows("CREATE SEQUENCE public.published_looks");
+    await rows("GRANT USAGE ON SEQUENCE public.published_looks TO PUBLIC");
+    await rows(`CREATE OR REPLACE FUNCTION app.notice_candidates(p_kind text, p_limit integer)
+      RETURNS TABLE(kind text, workspace_id uuid, subject_id uuid, level text, step integer, vars jsonb)
+      LANGUAGE sql SECURITY DEFINER AS $$
+        SELECT p_kind, '${ws}'::uuid, gen_random_uuid(), 'once', 0, '{}'::jsonb
+        WHERE CASE WHEN p_kind = 'post_published' THEN nextval('public.published_looks') > 0 ELSE false END $$`);
+    try {
+      await run();
+      const [asked] = await rows("SELECT last_value::int AS n FROM public.published_looks");
+      expect(asked?.n).toBe(10);
+    } finally {
+      await rows(look?.def);
+      await rows("DROP SEQUENCE public.published_looks");
+    }
+  });
+});
+
+// Each target keeps the time it is next looked at; these rows move that time back instead of waiting for it.
+const lookAgain = (post: string) =>
+  rows(
+    `UPDATE app.post_variants SET notice_next_at = now() - interval '1 second'
+     WHERE post_id = $1 AND published_at IS NOT NULL AND notice_next_at IS DISTINCT FROM 'infinity'`,
+    [post],
+  );
+const doneTargets = async (post: string) =>
+  (
+    await rows("SELECT notice_next_at = 'infinity' AS done FROM app.post_variants WHERE post_id = $1", [post])
+  ).filter((row) => row.done === true).length;
+
+async function breakNoticesOf(post: string): Promise<() => Promise<unknown>> {
+  await rows(`CREATE FUNCTION public.broken_notice() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN IF NEW.subject_id = '${post}' THEN RAISE EXCEPTION 'broken'; END IF; RETURN NEW; END $$`);
+  await rows(
+    "CREATE TRIGGER broken_notice BEFORE INSERT ON app.notifications FOR EACH ROW EXECUTE FUNCTION public.broken_notice()",
+  );
+  return () => rows("DROP FUNCTION public.broken_notice() CASCADE");
+}
+
+describe("the published notice beside the time each target is next looked at", () => {
+  it("is told by a look a minute after a notice that failed, and holds nobody back", async () => {
+    const broken = await plantPost(["published"]);
+    const fine = await plantPost(["published"]);
+    const mend = await breakNoticesOf(broken);
+    await run();
+    const first = [await toldAbout(broken), await toldAbout(fine)];
+    await mend();
+    await run();
+    const atOnce = await toldAbout(broken);
+    await lookAgain(broken);
+    await run();
+    expect([first, atOnce, await toldAbout(broken)]).toEqual([
+      [[], [["editor", 1, 1]]],
+      [],
+      [["editor", 1, 1]],
+    ]);
+  });
+
+  it("keeps looking at a post a sibling holds up, and tells it an hour after the publish at the latest", async () => {
+    const post = await plantPost(["published", "unknown"], { agoMinutes: 30 });
+    await run();
+    const early = [await toldAbout(post), await doneTargets(post)];
+    await rows(
+      "UPDATE app.post_variants SET published_at = published_at - interval '31 minutes' WHERE post_id = $1",
+      [post],
+    );
+    await lookAgain(post);
+    await run();
+    expect([early, await toldAbout(post), await doneTargets(post)]).toEqual([[[], 0], [["editor", 1, 2]], 1]);
+  });
+
+  it("makes no second notice for a target that goes out after its post was told", async () => {
+    const post = await plantPost(["published", "unknown"], { agoMinutes: 90 });
+    await run();
+    await rows(
+      `UPDATE app.post_variants SET schedule_state = 'settled', published_at = due_at
+       WHERE post_id = $1 AND published_at IS NULL`,
+      [post],
+    );
+    await run();
+    expect([await toldAbout(post), await doneTargets(post)]).toEqual([[["editor", 1, 2]], 2]);
+  });
+});
+
 describe("what the published notice holds", () => {
   it("is sent once by two sweeps at the same time", async () => {
     const post = await plantPost(["published"]);

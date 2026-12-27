@@ -60,11 +60,12 @@ describe("the export states", () => {
     expect(host.textContent).toMatch(/too large to build/);
   });
 
-  it("shows a ready export with its size, its day in UTC and one download link per file", async () => {
+  it("shows a ready export with its size, its day in the reader's own zone and one download link per file", async () => {
+    localStorage.setItem("shoutory.zone", "Asia/Riyadh");
     const { host } = await open(withRows([row({})]));
     const item = host.querySelector('[data-testid="export-ready"]') as HTMLElement;
     expect(item.textContent).toMatch(/3 MB/);
-    expect(item.textContent).toMatch(/December 8, 2026.*UTC/);
+    expect(item.textContent).toMatch(/December 8, 2026.*12:00.*GMT\+3/);
     const links = [...item.querySelectorAll("a")].map((link) => link.getAttribute("href"));
     expect(links).toEqual([
       `${EXPORTS}/e1/files/manifest.json`,

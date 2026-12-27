@@ -1,9 +1,12 @@
+import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
 import { useStepUp } from "../../auth/step-up";
 import { ApiError } from "../../http/client";
+import { formatNumber } from "../../i18n/i18n";
 import { Button } from "../../ui/button";
 import { ErrorPanel } from "../../ui/error-panel";
+import { useFormatPrefs } from "../../ui/localized";
 import { Select } from "../../ui/select";
 import { type Retention, readRetention, saveRetention } from "./audit-data";
 
@@ -11,6 +14,19 @@ const asFailure = (error: unknown): ApiError =>
   error instanceof ApiError ? error : new ApiError("invalid_response", 0, undefined, { cause: error });
 
 const YEARS = [12, 24, 36, 48, 60, 72, 84];
+
+/** The words of a choice of window: its years, counted as each language counts them. */
+export function useYearsLabel(): (months: number) => string {
+  const { t } = useLingui();
+  const prefs = useFormatPrefs();
+  return (months) => {
+    const years = months / 12;
+    return t({
+      id: "audit.retention.option",
+      message: plural(years, { one: "1 year", other: `${formatNumber(years, prefs)} years` }),
+    });
+  };
+}
 
 // What saving the chosen value would do, said before it is saved; nothing while the choice is the saved value.
 function Preview({ months, saved }: { months: number; saved: number }) {
@@ -35,6 +51,7 @@ function Preview({ months, saved }: { months: number; saved: number }) {
 export function RetentionPanel({ ws }: { ws: string }) {
   const { t } = useLingui();
   const stepUp = useStepUp();
+  const yearsOf = useYearsLabel();
   const [current, setCurrent] = useState<Retention | null>(null);
   const [choice, setChoice] = useState("24");
   const [failed, setFailed] = useState<ApiError | null>(null);
@@ -53,7 +70,7 @@ export function RetentionPanel({ ws }: { ws: string }) {
       .catch((error: unknown) => setFailed(asFailure(error)));
   const options = YEARS.filter((months) => months >= (current?.floor_months ?? 12)).map((months) => ({
     value: String(months),
-    label: t({ id: "audit.retention.option", message: `${months / 12} years` }),
+    label: yearsOf(months),
   }));
   return (
     <section className="flex flex-col gap-3" data-testid="audit-retention">
@@ -71,7 +88,6 @@ export function RetentionPanel({ ws }: { ws: string }) {
       {failed ? (
         <ErrorPanel
           what={<Trans id="audit.retention.failed.what">We could not change the retention</Trans>}
-          meaning={<Trans id="audit.retention.failed.meaning">Nothing was changed. Try again.</Trans>}
           error={failed}
         />
       ) : null}

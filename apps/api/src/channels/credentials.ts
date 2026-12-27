@@ -203,6 +203,8 @@ const connectedSchema = z.object({ channel_id: z.string(), next_generation: int 
 const linkedSchema = z.object({
   channel_id: z.string(),
   next_generation: int,
+  /** How the channel stood before this connect. */
+  state: z.string(),
   outcome: z.enum(["connected", "refused"]),
 });
 const saltSchema = z.object({ salt: bytes });
@@ -407,7 +409,9 @@ export class CredentialService {
    * confirmed, is refreshed. A channel a member turned off or disconnected is refused, with an audit row and nothing
    * stored; any other refusal of the definers is thrown as it is.
    */
-  async connectViaLink(input: LinkConnectInput): Promise<{ channelId: string } | { refused: true }> {
+  async connectViaLink(
+    input: LinkConnectInput,
+  ): Promise<{ channelId: string; renewed: boolean } | { refused: true }> {
     const { session, identity, audit } = input;
     const salt = await withPortal(this.#deps.pool, session, async (tx) => {
       const found = await tx.query("SELECT app.connect_link_salt($1, $2) AS salt", [
@@ -449,7 +453,7 @@ export class CredentialService {
           audit.ipHmac,
         ]),
       );
-      return { channelId };
+      return { channelId, renewed: linked.state !== "pending_confirmation" };
     });
   }
 

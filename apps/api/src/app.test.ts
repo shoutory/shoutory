@@ -5,8 +5,8 @@ import { z } from "zod";
 import { testAuth } from "../test/support/auth.js";
 import { createApp } from "./app.js";
 import { Refusal } from "./errors/refusal.js";
+import { defineRoute } from "./http/define-route.js";
 import { createLogger } from "./logging/logger.js";
-import { defineRoute } from "./routes/define-route.js";
 
 const testKeys = new EnvKeyProvider({
   SHOUTORY_ACTIVE_KEY_ID: "k1",

@@ -13,12 +13,12 @@ $$;
 
 ALTER FUNCTION app.has_permission(ws uuid, who uuid, code text) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.invitation_accept(token_digest bytea, request_id text, ip_hmac bytea, unconfirmed_ok boolean DEFAULT false) RETURNS uuid
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+-- The accept of one found invitation, for the two doors that find it: they set the purpose and match the address.
+CREATE FUNCTION app.invitation_join(p_invitation uuid, unconfirmed_ok boolean, request_id text, ip_hmac bytea) RETURNS uuid
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
 DECLARE
-  prior text := current_setting('app.job_purpose', true);
   caller constant uuid := app.principal_id();
   inv record;
   me record;
@@ -26,22 +26,15 @@ DECLARE
   reason text;
   consumed integer;
 BEGIN
-  PERFORM set_config('app.job_purpose', 'invitation_accept', true);
-  IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
-    RAISE EXCEPTION 'invitation_accept: refused' USING ERRCODE = '42501';
-  END IF;
-  SELECT i.id, i.workspace_id AS ws, i.email, i.invited_by, ro.id AS role_id, ro.key, ro.permissions AS perms,
+  SELECT i.id, i.workspace_id AS ws, i.invited_by, ro.id AS role_id, ro.key, ro.permissions AS perms,
       ro.archived_at AS role_archived INTO inv
     FROM app.invitations AS i JOIN app.roles AS ro ON ro.id = i.role_id
-    WHERE i.token_hash = invitation_accept.token_digest;
-  IF inv.id IS NULL OR inv.key = 'owner' OR inv.role_archived IS NOT NULL
-     OR (SELECT count(*) FROM app.invitations AS i WHERE i.token_hash = invitation_accept.token_digest) <> 1 THEN
+    WHERE i.id = invitation_join.p_invitation;
+  IF inv.id IS NULL OR inv.key = 'owner' OR inv.role_archived IS NOT NULL THEN
     RAISE EXCEPTION 'invitation_accept: refused' USING ERRCODE = '42501';
   END IF;
-  SELECT u.email, u.email_verified INTO me FROM auth."user" AS u WHERE u.id = caller;
-  IF lower(me.email) IS DISTINCT FROM inv.email THEN
-    RAISE EXCEPTION 'invitation_accept: email_mismatch' USING ERRCODE = 'SH403';
-  ELSIF NOT me.email_verified AND unconfirmed_ok IS NOT TRUE THEN
+  SELECT u.email_verified INTO me FROM auth."user" AS u WHERE u.id = caller;
+  IF NOT me.email_verified AND unconfirmed_ok IS NOT TRUE THEN
     RAISE EXCEPTION 'invitation_accept: email_unverified' USING ERRCODE = 'SH403';
   END IF;
   PERFORM app.tenancy_lock(inv.ws);
@@ -75,14 +68,120 @@ BEGIN
   END IF;
   PERFORM app.approval_recheck_deciders(inv.ws);
   PERFORM app.audit_append(inv.ws, (SELECT w.organization_id FROM app.workspaces AS w WHERE w.id = inv.ws), 'user',
-    caller::text, 'invitation.accepted', 'invitation', inv.id::text, invitation_accept.request_id,
-    invitation_accept.ip_hmac, jsonb_build_object('role', inv.key));
-  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+    caller::text, 'invitation.accepted', 'invitation', inv.id::text, invitation_join.request_id,
+    invitation_join.ip_hmac, jsonb_build_object('role', inv.key));
   RETURN inv.ws;
 END
 $$;
 
+ALTER FUNCTION app.invitation_join(p_invitation uuid, unconfirmed_ok boolean, request_id text, ip_hmac bytea) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.invitation_accept(token_digest bytea, request_id text, ip_hmac bytea, unconfirmed_ok boolean DEFAULT false) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+  inv record;
+  joined uuid;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'invitation_accept', true);
+  IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
+    RAISE EXCEPTION 'invitation_accept: refused' USING ERRCODE = '42501';
+  END IF;
+  SELECT i.id, i.email, ro.key, ro.archived_at AS role_archived INTO inv
+    FROM app.invitations AS i JOIN app.roles AS ro ON ro.id = i.role_id
+    WHERE i.token_hash = invitation_accept.token_digest;
+  -- A role that cannot be given answers as an unknown token, whoever asks.
+  IF inv.id IS NULL OR inv.key = 'owner' OR inv.role_archived IS NOT NULL
+     OR (SELECT count(*) FROM app.invitations AS i WHERE i.token_hash = invitation_accept.token_digest) <> 1 THEN
+    RAISE EXCEPTION 'invitation_accept: refused' USING ERRCODE = '42501';
+  END IF;
+  IF (SELECT lower(u.email) FROM auth."user" AS u WHERE u.id = caller) IS DISTINCT FROM inv.email THEN
+    RAISE EXCEPTION 'invitation_accept: email_mismatch' USING ERRCODE = 'SH403';
+  END IF;
+  joined := app.invitation_join(inv.id, invitation_accept.unconfirmed_ok, invitation_accept.request_id,
+    invitation_accept.ip_hmac);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN joined;
+END
+$$;
+
 ALTER FUNCTION app.invitation_accept(token_digest bytea, request_id text, ip_hmac bytea, unconfirmed_ok boolean) OWNER TO shoutory_definer;
+
+-- Another person's invitation answers as an unknown id: an id is no secret.
+CREATE FUNCTION app.invitation_accept_by_id(p_invitation uuid, request_id text, ip_hmac bytea) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+  joined uuid;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'invitation_accept', true);
+  IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' OR NOT EXISTS (SELECT 1 FROM app.invitations AS i
+      JOIN auth."user" AS u ON lower(u.email) = i.email
+      WHERE i.id = invitation_accept_by_id.p_invitation AND u.id = caller) THEN
+    RAISE EXCEPTION 'invitation_accept: refused' USING ERRCODE = '42501';
+  END IF;
+  joined := app.invitation_join(invitation_accept_by_id.p_invitation, false, invitation_accept_by_id.request_id,
+    invitation_accept_by_id.ip_hmac);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN joined;
+END
+$$;
+
+ALTER FUNCTION app.invitation_accept_by_id(p_invitation uuid, request_id text, ip_hmac bytea) OWNER TO shoutory_definer;
+
+-- The open invitations to the signed-in person's own confirmed address, which the person could accept now.
+CREATE FUNCTION app.my_invitations() RETURNS TABLE(kind text, id uuid, name text, role text, role_name text, inviter text, expires_at timestamp with time zone)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+#variable_conflict use_column
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+  mail text;
+BEGIN
+  IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
+    RETURN;
+  END IF;
+  PERFORM set_config('app.job_purpose', 'my_invitations', true);
+  SELECT lower(u.email) INTO mail FROM auth."user" AS u WHERE u.id = caller AND u.email_verified;
+  RETURN QUERY
+    SELECT f.* FROM (
+      SELECT 'workspace'::text, i.id, w.name::text, ro.key::text,
+          CASE WHEN ro.workspace_id IS NOT NULL THEN ro.name::text END,
+          (SELECT u.name::text FROM auth."user" AS u WHERE u.id = i.invited_by), i.expires_at
+        FROM app.invitations AS i JOIN app.roles AS ro ON ro.id = i.role_id
+          JOIN app.workspaces AS w ON w.id = i.workspace_id
+        WHERE i.email = mail AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > now()
+          AND w.archived_at IS NULL AND ro.key <> 'owner' AND ro.archived_at IS NULL
+          AND NOT app.user_suspended(i.invited_by)
+          AND app.has_permission(i.workspace_id, i.invited_by, 'settings.manage')
+          AND ro.permissions <@ app.member_permissions(i.workspace_id, i.invited_by)
+          AND NOT EXISTS (SELECT 1 FROM app.workspace_members AS m
+            WHERE m.workspace_id = i.workspace_id AND m.user_id = caller)
+      UNION ALL
+      SELECT 'organization'::text, i.id, o.name::text, i.org_role::text, NULL,
+          (SELECT u.name::text FROM auth."user" AS u WHERE u.id = i.invited_by), i.expires_at
+        FROM app.organization_invitations AS i JOIN app.organizations AS o ON o.id = i.organization_id
+        WHERE i.email = mail AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > now()
+          AND o.deletion_requested_at IS NULL AND NOT app.user_suspended(i.invited_by)
+          AND EXISTS (SELECT 1 FROM app.organization_members AS m WHERE m.organization_id = i.organization_id
+            AND m.user_id = i.invited_by AND m.org_role IN ('owner', 'admin'))
+          AND NOT EXISTS (SELECT 1 FROM app.organization_members AS m
+            WHERE m.organization_id = i.organization_id AND m.user_id = caller)
+    ) AS f(kind, id, name, role, role_name, inviter, expires_at)
+    ORDER BY f.expires_at, f.id LIMIT 100;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.my_invitations() OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.invitation_create(workspace_id uuid, email text, role_key text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea, link_shown boolean DEFAULT false) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
@@ -106,7 +205,7 @@ BEGIN
   IF want.id IS NULL THEN RAISE EXCEPTION 'invitation_create: refused' USING ERRCODE = '42501'; END IF;
   IF invitation_create.role_key = 'owner'
      OR NOT (want.permissions <@ app.member_permissions(invitation_create.workspace_id, caller)) THEN
-    RAISE EXCEPTION 'invitation_create: role above the inviter' USING ERRCODE = 'SH403';
+    RAISE EXCEPTION 'invitation_create: rank_too_low' USING ERRCODE = 'SH403';
   END IF;
   IF span NOT BETWEEN interval '1 hour' AND interval '14 days' OR mail !~ '^[^@[:space:]]+@[^@[:space:]]+$'
      OR char_length(mail) > 254 OR octet_length(invitation_create.token_digest) IS DISTINCT FROM 32 THEN
@@ -121,7 +220,7 @@ BEGIN
   END IF;
   IF (SELECT count(*) FROM app.invitations AS i WHERE i.workspace_id = invitation_create.workspace_id
       AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > now()) >= 100 THEN
-    RAISE EXCEPTION 'invitation_create: at most 100 pending invitations' USING ERRCODE = '53400';
+    RAISE EXCEPTION 'invitation_create: pending_invitation_cap' USING ERRCODE = '53400';
   END IF;
   INSERT INTO app.invitations (id, workspace_id, email, role_id, token_hash, expires_at, invited_by)
     VALUES (new_id, invitation_create.workspace_id, mail, want.id, invitation_create.token_digest, now() + span, caller);
@@ -206,7 +305,7 @@ BEGIN
     WHERE i.id = invitation_revoke.invitation_id AND i.workspace_id = invitation_revoke.workspace_id;
   IF NOT FOUND THEN RAISE EXCEPTION 'invitation_revoke: refused' USING ERRCODE = '42501'; END IF;
   IF found_row.accepted_at IS NOT NULL OR found_row.revoked_at IS NOT NULL THEN
-    RAISE EXCEPTION 'invitation_revoke: already_ended' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'invitation_revoke: invitation_already_ended' USING ERRCODE = 'SH409';
   END IF;
   UPDATE app.invitations AS i SET revoked_at = now() WHERE i.id = invitation_revoke.invitation_id;
   SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = invitation_revoke.workspace_id;
@@ -293,18 +392,18 @@ BEGIN
   SELECT m.id, ro.key INTO target FROM app.workspace_members AS m JOIN app.roles AS ro ON ro.id = m.role_id
     WHERE m.workspace_id = member_remove.workspace_id AND m.user_id = member_remove.user_id;
   IF target.id IS NULL AND leaving THEN
-    RAISE EXCEPTION 'member_remove: not a stored member' USING ERRCODE = 'SH403';
+    RAISE EXCEPTION 'member_remove: not_a_member' USING ERRCODE = 'SH403';
   ELSIF target.id IS NULL THEN
     RAISE EXCEPTION 'member_remove: refused' USING ERRCODE = '42501';
   END IF;
   IF target.key = 'owner' AND leaving THEN
     RAISE EXCEPTION 'member_remove: last_owner' USING ERRCODE = 'SH409';
   ELSIF target.key = 'owner' THEN
-    RAISE EXCEPTION 'member_remove: the Owner is not removed here' USING ERRCODE = 'SH403';
+    RAISE EXCEPTION 'member_remove: owner_not_removable' USING ERRCODE = 'SH403';
   END IF;
   IF NOT leaving AND (NOT (app.member_permissions(member_remove.workspace_id, member_remove.user_id) <@ held)
       OR held <@ app.member_permissions(member_remove.workspace_id, member_remove.user_id)) THEN
-    RAISE EXCEPTION 'member_remove: rank too low' USING ERRCODE = 'SH403';
+    RAISE EXCEPTION 'member_remove: rank_too_low' USING ERRCODE = 'SH403';
   END IF;
   -- Read while the row is there; the closing runs later, after the keys, which lock before requests.
   marked := app.approval_marked(member_remove.workspace_id, member_remove.user_id);
@@ -356,7 +455,7 @@ BEGIN
   IF want.id IS NULL OR target.id IS NULL THEN RAISE EXCEPTION 'member_role_set: refused' USING ERRCODE = '42501'; END IF;
   SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = member_role_set.workspace_id;
   IF target.key = 'owner' AND member_role_set.user_id <> caller AND member_role_set.role_key <> 'owner' THEN
-    RAISE EXCEPTION 'member_role_set: the Owner is not changed here' USING ERRCODE = 'SH403';
+    RAISE EXCEPTION 'member_role_set: owner_role_fixed' USING ERRCODE = 'SH403';
   ELSIF target.status <> 'active' THEN
     RAISE EXCEPTION 'member_role_set: refused' USING ERRCODE = '42501';
   END IF;
@@ -365,7 +464,7 @@ BEGIN
       WHERE m.workspace_id = member_role_set.workspace_id AND m.user_id = caller AND m.status = 'active'
         AND ro.workspace_id IS NULL;
     IF own_key IS DISTINCT FROM 'owner' THEN
-      RAISE EXCEPTION 'member_role_set: only the Owner transfers ownership' USING ERRCODE = 'SH403';
+      RAISE EXCEPTION 'member_role_set: owner_transfer_only' USING ERRCODE = 'SH403';
     END IF;
     IF member_role_set.user_id = caller THEN
       RAISE EXCEPTION 'member_role_set: already_owner' USING ERRCODE = 'SH409';
@@ -381,7 +480,7 @@ BEGIN
     IF NOT (app.member_permissions(member_role_set.workspace_id, member_role_set.user_id) <@ held)
        OR held <@ app.member_permissions(member_role_set.workspace_id, member_role_set.user_id)
        OR NOT (want.permissions <@ held) THEN
-      RAISE EXCEPTION 'member_role_set: rank too low' USING ERRCODE = 'SH403';
+      RAISE EXCEPTION 'member_role_set: rank_too_low' USING ERRCODE = 'SH403';
     END IF;
     UPDATE app.workspace_members AS m SET role_id = want.id WHERE m.id = target.id;
   END IF;
@@ -414,14 +513,14 @@ BEGIN
   PERFORM app.tenancy_enter('member_needs_approval_set', member_needs_approval_set.workspace_id, caller, 4);
   -- Rank alone would let a custom role through.
   IF NOT (app.admin_codes() <@ app.member_permissions(member_needs_approval_set.workspace_id, caller)) THEN
-    RAISE EXCEPTION 'member_needs_approval_set: refused' USING ERRCODE = 'SH403';
+    RAISE EXCEPTION 'member_needs_approval_set: admin_required' USING ERRCODE = 'SH403';
   END IF;
   SELECT m.id, m.needs_approval INTO target FROM app.workspace_members AS m
     WHERE m.workspace_id = member_needs_approval_set.workspace_id AND m.user_id = member_needs_approval_set.user_id;
   IF target.id IS NULL THEN RAISE EXCEPTION 'member_needs_approval_set: refused' USING ERRCODE = '42501'; END IF;
   IF app.admin_codes()
      <@ app.member_permissions(member_needs_approval_set.workspace_id, member_needs_approval_set.user_id) THEN
-    RAISE EXCEPTION 'member_needs_approval_set: an Owner or Admin never needs approval' USING ERRCODE = 'SH403';
+    RAISE EXCEPTION 'member_needs_approval_set: approval_never_needed' USING ERRCODE = 'SH403';
   END IF;
   IF target.needs_approval IS DISTINCT FROM member_needs_approval_set.needs_approval THEN
     UPDATE app.workspace_members AS m SET needs_approval = member_needs_approval_set.needs_approval
@@ -438,6 +537,79 @@ END
 $$;
 
 ALTER FUNCTION app.member_needs_approval_set(workspace_id uuid, user_id uuid, needs_approval boolean, request_id text, ip_hmac bytea) OWNER TO shoutory_definer;
+
+-- After a restore a workspace or an organization can be left with no Owner. The server's console names one of its own
+-- members; no role of the running app may call these two.
+CREATE FUNCTION app.workspace_owner_set(p_workspace uuid, p_email text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  org uuid;
+  member record;
+  outcome text;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'workspace_owner_set', true);
+  PERFORM app.tenancy_lock(p_workspace);
+  SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = p_workspace;
+  SELECT m.id, m.user_id INTO member FROM app.workspace_members AS m
+    JOIN auth."user" AS u ON u.id = m.user_id
+    WHERE m.workspace_id = p_workspace AND u.email = lower(p_email) AND m.status = 'active';
+  outcome := CASE
+    WHEN org IS NULL THEN 'unknown'
+    WHEN EXISTS (SELECT 1 FROM app.workspace_members AS m
+        WHERE m.workspace_id = p_workspace
+          AND m.role_id = (SELECT w.id FROM app.role_by_key(p_workspace, 'owner') AS w)) THEN 'has_owner'
+    WHEN member.id IS NULL THEN 'not_member'
+    ELSE 'ok' END;
+  IF outcome = 'ok' THEN
+    UPDATE app.workspace_members AS m SET needs_approval = false,
+        role_id = (SELECT w.id FROM app.role_by_key(p_workspace, 'owner') AS w)
+      WHERE m.id = member.id;
+    PERFORM app.approval_recheck_deciders(p_workspace);
+    PERFORM app.audit_append(p_workspace, org, 'job', 'console', 'workspace.owner_set', 'member',
+      member.user_id::text, NULL, NULL, '{}');
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN outcome;
+END
+$$;
+
+ALTER FUNCTION app.workspace_owner_set(p_workspace uuid, p_email text) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.organization_owner_set(p_organization uuid, p_email text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  found uuid;
+  member uuid;
+  outcome text;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'organization_owner_set', true);
+  SELECT o.id INTO found FROM app.organizations AS o WHERE o.id = p_organization FOR NO KEY UPDATE;
+  SELECT m.user_id INTO member FROM app.organization_members AS m JOIN auth."user" AS u ON u.id = m.user_id
+    WHERE m.organization_id = p_organization AND u.email = lower(p_email);
+  outcome := CASE
+    WHEN found IS NULL THEN 'unknown'
+    WHEN EXISTS (SELECT 1 FROM app.organization_members AS m
+        WHERE m.organization_id = p_organization AND m.org_role = 'owner') THEN 'has_owner'
+    WHEN member IS NULL THEN 'not_member'
+    ELSE 'ok' END;
+  IF outcome = 'ok' THEN
+    UPDATE app.organization_members AS m SET org_role = 'owner', org_role_manual = true
+      WHERE m.organization_id = p_organization AND m.user_id = member;
+    PERFORM app.audit_append(NULL, p_organization, 'job', 'console', 'organization.owner_set', 'member',
+      member::text, NULL, NULL, '{}');
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN outcome;
+END
+$$;
+
+ALTER FUNCTION app.organization_owner_set(p_organization uuid, p_email text) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.my_organizations(lim integer, after uuid) RETURNS TABLE(organization_id uuid, name text, slug text, type text, org_role text)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -558,7 +730,7 @@ BEGIN
     organization_create.request_id, organization_create.ip_hmac, '{}');
   SELECT count(*) INTO owned FROM app.organization_members AS m WHERE m.user_id = caller AND m.org_role = 'owner';
   IF owned > 20 THEN
-    RAISE EXCEPTION 'organization_create: at most 20 owned organizations' USING ERRCODE = '53400';
+    RAISE EXCEPTION 'organization_create: owned_organization_cap' USING ERRCODE = '53400';
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN QUERY SELECT new_id, false;
@@ -590,12 +762,11 @@ $$;
 
 ALTER FUNCTION app.organization_deletion_state(p_organization uuid) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.organization_invitation_accept(token_digest bytea, request_id text, ip_hmac bytea, unconfirmed_ok boolean DEFAULT false) RETURNS uuid
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+CREATE FUNCTION app.organization_invitation_join(p_invitation uuid, unconfirmed_ok boolean, request_id text, ip_hmac bytea) RETURNS uuid
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
 DECLARE
-  prior text := current_setting('app.job_purpose', true);
   caller constant uuid := app.principal_id();
   inv record;
   me record;
@@ -603,21 +774,13 @@ DECLARE
   reason text;
   consumed integer;
 BEGIN
-  PERFORM set_config('app.job_purpose', 'organization_invitation_accept', true);
-  IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
+  SELECT i.id, i.organization_id AS org, i.invited_by, i.org_role INTO inv
+    FROM app.organization_invitations AS i WHERE i.id = organization_invitation_join.p_invitation;
+  IF inv.id IS NULL THEN
     RAISE EXCEPTION 'organization_invitation_accept: refused' USING ERRCODE = '42501';
   END IF;
-  SELECT i.id, i.organization_id AS org, i.email, i.invited_by, i.org_role INTO inv
-    FROM app.organization_invitations AS i WHERE i.token_hash = organization_invitation_accept.token_digest;
-  IF inv.id IS NULL
-     OR (SELECT count(*) FROM app.organization_invitations AS i
-         WHERE i.token_hash = organization_invitation_accept.token_digest) <> 1 THEN
-    RAISE EXCEPTION 'organization_invitation_accept: refused' USING ERRCODE = '42501';
-  END IF;
-  SELECT u.email, u.email_verified INTO me FROM auth."user" AS u WHERE u.id = caller;
-  IF lower(me.email) IS DISTINCT FROM inv.email THEN
-    RAISE EXCEPTION 'organization_invitation_accept: email_mismatch' USING ERRCODE = 'SH403';
-  ELSIF NOT me.email_verified AND unconfirmed_ok IS NOT TRUE THEN
+  SELECT u.email_verified INTO me FROM auth."user" AS u WHERE u.id = caller;
+  IF NOT me.email_verified AND unconfirmed_ok IS NOT TRUE THEN
     RAISE EXCEPTION 'organization_invitation_accept: email_unverified' USING ERRCODE = 'SH403';
   END IF;
   PERFORM 1 FROM app.organizations AS o WHERE o.id = inv.org FOR NO KEY UPDATE;
@@ -651,14 +814,70 @@ BEGIN
       DO UPDATE SET joined_by_link_at = coalesce(app.user_profiles.joined_by_link_at, EXCLUDED.joined_by_link_at);
   END IF;
   PERFORM app.audit_append(NULL, inv.org, 'user', caller::text, 'organization.invitation_accepted',
-    'organization_invitation', inv.id::text, organization_invitation_accept.request_id,
-    organization_invitation_accept.ip_hmac, jsonb_build_object('role', inv.org_role));
-  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+    'organization_invitation', inv.id::text, organization_invitation_join.request_id,
+    organization_invitation_join.ip_hmac, jsonb_build_object('role', inv.org_role));
   RETURN inv.org;
 END
 $$;
 
+ALTER FUNCTION app.organization_invitation_join(p_invitation uuid, unconfirmed_ok boolean, request_id text, ip_hmac bytea) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.organization_invitation_accept(token_digest bytea, request_id text, ip_hmac bytea, unconfirmed_ok boolean DEFAULT false) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+  inv record;
+  joined uuid;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'organization_invitation_accept', true);
+  IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
+    RAISE EXCEPTION 'organization_invitation_accept: refused' USING ERRCODE = '42501';
+  END IF;
+  SELECT i.id, i.email INTO inv
+    FROM app.organization_invitations AS i WHERE i.token_hash = organization_invitation_accept.token_digest;
+  IF inv.id IS NULL
+     OR (SELECT count(*) FROM app.organization_invitations AS i
+         WHERE i.token_hash = organization_invitation_accept.token_digest) <> 1 THEN
+    RAISE EXCEPTION 'organization_invitation_accept: refused' USING ERRCODE = '42501';
+  END IF;
+  IF (SELECT lower(u.email) FROM auth."user" AS u WHERE u.id = caller) IS DISTINCT FROM inv.email THEN
+    RAISE EXCEPTION 'organization_invitation_accept: email_mismatch' USING ERRCODE = 'SH403';
+  END IF;
+  joined := app.organization_invitation_join(inv.id, organization_invitation_accept.unconfirmed_ok,
+    organization_invitation_accept.request_id, organization_invitation_accept.ip_hmac);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN joined;
+END
+$$;
+
 ALTER FUNCTION app.organization_invitation_accept(token_digest bytea, request_id text, ip_hmac bytea, unconfirmed_ok boolean) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.organization_invitation_accept_by_id(p_invitation uuid, request_id text, ip_hmac bytea) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+  joined uuid;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'organization_invitation_accept', true);
+  IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' OR NOT EXISTS (
+      SELECT 1 FROM app.organization_invitations AS i JOIN auth."user" AS u ON lower(u.email) = i.email
+      WHERE i.id = organization_invitation_accept_by_id.p_invitation AND u.id = caller) THEN
+    RAISE EXCEPTION 'organization_invitation_accept: refused' USING ERRCODE = '42501';
+  END IF;
+  joined := app.organization_invitation_join(organization_invitation_accept_by_id.p_invitation, false,
+    organization_invitation_accept_by_id.request_id, organization_invitation_accept_by_id.ip_hmac);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN joined;
+END
+$$;
+
+ALTER FUNCTION app.organization_invitation_accept_by_id(p_invitation uuid, request_id text, ip_hmac bytea) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.organization_invitation_create(organization_id uuid, email text, org_role text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea, link_shown boolean DEFAULT false) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
@@ -684,7 +903,7 @@ BEGIN
   PERFORM 1 FROM app.organizations AS o WHERE o.id = organization_invitation_create.organization_id
     FOR NO KEY UPDATE;
   IF organization_invitation_create.org_role = 'owner' THEN
-    RAISE EXCEPTION 'organization_invitation_create: rank too low' USING ERRCODE = 'SH403';
+    RAISE EXCEPTION 'organization_invitation_create: rank_too_low' USING ERRCODE = 'SH403';
   ELSIF organization_invitation_create.org_role IS NULL
         OR organization_invitation_create.org_role NOT IN ('admin', 'member', 'billing')
         OR span NOT BETWEEN interval '1 hour' AND interval '14 days' OR mail !~ '^[^@[:space:]]+@[^@[:space:]]+$'
@@ -703,7 +922,7 @@ BEGIN
   IF (SELECT count(*) FROM app.organization_invitations AS i
       WHERE i.organization_id = organization_invitation_create.organization_id AND i.accepted_at IS NULL
         AND i.revoked_at IS NULL AND i.expires_at > now()) >= 100 THEN
-    RAISE EXCEPTION 'organization_invitation_create: at most 100 pending invitations' USING ERRCODE = '53400';
+    RAISE EXCEPTION 'organization_invitation_create: pending_invitation_cap' USING ERRCODE = '53400';
   END IF;
   INSERT INTO app.organization_invitations (id, organization_id, email, org_role, token_hash, expires_at, invited_by)
     VALUES (new_id, organization_invitation_create.organization_id, mail, organization_invitation_create.org_role,
@@ -802,7 +1021,7 @@ BEGIN
       AND i.organization_id = organization_invitation_revoke.organization_id;
   IF NOT FOUND THEN RAISE EXCEPTION 'organization_invitation_revoke: refused' USING ERRCODE = '42501'; END IF;
   IF found_row.accepted_at IS NOT NULL OR found_row.revoked_at IS NOT NULL THEN
-    RAISE EXCEPTION 'organization_invitation_revoke: already_ended' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'organization_invitation_revoke: invitation_already_ended' USING ERRCODE = 'SH409';
   END IF;
   UPDATE app.organization_invitations AS i SET revoked_at = now()
     WHERE i.id = organization_invitation_revoke.invitation_id;
@@ -877,9 +1096,9 @@ BEGIN
         WHERE m.organization_id = organization_member_remove.organization_id AND m.org_role = 'owner') = 1 THEN
     RAISE EXCEPTION 'organization_member_remove: last_owner' USING ERRCODE = 'SH409';
   ELSIF theirs = 'owner' AND mine <> 'owner' THEN
-    RAISE EXCEPTION 'organization_member_remove: the Owner is not removed here' USING ERRCODE = 'SH403';
+    RAISE EXCEPTION 'organization_member_remove: owner_not_removable' USING ERRCODE = 'SH403';
   ELSIF theirs = 'admin' AND mine <> 'owner' AND NOT leaving THEN
-    RAISE EXCEPTION 'organization_member_remove: rank too low' USING ERRCODE = 'SH403';
+    RAISE EXCEPTION 'organization_member_remove: rank_too_low' USING ERRCODE = 'SH403';
   END IF;
   -- With a domain enforced, the one Owner left who can sign in by password and code stays.
   IF theirs = 'owner' AND EXISTS (SELECT 1 FROM app.organization_sso_domains AS d
@@ -1048,7 +1267,7 @@ BEGIN
   SELECT b.sender_address INTO held FROM app.organization_branding AS b
     WHERE b.organization_id = organization_sender_open.organization_id;
   IF held IS NULL THEN
-    RAISE EXCEPTION 'organization_sender_open: the organization has no sender address' USING ERRCODE = '22023';
+    RAISE EXCEPTION 'organization_sender_open: no_sender_address' USING ERRCODE = 'SH422';
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN held;
@@ -1068,7 +1287,7 @@ BEGIN
   PERFORM app.tenancy_lock(ws);
   held := app.member_permissions(ws, caller);
   IF cardinality(held) = 0 THEN RAISE EXCEPTION '%: refused', fname USING ERRCODE = '42501'; END IF;
-  IF NOT need = ANY (held) THEN RAISE EXCEPTION '%: rank too low', fname USING ERRCODE = 'SH403'; END IF;
+  IF NOT need = ANY (held) THEN RAISE EXCEPTION '%: rank_too_low', fname USING ERRCODE = 'SH403'; END IF;
   IF fname NOT IN ('workspace_archive', 'workspace_unarchive')
      AND EXISTS (SELECT 1 FROM app.workspaces AS w WHERE w.id = ws AND w.archived_at IS NOT NULL) THEN
     RAISE EXCEPTION '%: workspace_archived', fname USING ERRCODE = 'SH409';
@@ -1090,7 +1309,7 @@ BEGIN
   PERFORM app.tenancy_lock(ws);
   held := app.member_permissions(ws, caller);
   IF cardinality(held) = 0 THEN RAISE EXCEPTION '%: refused', fname USING ERRCODE = '42501'; END IF;
-  IF NOT need = ANY (held) THEN RAISE EXCEPTION '%: rank too low', fname USING ERRCODE = 'SH403'; END IF;
+  IF NOT need = ANY (held) THEN RAISE EXCEPTION '%: rank_too_low', fname USING ERRCODE = 'SH403'; END IF;
 END
 $$;
 
@@ -1226,7 +1445,7 @@ BEGIN
   LOOP
     seen := seen + 1;
     IF seen > 500 THEN
-      RAISE EXCEPTION 'resolve_workspace_access: more than 500 reachable workspaces' USING ERRCODE = '54000';
+      RAISE EXCEPTION 'resolve_workspace_access: workspace_cap' USING ERRCODE = '54000';
     END IF;
     workspace_id := reached.wid;
     organization_id := reached.org;
@@ -1289,14 +1508,14 @@ BEGIN
     FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'role_archive: refused' USING ERRCODE = '42501'; END IF;
   IF NOT (target.permissions <@ held) OR held <@ target.permissions THEN
-    RAISE EXCEPTION 'role_archive: rank too low' USING ERRCODE = 'SH403';
+    RAISE EXCEPTION 'role_archive: rank_too_low' USING ERRCODE = 'SH403';
   ELSIF EXISTS (SELECT 1 FROM app.workspace_members AS m WHERE m.workspace_id = role_archive.workspace_id
                   AND m.role_id = target.id)
      OR EXISTS (SELECT 1 FROM app.invitations AS i WHERE i.workspace_id = role_archive.workspace_id
                   AND i.role_id = target.id AND i.accepted_at IS NULL AND i.revoked_at IS NULL
                   AND i.expires_at > clock_timestamp())
      OR app.role_named_in_approvals(role_archive.workspace_id, target.key) THEN
-    RAISE EXCEPTION 'role_archive: in_use' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'role_archive: role_in_use' USING ERRCODE = 'SH409';
   END IF;
   UPDATE app.roles AS r SET archived_at = clock_timestamp() WHERE r.id = target.id;
   SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = role_archive.workspace_id;
@@ -1339,7 +1558,7 @@ BEGIN
   ELSIF NOT app.permissions_valid(role_create.permissions) THEN
     RAISE EXCEPTION 'roles: the permissions are not valid' USING ERRCODE = '22023';
   ELSIF NOT (role_create.permissions <@ held) THEN
-    RAISE EXCEPTION 'role_create: rank too low' USING ERRCODE = 'SH403';
+    RAISE EXCEPTION 'role_create: rank_too_low' USING ERRCODE = 'SH403';
   ELSIF (SELECT count(*) FROM app.roles AS r WHERE r.workspace_id = role_create.workspace_id
            AND r.archived_at IS NULL) >= 50 THEN
     RAISE EXCEPTION 'role_create: role_cap' USING ERRCODE = '53400';
@@ -1410,10 +1629,10 @@ BEGIN
     RAISE EXCEPTION 'roles: the permissions are not valid' USING ERRCODE = '22023';
   ELSIF NOT (target.permissions <@ held) OR held <@ target.permissions
         OR NOT (role_update.permissions <@ held) THEN
-    RAISE EXCEPTION 'role_update: rank too low' USING ERRCODE = 'SH403';
+    RAISE EXCEPTION 'role_update: rank_too_low' USING ERRCODE = 'SH403';
   ELSIF app.approval_eligible(target.permissions) AND NOT app.approval_eligible(role_update.permissions)
         AND app.role_named_in_approvals(role_update.workspace_id, target.key) THEN
-    RAISE EXCEPTION 'role_update: in_use' USING ERRCODE = 'SH409';
+    RAISE EXCEPTION 'role_update: role_in_use' USING ERRCODE = 'SH409';
   END IF;
   BEGIN
     UPDATE app.roles AS r SET name = btrim(role_update.name), permissions = role_update.permissions
@@ -1506,7 +1725,7 @@ BEGIN
   SELECT m.org_role INTO theirs FROM app.organization_members AS m
     WHERE m.organization_id = sso_break_glass_set.organization_id AND m.user_id = sso_break_glass_set.user_id;
   IF sso_break_glass_set.on_flag IS NULL OR theirs IS DISTINCT FROM 'owner' THEN
-    RAISE EXCEPTION 'sso_break_glass_set: only an Owner of the organization is named' USING ERRCODE = '22023';
+    RAISE EXCEPTION 'sso_break_glass_set: break_glass_not_owner' USING ERRCODE = 'SH422';
   END IF;
   IF sso_break_glass_set.on_flag THEN
     IF (SELECT count(*) FROM app.organization_members AS m
@@ -1656,7 +1875,7 @@ BEGIN
   END IF;
   IF (SELECT count(*) FROM app.organization_sso_domains AS d
       WHERE d.organization_id = sso_domain_add.organization_id) >= 20 THEN
-    RAISE EXCEPTION 'sso_domain_add: at most 20 domains' USING ERRCODE = '53400';
+    RAISE EXCEPTION 'sso_domain_add: sso_domain_cap' USING ERRCODE = '53400';
   END IF;
   INSERT INTO app.organization_sso_domains (id, organization_id, domain)
     VALUES (new_id, sso_domain_add.organization_id, sso_domain_add.domain);
@@ -1686,14 +1905,14 @@ BEGIN
   IF found_row.verified_at IS NULL THEN
     IF EXISTS (SELECT 1 FROM app.organization_sso_domains AS d
                WHERE d.domain = found_row.domain AND d.verified_at IS NOT NULL) THEN
-      RAISE EXCEPTION 'sso_domain_mark_verified: refused' USING ERRCODE = 'SH409';
+      RAISE EXCEPTION 'sso_domain_mark_verified: domain_taken' USING ERRCODE = 'SH409';
     END IF;
     BEGIN
       UPDATE app.organization_sso_domains AS d SET verified_at = now(), last_reverified_at = now(),
           pepper_version = sso_domain_mark_verified.pepper_version
         WHERE d.id = sso_domain_mark_verified.domain_id;
     EXCEPTION WHEN unique_violation THEN
-      RAISE EXCEPTION 'sso_domain_mark_verified: refused' USING ERRCODE = 'SH409';
+      RAISE EXCEPTION 'sso_domain_mark_verified: domain_taken' USING ERRCODE = 'SH409';
     END;
     PERFORM app.audit_append(NULL, sso_domain_mark_verified.organization_id, 'user', caller::text,
       'sso.domain_verified', 'sso_domain', sso_domain_mark_verified.domain_id::text,
@@ -2080,7 +2299,7 @@ BEGIN
   END IF;
   IF sso_mapping_set.role_key = 'admin' AND NOT coalesce((SELECT p.admin_mapping_enabled FROM app.sso_providers AS p
        WHERE p.organization_id = sso_mapping_set.organization_id), false) THEN
-    RAISE EXCEPTION 'sso_mapping_set: rank too low' USING ERRCODE = 'SH403';
+    RAISE EXCEPTION 'sso_mapping_set: admin_mapping_off' USING ERRCODE = 'SH409';
   END IF;
   IF sso_mapping_set.role_key IS NULL THEN
     DELETE FROM app.sso_group_mappings AS g
@@ -2090,7 +2309,7 @@ BEGIN
         WHERE g.organization_id = sso_mapping_set.organization_id) >= 200
        AND NOT EXISTS (SELECT 1 FROM app.sso_group_mappings AS g
                        WHERE g.organization_id = sso_mapping_set.organization_id AND g.idp_group = sso_mapping_set.idp_group) THEN
-      RAISE EXCEPTION 'sso_mapping_set: at most 200 mappings' USING ERRCODE = '53400';
+      RAISE EXCEPTION 'sso_mapping_set: sso_mapping_cap' USING ERRCODE = '53400';
     END IF;
     INSERT INTO app.sso_group_mappings (organization_id, idp_group, role_key)
       VALUES (sso_mapping_set.organization_id, sso_mapping_set.idp_group, sso_mapping_set.role_key)
@@ -2178,7 +2397,7 @@ BEGIN
   SELECT m.org_role INTO mine FROM app.organization_members AS m
     WHERE m.organization_id = org AND m.user_id = caller;
   IF mine IS NULL THEN RAISE EXCEPTION '%: refused', fname USING ERRCODE = '42501'; END IF;
-  IF mine <> 'owner' THEN RAISE EXCEPTION '%: rank too low', fname USING ERRCODE = 'SH403'; END IF;
+  IF mine <> 'owner' THEN RAISE EXCEPTION '%: rank_too_low', fname USING ERRCODE = 'SH403'; END IF;
   PERFORM 1 FROM app.organizations AS o WHERE o.id = org FOR NO KEY UPDATE;
 END
 $$;
@@ -2572,7 +2791,7 @@ BEGIN
   PERFORM app.tenancy_lock(ws);
   have := app.tenancy_rank(ws, caller);
   IF have = 0 THEN RAISE EXCEPTION '%: refused', fname USING ERRCODE = '42501'; END IF;
-  IF have < need THEN RAISE EXCEPTION '%: rank too low', fname USING ERRCODE = 'SH403'; END IF;
+  IF have < need THEN RAISE EXCEPTION '%: rank_too_low', fname USING ERRCODE = 'SH403'; END IF;
   IF fname NOT IN ('workspace_archive', 'workspace_unarchive')
      AND EXISTS (SELECT 1 FROM app.workspaces AS w WHERE w.id = ws AND w.archived_at IS NOT NULL) THEN
     RAISE EXCEPTION '%: workspace_archived', fname USING ERRCODE = 'SH409';
@@ -2778,7 +2997,7 @@ BEGIN
     END IF;
   END IF;
   IF (SELECT count(*) FROM app.workspaces AS w WHERE w.organization_id = org) >= 100 THEN
-    RAISE EXCEPTION 'workspace_create: at most 100 workspaces per organization' USING ERRCODE = '53400';
+    RAISE EXCEPTION 'workspace_create: organization_workspace_cap' USING ERRCODE = '53400';
   END IF;
   SELECT t.allowed, t.retry_after_seconds INTO spent
     FROM app.bucket_take(workspace_create.bucket_key, 'tenant_create', 1) AS t;
@@ -3499,6 +3718,12 @@ GRANT ALL ON FUNCTION app.member_role_set(workspace_id uuid, user_id uuid, role_
 REVOKE ALL ON FUNCTION app.member_needs_approval_set(workspace_id uuid, user_id uuid, needs_approval boolean, request_id text, ip_hmac bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.member_needs_approval_set(workspace_id uuid, user_id uuid, needs_approval boolean, request_id text, ip_hmac bytea) TO shoutory_app;
 
+REVOKE ALL ON FUNCTION app.workspace_owner_set(p_workspace uuid, p_email text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.workspace_owner_set(p_workspace uuid, p_email text) TO shoutory_owner;
+
+REVOKE ALL ON FUNCTION app.organization_owner_set(p_organization uuid, p_email text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.organization_owner_set(p_organization uuid, p_email text) TO shoutory_owner;
+
 REVOKE ALL ON FUNCTION app.my_organizations(lim integer, after uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.my_organizations(lim integer, after uuid) TO shoutory_app;
 
@@ -3513,6 +3738,19 @@ GRANT ALL ON FUNCTION app.organization_deletion_state(p_organization uuid) TO sh
 
 REVOKE ALL ON FUNCTION app.organization_invitation_accept(token_digest bytea, request_id text, ip_hmac bytea, unconfirmed_ok boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.organization_invitation_accept(token_digest bytea, request_id text, ip_hmac bytea, unconfirmed_ok boolean) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.invitation_join(p_invitation uuid, unconfirmed_ok boolean, request_id text, ip_hmac bytea) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.organization_invitation_join(p_invitation uuid, unconfirmed_ok boolean, request_id text, ip_hmac bytea) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.invitation_accept_by_id(p_invitation uuid, request_id text, ip_hmac bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.invitation_accept_by_id(p_invitation uuid, request_id text, ip_hmac bytea) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.organization_invitation_accept_by_id(p_invitation uuid, request_id text, ip_hmac bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.organization_invitation_accept_by_id(p_invitation uuid, request_id text, ip_hmac bytea) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.my_invitations() FROM PUBLIC;
+GRANT ALL ON FUNCTION app.my_invitations() TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.organization_invitation_create(organization_id uuid, email text, org_role text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea, link_shown boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.organization_invitation_create(organization_id uuid, email text, org_role text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea, link_shown boolean) TO shoutory_app;
@@ -3859,6 +4097,8 @@ GRANT UPDATE(avatar) ON TABLE app.workspaces TO shoutory_definer;
 
 GRANT UPDATE(default_tz) ON TABLE app.workspaces TO shoutory_app;
 GRANT SELECT(default_tz) ON TABLE app.workspaces TO shoutory_worker;
+-- The mail sender names the workspace in a notice and builds its link for the organization; row security holds it to one.
+GRANT SELECT(name, organization_id) ON TABLE app.workspaces TO shoutory_worker;
 
 GRANT UPDATE(lateness_tolerance) ON TABLE app.workspaces TO shoutory_app;
 

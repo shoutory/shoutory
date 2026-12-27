@@ -13,14 +13,15 @@ import { useFormatPrefs } from "../../ui/localized";
 // The address is attacker-controllable: "Connected" is shown only after this page's own read of the channel says so,
 // and a provider's words are never the headline.
 const REASONS = [
-  "start_again",
-  "refused",
-  "provider_error",
-  "failed",
-  "sign_in",
-  "rate_limited",
-  "unavailable",
-  "wrong_account",
+  "connect_start_again",
+  "connect_not_accepted",
+  "connect_refused",
+  "connect_provider_error",
+  "connect_failed",
+  "connect_sign_in",
+  "connect_rate_limited",
+  "connect_unavailable",
+  "connect_wrong_account",
 ] as const;
 type Reason = (typeof REASONS)[number];
 const uuid = z.uuid();
@@ -51,10 +52,14 @@ function parse(params: URLSearchParams): Parsed {
     return channel !== undefined && message === undefined ? { kind: "channel", channel, workspace } : GENERIC;
   }
   const known = REASONS.find((candidate) => candidate === reason);
-  if (known === undefined || (message !== undefined) !== (known === "provider_error") || message === "") {
+  if (
+    known === undefined ||
+    (message !== undefined) !== (known === "connect_provider_error") ||
+    message === ""
+  ) {
     return GENERIC;
   }
-  if ((channel !== undefined) !== (known === "wrong_account")) return GENERIC;
+  if ((channel !== undefined) !== (known === "connect_wrong_account")) return GENERIC;
   return { kind: "reason", reason: known, message, channel, workspace };
 }
 
@@ -122,36 +127,43 @@ const VIEWS = {
     <Trans id="connect.result.unconfirmed.headline">We could not confirm this connection</Trans>,
     <Trans id="connect.result.unconfirmed.meaning">Open your channels to see whether it was added.</Trans>,
   ),
-  start_again: danger(
+  connect_start_again: danger(
     "start_again",
     <Trans id="connect.result.start_again.headline">This sign-in took too long or was already used</Trans>,
     <Trans id="connect.result.start_again.meaning">
       Nothing was saved. Start the connection again from your channels.
     </Trans>,
   ),
-  refused: danger(
+  connect_not_accepted: danger(
+    "not_accepted",
+    <Trans id="connect.result.not_accepted.headline">The server did not accept this sign-in</Trans>,
+    <Trans id="connect.result.not_accepted.meaning">
+      Nothing was saved. Start the connection again from your channels.
+    </Trans>,
+  ),
+  connect_refused: danger(
     "refused",
     <Trans id="connect.result.refused.headline">This connection was not allowed</Trans>,
     <Trans id="connect.result.refused.meaning">Nothing was saved. Start again from your channels.</Trans>,
   ),
-  failed: danger(
+  connect_failed: danger(
     "failed",
     <Trans id="connect.result.failed.headline">The connection could not be finished</Trans>,
     <Trans id="connect.result.failed.meaning">Nothing was saved. Try again in a few minutes.</Trans>,
   ),
-  sign_in: danger(
+  connect_sign_in: danger(
     "sign_in",
     <Trans id="connect.result.sign_in.headline">Sign in to finish</Trans>,
     <Trans id="connect.result.sign_in.meaning">
       Your session ended during the connection. Sign in and start again.
     </Trans>,
   ),
-  rate_limited: danger(
+  connect_rate_limited: danger(
     "rate_limited",
     <Trans id="connect.result.rate_limited.headline">Too many connection attempts</Trans>,
     <Trans id="connect.result.rate_limited.meaning">Wait a few minutes, then start again.</Trans>,
   ),
-  unavailable: danger(
+  connect_unavailable: danger(
     "unavailable",
     <Trans id="connect.result.unavailable.headline">Connecting is not available right now</Trans>,
     <Trans id="connect.result.unavailable.meaning">Nothing was saved. Try again later.</Trans>,
@@ -360,13 +372,13 @@ export function ConnectResultPage() {
     if (workspace === undefined) return <Outcome view={VIEWS.unconfirmed} link={link} />;
     return <ChannelRead workspace={workspace} channel={parsed.channel} wrong={false} link={link} />;
   }
-  if (parsed.reason === "wrong_account") {
+  if (parsed.reason === "connect_wrong_account") {
     if (workspace === undefined || parsed.channel === undefined) {
       return <Outcome view={wrongAccount(undefined)} link={link} />;
     }
     return <ChannelRead workspace={workspace} channel={parsed.channel} wrong link={link} />;
   }
   const view =
-    parsed.reason === "provider_error" ? providerError(parsed.message ?? "") : VIEWS[parsed.reason];
+    parsed.reason === "connect_provider_error" ? providerError(parsed.message ?? "") : VIEWS[parsed.reason];
   return <Outcome view={view} link={link} />;
 }

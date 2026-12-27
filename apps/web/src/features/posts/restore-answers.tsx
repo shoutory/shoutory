@@ -39,7 +39,7 @@ function Posted({ place, target }: Props) {
   );
 }
 
-const resumed = z.object({ outcome: z.enum(["resumed", "needs_approval"]) });
+const resumed = z.object({ outcome: z.literal("resumed") });
 
 // A thread with parts out cannot take a new time: what is left of it is what gets sent.
 function Resume({ place, target }: Props) {
@@ -47,14 +47,8 @@ function Resume({ place, target }: Props) {
     const path = `/api/v1/workspaces/${place.ws}/posts/${place.postId}/resume`;
     // Naming the language is how a person says they looked and this one has not gone out.
     const body = { channel_id: target.channel_id, variant_id: target.variant_id };
-    const done = await post(resumed, path, body);
-    place.say(
-      done.outcome === "resumed" ? (
-        <Trans id="restore.resumed">The rest of the thread is being posted.</Trans>
-      ) : (
-        <Trans id="posts.resolve.done.approval">Sent for approval. It goes out once approved.</Trans>
-      ),
-    );
+    await post(resumed, path, body);
+    place.say(<Trans id="restore.resumed">The rest of the thread is being posted.</Trans>);
   });
   return (
     <Answer impact={<Trans id="restore.resume_impact">The rest of the thread is posted now.</Trans>}>

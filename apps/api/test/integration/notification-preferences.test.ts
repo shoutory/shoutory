@@ -140,11 +140,11 @@ describe("the matrix of preferences", () => {
   });
 
   it.each([
-    ["a zone that does not exist", { frequency: "daily", local_time: "08:00", zone: "Mars/Base" }],
-    ["a frequency that is not one", { frequency: "hourly", local_time: "08:00", zone: null }],
-    ["a time that is not a time", { frequency: "daily", local_time: "25:00", zone: null }],
-  ])("refuses a schedule with %s", async (_name, body) => {
-    expect((await send("PUT", `${PREFS()}/digest-schedule`, reader, body)).status).toBe(400);
+    ["a zone that does not exist", { frequency: "daily", local_time: "08:00", zone: "Mars/Base" }, 422],
+    ["a frequency that is not one", { frequency: "hourly", local_time: "08:00", zone: null }, 400],
+    ["a time that is not a time", { frequency: "daily", local_time: "25:00", zone: null }, 400],
+  ])("refuses a schedule with %s", async (_name, body, status) => {
+    expect((await send("PUT", `${PREFS()}/digest-schedule`, reader, body)).status).toBe(status);
   });
 });
 

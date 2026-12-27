@@ -95,6 +95,25 @@ describe("create_upload_link for a HEIC photo", () => {
   });
 });
 
+describe("create_upload_link for a file that is no picture or video", () => {
+  it.each(["application/pdf", "application/octet-stream"])(
+    "refuses the type %s and says what to send",
+    async (content_type) => {
+      const answer = await call(w, writer, "create_upload_link", {
+        workspace_id: w.ws,
+        filename: "file.bin",
+        content_type,
+        size_bytes: 10,
+      });
+      expect(answer.data).toBeUndefined();
+      expect([answer.error?.code, answer.error?.next_step]).toEqual([
+        "unprocessable",
+        expect.stringMatching(/image\/png/),
+      ]);
+    },
+  );
+});
+
 describe("create_upload_link", () => {
   it("answers {media_id, upload_url, expires_at, method} with a PUT link of 15 minutes under this server", async () => {
     const made = await link(10);
@@ -163,6 +182,18 @@ describe("the link, with no credential", () => {
 });
 
 describe("a link that no longer opens", () => {
+  it("answers 404 for the link of an upload that was removed, and stores nothing", async () => {
+    const bytes = await png();
+    const made = await link(bytes.length);
+    const removed = await w.fx.request(`/api/v1/workspaces/${w.ws}/media/${made.media_id}`, {
+      method: "DELETE",
+      headers: { cookie: w.admin.cookie },
+    });
+    expect(removed.status).toBe(204);
+    const before = stored;
+    expect([await outcome(await put(made.upload_url, bytes)), stored - before]).toEqual([NOT_FOUND, 0]);
+  });
+
   it("answers a second PUT, an unknown token and a lapsed one with the same 404, and writes nothing", async () => {
     const bytes = await png();
     const used = await link(bytes.length);
@@ -213,6 +244,43 @@ describe("the bytes of the link", () => {
     expect((await asset(made.media_id))?.sha).toBeNull();
   });
 
+  it("refuses a body shorter than the file the link was made for and stores nothing; a new link takes the whole file", async () => {
+    const bytes = await png();
+    const made = await link(bytes.length);
+    const before = stored;
+    const sent = await put(made.upload_url, bytes.subarray(0, bytes.length - 10));
+    expect([await outcome(sent), stored - before]).toEqual([
+      { status: 422, code: "unprocessable_content" },
+      0,
+    ]);
+    expect((await asset(made.media_id))?.sha).toBeNull();
+    const again = await link(bytes.length);
+    expect((await put(again.upload_url, bytes)).status).toBe(200);
+  });
+});
+
+describe("a refusal after the link is taken", () => {
+  it.each([
+    ["longer than the link was made for", 413, (bytes: Buffer) => Buffer.concat([bytes, Buffer.alloc(64)])],
+    ["shorter than the link was made for", 422, (bytes: Buffer) => bytes.subarray(0, bytes.length - 10)],
+    ["of another type", 415, (bytes: Buffer) => Buffer.alloc(bytes.length, "a")],
+  ])(
+    "a body %s answers %i, saying the link is spent and to ask for a new one",
+    async (_what, status, sent) => {
+      const bytes = await png();
+      const made = await link(bytes.length);
+      const answer = await put(made.upload_url, sent(bytes));
+      const body = (await answer.json()) as { error: { details?: Record<string, unknown> } };
+      expect([answer.status, body.error.details]).toEqual([
+        status,
+        expect.objectContaining({ link: "spent", next_step: expect.stringMatching(/new upload link/) }),
+      ]);
+      expect((await put(made.upload_url, bytes)).status).toBe(404);
+    },
+  );
+});
+
+describe("the type of the bytes of the link", () => {
   it("refuses bytes that are not the declared type, and a link spent on them is spent", async () => {
     const bytes = Buffer.from("this is plain text, not a picture at all");
     const made = await link(bytes.length);

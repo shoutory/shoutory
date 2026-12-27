@@ -1,10 +1,10 @@
 import { Trans } from "@lingui/react/macro";
 import { type ReactNode, useState } from "react";
 import { Button } from "../ui/button";
+import { useChange } from "../ui/change-actions";
 import { Dialog } from "../ui/dialog";
 import { isMailNotSetUp } from "../ui/mail-not-set-up";
 import { LinkOnce } from "./link-once";
-import { useChange } from "./member-actions";
 
 interface ShownLink {
   email: string;

@@ -75,7 +75,11 @@ describe("group mapping", () => {
     const refusedOff = await map(off, "ops", "admin");
     const on = await world(true);
     const allowedOn = await map(on, "ops", "admin");
-    expect([refusedOff.error?.code, allowedOn.error]).toEqual(["SH403", undefined]);
+    expect(refusedOff.error).toMatchObject({
+      code: "SH409",
+      message: expect.stringContaining("admin_mapping_off"),
+    });
+    expect(allowedOn.error).toBeUndefined();
   });
 });
 

@@ -60,6 +60,12 @@ describe("PATCH /api/v1/workspaces/{workspace_id}", () => {
     expect(await workspaceRow(fx, workspaceId)).toEqual(before);
   });
 
+  it("clears a colour that was set", async () => {
+    expect((await patch({ colour: "#112233" })).status).toBe(200);
+    expect((await patch({ colour: null })).status).toBe(200);
+    expect((await workspaceRow(fx, workspaceId)).colour).toBeNull();
+  });
+
   it.each(["UTC", "Africa/Cairo"])("accepts the zone %s", async (zone) => {
     const answer = await patch({ default_tz: zone });
     expect(answer.status).toBe(200);
@@ -84,6 +90,22 @@ describe("PATCH /api/v1/workspaces/{workspace_id}", () => {
       expect(data.lateness_tolerance_minutes).toBe(minutes);
     },
   );
+});
+
+describe("a change of the workspace's settings is on the audit log", () => {
+  it("writes one row that names who changed them", async () => {
+    const found = () =>
+      fx.admin(async (a) => {
+        const sql = `SELECT actor_ref FROM app.audit_logs
+          WHERE workspace_id = $1 AND action = 'workspace.updated'`;
+        return (await a.query(sql, [workspaceId])).rows.map((row) => row.actor_ref as string);
+      });
+    const before = await found();
+
+    expect((await patch({ name: "Audited name" })).status).toBe(200);
+
+    expect((await found()).slice(before.length)).toEqual([ownerId]);
+  });
 });
 
 describe("who may change the workspace settings, and a slug that is taken", () => {
@@ -256,7 +278,10 @@ describe("the create key and the template", () => {
     expect(JSON.stringify(error)).not.toContain(key);
   });
 
-  it.each([randomUUID(), "not-a-uuid"])("a key that is not a UUIDv7 (%s) answers 400", async (key) => {
+  it.each([
+    ["a bare id of version 4", randomUUID()],
+    ["not an id", "not-a-uuid"],
+  ])("a key that is not a UUIDv7 (%s) answers 400", async (_kind, key) => {
     expect((await create("/api/v1/workspaces", body("bad-key"), key)).status).toBe(400);
   });
 

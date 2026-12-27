@@ -2,7 +2,7 @@ import { isAPIError } from "better-auth/api";
 import type { Context } from "hono";
 import { z } from "zod";
 import { Refusal } from "../../errors/refusal.js";
-import type { AppEnv } from "../../routes/define-route.js";
+import type { AppEnv } from "../../http/define-route.js";
 import type { AuthService } from "../auth.js";
 import type { Ctx, Handler } from "../forward.js";
 import { type ClientMetadata, vetDcrBody } from "./client-metadata.js";

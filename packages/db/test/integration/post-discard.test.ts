@@ -46,6 +46,18 @@ describe("post_discard: what it does", () => {
     expect(await t.rows(sql, [p.request])).toEqual([{ state: "withdrawn" }]);
   });
 
+  it("discards a post whose only send was cancelled", async () => {
+    const p = await draftPost("scheduled");
+    const planted = {
+      variant: p.variants[0] as string,
+      channel: p.channels[0] as string,
+      state: "cancelled",
+    };
+    await t.admin((client) => plantOperation(client, p.ws, planted));
+    expect((await discard(U.editor, p.ws, p.post, p.version)).error).toBeUndefined();
+    expect((await postRow(p.post))?.deleted_at).not.toBeNull();
+  });
+
   it("discards a scheduled post with no operation, and admission skips it while a twin is admitted", async () => {
     const s = await t.admin(async (client) => {
       const ws = await freshWorkspace(client);
@@ -93,7 +105,7 @@ describe("post_discard: what it releases", () => {
 });
 
 describe("post_discard: what it refuses", () => {
-  it.each(["failed", "published", "cancelled"])(
+  it.each(["failed", "published"])(
     "refuses with has_operations when a target ever had an operation in state %s",
     async (state) => {
       const p = await draftPost("scheduled");

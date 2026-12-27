@@ -486,7 +486,8 @@ async function shellRoot(): Promise<string> {
 const CROSS_SITE = { "sec-fetch-site": "cross-site", origin: "https://evil.example.test" };
 const REFUSED = [
   ["has no session", false, { name: "x" }, {}, 401, "unauthenticated"],
-  ["has a wrong origin", false, { name: "x" }, CROSS_SITE, 403, "csrf_rejected"],
+  ["has a wrong origin", true, { name: "x" }, CROSS_SITE, 403, "csrf_rejected"],
+  ["has a wrong origin and no session", false, { name: "x" }, CROSS_SITE, 401, "unauthenticated"],
   ["has a malformed body", true, { name: "" }, {}, 400, "validation_failed"],
 ] as const;
 

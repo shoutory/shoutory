@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const SKIPPED = new Set(["node_modules", "dist", ".git", ".artifacts", ".turbo"]);
 const EXTENSIONS = ["ts", "tsx", "mts", "js", "cjs", "mjs", "sql"];
-const EXEMPT = ["packages/db/migrations/", "packages/db/src/schema.ts", "apps/api/src/flags/"];
+const EXEMPT = ["packages/db/migrations/", "apps/api/src/flags/"];
 const PATTERN = /\b(?:feature_flags|feature_flag_overrides|flags_read)\b/;
 
 const inTestFile = (file) =>
@@ -63,7 +63,6 @@ for (const [title, file, content] of FLAGGED) {
 const SPARED = [
   ["the loader folder", "apps/api/src/flags/load.ts", "q('FROM app.flags_read()');\n"],
   ["a migration", "packages/db/migrations/9999_x.sql", "INSERT INTO app.feature_flags (key) VALUES ('a');\n"],
-  ["the table metadata", "packages/db/src/schema.ts", 'app.table("feature_flags", {});\n'],
   ["a test folder", "packages/db/test/integration/x.ts", "q('app.feature_flags');\n"],
 ];
 for (const [title, file, content] of SPARED) {

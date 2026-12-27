@@ -20,6 +20,7 @@ describe("what becomes of a drop once the server has answered", () => {
       "2099-03-29T03:00",
     ],
     ["a time that happens twice", "local_time_ambiguous", {}, null],
+    ["a move that would make the post wait for approval", "approval_reset_needs_confirm", {}, null],
   ])("asks for a pick again for %s, with the dropped time", async (_name, reason, details, next) => {
     const outcome = await settleDrop(() => Promise.reject(refused(reason, details)), {
       local: "2099-03-29T02:30",

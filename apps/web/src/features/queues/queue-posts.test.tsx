@@ -228,7 +228,7 @@ describe("a move that does not go through", () => {
   it("says a restore holds one of the posts", async () => {
     await open({ arrange: () => refusal("conflict", 409, { reason: "held_by_restore", post_id: "p2" }) });
     await choose("p2", "up");
-    expect(document.body.textContent).toContain("A restore holds one of these posts");
+    expect(document.body.textContent).toContain("Nothing was moved. This post is held after a restore.");
   });
 
   it("reads the list again and says so when the queue changed", async () => {
@@ -253,10 +253,24 @@ describe("a move that does not go through", () => {
           : refusal("conflict", 409, { reason: "approval_reset_needs_confirm", count: "2" }),
     });
     await choose("p2", "up");
-    expect(byId("queue-confirm-text")?.textContent).toContain("2 posts go back to approval");
+    expect(byId("queue-confirm-text")?.textContent).toContain("2 posts will wait for approval");
     await click(byId("queue-confirm") as HTMLElement);
     await settle();
     expect(order()).toEqual(["p2", "p1", "p3"]);
     expect(sent(stub)[1]).toMatchObject({ version: 3, confirm_approval_reset: true });
+  });
+
+  it("says after a move how many of the moved posts wait for approval", async () => {
+    await open({
+      arrange: (call) =>
+        json({
+          data: {
+            version: 4,
+            moved: asked(call).moves.map((one) => ({ ...one, outcome: "needs_approval" })),
+          },
+        }),
+    });
+    await choose("p2", "up");
+    expect(byId("queue-moved")?.textContent).toContain("2 posts wait for approval");
   });
 });

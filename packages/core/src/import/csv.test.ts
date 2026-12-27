@@ -75,7 +75,10 @@ describe("parseImportFile refusals", () => {
   it("accepts a file of 500 rows and refuses the 501st, however bad a later row is", () => {
     expect(IMPORT_LIMITS.rows).toBe(500);
     const rows = Array.from({ length: 501 }, () => "a,2030-01-01,09:00,x");
-    expect(parseImportFile(file(...rows, 'bad,"'))).toMatchObject({ ok: false, reason: "too_many_rows" });
+    expect(parseImportFile(file(...rows, 'bad,"'))).toMatchObject({
+      ok: false,
+      reason: "file_too_many_rows",
+    });
     expect(parseImportFile(file(...rows.slice(1)))).toMatchObject({ ok: true });
   });
 });

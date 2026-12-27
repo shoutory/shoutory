@@ -4,7 +4,7 @@ import { useParams, useSearchParams } from "react-router";
 import { z } from "zod";
 import { type Loaded, useLoad } from "../../account/use-load";
 import { ApiError, request, requestPages } from "../../http/client";
-import { NotFoundPage } from "../../pages/system-pages";
+import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
 import { useShellData, type Workspace } from "../../shell/shell-data";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
@@ -18,16 +18,21 @@ import {
   detailSchema,
   docOfDetail,
   EMPTY_DOC,
+  isSending,
+  isStuck,
+  keptAsSent,
+  outKeys,
   profileSchema,
   providerSchema,
   startingWhen,
+  type Target,
   withChannels,
 } from "./composer-data";
 
-const providerList = z.array(providerSchema);
+export const providerList = z.array(providerSchema);
 const channelList = z.array(channelSchema);
 const nobody = (): Promise<null> => Promise.resolve(null);
-const detailOrNone = z.nullable(detailSchema);
+export const detailOrNone = z.nullable(detailSchema);
 
 // A new post has nothing to read; the read of a saved one is repeated after each save to learn what it may do.
 function useDetail(base: string, postId: string | undefined) {
@@ -36,13 +41,33 @@ function useDetail(base: string, postId: string | undefined) {
   return useLoad(detailOrNone, `${base}/posts/${postId ?? "new"}`, 0, read);
 }
 
+const SENDING_MS = 5000;
+
+// While a change is being sent the page takes no writing, so the post is read again until the sending ends.
+function useWhileSending(targets: readonly Target[], read: () => void) {
+  const sending = targets.some((one) => isSending(one) && !isStuck(one));
+  const latest = useRef(read);
+  latest.current = read;
+  useEffect(() => {
+    if (!sending) return;
+    const again = () => {
+      if (!document.hidden) latest.current();
+    };
+    const timer = setInterval(again, SENDING_MS);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [sending]);
+}
+
 function Failure({ error }: { error: ApiError }) {
   return (
     <ErrorPanel
       focusOnMount
       error={error}
       what={<Trans id="composer.load.what">We could not open the composer</Trans>}
-      meaning={<Trans id="composer.load.meaning">Nothing was changed. Try again.</Trans>}
     />
   );
 }
@@ -91,7 +116,10 @@ function useBoot(
     }
     if (routeId !== undefined && data?.id === routeId) {
       const doc = docOfDetail(data, layersOf(refs.channels));
-      if (doc) setBoot({ postId: routeId, version: data.current_version_id, doc });
+      if (doc) {
+        const kept = keptAsSent(doc, outKeys(data.targets));
+        setBoot({ postId: routeId, version: data.current_version_id, doc: kept });
+      }
     }
   }, [boot, routeId, detail, refs, wanted, at]);
   return {
@@ -149,12 +177,15 @@ function unreadable(detail: Loaded<Detail | null>, postId: string | undefined, b
 function ComposerLoader({ workspace, postId }: { workspace: Workspace; postId: string | undefined }) {
   const base = `/api/v1/workspaces/${workspace.id}`;
   const { refs, failed } = useRefs(base);
-  const { state: detail, refresh } = useDetail(base, postId);
+  const { state: detail, refresh, poll } = useDetail(base, postId);
+  const targets = detail.status === "done" && detail.data ? detail.data.targets : [];
+  useWhileSending(targets, poll);
   const [query] = useSearchParams();
   const { boot, markCreated } = useBoot(postId, detail, refs, query.get("channel"), query.get("date"));
   const failure = failed ?? (detail.status === "failed" ? detail : undefined);
   const error = failure?.status === "failed" ? failure.error : unreadable(detail, postId, boot);
   const { canEdit, reason } = useMayEdit(workspace);
+  if (error?.state === "forbidden") return <ForbiddenPage />;
   return (
     <>
       <h1 className="font-heading text-2xl">
@@ -172,7 +203,7 @@ function ComposerLoader({ workspace, postId }: { workspace: Workspace; postId: s
           initial={boot}
           onCreated={markCreated}
           onRefresh={refresh}
-          targets={detail.status === "done" && detail.data ? detail.data.targets : []}
+          targets={targets}
           approval={approvalOf(detail.status === "done" ? detail.data : null)}
           canEdit={canEdit}
           reason={reason}

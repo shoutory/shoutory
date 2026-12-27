@@ -11,6 +11,14 @@ import { routes } from "../../src/routes";
 
 const catalogs = import.meta.glob<{ messages: Messages }>("../../src/messages/*.po", { eager: true });
 
+// The signed-in shell loads these as it opens a page, which no test waits for: the real modules are here before the
+// first page, as the messages are. A test that mocks one of them still gets its mock.
+await Promise.all([
+  vi.importActual("@shoutory/core/reasons/catalog"),
+  vi.importActual("@shoutory/core/reasons/en"),
+  vi.importActual("@shoutory/core/reasons/ar"),
+]);
+
 export interface Organization {
   id: string;
   name: string;
@@ -314,6 +322,7 @@ export interface Api {
   challengeComplete?: Answer;
   mediaList?: (query: URLSearchParams, workspace: string) => Response | Promise<Response>;
   medium?: Answer;
+  workspaceStorage?: Answer;
   mediaFit?: (query: URLSearchParams) => Response | Promise<Response>;
   mediaPatch?: MediumAnswer;
   mediaDelete?: MediumAnswer;
@@ -418,6 +427,8 @@ export const ADMIN_PROVIDERS = [
     needs_instance_host: false,
     registration: "redirect_uri",
     redirect_uri: "https://app.example.test/api/v1/connect/fixture_oauth/callback",
+    api_version: "v2",
+    api_ends_on: "2099-03-01",
   },
   {
     id: "fixture_instance",
@@ -427,6 +438,8 @@ export const ADMIN_PROVIDERS = [
     needs_instance_host: true,
     registration: "per_server",
     redirect_uri: null,
+    api_version: null,
+    api_ends_on: null,
   },
 ];
 
@@ -456,6 +469,7 @@ function mediaAnswers(
   const sent: unknown = typeof body === "string" ? JSON.parse(body) : undefined;
   if (one) return oneMediumAnswer(api, method, one[1] ?? "", sent);
   if (method !== "GET") return undefined;
+  if (rest === "storage") return api.workspaceStorage;
   if (rest === "media") return () => (api.mediaList ?? (() => mediaPage([])))(url.searchParams, workspace);
   if (/^media\/[^/]+\/fit$/.test(rest))
     return () => (api.mediaFit ?? (() => mediaPage([])))(url.searchParams);
@@ -533,7 +547,10 @@ const LIFECYCLE: [RegExp, string, LifecycleKey, Answer][] = [
     /^\/api\/v1\/admin\/users\/[^/]+\/password-link$/,
     "POST",
     "passwordLink",
-    () => json({ data: { link: "https://app.example.test/auth/admin#p.password-link-1" } }, 201),
+    () => {
+      const link = "https://app.example.test/auth/admin#p.password-link-1";
+      return json({ data: { link, expires_in_seconds: 3600 } }, 201);
+    },
   ],
   [/^\/api\/v1\/admin\/workspaces$/, "GET", "adminWorkspaces", () => page([])],
   [
@@ -581,7 +598,7 @@ function hubAnswers(api: Api, url: URL, method: string, body?: BodyInit | null):
   if (method === "GET" && rest === "channels") {
     return () => (api.channelList ?? (() => channelPage([channelRow()])))(url.searchParams, workspace);
   }
-  if (rest.startsWith("media")) return mediaAnswers(api, url, method, [workspace, rest], body);
+  if (/^(media|storage$)/.test(rest)) return mediaAnswers(api, url, method, [workspace, rest], body);
   if (method === "GET" && rest === "providers") return api.providers ?? (() => json({ data: PROVIDERS }));
   if (method === "POST" && /^channels\/[^/]+\/check$/.test(rest)) {
     return api.check ?? (() => json({ data: channelRow({ health_checked_at: "2026-11-22T11:00:00.000Z" }) }));
@@ -709,6 +726,7 @@ export const MONITORING = {
   },
   work: {
     ...block,
+    mail_set_up: true,
     mail: { waiting: 0, failed: 0 },
     webhooks: { waiting: 0, failed: 0 },
     media: { waiting: 0, failed: 0 },
@@ -986,6 +1004,7 @@ export const PORTAL_CONTACTS = [
     locale: "en",
     status: "active",
     created_at: "2026-11-20T10:00:00.000Z",
+    needed_in_steps: [],
   },
 ];
 const GRANT_BASE = {
@@ -1167,6 +1186,7 @@ function moreAnswers(api: Api): Record<string, Answer> {
   return {
     "/api/auth/two-factor/enable":
       api.enable ?? (() => json({ method: "totp", totpURI: "", backupCodes: [] })),
+    "/api/v1/invitations": () => json({ data: [] }),
     "/api/v1/invitations/accept":
       api.acceptInvitation ??
       (() => json({ data: { workspace_id: "0190a000-0000-7000-8000-000000000001" } })),

@@ -253,6 +253,19 @@ describe("step-up on the resolve routes", () => {
   });
 });
 
+// The post is on the channel already: publishing it late would be a second post.
+describe("a delete or an edit that was not tried in time", () => {
+  it.each(["delete", "edit"].flatMap((kind) => ["missed", "needs_human"].map((state) => [kind, state])))(
+    "a %s left %s is never published late",
+    async (kind, state) => {
+      const op = await plantOp({ author: user("writer").id, kind, state, effect: "none" });
+      const refused = await answer(await post(user("admin"), routeB(ws, op), { kind: "publish_late" }));
+      expect(refused.status).toBe(409);
+      await untouched(op, state);
+    },
+  );
+});
+
 describe("the body of a resolution", () => {
   // [what is posted, to which route, the plant]
   const BAD: [string, "A" | "B", Record<string, unknown>][] = [

@@ -269,7 +269,6 @@ export function TemplatePanel({
         <ErrorPanel
           error={templates.failure}
           what={<Trans id="composer.helpers.apply_failed.what">We could not start the draft</Trans>}
-          meaning={<Trans id="composer.helpers.apply_failed.meaning">No draft was made. Try again.</Trans>}
         />
       ) : null}
       <SearchedRows

@@ -1,4 +1,6 @@
 import { i18n, type Messages } from "@lingui/core";
+import { browserKnowsZone, shownZone } from "../zones/known-zone";
+import { reloadReasonWords } from "./reason-words";
 
 const LOCALES = ["en", "ar"] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -54,7 +56,7 @@ export async function catalogOf(locale: Locale): Promise<Messages> {
 }
 
 export async function activateLocale(locale: Locale, signal?: AbortSignal) {
-  const messages = await catalogOf(locale);
+  const [messages] = await Promise.all([catalogOf(locale), reloadReasonWords(locale)]);
   if (signal?.aborted) return;
   i18n.load(locale, messages);
   i18n.activate(locale);
@@ -81,5 +83,10 @@ export function formatDate(
   timeZone: string,
   options: Intl.DateTimeFormatOptions = { dateStyle: "long" },
 ) {
-  return new Intl.DateTimeFormat(tagOf(prefs), { ...options, timeZone }).format(date);
+  const known = browserKnowsZone(timeZone);
+  const shown = new Intl.DateTimeFormat(tagOf(prefs), { ...options, timeZone: shownZone(timeZone) });
+  const text = shown.format(date);
+  // A time of day moved to UTC says so, unless its format names the zone already.
+  const timed = options.hour !== undefined || options.timeStyle !== undefined;
+  return known || !timed || options.timeZoneName !== undefined ? text : `${text} UTC`;
 }

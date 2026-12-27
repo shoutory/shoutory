@@ -26,6 +26,9 @@ export const committedSchema = z.object({
   id: z.string(),
   state: z.string(),
   imported: z.number().default(0),
+  /** Of the posts made to be scheduled, those that are; the ones that wait for an approval are counted apart. */
+  scheduled: z.number().optional(),
+  waiting: z.number().default(0),
   failed: z.number().default(0),
   mode: z.string().nullable().default(null),
 });
@@ -60,6 +63,8 @@ const rowSchema = z.object({
   version: z.number().default(1),
   slot_at: z.string().nullable().default(null),
   slot_reason: z.string().nullable().default(null),
+  /** The number of an earlier row with the same channels, time and text. */
+  repeats_row: z.number().nullable().default(null),
 });
 export type ImportRow = z.infer<typeof rowSchema>;
 
@@ -97,6 +102,8 @@ export type Stage =
 
 export const jobSchema = validatedSchema.extend({
   imported: z.number(),
+  scheduled: z.number().optional(),
+  waiting: z.number().default(0),
   failed: z.number(),
   fetched: z.number().default(0),
   mode: z.string().nullable().default(null),
@@ -104,10 +111,12 @@ export const jobSchema = validatedSchema.extend({
 
 /** Where an earlier job goes on from; a job not yet checked has no stage and is validated first. */
 export function stageOfJob(job: z.infer<typeof jobSchema>): Stage | null {
-  const { imported, failed, fetched, mode, ...checked } = job;
+  const { imported, scheduled, waiting, failed, fetched, mode, ...checked } = job;
   if (job.state === "staged") return null;
-  if (job.state === "done")
-    return { step: "done", job: checked, result: { id: job.id, state: job.state, imported, failed, mode } };
+  if (job.state === "done") {
+    const result = { id: job.id, state: job.state, imported, scheduled, waiting, failed, mode };
+    return { step: "done", job: checked, result };
+  }
   return { step: "review", job: checked };
 }
 

@@ -27,6 +27,7 @@ because the server may take a minute to fetch the file; `timeout` given with the
 
 A call is tried at most three times, with the same idempotency key, and only where repeating is safe. Every failure
 raises `ShoutoryError` with `status`, `code`, `message`, `request_id`, `details`, `idempotency_key` and `outcome`.
+A refusal also has `next_step`, what to do next, and `fix_url`, the page that does it or `None`.
 
 When `outcome` is `"unknown"`, the server may have acted. Look first, or repeat the call with
 `idempotency_key=error.idempotency_key` within 24 hours.

@@ -121,7 +121,11 @@ describe("the built client bundle", () => {
   it("the built page holds exactly one inline script, the theme bootstrap", () => {
     const scripts = inlineScripts(readFileSync(join(out, "index.html"), "utf8"));
     expect(scripts).toHaveLength(1);
-    expect(scripts[0]?.trim()).toBe(readFileSync(join(webRoot, "src/theme/bootstrap.js"), "utf8").trim());
+    const [addresses, ...rest] = (scripts[0]?.trim() ?? "").split("\n");
+    expect(addresses).toMatch(
+      /^window\.shoutoryCatalogs=\{"(ar|en)":"\/assets\/[\w.-]+\.js","(ar|en)":"\/assets\/[\w.-]+\.js"\};$/,
+    );
+    expect(rest.join("\n")).toBe(readFileSync(join(webRoot, "src/theme/bootstrap.js"), "utf8").trim());
   });
 
   it("the inline-script count sees a second inline script and ignores a script with a src", () => {

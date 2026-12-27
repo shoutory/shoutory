@@ -86,8 +86,8 @@ function Breakdown(props: { name: string; title: string; first: ReactNode; rows:
         <FigureTable testId={`numbers-${props.name}`} label={props.title} columns={columns} figures>
           {props.rows.map((row) => (
             <tr key={row.key} className="border-b border-border">
-              <th scope="row" className="min-w-28 py-2 pe-3 text-start font-normal wrap-anywhere">
-                {row.name}
+              <th scope="row" className="min-w-28 py-2 pe-3 text-start font-normal">
+                <div className="max-w-80 break-words">{row.name}</div>
               </th>
               {ENDINGS.map((ending) => (
                 <td key={ending} className="py-2 pe-3">

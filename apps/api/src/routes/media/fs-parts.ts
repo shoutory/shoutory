@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
+import type { ReasonCode } from "@shoutory/core/reasons/catalog";
 import { type StorageDriver, StorageError } from "@shoutory/core/storage";
 import { z } from "zod";
 import { Refusal } from "../../errors/refusal.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import type { Logger } from "../../logging/logger.js";
-import { type App, defineRoute } from "../define-route.js";
-import { lengthOf, type OpenUpload, openUpload, PART_SIZE, partCount, partKey } from "./multipart.js";
 import {
   type Asset,
   assetOf,
@@ -15,11 +15,13 @@ import {
   mediaParams,
   OCTET_STREAM,
   originalKey,
+  partKey,
   type Scope,
   type Settled,
   type UploadSession,
   uploadOf,
-} from "./shared.js";
+} from "../../media/shared.js";
+import { lengthOf, type OpenUpload, openUpload, PART_SIZE, partCount } from "./multipart.js";
 
 // The filesystem driver has no storage-side multipart upload, so the parts come to this API and are kept as files
 // under the asset's folder until complete assembles them.
@@ -30,7 +32,7 @@ const partParams = z.strictObject({
   number: z.string().regex(/^[1-9][0-9]{0,2}$/),
 });
 
-const unprocessable = (reason: string, message: string) =>
+const unprocessable = (reason: ReasonCode, message: string) =>
   new Refusal("unprocessable_content", message, { details: { reason } });
 
 export function registerFsParts(app: App, storage: StorageDriver): void {

@@ -4,16 +4,16 @@ import { Button as AriaButton } from "react-aria-components";
 import { Link, useRevalidator } from "react-router";
 import { type ZodType, z } from "zod";
 import { useLoad } from "../account/use-load";
-import { authCopy } from "../auth/auth-copy";
+import { shellCopy } from "../auth/auth-copy";
 import { useAction } from "../auth/auth-frame";
 import { type ApiError, request } from "../http/client";
 import type { Workspace } from "../shell/shell-data";
 import { Button } from "../ui/button";
+import { useChange } from "../ui/change-actions";
 import { Dialog } from "../ui/dialog";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
 import { LoadingStatus } from "../ui/loading-status";
-import { useChange } from "./member-actions";
 
 const image = z.object({ id: z.string(), file_name: z.string() });
 type Image = z.infer<typeof image>;
@@ -51,15 +51,8 @@ export function WorkspaceAvatar({ workspace }: { workspace: Pick<Workspace, "id"
 }
 
 function avatarCopy(error: ApiError) {
-  if (error.details?.reason !== "media_unavailable") return authCopy("link", error);
-  return {
-    what: <Trans id="avatar.unavailable.what">That image can no longer be used</Trans>,
-    meaning: (
-      <Trans id="avatar.unavailable.meaning">
-        It was deleted or is not ready. Choose another. Nothing was changed.
-      </Trans>
-    ),
-  };
+  if (error.details?.reason !== "media_unavailable") return shellCopy("link", error);
+  return { what: <Trans id="avatar.unavailable.what">That image can no longer be used</Trans> };
 }
 
 function useAvatarSave(ws: string, onDone: () => void) {
@@ -134,7 +127,11 @@ function ImageGrid({ ws, onPick, busy }: GridProps) {
     );
   if (first.state.status === "failed")
     return (
-      <ErrorPanel error={first.state.error} onRetry={first.reload} {...authCopy("link", first.state.error)} />
+      <ErrorPanel
+        error={first.state.error}
+        onRetry={first.reload}
+        {...shellCopy("link", first.state.error)}
+      />
     );
   if (rows.length === 0)
     return (
@@ -156,7 +153,7 @@ function ImageGrid({ ws, onPick, busy }: GridProps) {
           <Trans id="avatar.more">Show more images</Trans>
         </Button>
       ) : null}
-      {more.failure ? <ErrorPanel error={more.failure} {...authCopy("link", more.failure)} /> : null}
+      {more.failure ? <ErrorPanel error={more.failure} {...shellCopy("link", more.failure)} /> : null}
     </div>
   );
 }

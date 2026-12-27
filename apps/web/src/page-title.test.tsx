@@ -44,6 +44,14 @@ describe("a route change", () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  it("a forward from the start address after a change of page focuses the main area", async () => {
+    stubApi();
+    const { router, host } = await openApp("/sign-in");
+    await act(() => router.navigate("/"));
+    expect(router.state.location.pathname).toBe("/o/o1");
+    expect(document.activeElement).toBe(host.querySelector("main#main"));
+  });
+
   it("a change of the query alone moves no focus", async () => {
     stubApi();
     const { router, host } = await openApp("/sign-in");

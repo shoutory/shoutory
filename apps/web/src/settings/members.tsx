@@ -3,19 +3,19 @@ import { type ReactNode, useRef, useState } from "react";
 import { useNavigate, useParams, useRevalidator, useRouteLoaderData } from "react-router";
 import { z } from "zod";
 import { useLoad } from "../account/use-load";
-import { authCopy } from "../auth/auth-copy";
+import { shellCopy } from "../auth/auth-copy";
 import { useStepUp } from "../auth/step-up";
 import { type ApiError, request, requestPages } from "../http/client";
 import { NotFoundPage } from "../pages/system-pages";
 import { SESSION_ROUTE_ID, type Session } from "../session/session";
 import { useShellData, type Workspace } from "../shell/shell-data";
 import { Button } from "../ui/button";
+import { ConfirmChange, changeCopy, Listed, useChange, useHeadingFocus } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { Select } from "../ui/select";
 import { Invitations } from "./invitations";
 import { InviteButton } from "./invite";
-import { ConfirmChange, changeCopy, Listed, useChange, useHeadingFocus } from "./member-actions";
 import { ApprovalSwitch, WithApprovalNote } from "./member-approval";
 import { holdsStrictlyMore, type RoleRow, roleLabel, roleOptions, useRoleRows } from "./roles";
 
@@ -248,16 +248,18 @@ function MemberRow({ member, actor, approval }: { member: Member; actor: Actor; 
     actor.workspace.permissions.includes(OWNER_CODE) && !self && member.status === "active";
   return (
     <tr>
-      <td className="py-2 pe-5 wrap-anywhere">
-        <DirText>{member.name}</DirText>
-        {self ? (
-          <>
-            {" "}
-            <Trans id="members.you">(you)</Trans>
-          </>
-        ) : null}
-      </td>
       <td className="py-2 pe-5">
+        <div className="min-w-40 max-w-80 break-words">
+          <DirText>{member.name}</DirText>
+          {self ? (
+            <>
+              {" "}
+              <Trans id="members.you">(you)</Trans>
+            </>
+          ) : null}
+        </div>
+      </td>
+      <td className="py-2 pe-5 wrap-normal break-normal">
         {below && member.status === "active" ? (
           <RoleCell member={member} actor={actor} />
         ) : (
@@ -291,7 +293,7 @@ function MemberRow({ member, actor, approval }: { member: Member; actor: Actor; 
         </td>
       ) : null}
       <td className="py-2">
-        <div className="flex flex-wrap gap-2">
+        <div className="flex gap-2 [&_button]:whitespace-nowrap">
           {transferable ? <MakeOwnerCell member={member} actor={actor} /> : null}
           {below ? <RemoveCell member={member} actor={actor} /> : null}
           {self && !isOwner ? <LeaveWorkspace workspace={actor.workspace} /> : null}
@@ -384,7 +386,7 @@ function ManageMembers({
           focusOnMount
           error={read.state.error}
           onRetry={read.reload}
-          {...authCopy("link", read.state.error)}
+          {...shellCopy("link", read.state.error)}
         />
       ) : null}
       <Listed state={state} reload={reload} shape="table" reserve="min-h-56">

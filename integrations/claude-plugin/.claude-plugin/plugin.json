@@ -1,5 +1,6 @@
 {
   "name": "shoutory",
+  "version": "0.6.0",
   "description": "Plan, schedule and check social posts in your own Shoutory.",
   "author": { "name": "Shoutory", "url": "https://github.com/shoutory/shoutory" },
   "repository": "https://github.com/shoutory/shoutory",

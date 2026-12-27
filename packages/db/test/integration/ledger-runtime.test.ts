@@ -856,6 +856,22 @@ describe("the attempts a send the network did not accept spends", () => {
     expect((await opOf(id)).state).toBe(after);
   });
 
+  it.each([
+    ["publish", "send_refused"],
+    ["edit", null],
+    ["delete", null],
+  ])("a %s whose last try is spent stores the reason %s", async (kind, reason) => {
+    const p = await newProvider();
+    const id = await plant(p, {
+      state: "retry_wait",
+      at: { next_attempt_at: 600 },
+      extra: { kind, attempt_count: 5 },
+    });
+    await attempted(id, times(5, REFUSED_GRANT));
+    await sweepFive(p);
+    expect(await opOf(id)).toMatchObject({ state: "failed", reason_code: reason });
+  });
+
   it("refused sends do not spend the last attempt of a passed processing deadline", async () => {
     const p = await newProvider();
     const id = await plant(p, {
@@ -918,6 +934,12 @@ const ENDED: [string, Plant, Sent[], string | null][] = [
     { state: "pending", extra: { provider_refs: { media: [{ id: "uploaded-1" }] } } },
     [LIMITED, { clean: true, step: "prepare" }],
     null,
+  ],
+  [
+    "whose upload after a refused one never ended, with another file already uploaded",
+    { state: "pending", extra: { provider_refs: { media: [{ id: "uploaded-1" }] } } },
+    [{ error: "rate_limited", step: "prepare" }, { step: "prepare" }],
+    "provider_not_accepting",
   ],
   ["whose last send was refused a grant", { state: "retry_wait" }, [LIMITED, REFUSED_GRANT], null],
   ["never sent at all", { state: "pending" }, [], null],

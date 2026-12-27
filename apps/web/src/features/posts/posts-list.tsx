@@ -7,6 +7,7 @@ import { z } from "zod";
 import { readZone } from "../../account/prefs";
 import { ApiError, request } from "../../http/client";
 import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
+import { useSignIn } from "../../session/use-sign-in";
 import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Box } from "../../ui/box";
 import { Button } from "../../ui/button";
@@ -18,17 +19,17 @@ import { LocalizedDateTime, LocalizedNumber } from "../../ui/localized";
 import { SearchBox } from "../../ui/search-box";
 import { Select } from "../../ui/select";
 import { dateOf } from "../channels/channel-facts";
-import { useSignIn } from "../channels/channels-hub";
 import { LabelChip } from "../labels/label-chip";
 import { NarrowFilters } from "../labels/narrow-filters";
 import { BulkBar } from "./bulk-bar";
 import { BulkResults } from "./bulk-results";
 import { factsOfList, headlineOf, type ListRow, listRowSchema, needsAPerson, wordOf } from "./post-facts";
-import { type Names, useNames } from "./post-names";
+import { useNames } from "./post-names";
 import { HeadlineWord, LocaleTag, Summary, TargetLabel, UnscheduledMark } from "./post-words";
+import { PostsExport } from "./posts-export";
 import { type Bulk, useBulk } from "./use-bulk";
 
-const pageSchema = z.object({
+export const pageSchema = z.object({
   data: z.array(listRowSchema),
   meta: z.object({ next_cursor: z.string().nullable() }),
 });
@@ -203,7 +204,9 @@ function RowTime({ row, readAt }: { row: ListRow; readAt: Date }) {
   );
 }
 
-function Author({ kind }: { kind: string }) {
+function Author({ kind, name }: { kind: string; name: string | null | undefined }) {
+  if (kind === "user" && name) return <DirText>{name}</DirText>;
+  if (kind === "user" && name === null) return <Trans id="approval.former_member">former member</Trans>;
   if (kind === "user") return <Trans id="posts.author.member">Member</Trans>;
   return kind === "service" ? <Trans id="posts.author.service">Automation</Trans> : null;
 }
@@ -227,7 +230,7 @@ function Choose({ row, bulk }: { row: ListRow; bulk: Bulk }) {
 interface RowProps {
   row: ListRow;
   ws: string;
-  names: (id: string) => Names;
+  names: ReturnType<typeof useNames>;
   bulk: Bulk | null;
   readAt: Date;
 }
@@ -276,7 +279,7 @@ function Row({ row, ws, names, bulk, readAt }: RowProps) {
       ) : null}
       <ul className="flex flex-col gap-1 text-sm">
         {row.targets.map((one) => {
-          const named = names(one.channel_id);
+          const named = names(one.channel_id, one.channel_name);
           return (
             <li key={one.variant_id} data-testid="post-target">
               <DirText>{named.channel}</DirText>
@@ -293,7 +296,7 @@ function Row({ row, ws, names, bulk, readAt }: RowProps) {
         })}
       </ul>
       <span className="text-sm text-text-muted">
-        <RowTime row={row} readAt={readAt} /> · <Author kind={row.author_kind} />
+        <RowTime row={row} readAt={readAt} /> · <Author kind={row.author_kind} name={row.author_name} />
       </span>
     </li>
   );
@@ -308,11 +311,7 @@ function Loading({ retry }: { retry: () => void }) {
 function Failed({ error, retry }: { error: ApiError; retry: () => void }) {
   return (
     <div className="flex flex-col items-start gap-3">
-      <ErrorPanel
-        what={<Trans id="posts.failed.what">We could not load your posts</Trans>}
-        meaning={<Trans id="posts.failed.meaning">Nothing was changed. Try again.</Trans>}
-        error={error}
-      />
+      <ErrorPanel what={<Trans id="posts.failed.what">We could not load your posts</Trans>} error={error} />
       <Button data-testid="posts-retry" onPress={retry}>
         <Trans id="posts.retry">Try again</Trans>
       </Button>
@@ -503,6 +502,14 @@ function Chosen({
   );
 }
 
+// Offered where the view's rows are a filter the server has: Needs attention is read here, row by row.
+function ExportOfView(props: { ws: string; show: Show; narrow: Narrowed; state: ListState }) {
+  const { ws, show, narrow, state } = props;
+  if (show === "attention" || state.status !== "ready" || state.rows.length === 0) return null;
+  const query = new URLSearchParams(show === "all" ? {} : { status: show });
+  return <PostsExport ws={ws} query={narrowed(narrow, query)} />;
+}
+
 // The longest search the API accepts.
 const SEARCH_MAX = 64;
 
@@ -555,6 +562,7 @@ function Posts({ ws }: { ws: string }) {
           </Link>
         ) : null}
       </div>
+      <ExportOfView ws={ws} show={show} narrow={narrow} state={state} />
       {state.status === "loading" ? <Loading retry={retry} /> : null}
       {state.status === "failed" ? <Failed error={state.error} retry={retry} /> : null}
       {state.status === "ready" && state.rows.length === 0 ? (

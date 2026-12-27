@@ -13,10 +13,17 @@ interface OutboxEvent {
   /** When the row was written, as the database prints it. */
   readonly createdAt: string;
 }
+type Asked = Pick<OutboxEvent, "id" | "type" | "workspaceId">;
+
 // The signal aborts when the handler has run too long: it must stop its work then, since the row is no longer its to end.
-export type OutboxHandlers = Readonly<
-  Record<string, (event: OutboxEvent, signal: AbortSignal) => Promise<void>>
->;
+export type OutboxHandler = ((event: OutboxEvent, signal: AbortSignal) => Promise<void>) & {
+  /** Asked once for a round: the ids it has something to do for. The rest are marked with those of no work. */
+  readonly wanted?: (events: readonly Asked[]) => Promise<ReadonlySet<string>>;
+};
+export type OutboxHandlers = Readonly<Record<string, OutboxHandler>>;
+
+/** Named in the handlers' table by a type that has nothing to do: the relay marks those of a round together. */
+export const nothingToDo: OutboxHandler = async () => undefined;
 
 export interface OutboxRelay {
   tick(): Promise<number>;
@@ -144,6 +151,29 @@ export interface IntervalLoop {
   stop(): Promise<void>;
 }
 
+// Quick runs of the one-second loops are the normal case; only a longer one says something about a stall.
+const SLOW_RUN_MS = 250;
+
+/**
+ * Runs `run` and logs its name and duration when it took longer than 250 ms, whether it ended or failed. `details`, read
+ * after the run, adds the run's own breakdown to that line.
+ */
+async function timedRun<T>(
+  loop: string,
+  logger: Logger,
+  run: () => Promise<T>,
+  details?: () => Record<string, unknown>,
+): Promise<T> {
+  const startedAt = performance.now();
+  try {
+    return await run();
+  } finally {
+    const durationMs = Math.round(performance.now() - startedAt);
+    if (durationMs > SLOW_RUN_MS)
+      logger.info({ loop, durationMs, ...details?.() }, "interval loop run was slow");
+  }
+}
+
 export function intervalLoop(
   name: string,
   tick: () => Promise<unknown>,
@@ -151,13 +181,14 @@ export function intervalLoop(
   intervalMs: number,
   stopMs: number,
   firstMs = intervalMs,
+  details?: () => Record<string, unknown>,
 ): IntervalLoop {
   let state: "idle" | "running" | "stopped" = "idle";
   let timer: NodeJS.Timeout | undefined;
   let running: Promise<void> = Promise.resolve();
   function schedule(delayMs = intervalMs): void {
     timer = setTimeout(() => {
-      running = tick()
+      running = timedRun(name, logger, tick, details)
         .then((answer) => (answer === AT_ONCE ? 0 : intervalMs))
         .catch((error: unknown) => {
           logger.error({ err: error }, `${name} tick failed`);
@@ -245,6 +276,22 @@ async function deliver(
   return marked.rows[0]?.ok === true;
 }
 
+// The claim check of the single mark, for many rows in one statement. A row another claim took is left and named.
+async function markIdle({ pool, logger }: OutboxRelayOptions, rows: readonly Claimed[]): Promise<number> {
+  if (rows.length === 0) return 0;
+  const marked = await withSystem(pool, "outbox_relay", (tx) =>
+    tx.query<{ id: string }>("SELECT app.outbox_mark_set($1, $2, $3) AS id", [
+      rows.map((row) => row.id),
+      rows.map((row) => row.created_at),
+      rows.map((row) => row.attempts),
+    ]),
+  );
+  const kept = new Set(marked.rows.map((row) => row.id));
+  for (const row of rows.filter((one) => !kept.has(one.id)))
+    logger.warn({ type: row.type, id: row.id }, "outbox claim was lost before the mark");
+  return kept.size;
+}
+
 // A row claimed and never begun goes back with its try. One that cannot be given back stays leased until it lapses.
 async function giveBack({ pool, logger }: OutboxRelayOptions, rows: readonly Claimed[]): Promise<void> {
   for (const row of rows) {
@@ -262,66 +309,118 @@ async function giveBack({ pool, logger }: OutboxRelayOptions, rows: readonly Cla
   }
 }
 
-// Delivery is at least once. The handler runs after the claim transaction ended (no external call inside a
-// transaction); the mark names the claim's attempt, so a claimer whose lease lapsed cannot end a row another one holds.
-// A failed or timed-out event stays unmarked until its cap, an unhandled one ends dead at once: never a simulated success.
-export function createOutboxRelay(options: OutboxRelayOptions): OutboxRelay {
+// What one relay holds between its rounds: the handlers in flight, and whether it was told to stop.
+interface Lane {
+  readonly running: Set<AbortController>;
+  stopping: boolean;
+}
+
+interface Claim {
+  readonly idle: readonly Claimed[];
+  readonly handled: readonly Claimed[];
+  /** Whether a row may still be begun. */
+  readonly inTime: () => boolean;
+}
+
+// The rows whose handler says, asked once for all of them, that it would do nothing.
+async function unwanted({ handlers }: OutboxRelayOptions, rows: readonly Claimed[]): Promise<Set<Claimed>> {
+  const asked = new Map<NonNullable<OutboxHandler["wanted"]>, Claimed[]>();
+  for (const row of rows) {
+    const wanted = handlers[row.type]?.wanted;
+    if (wanted) asked.set(wanted, [...(asked.get(wanted) ?? []), row]);
+  }
+  const none = new Set<Claimed>();
+  for (const [wanted, those] of asked) {
+    const yes = await wanted(
+      those.map((row) => ({ id: row.id, type: row.type, workspaceId: row.workspace_id })),
+    );
+    for (const row of those) if (!yes.has(row.id)) none.add(row);
+  }
+  return none;
+}
+
+// The rows with nothing to do are marked together, then the handlers run one row after another. A row not begun, as at
+// a stop or when the question fails, goes back.
+async function deliverClaim(
+  options: OutboxRelayOptions,
+  lane: Lane,
+  { idle, handled, inTime }: Claim,
+  unhandled: DeadTally,
+): Promise<number> {
+  let left: readonly Claimed[] = [...idle, ...handled];
+  try {
+    const none = await unwanted(options, handled);
+    let marked = await markIdle(options, [...idle, ...none]);
+    // Narrowed only once the mark is written: a failed write gives every row back.
+    left = handled.filter((row) => !none.has(row));
+    while (!lane.stopping && left.length > 0 && inTime()) {
+      const [row, ...after] = left as [Claimed, ...Claimed[]];
+      left = after;
+      const controller = new AbortController();
+      lane.running.add(controller);
+      try {
+        if (await deliver(options, row, controller, unhandled)) marked += 1;
+      } finally {
+        lane.running.delete(controller);
+      }
+    }
+    return marked;
+  } finally {
+    await giveBack(options, left);
+  }
+}
+
+async function runRound(options: OutboxRelayOptions, lane: Lane) {
+  const { pool, logger, handlers, batch = DEFAULT_BATCH, types = null, excludeTypes = null } = options;
   const {
-    pool,
-    logger,
-    batch = DEFAULT_BATCH,
-    types = null,
-    excludeTypes = null,
-    intervalMs = DEFAULT_INTERVAL_MS,
-    stopTimeoutMs = STOP_WAIT_MS,
     handlerTimeoutMs = DEFAULT_HANDLER_TIMEOUT_MS,
     heartbeatMs,
     now = () => performance.now(),
   } = options;
-  const running = new Set<AbortController>();
-  let stopping = false;
+  // Read before the claim, so the lease is never taken to end later than the database ends it.
+  const began = now();
+  const claimed = await withSystem(pool, "outbox_relay", (tx) =>
+    tx.query<Claimed>("SELECT * FROM app.outbox_claim($1, $2, $3)", [batch, types, excludeTypes]),
+  );
   // A row is begun only while its lease still covers one handler, or one beat where the claim is kept by beats.
   const lastStartMs = LEASE_MS - (heartbeatMs ?? handlerTimeoutMs);
-
-  async function tick(): Promise<number> {
-    // Read before the claim, so the lease is never taken to end later than the database ends it.
-    const began = now();
-    const claimed = await withSystem(pool, "outbox_relay", (tx) =>
-      tx.query<Claimed>("SELECT * FROM app.outbox_claim($1, $2, $3)", [batch, types, excludeTypes]),
-    );
-    let marked = 0;
-    const capped: DeadTally = new Map();
-    const unhandled: DeadTally = new Map();
-    for (const row of claimed.rows.filter((one) => one.dead)) bump(capped, row.type);
-    const live = claimed.rows.filter((one) => !one.dead);
-    let next = 0;
-    try {
-      while (!stopping && next < live.length && now() - began < lastStartMs) {
-        const row = live[next++] as Claimed;
-        const controller = new AbortController();
-        running.add(controller);
-        try {
-          if (await deliver(options, row, controller, unhandled)) marked += 1;
-        } finally {
-          running.delete(controller);
-        }
-      }
-    } finally {
-      await giveBack(options, live.slice(next));
-      reportDead(logger, capped, "outbox events ended dead after their last attempt");
-      reportDead(logger, unhandled, "outbox events have no handler and ended dead");
-    }
-    return marked;
+  const capped: DeadTally = new Map();
+  const unhandled: DeadTally = new Map();
+  for (const row of claimed.rows.filter((one) => one.dead)) bump(capped, row.type);
+  const live = claimed.rows.filter((one) => !one.dead);
+  const claim: Claim = {
+    idle: live.filter((row) => handlers[row.type] === nothingToDo),
+    handled: live.filter((row) => handlers[row.type] !== nothingToDo),
+    inTime: () => now() - began < lastStartMs,
+  };
+  try {
+    const marked = await deliverClaim(options, lane, claim, unhandled);
+    return { marked, full: claimed.rows.length === batch };
+  } finally {
+    reportDead(logger, capped, "outbox events ended dead after their last attempt");
+    reportDead(logger, unhandled, "outbox events have no handler and ended dead");
   }
+}
 
-  const loop = intervalLoop("outbox relay", tick, logger, intervalMs, stopTimeoutMs);
+// Delivery is at least once. The handler runs after the claim transaction ended (no external call inside a
+// transaction); the mark names the claim's attempt, so a claimer whose lease lapsed cannot end a row another one holds.
+// A failed or timed-out event stays unmarked until its cap, an unhandled one ends dead at once: never a simulated success.
+export function createOutboxRelay(options: OutboxRelayOptions): OutboxRelay {
+  const { logger, intervalMs = DEFAULT_INTERVAL_MS, stopTimeoutMs = STOP_WAIT_MS } = options;
+  const lane: Lane = { running: new Set(), stopping: false };
+  // A full round is followed by the next at once. One in which nothing could be marked waits, or a fault would spin.
+  const again = async () => {
+    const { marked, full } = await runRound(options, lane);
+    return full && marked > 0 ? AT_ONCE : marked;
+  };
+  const loop = intervalLoop("outbox relay", again, logger, intervalMs, stopTimeoutMs);
   return {
-    tick,
+    tick: async () => (await runRound(options, lane)).marked,
     start: loop.start,
     // A handler in flight is told to stop, so its work and its beats end before the pool closes.
     async stop() {
-      stopping = true;
-      for (const controller of running) controller.abort(new HandlerAborted("RelayStopping"));
+      lane.stopping = true;
+      for (const controller of lane.running) controller.abort(new HandlerAborted("RelayStopping"));
       await loop.stop();
     },
   };

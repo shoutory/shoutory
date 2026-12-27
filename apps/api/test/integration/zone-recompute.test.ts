@@ -50,6 +50,7 @@ interface Planted {
   dueAt?: string;
   choice?: string;
   operation?: "pending";
+  state?: string;
 }
 async function plant(o: Planted = {}): Promise<string> {
   const [post] = await rows(
@@ -59,7 +60,7 @@ async function plant(o: Planted = {}): Promise<string> {
   const [variant] = await rows(
     `INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state, local_due, due_tz, due_at,
        due_disambiguation)
-     VALUES ($1, $2, $3, 'scheduled', $4, $5, $6, $7) RETURNING id`,
+     VALUES ($1, $2, $3, $8, $4, $5, $6, $7) RETURNING id`,
     [
       ws,
       post?.id,
@@ -68,6 +69,7 @@ async function plant(o: Planted = {}): Promise<string> {
       o.zone ?? "Europe/Berlin",
       o.dueAt ?? "2099-06-01T08:00:00Z",
       o.choice ?? null,
+      o.state ?? "scheduled",
     ],
   );
   if (o.operation !== undefined) await plantOperation(variant?.id as string);
@@ -174,6 +176,20 @@ describe("the nightly zone recompute", () => {
     expect(await dueOf(gap)).toBe(`${GAP_DAY}T07:30:00.000Z`);
     expect((await intentOf(gap))?.due_disambiguation).toBe("later");
   });
+});
+
+describe("a target that waits for approval", () => {
+  it.each(["needs_approval", "approved"])(
+    "in %s moves, and is due at its wall time once approved",
+    async (state) => {
+      await setStored("tz=old");
+      const waiting = await plant({ state });
+      await run();
+      // What an approval does to the target; it takes the instant the row holds.
+      await rows("UPDATE app.post_variants SET schedule_state = 'scheduled' WHERE id = $1", [waiting]);
+      expect(await dueOf(waiting)).toBe("2099-06-01T07:00:00.000Z");
+    },
+  );
 });
 
 describe("a target the job cannot move", () => {

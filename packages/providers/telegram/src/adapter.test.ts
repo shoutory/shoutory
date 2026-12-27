@@ -157,6 +157,22 @@ describe("connecting a bot answers a fixed reason", () => {
     });
     expect(result).toMatchObject({ ok: false, effect: "none", providerCode: code });
   });
+
+  it.each([
+    ["is missing", {}],
+    ["is not text", { url: 7 }],
+    ["is too long to read", { url: `https://x.example/${"a".repeat(2048)}` }],
+  ])("refuses a bot whose webhook address %s, since it may have one", async (_name, info) => {
+    const { context } = fake({
+      getMe: ok({ id: 1, username: "shoutory_bot" }),
+      getWebhookInfo: ok(info),
+    });
+    const result = await createTelegramAdapter().connect?.verifySecret?.(context, {
+      kind: "bot_token",
+      secret: new SealedSecret(TOKEN),
+    });
+    expect(result).toMatchObject({ ok: false, effect: "none", errorClass: "unknown" });
+  });
 });
 
 describe("the text reaches Telegram as escaped HTML", () => {

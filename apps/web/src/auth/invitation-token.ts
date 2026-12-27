@@ -29,6 +29,16 @@ export function useInvitationToken(kind: InvitationKind): string {
   return printed ?? kept ?? "";
 }
 
+// Only the shape the server takes, so that a fragment that was never a token cannot fail a sign-up.
+const TOKEN_SHAPE = /^[A-Za-z0-9_-]{1,128}$/;
+
+/** The token of an invitation this tab opened, of a workspace before an organization. */
+export function keptInvitationToken(): string | undefined {
+  return Object.values(KEYS)
+    .map((key) => inStorage(() => sessionStorage.getItem(key), null))
+    .find((token): token is string => token !== null && TOKEN_SHAPE.test(token));
+}
+
 /** For an invitation that is used up, and for a sign out: nothing is kept for whoever comes next. */
 export function forgetInvitations(...kinds: InvitationKind[]): void {
   const gone = kinds.length > 0 ? kinds : (Object.keys(KEYS) as InvitationKind[]);

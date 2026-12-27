@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { HealthProvider } from "../../channels/health.js";
-import { type App, defineRoute } from "../define-route.js";
+import { type App, defineRoute } from "../../http/define-route.js";
 import { ACCESS, cursorOf, organizationParams, pageAnswer, pageLimit, permitted } from "./paging.js";
 
 // The channels of the caller's clients that need a person: waiting for a reconnect with the deadline, or connected with

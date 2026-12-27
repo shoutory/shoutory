@@ -1,0 +1,27 @@
+[
+  {
+    "id": "DEBIAN-CVE-2026-102010",
+    "reason": "Debian: minor, no update planned; needs a program that calls erase_if on a libstdc++ priority queue, and no request is known to reach one",
+    "until": "2027-03-31"
+  },
+  {
+    "id": "DEBIAN-CVE-2026-95619",
+    "reason": "Debian: minor, no update planned; needs a huge aligned allocation, and no request is known to ask for one",
+    "until": "2027-03-31"
+  },
+  {
+    "id": "DEBIAN-CVE-2026-146837",
+    "reason": "Debian: minor; only who sets the container's LANG can use it",
+    "until": "2027-03-31"
+  },
+  {
+    "id": "DEBIAN-CVE-2026-146838",
+    "reason": "Debian: minor; only the yi_US locale, which the image does not set",
+    "until": "2027-03-31"
+  },
+  {
+    "id": "DEBIAN-CVE-2026-120664",
+    "reason": "No fixed release before 2027-01-26 (openssl-library.org/news/secadv/20261222.txt). Node carries the same code in its own binary: a hostile server's certificate can cost up to a minute of processor time. Taken with the Node release that has OpenSSL 3.5.11.",
+    "until": "2027-02-16"
+  }
+]

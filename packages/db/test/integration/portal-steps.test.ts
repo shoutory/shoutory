@@ -48,8 +48,8 @@ describe("saving a policy with a portal step", () => {
 
   it.each([
     ["no contacts", "none", "22023"],
-    ["a contact of another workspace", "foreign", "22023"],
-    ["a disabled contact", "disabled", "22023"],
+    ["a contact of another workspace", "foreign", "SH422"],
+    ["a disabled contact", "disabled", "SH422"],
     ["min approvals above the contact count", "min", "22023"],
     ["26 contacts", "many", "SH429"],
   ])("refuses %s and writes nothing", async (_title, flaw, code) => {

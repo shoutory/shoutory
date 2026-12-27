@@ -92,7 +92,10 @@ async function uploadRows(page: Page, workspace: string, channel: string): Promi
 async function fixTheDate(page: Page): Promise<void> {
   const pending = page.waitForEvent("download");
   await page.getByTestId("import-errors").click();
-  const failed = await readFile(await (await pending).path(), "utf8");
+  // A browser that runs in a container gives a download no path here, so it is saved into the test's folder.
+  const saved = test.info().outputPath("failed-rows.csv");
+  await (await pending).saveAs(saved);
+  const failed = await readFile(saved, "utf8");
   expect(failed).toContain("Wrong date form");
   expect(failed).toContain("Write the date as YYYY-MM-DD.");
   expect(failed).not.toContain("bad_date");

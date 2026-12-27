@@ -38,3 +38,23 @@ describe("a page chunk that no longer exists after a release", () => {
     expect(reload).toHaveBeenCalledTimes(2);
   });
 });
+
+// Leaving aborts an import that is still loading, which looks the same as a chunk that is gone.
+describe("a chunk that fails while the page is being left", () => {
+  it.each(["beforeunload", "pagehide"])("is not reloaded after %s, so the leave goes on", (left) => {
+    window.dispatchEvent(new Event(left));
+    const event = failPreload();
+    expect(reload).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it.each(["pointerdown", "keydown", "pageshow"])(
+    "is reloaded again after %s shows the person is still on the page, as when a leave is cancelled",
+    (stayed) => {
+      window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+      window.dispatchEvent(new Event(stayed));
+      failPreload();
+      expect(reload).toHaveBeenCalledTimes(1);
+    },
+  );
+});

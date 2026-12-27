@@ -14,6 +14,8 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { useFormatPrefs } from "../../ui/localized";
 import { Select } from "../../ui/select";
 import { TextField } from "../../ui/text-field";
+import { browserKnowsZone } from "../../zones/known-zone";
+import { UnknownZoneNote } from "../../zones/unknown-zone";
 import { useTemporal } from "../../zones/zone-pair";
 import { ZonePicker } from "../../zones/zone-picker";
 import {
@@ -192,48 +194,12 @@ function TemplatePicker({
   );
 }
 
-function FailureMeaning({ reason }: { reason: unknown }) {
-  switch (reason) {
-    case "version_changed":
-      return (
-        <Trans id="recurring.editor.failed.stale">
-          This recurring post changed since you opened it. Close this and open it again to see the change.
-        </Trans>
-      );
-    case "recurrence_exists":
-      return (
-        <Trans id="recurring.editor.failed.exists">
-          This recurring post already exists, so nothing was added. The list was read again.
-        </Trans>
-      );
-    case "template_has_no_variant":
-      return (
-        <Trans id="recurring.editor.failed.no_variant">
-          This draft has nothing to post yet. Add text and a channel to it in the composer first.
-        </Trans>
-      );
-    case "template_needs_file":
-      return (
-        <Trans id="recurring.editor.failed.needs_file">
-          This draft needs a file before it can repeat. Add one in the composer.
-        </Trans>
-      );
-    default:
-      return (
-        <Trans id="recurring.editor.failed.meaning">
-          Nothing was changed. Check the fields and try again.
-        </Trans>
-      );
-  }
-}
-
 function SaveFailure({ error }: { error: ApiError }) {
   return (
     <ErrorPanel
       focusOnMount
       error={error}
       what={<Trans id="recurring.editor.failed.what">We could not save this recurring post</Trans>}
-      meaning={<FailureMeaning reason={error.details?.reason} />}
     />
   );
 }
@@ -345,6 +311,7 @@ function WhenFields({ draft, change }: { draft: RuleDraft; change: (part: Partia
         value={draft.tz}
         onChange={(tz) => change({ tz })}
       />
+      <UnknownZoneNote zone={draft.tz} />
     </>
   );
 }
@@ -359,7 +326,8 @@ function EditorBody({ workspace, rule, drafts, zone, onClose, onSaved, onExists 
   );
   const { busy, failure, save } = useSave(workspace, rule, draft, onSaved, onExists);
   const change = (part: Partial<RuleDraft>) => setDraft((now) => ({ ...now, ...part }));
-  const ready = recurrenceCreateInput.safeParse(bodyOf(draft)).success;
+  const known = browserKnowsZone(draft.tz);
+  const ready = known && recurrenceCreateInput.safeParse(bodyOf(draft)).success;
   return (
     <Dialog
       isOpen

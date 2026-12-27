@@ -1,3 +1,4 @@
+import { TEXTS } from "@shoutory/core/reasons/en";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { argsFor, call, idemKey, keyFor, type McpWorld, startMcpWorld } from "../support/mcp-world.js";
 import { bearer, idem, postsPath, type User, variantOf } from "../support/public-posts-world.js";
@@ -58,6 +59,7 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(() => w.fx.close());
 
+const REUSED = TEXTS.idempotency_key_reused.message;
 const sql = async (text: string, params: unknown[] = []) =>
   (await w.fx.admin((c) => c.query(text, params))).rows;
 const setPolicy = (active: boolean) =>
@@ -197,7 +199,7 @@ describe("asking for approval on each way a post is given a time", () => {
 
   it.each([
     { title: "at", args: timeArgs, code: "unprocessable", said: "idempotency_key_reused" },
-    { title: "next_free", args: slotArgs, code: "validation_failed", said: "used with different input" },
+    { title: "next_free", args: slotArgs, code: "validation_failed", said: REUSED },
   ])("refuses the same MCP key with the field added and does nothing ($title)", async (row) => {
     const post = await keyDraft();
     const first = row.args(post, {});

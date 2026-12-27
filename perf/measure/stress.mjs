@@ -4,6 +4,7 @@
 import { EXPIRED_TABLES } from "./expired-rows.mjs";
 import { drainRow, recoveredAfter, windowsOf } from "./guarantees.mjs";
 import { ANSWER_LIMIT_MS } from "./k6/answer.js";
+import { figureOf, P95_REQUESTS, PLANNED_SHARE } from "./k6/stages.js";
 import { row, rule, when } from "./stress-row.mjs";
 import { FAULT_RULES } from "./stress-rules-f.mjs";
 import { LIMITS } from "./summary.mjs";
@@ -33,17 +34,11 @@ const LINE_SECONDS = 60;
 const EVENTS = 60;
 // Unknown callers, the readiness probe, a portal session's media and the authorize page.
 const FLOODS = 4;
-// The generator rounds each interval, so a little under the plan is still the plan.
-const PLANNED_SHARE = 0.95;
 const SLOW_CLIENTS = 1000;
 const SOCKETS_LEFT_OVER = 20;
 const MEMORY_LIMIT_MIB = 1024;
 const PRINCIPAL_LIMITS = ["api_key", "api_user", "session_user"];
 const VIRTUAL_USERS = 200;
-
-// Under this many requests a window's p95 is one of its few slowest answers, so its median is held to the same limit.
-const P95_REQUESTS = 100;
-const figureOf = (stage) => (stage.requests < P95_REQUESTS ? "median" : "p95");
 
 /**
  * A scenario's windows. The figure judged stands in `p95`, the field the shared recovery rule reads, and `figure` names

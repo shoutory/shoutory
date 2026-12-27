@@ -1,10 +1,11 @@
-import { REASONS } from "@shoutory/core/reasons/catalog";
+import { TEXTS as ARABIC } from "@shoutory/core/reasons/ar";
+import { TEXTS as ENGLISH } from "@shoutory/core/reasons/en";
 import { z } from "zod";
 import type { HealthProvider } from "../../channels/health.js";
 import { type ContextPart, readWorkspaceContext } from "../../context/workspace-context.js";
-import { type App, defineRoute } from "../define-route.js";
-import { callDefiner } from "../definer-refusal.js";
-import { expectedNumber } from "../posts/preconditions.js";
+import { callDefiner } from "../../errors/definer-refusal.js";
+import { type App, defineRoute } from "../../http/define-route.js";
+import { expectedNumber } from "../../posts/preconditions.js";
 
 // What a person reads on the workspace home and what the team writes for every connected agent. Reading the notes and
 // the attention list needs posts.view; writing the notes needs settings.manage, and the definer checks it again.
@@ -102,8 +103,8 @@ function registerAttention(
         items: (read.attention ?? []).map((item) => ({
           event: item.event,
           reason: item.reason,
-          message: REASONS[item.reason].message,
-          next_step: REASONS[item.reason].next_step,
+          message: { en: ENGLISH[item.reason].message, ar: ARABIC[item.reason].message },
+          next_step: { en: ENGLISH[item.reason].next_step, ar: ARABIC[item.reason].next_step },
           fix: item.fix,
           subject: item.subject,
           at: item.at,

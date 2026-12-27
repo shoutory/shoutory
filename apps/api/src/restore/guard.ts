@@ -4,9 +4,9 @@ import type { MiddlewareHandler } from "hono";
 import { matchedRoutes } from "hono/route";
 import { z } from "zod";
 import { Refusal } from "../errors/refusal.js";
+import type { AppEnv } from "../http/define-route.js";
 import { scanLedger } from "../jobs/restore-replay.js";
 import type { Logger } from "../logging/logger.js";
-import type { AppEnv } from "../routes/define-route.js";
 import { isRestoredCopy, RESTORED_COPY } from "./mark.js";
 
 // The probes of the load balancer and the orchestrator still answer while the instance replays, and so does the status

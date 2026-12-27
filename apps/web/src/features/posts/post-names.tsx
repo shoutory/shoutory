@@ -44,16 +44,17 @@ function useChannelRows(ws: string): ReadonlyMap<string, ChannelRow> {
 }
 
 /** Names the channel and the platform of a target from the workspace's channel and provider lists. */
-export function useNames(ws: string): (channelId: string) => Names {
+export function useNames(ws: string): (channelId: string, answered?: string | null) => Names {
   const { t } = useLingui();
   const channels = useChannelRows(ws);
   const providers: ReadonlyMap<string, ProviderInfo> = useProviders(ws).names;
   const aChannel = t({ id: "posts.a_channel", message: "a channel" });
   const aPlatform = t({ id: "posts.the_platform", message: "the platform" });
-  return (channelId) => {
+  // `answered` is the name the post's own answer carries, for a reader the channel list refuses.
+  return (channelId, answered) => {
     const row = channels.get(channelId);
     return {
-      channel: row?.nickname ?? row?.display_name ?? aChannel,
+      channel: row?.nickname ?? row?.display_name ?? answered ?? aChannel,
       provider: (row && providers.get(row.provider_id)?.name) ?? aPlatform,
       row,
       warningSetting: (row && providers.get(row.provider_id)?.warningSetting) ?? null,
