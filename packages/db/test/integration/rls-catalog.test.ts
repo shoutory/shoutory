@@ -249,8 +249,18 @@ const DEFINERS: Definer[] = [
   { name: "api_key_access", args: "key uuid, ws uuid", callers: [], helper: true },
   { name: "api_key_scope_permissions", args: "scopes text[]", callers: [], helper: true },
   { name: "agent_gate", args: "p_ws uuid, p_kind text", callers: [] },
+  { name: "agent_policy_hold", args: "p_ws uuid", callers: [] },
   { name: "agent_decider", args: "p_ws uuid, p_scope text", callers: [] },
-  { name: "agent_budget_sync", args: "p_ws uuid, p_post uuid, p_force boolean", callers: [] },
+  { name: "agent_channel_owners", args: "p_ws uuid, p_post uuid", callers: [], helper: true },
+  {
+    name: "agent_units_sync",
+    args: "p_ws uuid, p_post uuid, p_over uuid[], p_drop uuid[], p_return boolean",
+    callers: [],
+  },
+  { name: "agent_budget_ask", args: "p_ws uuid, p_post uuid, p_version uuid, p_sent uuid[]", callers: [] },
+  { name: "agent_unit_late", args: "p_ws uuid, p_post uuid, p_variant uuid", callers: [] },
+  { name: "agent_close_channels", args: "p_ws uuid, p_request uuid, p_revoked uuid[]", callers: [] },
+  { name: "approval_draft", args: "p_ws uuid, p_post uuid, p_variants uuid[]", callers: [] },
   { name: "agent_close_open_requests", args: "p_ws uuid[], p_user uuid", callers: [] },
   { name: "marked_close_open_requests", args: "p_marked uuid[], p_user uuid", callers: [] },
   { name: "marked_stop_sources", args: "p_marked uuid[], p_user uuid", callers: [] },
@@ -258,7 +268,6 @@ const DEFINERS: Definer[] = [
   { name: "approval_release_slot", args: "p_ws uuid, p_post uuid, p_variant uuid", callers: [] },
   { name: "approval_withdraw_variant", args: "p_ws uuid, p_post uuid, p_variant uuid", callers: [] },
   { name: "approval_request_to_draft", args: "p_ws uuid, p_request uuid", callers: [] },
-  { name: "agent_budget_take", args: "p_ws uuid, p_post uuid", callers: [] },
   { name: "post_needs_approval", args: "p_ws uuid, p_post uuid", callers: [] },
   {
     name: "create_default_agent_policy",
@@ -1592,7 +1601,7 @@ const DEFINERS: Definer[] = [
   },
   { name: "approval_lock_open", args: "p_ws uuid, p_post uuid", callers: [] },
   { name: "approval_lock_held", args: "p_ws uuid, p_post uuid", callers: [] },
-  { name: "approval_unschedule_hold", args: "p_ws uuid, p_locked uuid[]", callers: [] },
+  { name: "approval_unschedule_hold", args: "p_ws uuid, p_locked uuid[], p_stopped uuid[]", callers: [] },
   { name: "approval_lock_policy", args: "p_ws uuid", callers: [] },
   { name: "approval_scope_rows", args: "p_ws uuid, p_post uuid, p_version uuid, p_step jsonb", callers: [] },
   {
@@ -1745,7 +1754,7 @@ const DEFINERS: Definer[] = [
   },
   {
     name: "approval_submit",
-    args: "p_ws uuid, p_post uuid, p_version uuid, p_kind text, p_variants uuid[], p_requested_by uuid, p_budgeted boolean",
+    args: "p_ws uuid, p_post uuid, p_version uuid, p_kind text, p_variants uuid[], p_requested_by uuid",
     callers: [],
   },
   {
@@ -2192,8 +2201,8 @@ const DEFINERS: Definer[] = [
   { name: "approval_may_cancel", args: "p_ws uuid, p_asker uuid", callers: [] },
   { name: "approval_marked", args: "p_ws uuid, p_user uuid", callers: [] },
   { name: "approval_coverage", args: "p_ws uuid, p_post uuid, p_kind text, p_second uuid", callers: [] },
-  { name: "approval_budget_held", args: "p_ws uuid, p_post uuid", callers: [] },
-  { name: "approval_budget_waiting", args: "p_ws uuid[], p_posts uuid[]", callers: [], helper: true },
+  { name: "approval_budget_held", args: "p_ws uuid, p_variant uuid", callers: [] },
+  { name: "approval_budget_waiting", args: "p_ws uuid[], p_variants uuid[]", callers: [], helper: true },
   { name: "approval_needing_grant", args: "p_variants uuid[]", callers: [] },
   { name: "approval_admission_check", args: "p_ws uuid, p_variant uuid, p_kind text", callers: [] },
   {
@@ -2419,6 +2428,11 @@ const DEFINERS: Definer[] = [
   {
     name: "purge_probe",
     args: "p_kind text, p_subject uuid, p_now timestamp with time zone, p_limit integer",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "purge_workspace_apps",
+    args: "p_workspace uuid, p_now timestamp with time zone",
     callers: ["shoutory_worker"],
   },
   {

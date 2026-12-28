@@ -4,12 +4,14 @@ import { useState } from "react";
 import { Checkbox } from "react-aria-components";
 import { Link } from "react-router";
 import { request } from "../../http/client";
+import { formatNumber } from "../../i18n/i18n";
 import { Banner } from "../../ui/banner";
 import { Box } from "../../ui/box";
 import { Button } from "../../ui/button";
 import { nameList } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { LoadingStatus } from "../../ui/loading-status";
+import { useFormatPrefs } from "../../ui/localized";
 import { type ListItem, readList, thumbPath, useDates, usePortalLoad } from "./portal-data";
 import { IdentityDialog } from "./portal-decide";
 import { PortalFailure } from "./portal-shell";
@@ -111,7 +113,8 @@ function Waiting({ items, reload }: { items: ListItem[]; reload: () => void }) {
   const [asking, setAsking] = useState(false);
   const [results, setResults] = useState<{ outcome: string; reason?: string | undefined }[] | null>(null);
   const { groups, undated } = groupByDay(items, day);
-  const count = picked.size;
+  const prefs = useFormatPrefs();
+  const count = formatNumber(picked.size, prefs);
   const flip = (id: string, on: boolean) =>
     setPicked((now) => new Set(on ? [...now, id] : [...now].filter((one) => one !== id)));
   const approve = async (who: { name: string; email: string }) => {
@@ -150,7 +153,7 @@ function Waiting({ items, reload }: { items: ListItem[]; reload: () => void }) {
           {groups.map(([label, list]) => (
             <section key={label} className="flex flex-col gap-3">
               <h2 className="font-heading text-lg">
-                {label} <span className="text-text-muted">({list.length})</span>
+                {label} <span className="text-text-muted">({formatNumber(list.length, prefs)})</span>
               </h2>
               <ul className="flex flex-col gap-3">{list.map(row)}</ul>
             </section>
@@ -159,7 +162,7 @@ function Waiting({ items, reload }: { items: ListItem[]; reload: () => void }) {
             <section className="flex flex-col gap-3">
               <h2 className="font-heading text-lg">
                 <Trans id="portal.group.undated">No date yet</Trans>{" "}
-                <span className="text-text-muted">({undated.length})</span>
+                <span className="text-text-muted">({formatNumber(undated.length, prefs)})</span>
               </h2>
               <ul className="flex flex-col gap-3">{undated.map(row)}</ul>
             </section>
@@ -244,8 +247,10 @@ function Decided({ items }: { items: ListItem[] }) {
 
 // Nothing to decide here; the client opens one to see it or to hold it. Read on its own, so a failure here leaves
 // the list of what waits for a decision in place.
-function Unsent() {
-  const { state, reload } = usePortalLoad(() => readList("unsent"), "unsent");
+function Unsent({ stamp }: { stamp: number }) {
+  // A new stamp reads the list again with what is on screen left in place.
+  const { state, reload } = usePortalLoad(() => readList("unsent"), `unsent-${stamp}`);
+  const prefs = useFormatPrefs();
   if (state.status === "failed") return <PortalFailure error={state.error} onRetry={reload} />;
   if (state.status === "loading" || state.data.length === 0) return null;
   const items = [...state.data].sort((a, b) => String(a.due_at).localeCompare(String(b.due_at)));
@@ -253,7 +258,7 @@ function Unsent() {
     <section className="flex flex-col gap-3" data-testid="portal-unsent">
       <h2 className="font-heading text-lg">
         <Trans id="portal.group.unsent">Approved, not sent yet</Trans>{" "}
-        <span className="text-text-muted">({items.length})</span>
+        <span className="text-text-muted">({formatNumber(items.length, prefs)})</span>
       </h2>
       <ul className="flex flex-col gap-3">
         {items.map((item) => (
@@ -267,6 +272,11 @@ function Unsent() {
 function ListPage({ decided }: { decided: boolean }) {
   const group = decided ? "decided" : "waiting";
   const { state, reload, refresh } = usePortalLoad(() => readList(group), `list-${group}`);
+  const [approvals, setApprovals] = useState(0);
+  const approved = () => {
+    refresh();
+    setApprovals((count) => count + 1);
+  };
   if (state.status === "failed") return <PortalFailure error={state.error} onRetry={reload} />;
   if (state.status === "loading") {
     return <LoadingStatus shape="rows" label={<Trans id="system.loading">Loading</Trans>} retry={reload} />;
@@ -283,8 +293,8 @@ function ListPage({ decided }: { decided: boolean }) {
           <Trans id="portal.waiting.title">Waiting for you</Trans>
         )}
       </h1>
-      {decided ? <Decided items={state.data} /> : <Waiting items={state.data} reload={refresh} />}
-      {decided ? null : <Unsent />}
+      {decided ? <Decided items={state.data} /> : <Waiting items={state.data} reload={approved} />}
+      {decided ? null : <Unsent stamp={approvals} />}
     </>
   );
 }

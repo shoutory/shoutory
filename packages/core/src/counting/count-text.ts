@@ -36,7 +36,7 @@ const encoder = new TextEncoder();
 // A link may not follow a Latin letter, digit or one of `_@$#`, and its path ends where Arabic, CJK or a space begins.
 const URL_PATTERN =
   /(?<![a-z0-9_@$#])https?:\/\/[^\s\p{Script=Arabic}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/giu;
-const TRAILING_PUNCTUATION = /[.,;:!?\]}'"،؛؟]+$/u;
+const TRAILING_PUNCTUATION: ReadonlySet<string> = new Set(".,;:!?]}'\"،؛؟");
 
 // A mention is `@name` with an optional `@domain` and does not follow a word character, `=` or `/`.
 const MENTION_PATTERN =
@@ -51,12 +51,16 @@ function occurrences(text: string, char: string): number {
   return text.split(char).length - 1;
 }
 
+// One pass from the end: the brackets are counted once, so a long tail of them costs no more than any other text.
 function trimUrl(match: string): string {
-  let url = match.replace(TRAILING_PUNCTUATION, "");
-  while (url.endsWith(")") && occurrences(url, ")") > occurrences(url, "(")) {
-    url = url.slice(0, -1).replace(TRAILING_PUNCTUATION, "");
+  let unopened = occurrences(match, ")") - occurrences(match, "(");
+  let end = match.length;
+  for (; end > 0; end -= 1) {
+    const last = match.charAt(end - 1);
+    if (last === ")" && unopened > 0) unopened -= 1;
+    else if (!TRAILING_PUNCTUATION.has(last)) break;
   }
-  return url;
+  return match.slice(0, end);
 }
 
 function countSegment(rule: CountingRule, text: string): number {

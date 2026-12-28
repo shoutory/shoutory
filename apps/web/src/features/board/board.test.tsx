@@ -259,6 +259,36 @@ describe("the columns and their states", () => {
   });
 });
 
+describe("Show more", () => {
+  it("a column reads 20 cards, and Show more brings the rest with none doubled or lost", async () => {
+    const cards = Array.from({ length: 25 }, (_, index) => card(index + 1));
+    const asked: (string | null)[][] = [];
+    const { host } = await visit({
+      board: (query) => {
+        if (query.get("column") !== "scheduled") return board({})(query);
+        asked.push([query.get("limit"), query.get("cursor")]);
+        // The later page starts with the last card already shown, as when the column changed between the two reads.
+        const from = query.has("cursor") ? Number(query.get("cursor")) - 1 : 0;
+        const to = from + Number(query.get("limit"));
+        const next_cursor = to < cards.length ? String(to) : null;
+        return json({ data: cards.slice(from, to), meta: { next_cursor, approval_policy: false } });
+      },
+    });
+    expect(all(host, "board-card")).toHaveLength(20);
+    (byId(host, "board-more-scheduled") as HTMLElement).focus();
+    click(byId(host, "board-more-scheduled") as HTMLElement);
+    await settle();
+    expect(column(host, "scheduled")?.contains(document.activeElement)).toBe(true);
+    expect(asked).toEqual([
+      ["20", null],
+      ["20", "20"],
+    ]);
+    const shown = all(host, "board-card").map((one) => one.textContent?.match(/Post number \d+/)?.[0]);
+    expect(shown).toEqual(cards.map((one) => one.excerpt));
+    expect(byId(host, "board-more-scheduled")).toBeNull();
+  });
+});
+
 describe("the review columns and a column read again", () => {
   it("a column that could not be read again keeps its cards and says they may be out of date", async () => {
     let down = false;

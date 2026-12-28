@@ -360,10 +360,13 @@ async function holdUnit(p: Planted): Promise<string> {
       policy: { mode: "bounded" },
     });
     await plantCounter(client, WA, policy as string, UNIT_DAY, 1);
+    await client.query("UPDATE app.posts SET author_kind = 'service', origin_principal = $2 WHERE id = $1", [
+      p.post,
+      key,
+    ]);
     await client.query(
-      `UPDATE app.posts SET author_kind = 'service', origin_principal = $2, budget_policy_id = $3, budget_day = $4
-       WHERE id = $1`,
-      [p.post, key, policy, UNIT_DAY],
+      "INSERT INTO app.agent_post_units (workspace_id, post_id, policy_id, day) VALUES ($1, $2, $3, $4)",
+      [WA, p.post, policy, UNIT_DAY],
     );
     return policy as string;
   });
@@ -412,9 +415,7 @@ describe("a late publish of a missed agent post", () => {
     );
     await admin(async (client) => {
       await client.query("UPDATE app.agent_policies SET daily_post_cap = 1 WHERE id = $1", [policy]);
-      await client.query("UPDATE app.posts SET budget_policy_id = NULL, budget_day = NULL WHERE id = $1", [
-        missed.post,
-      ]);
+      await client.query("DELETE FROM app.agent_post_units WHERE post_id = $1", [missed.post]);
       await plantCounter(client, WA, policy, String(today?.day), 1);
     });
     const late = await exec(

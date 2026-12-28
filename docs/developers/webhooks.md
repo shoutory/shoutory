@@ -21,6 +21,8 @@ A working receiver is in [webhook-receiver.mjs](./webhook-receiver.mjs).
 - `id` names the event. A retry and a send you ask for again carry the same `id`.
 - `sequence` counts up by one for each event of one endpoint. Events can arrive out of order;
   use it to put them back in order. The test event (`webhook.test`) has no `sequence`.
+  After the operator of the server restores a backup, a `sequence` number may come again. Tell two
+  events apart by `id`.
 
 ## Events and their data
 

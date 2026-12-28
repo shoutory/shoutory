@@ -375,6 +375,8 @@ BEGIN
   END IF;
   INSERT INTO app.api_key_workspaces (api_key_id, organization_id, workspace_id)
     SELECT new_id, org, x FROM unnest(spaces) AS x;
+  INSERT INTO app.agent_people (workspace_id, agent_id, user_id)
+    SELECT x, new_id, caller FROM unnest(spaces) AS x;
   FOREACH ws IN ARRAY spaces LOOP
     PERFORM app.create_default_agent_policy(ws, new_id, NULL, 'bounded');
     PERFORM app.audit_append(ws, org, 'user', caller::text, 'api_key.created', 'api_key', new_id::text,
@@ -417,6 +419,27 @@ $$;
 
 ALTER FUNCTION app.agent_gate(p_ws uuid, p_kind text) OWNER TO shoutory_definer;
 
+-- A change of an agent's policy waits for what the agent is spending under it. Nothing is locked for anyone else.
+CREATE FUNCTION app.agent_policy_hold(p_ws uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  IF app.principal_kind() IS DISTINCT FROM 'service' THEN
+    RETURN;
+  END IF;
+  PERFORM set_config('app.job_purpose', 'approval_core', true);
+  PERFORM 1 FROM app.agent_policies AS x
+    WHERE x.workspace_id = p_ws AND (x.api_key_id = app.principal_id() OR x.oauth_grant_id = app.principal_id())
+    FOR SHARE;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.agent_policy_hold(p_ws uuid) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.agent_decider(p_ws uuid, p_scope text) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -457,112 +480,203 @@ $$;
 
 ALTER FUNCTION app.agent_decider(p_ws uuid, p_scope text) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.agent_budget_sync(p_ws uuid, p_post uuid, p_force boolean DEFAULT false) RETURNS boolean
+-- Each channel of a post that is an agent's own, with its one owner: the agent that sent it, else the one that wrote
+-- the post.
+CREATE FUNCTION app.agent_channel_owners(p_ws uuid, p_post uuid) RETURNS TABLE(variant_id uuid, policy_id uuid)
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT v.id, x.id FROM app.post_variants AS v
+    JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
+    JOIN app.agent_policies AS x ON x.workspace_id = v.workspace_id
+      AND coalesce(v.sent_by_agent, CASE WHEN p.author_kind = 'service' THEN p.origin_principal END)
+        IN (x.api_key_id, x.oauth_grant_id)
+    WHERE v.workspace_id = p_ws AND v.post_id = p_post
+$$;
+
+ALTER FUNCTION app.agent_channel_owners(p_ws uuid, p_post uuid) OWNER TO shoutory_definer;
+
+-- Brings the units of a post up to date and answers the agents' waiting channels that have none. An agent named in
+-- p_over takes its unit whatever its cap; one named in p_drop gives its unit up. p_return only gives units back.
+CREATE FUNCTION app.agent_units_sync(p_ws uuid, p_post uuid, p_over uuid[] DEFAULT '{}', p_drop uuid[] DEFAULT '{}', p_return boolean DEFAULT false) RETURNS uuid[]
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
 DECLARE
   prior text := current_setting('app.job_purpose', true);
-  post record;
-  pol record;
-  earliest timestamptz;
   zone text;
-  target date;
-  took integer;
+  gone boolean;
+  changes jsonb;
+  c record;
+  unpaid uuid[];
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
-  SELECT p.author_kind, p.origin_principal, p.budget_policy_id, p.budget_day, p.deleted_at INTO post
-    FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = p_post FOR NO KEY UPDATE;
-  IF NOT FOUND OR post.author_kind IS DISTINCT FROM 'service' OR post.origin_principal IS NULL THEN
-    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
-    RETURN true;
-  END IF;
-  SELECT x.id, x.daily_post_cap INTO pol FROM app.agent_policies AS x
-    WHERE x.workspace_id = p_ws AND (x.api_key_id = post.origin_principal OR x.oauth_grant_id = post.origin_principal);
-  IF NOT FOUND THEN
-    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
-    RETURN true;
-  END IF;
-  SELECT min(v.due_at) INTO earliest FROM app.post_variants AS v
-    WHERE v.workspace_id = p_ws AND v.post_id = p_post AND v.due_at IS NOT NULL
-      AND v.schedule_state IN ('scheduled', 'needs_approval', 'approved') AND post.deleted_at IS NULL;
-  IF earliest IS NULL THEN
-    IF post.budget_policy_id IS NOT NULL THEN
-      UPDATE app.agent_budget_counters AS c SET posts_used = c.posts_used - 1
-        WHERE c.workspace_id = p_ws AND c.policy_id = post.budget_policy_id AND c.day = post.budget_day
-          AND c.posts_used > 0;
-      UPDATE app.posts AS p SET budget_policy_id = NULL, budget_day = NULL
-        WHERE p.workspace_id = p_ws AND p.id = p_post;
-    END IF;
-    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
-    RETURN true;
-  END IF;
+  SELECT p.deleted_at IS NOT NULL INTO gone FROM app.posts AS p
+    WHERE p.workspace_id = p_ws AND p.id = p_post FOR NO KEY UPDATE;
   SELECT w.default_tz INTO zone FROM app.workspaces AS w WHERE w.id = p_ws;
-  target := (earliest AT TIME ZONE zone)::date;
-  IF post.budget_policy_id IS NOT DISTINCT FROM pol.id AND post.budget_day = target THEN
-    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
-    RETURN true;
-  END IF;
-  PERFORM 1 FROM app.agent_budget_counters AS c
-    WHERE c.workspace_id = p_ws AND c.policy_id = pol.id AND c.day IN (target, coalesce(post.budget_day, target))
-    ORDER BY c.day FOR UPDATE;
-  INSERT INTO app.agent_budget_counters (workspace_id, policy_id, day) VALUES (p_ws, pol.id, target)
+  -- The units that are not where the agent's waiting channels put them. A spent one is never touched.
+  WITH own AS (
+    SELECT o.policy_id, (min(v.due_at) FILTER (WHERE v.schedule_state IN ('scheduled', 'needs_approval', 'approved'))
+        AT TIME ZONE zone)::date AS day,
+      bool_or(v.published_at IS NOT NULL OR v.schedule_state IN ('in_progress', 'held')) AS begun
+      FROM app.agent_channel_owners(p_ws, p_post) AS o
+      JOIN app.post_variants AS v ON v.workspace_id = p_ws AND v.id = o.variant_id
+      GROUP BY o.policy_id),
+  kept AS (SELECT u.policy_id, u.day FROM app.agent_post_units AS u WHERE u.workspace_id = p_ws AND u.post_id = p_post)
+  SELECT coalesce(jsonb_agg(to_jsonb(d)), '[]') INTO changes FROM (
+    SELECT policy_id AS policy, k.day AS held, CASE WHEN NOT gone AND policy_id <> ALL (p_drop) THEN o.day END AS due
+      FROM own AS o FULL JOIN kept AS k USING (policy_id)
+      WHERE k.day IS NULL OR NOT coalesce(o.begun, false)) AS d
+    WHERE d.held IS DISTINCT FROM d.due AND (NOT p_return OR d.due IS NULL);
+  INSERT INTO app.agent_budget_counters (workspace_id, policy_id, day)
+    SELECT p_ws, d.policy, d.due FROM jsonb_to_recordset(changes) AS d (policy uuid, due date)
+      WHERE d.due IS NOT NULL ORDER BY d.policy
     ON CONFLICT ON CONSTRAINT agent_budget_counters_pkey DO NOTHING;
-  PERFORM 1 FROM app.agent_budget_counters AS c
-    WHERE c.workspace_id = p_ws AND c.policy_id = pol.id AND c.day = target FOR UPDATE;
-  IF post.budget_policy_id IS NOT NULL THEN
-    UPDATE app.agent_budget_counters AS c SET posts_used = c.posts_used - 1
-      WHERE c.workspace_id = p_ws AND c.policy_id = post.budget_policy_id AND c.day = post.budget_day
-        AND c.posts_used > 0;
-    UPDATE app.posts AS p SET budget_policy_id = NULL, budget_day = NULL
-      WHERE p.workspace_id = p_ws AND p.id = p_post;
-  END IF;
-  UPDATE app.agent_budget_counters AS c SET posts_used = c.posts_used + 1
-    WHERE c.workspace_id = p_ws AND c.policy_id = pol.id AND c.day = target
-      AND (p_force OR c.posts_used < pol.daily_post_cap);
-  GET DIAGNOSTICS took = ROW_COUNT;
-  IF took = 1 THEN
-    UPDATE app.posts AS p SET budget_policy_id = pol.id, budget_day = target
-      WHERE p.workspace_id = p_ws AND p.id = p_post;
-  END IF;
+  -- Two agents may hand posts to each other at once, so every counter is locked in one order.
+  PERFORM 1 FROM app.agent_budget_counters AS n
+    WHERE n.workspace_id = p_ws AND (n.policy_id, n.day) IN (SELECT d.policy, e.day
+      FROM jsonb_to_recordset(changes) AS d (policy uuid, held date, due date), unnest(ARRAY[d.held, d.due]) AS e (day))
+    ORDER BY n.policy_id, n.day FOR UPDATE;
+  FOR c IN SELECT d.*, x.daily_post_cap AS cap FROM jsonb_to_recordset(changes) AS d (policy uuid, held date, due date)
+    JOIN app.agent_policies AS x ON x.workspace_id = p_ws AND x.id = d.policy ORDER BY d.policy
+  LOOP
+    IF c.held IS NOT NULL THEN
+      UPDATE app.agent_budget_counters AS n SET posts_used = n.posts_used - 1
+        WHERE n.workspace_id = p_ws AND n.policy_id = c.policy AND n.day = c.held AND n.posts_used > 0;
+      DELETE FROM app.agent_post_units AS u
+        WHERE u.workspace_id = p_ws AND u.post_id = p_post AND u.policy_id = c.policy;
+    END IF;
+    UPDATE app.agent_budget_counters AS n SET posts_used = n.posts_used + 1
+      WHERE n.workspace_id = p_ws AND n.policy_id = c.policy AND n.day = c.due
+        AND (c.policy = ANY (p_over) OR n.posts_used < c.cap);
+    IF FOUND THEN
+      INSERT INTO app.agent_post_units (workspace_id, post_id, policy_id, day) VALUES (p_ws, p_post, c.policy, c.due);
+    END IF;
+  END LOOP;
+  SELECT coalesce(array_agg(v.id ORDER BY v.id), '{}') INTO unpaid
+    FROM app.agent_channel_owners(p_ws, p_post) AS o
+    JOIN app.post_variants AS v ON v.workspace_id = p_ws AND v.id = o.variant_id
+    WHERE NOT coalesce(gone, true) AND v.schedule_state IN ('scheduled', 'needs_approval') AND v.restore_held_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM app.agent_post_units AS u
+        WHERE u.workspace_id = p_ws AND u.post_id = p_post AND u.policy_id = o.policy_id);
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
-  RETURN took = 1;
+  RETURN unpaid;
 END
 $$;
 
-ALTER FUNCTION app.agent_budget_sync(p_ws uuid, p_post uuid, p_force boolean) OWNER TO shoutory_definer;
+ALTER FUNCTION app.agent_units_sync(p_ws uuid, p_post uuid, p_over uuid[], p_drop uuid[], p_return boolean) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.agent_budget_take(p_ws uuid, p_post uuid) RETURNS void
+-- Keeps the one budget request of a post naming every agent channel that has no unit, on one version, and answers it
+-- where it names one of p_sent. p_version is the version a send carries; without it the call is a stop, which is never
+-- refused: where nobody can be asked, the channels go back to draft.
+CREATE FUNCTION app.agent_budget_ask(p_ws uuid, p_post uuid, p_version uuid DEFAULT NULL, p_sent uuid[] DEFAULT '{}') RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
 DECLARE
   prior text := current_setting('app.job_purpose', true);
-  post record;
-  policy uuid;
-  today date;
+  locked uuid[];
+  open record;
+  unpaid uuid[];
+  waiting uuid[];
+  stale uuid[];
+  version uuid;
+  asker uuid;
+  made uuid;
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
-  SELECT p.author_kind, p.origin_principal, p.budget_policy_id INTO post
-    FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = p_post FOR NO KEY UPDATE;
-  IF FOUND AND post.author_kind = 'service' AND post.origin_principal IS NOT NULL AND post.budget_policy_id IS NULL THEN
-    SELECT x.id INTO policy FROM app.agent_policies AS x
-      WHERE x.workspace_id = p_ws AND (x.api_key_id = post.origin_principal OR x.oauth_grant_id = post.origin_principal);
+  locked := app.approval_lock_open(p_ws, p_post);
+  PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = p_post FOR NO KEY UPDATE;
+  PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.post_id = p_post ORDER BY v.id
+    FOR NO KEY UPDATE;
+  -- A slot claim and the grants rank before the counters, and drafting below writes both.
+  PERFORM 1 FROM app.queue_slot_claims AS c WHERE c.workspace_id = p_ws AND c.post_id = p_post FOR UPDATE;
+  PERFORM 1 FROM app.approval_grants AS g WHERE g.workspace_id = p_ws AND g.variant_id IN (SELECT v.id
+    FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.post_id = p_post) ORDER BY g.id FOR UPDATE;
+  unpaid := app.agent_units_sync(p_ws, p_post);
+  SELECT x.id, x.version_id, x.variant_fingerprints AS prints,
+      ARRAY(SELECT k::uuid FROM jsonb_object_keys(x.variant_fingerprints) AS k ORDER BY 1) AS named
+    INTO open FROM app.approval_requests AS x
+    WHERE x.workspace_id = p_ws AND x.post_id = p_post AND x.kind = 'budget' AND x.state = 'open';
+  SELECT coalesce(array_agg(v.id ORDER BY v.id), '{}') INTO waiting FROM app.post_variants AS v
+    WHERE v.workspace_id = p_ws AND v.post_id = p_post
+      AND (v.id = ANY (unpaid) OR (v.id = ANY (open.named) AND v.schedule_state = 'needs_approval'
+        AND v.id IN (SELECT o.variant_id FROM app.agent_channel_owners(p_ws, p_post) AS o)));
+  -- A request that already names them all, each as it would be asked for now, stays as it is: a channel scheduled
+  -- again unchanged goes back to waiting on it.
+  IF waiting = coalesce(open.named, '{}') AND NOT EXISTS (SELECT 1 FROM unnest(waiting) AS w (id)
+      WHERE app.approval_fingerprint_for(p_ws, w.id, 'publish', NULL) IS DISTINCT FROM open.prints ->> w.id::text) THEN
+    UPDATE app.post_variants AS v SET schedule_state = 'needs_approval', updated_at = clock_timestamp()
+      WHERE v.workspace_id = p_ws AND v.id = ANY (waiting) AND v.schedule_state = 'scheduled';
     IF FOUND THEN
-      SELECT (clock_timestamp() AT TIME ZONE w.default_tz)::date INTO today FROM app.workspaces AS w WHERE w.id = p_ws;
-      INSERT INTO app.agent_budget_counters (workspace_id, policy_id, day) VALUES (p_ws, policy, today)
-        ON CONFLICT ON CONSTRAINT agent_budget_counters_pkey DO NOTHING;
-      UPDATE app.agent_budget_counters AS c SET posts_used = c.posts_used + 1
-        WHERE c.workspace_id = p_ws AND c.policy_id = policy AND c.day = today;
-      UPDATE app.posts AS p SET budget_policy_id = policy, budget_day = today
-        WHERE p.workspace_id = p_ws AND p.id = p_post;
+      UPDATE app.posts AS p SET status = 'in_review', updated_at = clock_timestamp()
+        WHERE p.workspace_id = p_ws AND p.id = p_post AND p.status <> 'archived';
     END IF;
+    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+    RETURN CASE WHEN waiting && p_sent THEN open.id END;
   END IF;
+  SELECT v.frozen_version_id INTO version FROM app.post_variants AS v
+    JOIN app.post_versions AS f ON f.workspace_id = v.workspace_id AND f.id = v.frozen_version_id
+    WHERE v.workspace_id = p_ws AND v.id = ANY (waiting)
+    ORDER BY (f.id IS NOT DISTINCT FROM p_version) DESC, (f.id IS NOT DISTINCT FROM open.version_id) DESC,
+      f.created_at DESC, f.id DESC LIMIT 1;
+  stale := ARRAY(SELECT v.id FROM app.post_variants AS v
+    WHERE v.workspace_id = p_ws AND v.id = ANY (waiting) AND v.frozen_version_id IS DISTINCT FROM version);
+  IF p_version IS NULL AND app.approval_no_eligible(p_ws,
+      jsonb_build_array(jsonb_build_object('step_no', 1, 'kind', 'owner_or_admin', 'min_approvals', 1)), p_post,
+      (SELECT f.created_by FROM app.post_versions AS f WHERE f.workspace_id = p_ws AND f.id = version), NULL)
+      IS NOT NULL THEN
+    stale := waiting;
+  END IF;
+  IF cardinality(stale) > 0 THEN
+    PERFORM app.approval_draft(p_ws, p_post, stale);
+    -- The draft may move or return a unit and leave another channel unpaid, so what waits is read again.
+    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+    RETURN app.agent_budget_ask(p_ws, p_post, p_version, p_sent);
+  END IF;
+  PERFORM app.approval_supersede(p_ws, p_post, locked,
+    CASE WHEN p_version IS NULL THEN 'unscheduled' ELSE 'superseded_by_new_version' END, 'budget');
+  IF cardinality(waiting) > 0 THEN
+    -- Asked in the name of the agent that is sending, else of the one whose channel comes first.
+    SELECT coalesce(x.api_key_id, x.oauth_grant_id) INTO asker FROM app.agent_channel_owners(p_ws, p_post) AS o
+      JOIN app.agent_policies AS x ON x.workspace_id = p_ws AND x.id = o.policy_id
+      WHERE o.variant_id = ANY (waiting)
+      ORDER BY coalesce(app.principal_id() IN (x.api_key_id, x.oauth_grant_id), false) DESC, o.variant_id LIMIT 1;
+    made := app.approval_submit(p_ws, p_post, version, 'budget', waiting, asker);
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN CASE WHEN waiting && p_sent THEN made END;
+END
+$$;
+
+ALTER FUNCTION app.agent_budget_ask(p_ws uuid, p_post uuid, p_version uuid, p_sent uuid[]) OWNER TO shoutory_definer;
+
+-- A channel went out that its owner holds no unit for: the owner is charged today, whatever its cap.
+CREATE FUNCTION app.agent_unit_late(p_ws uuid, p_post uuid, p_variant uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'approval_core', true);
+  PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = p_post FOR NO KEY UPDATE;
+  WITH taken AS (
+    INSERT INTO app.agent_post_units (workspace_id, post_id, policy_id, day)
+      SELECT p_ws, p_post, o.policy_id, (clock_timestamp() AT TIME ZONE w.default_tz)::date
+        FROM app.agent_channel_owners(p_ws, p_post) AS o
+        JOIN app.workspaces AS w ON w.id = p_ws WHERE o.variant_id = p_variant
+      ON CONFLICT ON CONSTRAINT agent_post_units_pkey DO NOTHING
+      RETURNING policy_id, day)
+  INSERT INTO app.agent_budget_counters (workspace_id, policy_id, day, posts_used)
+    SELECT p_ws, t.policy_id, t.day, 1 FROM taken AS t
+    ON CONFLICT ON CONSTRAINT agent_budget_counters_pkey
+      DO UPDATE SET posts_used = agent_budget_counters.posts_used + 1;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
 
-ALTER FUNCTION app.agent_budget_take(p_ws uuid, p_post uuid) OWNER TO shoutory_definer;
+ALTER FUNCTION app.agent_unit_late(p_ws uuid, p_post uuid, p_variant uuid) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.post_needs_approval(p_ws uuid, p_post uuid) RETURNS boolean
     LANGUAGE plpgsql SECURITY DEFINER
@@ -573,7 +687,9 @@ DECLARE
   needed boolean;
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
-  needed := app.approval_covers(p_ws, p_post) OR app.approval_budget_held(p_ws, p_post);
+  -- A post as a whole waits for a budget when any of its targets does.
+  needed := app.approval_covers(p_ws, p_post) OR EXISTS (SELECT 1 FROM app.post_variants AS v
+    WHERE v.workspace_id = p_ws AND v.post_id = p_post AND app.approval_budget_held(p_ws, v.id));
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN needed;
 END
@@ -643,7 +759,7 @@ $$;
 
 ALTER FUNCTION app.save_agent_policy(p_ws uuid, p_policy uuid, p_mode text, p_cap integer, p_kinds text[], p_request_id text, p_ip bytea, p_expected integer) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.agent_policy_list(p_ws uuid, p_limit integer, p_after uuid, p_now timestamp with time zone) RETURNS TABLE(id uuid, kind text, name text, mode text, daily_post_cap integer, allowed_kinds text[], version integer, posts_used_today integer)
+CREATE FUNCTION app.agent_policy_list(p_ws uuid, p_limit integer, p_after uuid, p_now timestamp with time zone) RETURNS TABLE(id uuid, kind text, name text, mode text, daily_post_cap integer, allowed_kinds text[], version integer, posts_used_today integer, approval_origins text[])
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -664,12 +780,19 @@ BEGIN
         coalesce(k.name, c.name, ''), a.mode, a.daily_post_cap, a.allowed_kinds, a.version,
         coalesce((SELECT u.posts_used FROM app.agent_budget_counters AS u
           WHERE u.workspace_id = a.workspace_id AND u.policy_id = a.id
-            AND u.day = (p_now AT TIME ZONE w.default_tz)::date), 0)
+            AND u.day = (p_now AT TIME ZONE w.default_tz)::date), 0),
+        -- Where this agent's posts wait because the person behind it is marked.
+        ARRAY(SELECT o.origin FROM unnest(ARRAY['api', 'mcp', 'cli']) WITH ORDINALITY AS o (origin, n)
+          WHERE h.marked AND EXISTS (SELECT 1 FROM app.approval_policies AS x WHERE x.workspace_id = a.workspace_id
+            AND x.active AND (x.covered_origins IS NULL OR o.origin = ANY (x.covered_origins)))
+          ORDER BY o.n)
       FROM app.agent_policies AS a
       JOIN app.workspaces AS w ON w.id = a.workspace_id
       LEFT JOIN app.api_keys AS k ON k.id = a.api_key_id
       LEFT JOIN app.oauth_workspace_grants AS g ON g.workspace_id = a.workspace_id AND g.id = a.oauth_grant_id
       LEFT JOIN auth.oauth_client AS c ON c.client_id = g.client_id
+      CROSS JOIN LATERAL (SELECT app.approval_marked(a.workspace_id,
+        app.acting_user(coalesce(a.api_key_id, a.oauth_grant_id))) AS marked) AS h
       WHERE a.workspace_id = p_ws AND (p_after IS NULL OR a.id > p_after)
         AND (k.id IS NULL OR k.revoked_at IS NULL) AND (g.id IS NULL OR g.revoked_at IS NULL)
       ORDER BY a.id LIMIT p_limit;
@@ -686,10 +809,13 @@ CREATE FUNCTION app.decide_budget_request(p_ws uuid, p_request uuid, p_decision 
 DECLARE
   prior text := current_setting('app.job_purpose', true);
   caller constant uuid := app.principal_id();
-  agent uuid;
+  asked record;
+  locked uuid[];
+  owners uuid[];
   req record;
   solo boolean;
   vids uuid[];
+  covered boolean;
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
   IF app.principal_kind() IS DISTINCT FROM 'user' OR caller IS NULL OR NOT (p_ws = ANY (app.ws_ids()))
@@ -698,13 +824,15 @@ BEGIN
   ELSIF p_decision IS NULL OR p_decision NOT IN ('approve', 'reject') THEN
     RAISE EXCEPTION 'approval: refused' USING ERRCODE = '22023';
   END IF;
-  SELECT x.agent_policy_id INTO agent FROM app.approval_requests AS x
+  SELECT x.post_id, x.variant_fingerprints AS named INTO asked FROM app.approval_requests AS x
     WHERE x.workspace_id = p_ws AND x.id = p_request AND x.kind = 'budget';
   IF NOT FOUND THEN
     RAISE EXCEPTION 'approval: refused' USING ERRCODE = '42501';
   END IF;
-  PERFORM 1 FROM app.agent_policies AS a WHERE a.workspace_id = p_ws AND a.id = agent FOR SHARE;
-  PERFORM 1 FROM app.approval_policies AS x WHERE x.workspace_id = p_ws AND x.active FOR SHARE;
+  owners := ARRAY(SELECT o.policy_id FROM app.agent_channel_owners(p_ws, asked.post_id) AS o
+    WHERE asked.named ? o.variant_id::text);
+  PERFORM 1 FROM app.agent_policies AS a WHERE a.workspace_id = p_ws AND a.id = ANY (owners) ORDER BY a.id FOR SHARE;
+  locked := app.approval_lock_open(p_ws, asked.post_id);
   SELECT x.* INTO req FROM app.approval_requests AS x WHERE x.workspace_id = p_ws AND x.id = p_request FOR UPDATE;
   IF req.state <> 'open' THEN
     RAISE EXCEPTION 'approval: already_decided' USING ERRCODE = 'SH409';
@@ -712,6 +840,8 @@ BEGIN
   PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = req.post_id FOR NO KEY UPDATE;
   PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws
     AND v.id IN (SELECT k::uuid FROM jsonb_object_keys(req.variant_fingerprints) AS k) ORDER BY v.id FOR NO KEY UPDATE;
+  owners := ARRAY(SELECT o.policy_id FROM app.agent_channel_owners(p_ws, req.post_id) AS o
+    WHERE req.variant_fingerprints ? o.variant_id::text);
   IF EXISTS (SELECT 1 FROM jsonb_each_text(req.variant_fingerprints) AS f
       LEFT JOIN app.post_variants AS v ON v.workspace_id = p_ws AND v.id = f.key::uuid
       WHERE v.id IS NULL OR v.schedule_state <> 'needs_approval'
@@ -728,23 +858,30 @@ BEGIN
   IF p_decision = 'reject' THEN
     UPDATE app.approval_requests AS x SET state = 'changes_requested', closed_reason = 'rejected',
         updated_at = clock_timestamp() WHERE x.workspace_id = p_ws AND x.id = p_request;
-    UPDATE app.post_variants AS v SET schedule_state = 'draft', publish_now = false, frozen_version_id = NULL,
-        local_due = NULL, due_tz = NULL, due_at = NULL, due_disambiguation = NULL, updated_at = clock_timestamp()
-      WHERE v.workspace_id = p_ws AND v.id = ANY (vids) AND v.schedule_state = 'needs_approval';
-    UPDATE app.posts AS p SET status = 'draft', updated_at = clock_timestamp()
-      WHERE p.workspace_id = p_ws AND p.id = req.post_id AND p.status = 'in_review';
+    PERFORM app.approval_request_to_draft(p_ws, p_request);
   ELSE
     -- A budget approval never replaces the policy.
-    IF cardinality(vids) > 0 AND app.approval_coverage(p_ws, req.post_id, 'publish', (SELECT f.created_by
-        FROM app.post_versions AS f WHERE f.workspace_id = p_ws AND f.id = req.version_id)) <> 'none' THEN
+    covered := cardinality(vids) > 0 AND app.approval_coverage(p_ws, req.post_id, 'publish', (SELECT f.created_by
+      FROM app.post_versions AS f WHERE f.workspace_id = p_ws AND f.id = req.version_id)) <> 'none';
+    IF covered THEN
       UPDATE app.approval_requests AS x SET state = 'approved', updated_at = clock_timestamp()
         WHERE x.workspace_id = p_ws AND x.id = p_request;
-      PERFORM app.approval_submit(p_ws, req.post_id, req.version_id, 'publish', vids, caller, true);
     ELSE
       PERFORM app.approval_finalize_publish(p_ws, p_request);
     END IF;
+    PERFORM app.agent_units_sync(p_ws, req.post_id, owners);
+    -- Before the policy's request, which leaves out what the budget request names.
+    PERFORM app.agent_budget_ask(p_ws, req.post_id);
+    IF covered THEN
+      -- The policy's request of this post, if one is open, is asked again with these channels in it.
+      vids := vids || ARRAY(SELECT v.id FROM app.approval_requests AS x
+        JOIN app.post_variants AS v ON v.workspace_id = p_ws AND v.post_id = req.post_id AND x.variant_fingerprints ? v.id::text
+        WHERE x.workspace_id = p_ws AND x.post_id = req.post_id AND x.kind = 'publish' AND x.state = 'open'
+          AND v.schedule_state = 'needs_approval' ORDER BY v.id);
+      PERFORM app.approval_supersede(p_ws, req.post_id, locked, 'superseded_by_new_version', 'publish');
+      PERFORM app.approval_submit(p_ws, req.post_id, req.version_id, 'publish', vids, caller);
+    END IF;
   END IF;
-  PERFORM app.agent_budget_sync(p_ws, req.post_id, p_decision = 'approve');
   INSERT INTO app.outbox (workspace_id, type, payload)
     VALUES (p_ws, 'approval.decided', jsonb_build_object('request_id', p_request, 'post_id', req.post_id,
       'decision', p_decision, 'step_no', req.current_step, 'outcome', CASE WHEN p_decision = 'approve' THEN 'approved' ELSE 'rejected' END));
@@ -802,6 +939,8 @@ DECLARE
   posts uuid[];
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
+  PERFORM 1 FROM app.approval_policies AS x WHERE x.workspace_id = ANY (p_marked) AND x.active
+    ORDER BY x.workspace_id FOR SHARE;
   -- Unsent targets they or their agent wrote that nothing has approved. A scheduled one with no policy goes out.
   SELECT coalesce(array_agg(v.id), '{}'), coalesce(array_agg(DISTINCT v.post_id), '{}') INTO theirs, posts
     FROM app.post_variants AS v
@@ -853,42 +992,100 @@ $$;
 
 ALTER FUNCTION app.marked_close_open_requests(p_marked uuid[], p_user uuid) OWNER TO shoutory_definer;
 
+-- What a withdrawn request of a revoked agent leaves behind: that agent's channels go to draft and the others are
+-- asked for again. A request that names none of its channels drafts all it names.
+CREATE FUNCTION app.agent_close_channels(p_ws uuid, p_request uuid, p_revoked uuid[]) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  req record;
+  theirs uuid[];
+  others uuid[];
+BEGIN
+  PERFORM set_config('app.job_purpose', 'approval_core', true);
+  SELECT x.post_id, x.version_id, x.requested_by, x.variant_fingerprints AS named INTO req
+    FROM app.approval_requests AS x WHERE x.workspace_id = p_ws AND x.id = p_request;
+  PERFORM app.approval_lock_open(p_ws, req.post_id);
+  theirs := ARRAY(SELECT o.variant_id FROM app.agent_channel_owners(p_ws, req.post_id) AS o
+    WHERE o.policy_id = ANY (p_revoked) AND req.named ? o.variant_id::text);
+  IF cardinality(theirs) = 0 THEN
+    PERFORM app.approval_request_to_draft(p_ws, p_request);
+  ELSE
+    others := ARRAY(SELECT v.id FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.post_id = req.post_id
+      AND v.schedule_state = 'needs_approval' AND req.named ? v.id::text AND v.id <> ALL (theirs));
+    UPDATE app.post_variants AS v SET schedule_state = 'scheduled', updated_at = clock_timestamp()
+      WHERE v.workspace_id = p_ws AND v.id = ANY (others);
+    PERFORM app.approval_variants_to_draft(p_ws, req.post_id, theirs);
+    BEGIN
+      IF cardinality(others) > 0 THEN
+        PERFORM app.approval_submit(p_ws, req.post_id, req.version_id, 'publish', others, req.requested_by);
+      END IF;
+    EXCEPTION WHEN SQLSTATE 'SH409' THEN
+      -- A revocation is never refused for want of someone to ask.
+      PERFORM app.approval_variants_to_draft(p_ws, req.post_id, others);
+    END;
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.agent_close_channels(p_ws uuid, p_request uuid, p_revoked uuid[]) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.agent_close_open_requests(p_ws uuid[], p_user uuid) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
 DECLARE
   prior text := current_setting('app.job_purpose', true);
+  revoked uuid[];
+  places uuid[];
+  due uuid[];
+  posts uuid[];
   r record;
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
   IF p_ws IS NULL AND p_user IS NULL THEN
     RAISE EXCEPTION 'agent_close_open_requests: a workspace or a person is required' USING ERRCODE = '22023';
   END IF;
+  SELECT coalesce(array_agg(a.id), '{}'), coalesce(array_agg(DISTINCT a.workspace_id), '{}') INTO revoked, places
+    FROM app.agent_policies AS a WHERE (p_ws IS NULL OR a.workspace_id = ANY (p_ws))
+    AND (EXISTS (SELECT 1 FROM app.api_keys AS k WHERE k.id = a.api_key_id AND k.revoked_at IS NOT NULL
+          AND (p_user IS NULL OR k.created_by_actor_ref = p_user))
+      OR EXISTS (SELECT 1 FROM app.oauth_workspace_grants AS g WHERE g.id = a.oauth_grant_id
+          AND g.revoked_at IS NOT NULL AND (p_user IS NULL OR g.user_id = p_user)));
+  PERFORM 1 FROM app.approval_policies AS x WHERE x.active AND x.workspace_id = ANY (places)
+    ORDER BY x.workspace_id FOR SHARE;
+  -- A revoked agent's: a request that names a channel it owns, or one it asked for that is not about a budget.
+  SELECT coalesce(array_agg(x.id), '{}'), coalesce(array_agg(x.post_id), '{}') INTO due, posts
+    FROM app.approval_requests AS x
+    WHERE x.state = 'open' AND (p_ws IS NULL OR x.workspace_id = ANY (p_ws))
+      AND ((x.kind <> 'budget' AND x.agent_policy_id = ANY (revoked)) OR EXISTS (
+        SELECT 1 FROM app.agent_channel_owners(x.workspace_id, x.post_id) AS o
+          WHERE o.policy_id = ANY (revoked) AND x.variant_fingerprints ? o.variant_id::text));
+  -- Every open request of those posts before any post: a decision holds one and then waits for its post.
+  PERFORM 1 FROM app.approval_requests AS x WHERE x.state = 'open' AND x.post_id = ANY (posts)
+    ORDER BY x.id FOR UPDATE;
   FOR r IN
-    WITH due AS (
-      SELECT x.workspace_id, x.id FROM app.approval_requests AS x
-        JOIN app.agent_policies AS a ON a.workspace_id = x.workspace_id AND a.id = x.agent_policy_id
-        WHERE x.state = 'open' AND (p_ws IS NULL OR x.workspace_id = ANY (p_ws))
-          AND (EXISTS (SELECT 1 FROM app.api_keys AS k WHERE k.id = a.api_key_id AND k.revoked_at IS NOT NULL
-                AND (p_user IS NULL OR k.created_by_actor_ref = p_user))
-            OR EXISTS (SELECT 1 FROM app.oauth_workspace_grants AS g WHERE g.id = a.oauth_grant_id
-                AND g.revoked_at IS NOT NULL AND (p_user IS NULL OR g.user_id = p_user)))
-        ORDER BY x.workspace_id, x.id FOR UPDATE OF x),
-      ended AS (
+    WITH ended AS (
         UPDATE app.approval_requests AS x SET state = 'withdrawn', closed_reason = 'agent_revoked',
             updated_at = clock_timestamp()
-          FROM due WHERE x.workspace_id = due.workspace_id AND x.id = due.id
-          RETURNING x.workspace_id, x.id, x.post_id)
-    SELECT e.workspace_id, e.id, e.post_id FROM ended AS e ORDER BY e.workspace_id, e.id
+          WHERE x.id = ANY (due) AND x.state = 'open'
+          RETURNING x.workspace_id, x.id, x.post_id, x.version_id, x.requested_by, x.variant_fingerprints AS named),
+      -- Every post is locked before the first is changed, in one order.
+      held AS (
+        SELECT p.id FROM app.posts AS p
+          WHERE (p.workspace_id, p.id) IN (SELECT e.workspace_id, e.post_id FROM ended AS e)
+          ORDER BY p.id FOR NO KEY UPDATE)
+    SELECT e.* FROM ended AS e JOIN held AS h ON h.id = e.post_id ORDER BY e.post_id, e.id
   LOOP
-    UPDATE app.posts AS p SET status = 'draft', updated_at = clock_timestamp()
-      WHERE p.workspace_id = r.workspace_id AND p.id = r.post_id AND p.status = 'in_review';
-    UPDATE app.post_variants AS v SET schedule_state = 'draft', publish_now = false, frozen_version_id = NULL,
-        local_due = NULL, due_tz = NULL, due_at = NULL, due_disambiguation = NULL, updated_at = clock_timestamp()
-      WHERE v.workspace_id = r.workspace_id AND v.post_id = r.post_id AND v.schedule_state = 'needs_approval';
+    PERFORM app.agent_close_channels(r.workspace_id, r.id, revoked);
     UPDATE app.approval_grants AS g SET revoked_at = clock_timestamp(), revoke_reason = 'agent_revoked'
       WHERE g.workspace_id = r.workspace_id AND g.request_id = r.id AND g.consumed_at IS NULL AND g.revoked_at IS NULL;
+    INSERT INTO app.outbox (workspace_id, type, payload)
+      VALUES (r.workspace_id, 'approval.withdrawn', jsonb_build_object('request_id', r.id, 'post_id', r.post_id,
+        'reason', 'agent_revoked', 'actor_id', app.principal_id()));
   END LOOP;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
@@ -1000,6 +1197,8 @@ BEGIN
     END IF;
   END LOOP;
   UPDATE app.api_keys AS a SET created_by_actor_ref = reassign_api_key.new_creator WHERE a.id = k.id;
+  UPDATE app.agent_people AS h SET user_id = reassign_api_key.new_creator
+    WHERE h.workspace_id = ANY (spaces) AND h.agent_id = k.id;
   FOREACH ws IN ARRAY spaces LOOP
     PERFORM app.audit_append(ws, k.organization_id, 'user', caller::text, 'api_key.reassigned', 'api_key',
       k.id::text, reassign_api_key.request_id, reassign_api_key.ip_hmac,
@@ -1291,6 +1490,8 @@ BEGIN
       DO UPDATE SET scopes = EXCLUDED.scopes, added_scopes = '{}', granted_at = clock_timestamp()
       RETURNING id INTO made;
     PERFORM app.create_default_agent_policy(ws, NULL, made, 'bounded');
+    INSERT INTO app.agent_people (workspace_id, agent_id, user_id) VALUES (ws, made, caller)
+      ON CONFLICT ON CONSTRAINT agent_people_pkey DO NOTHING;
     ids := ids || made;
     wss := wss || ws;
   END LOOP;
@@ -1917,6 +2118,11 @@ BEGIN
     RAISE EXCEPTION 'oauth_app: refused' USING ERRCODE = '42501';
   END IF;
   PERFORM app.tenancy_lock(p_ws);
+  -- A workspace on its way out registers nothing: the purge would end it again, or leave it behind.
+  IF EXISTS (SELECT 1 FROM app.workspaces AS w JOIN app.organizations AS o ON o.id = w.organization_id
+      WHERE w.id = p_ws AND (w.deletion_requested_at IS NOT NULL OR o.deletion_requested_at IS NOT NULL)) THEN
+    RAISE EXCEPTION 'oauth_app: workspace_deletion_pending' USING ERRCODE = 'SH409';
+  END IF;
   IF (SELECT count(*) FROM auth.oauth_client AS c
       WHERE c.registration_kind = 'k08' AND c.reference_id = p_ws::text) >= 20 THEN
     RAISE EXCEPTION 'oauth_app: oauth_app_cap' USING ERRCODE = '53400';
@@ -1941,6 +2147,10 @@ BEGIN
     RAISE EXCEPTION 'oauth_app: refused' USING ERRCODE = '42501';
   END IF;
   PERFORM app.tenancy_lock(p_ws);
+  IF EXISTS (SELECT 1 FROM app.workspaces AS w JOIN app.organizations AS o ON o.id = w.organization_id
+      WHERE w.id = p_ws AND (w.deletion_requested_at IS NOT NULL OR o.deletion_requested_at IS NOT NULL)) THEN
+    RAISE EXCEPTION 'oauth_app: workspace_deletion_pending' USING ERRCODE = 'SH409';
+  END IF;
   IF (SELECT count(*) FROM auth.oauth_client AS c
       WHERE c.registration_kind = 'k08' AND c.reference_id = p_ws::text) >= 20 THEN
     RAISE EXCEPTION 'oauth_app: oauth_app_cap' USING ERRCODE = '53400';
@@ -2226,6 +2436,19 @@ ALTER TABLE ONLY app.agent_policies FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE app.agent_policies OWNER TO shoutory_owner;
 
+-- One row for each agent with a channel of its own on a post that waits to go out or has gone out: the unit of the
+-- daily cap that post costs it.
+CREATE TABLE app.agent_post_units (
+    workspace_id uuid NOT NULL,
+    post_id uuid NOT NULL,
+    policy_id uuid NOT NULL,
+    day date NOT NULL
+);
+
+ALTER TABLE ONLY app.agent_post_units FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE app.agent_post_units OWNER TO shoutory_owner;
+
 CREATE TABLE app.agent_budget_counters (
     workspace_id uuid NOT NULL,
     policy_id uuid NOT NULL,
@@ -2237,6 +2460,17 @@ CREATE TABLE app.agent_budget_counters (
 ALTER TABLE ONLY app.agent_budget_counters FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE app.agent_budget_counters OWNER TO shoutory_owner;
+
+-- Who each agent acts for, kept after its key or app is gone so that the person still answers for its posts.
+CREATE TABLE app.agent_people (
+    workspace_id uuid NOT NULL,
+    agent_id uuid NOT NULL,
+    user_id uuid NOT NULL
+);
+
+ALTER TABLE ONLY app.agent_people FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE app.agent_people OWNER TO shoutory_owner;
 
 CREATE TABLE app.workspace_notes (
     workspace_id uuid NOT NULL,
@@ -2369,11 +2603,26 @@ ALTER TABLE ONLY app.agent_policies
 ALTER TABLE ONLY app.agent_budget_counters
     ADD CONSTRAINT agent_budget_counters_pkey PRIMARY KEY (workspace_id, policy_id, day);
 
+ALTER TABLE ONLY app.agent_post_units
+    ADD CONSTRAINT agent_post_units_pkey PRIMARY KEY (workspace_id, post_id, policy_id);
+
+ALTER TABLE ONLY app.agent_post_units
+    ADD CONSTRAINT agent_post_units_post_fkey FOREIGN KEY (workspace_id, post_id) REFERENCES app.posts(workspace_id, id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY app.agent_post_units
+    ADD CONSTRAINT agent_post_units_policy_fkey FOREIGN KEY (workspace_id, policy_id) REFERENCES app.agent_policies(workspace_id, id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY app.agent_people
+    ADD CONSTRAINT agent_people_pkey PRIMARY KEY (workspace_id, agent_id);
+
+ALTER TABLE ONLY app.agent_people
+    ADD CONSTRAINT agent_people_workspace_fkey FOREIGN KEY (workspace_id) REFERENCES app.workspaces(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY app.agent_people
+    ADD CONSTRAINT agent_people_user_fkey FOREIGN KEY (user_id) REFERENCES auth."user"(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY app.agent_budget_counters
     ADD CONSTRAINT agent_budget_counters_policy_fkey FOREIGN KEY (workspace_id, policy_id) REFERENCES app.agent_policies(workspace_id, id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY app.posts
-    ADD CONSTRAINT posts_budget_policy_fkey FOREIGN KEY (workspace_id, budget_policy_id) REFERENCES app.agent_policies(workspace_id, id) ON DELETE SET NULL (budget_policy_id);
 
 ALTER TABLE ONLY app.approval_requests
     ADD CONSTRAINT approval_requests_agent_policy_fkey FOREIGN KEY (workspace_id, agent_policy_id) REFERENCES app.agent_policies(workspace_id, id) ON DELETE SET NULL (agent_policy_id);
@@ -2404,6 +2653,12 @@ ALTER TABLE app.agent_policies ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE app.agent_budget_counters ENABLE ROW LEVEL SECURITY;
 
+ALTER TABLE app.agent_post_units ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY portal_restrictive ON app.agent_post_units AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
+
+CREATE POLICY w_select ON app.agent_post_units FOR SELECT TO shoutory_app, shoutory_worker USING ((workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[])));
+
 CREATE POLICY portal_restrictive ON app.agent_policies AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
 
 CREATE POLICY w_select ON app.agent_policies FOR SELECT TO shoutory_app, shoutory_worker USING ((workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[])));
@@ -2411,6 +2666,12 @@ CREATE POLICY w_select ON app.agent_policies FOR SELECT TO shoutory_app, shoutor
 CREATE POLICY portal_restrictive ON app.agent_budget_counters AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
 
 CREATE POLICY w_select ON app.agent_budget_counters FOR SELECT TO shoutory_app, shoutory_worker USING ((workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[])));
+
+ALTER TABLE app.agent_people ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY portal_restrictive ON app.agent_people AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
+
+CREATE POLICY w_select ON app.agent_people FOR SELECT TO shoutory_app, shoutory_worker USING ((workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[])));
 
 ALTER TABLE app.workspace_notes ENABLE ROW LEVEL SECURITY;
 
@@ -2466,10 +2727,17 @@ GRANT ALL ON FUNCTION app.idem_release(workspace_id uuid, key text, holder uuid)
 
 REVOKE ALL ON FUNCTION app.api_key_scope_permissions(scopes text[]) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.agent_gate(p_ws uuid, p_kind text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.agent_policy_hold(p_ws uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.agent_decider(p_ws uuid, p_scope text) FROM PUBLIC;
 
-REVOKE ALL ON FUNCTION app.agent_budget_sync(p_ws uuid, p_post uuid, p_force boolean) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.agent_channel_owners(p_ws uuid, p_post uuid) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.agent_units_sync(p_ws uuid, p_post uuid, p_over uuid[], p_drop uuid[], p_return boolean) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.agent_budget_ask(p_ws uuid, p_post uuid, p_version uuid, p_sent uuid[]) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.agent_close_channels(p_ws uuid, p_request uuid, p_revoked uuid[]) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.agent_close_open_requests(p_ws uuid[], p_user uuid) FROM PUBLIC;
 
@@ -2477,7 +2745,7 @@ REVOKE ALL ON FUNCTION app.marked_close_open_requests(p_marked uuid[], p_user uu
 
 REVOKE ALL ON FUNCTION app.marked_stop_sources(p_marked uuid[], p_user uuid) FROM PUBLIC;
 
-REVOKE ALL ON FUNCTION app.agent_budget_take(p_ws uuid, p_post uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.agent_unit_late(p_ws uuid, p_post uuid, p_variant uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.post_needs_approval(p_ws uuid, p_post uuid) FROM PUBLIC;
 
@@ -2611,9 +2879,15 @@ GRANT SELECT ON TABLE app.agent_policies TO shoutory_app;
 GRANT SELECT,INSERT,DELETE ON TABLE app.agent_policies TO shoutory_definer;
 GRANT UPDATE (mode, daily_post_cap, allowed_kinds, version, updated_at) ON TABLE app.agent_policies TO shoutory_definer;
 
+GRANT SELECT ON TABLE app.agent_post_units TO shoutory_app;
+GRANT SELECT,INSERT,DELETE ON TABLE app.agent_post_units TO shoutory_definer;
+
 GRANT SELECT ON TABLE app.agent_budget_counters TO shoutory_app;
 GRANT SELECT,INSERT,DELETE ON TABLE app.agent_budget_counters TO shoutory_definer;
 GRANT UPDATE (posts_used) ON TABLE app.agent_budget_counters TO shoutory_definer;
+
+GRANT SELECT,INSERT,DELETE ON TABLE app.agent_people TO shoutory_definer;
+GRANT UPDATE (user_id) ON TABLE app.agent_people TO shoutory_definer;
 
 GRANT SELECT ON TABLE app.workspace_notes TO shoutory_app;
 GRANT SELECT,INSERT,UPDATE,DELETE ON TABLE app.workspace_notes TO shoutory_definer;

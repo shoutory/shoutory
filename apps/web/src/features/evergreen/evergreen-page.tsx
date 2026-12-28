@@ -11,6 +11,7 @@ import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
 import { DATE_CELL, useFormatPrefs } from "../../ui/localized";
 import { type Pool, type PoolItem, poolList } from "./evergreen-data";
@@ -162,6 +163,7 @@ function PoolCard({
       className="flex flex-col gap-3 rounded-md border border-border p-4"
       data-testid="evergreen-pool"
       data-pool={pool.id}
+      ref={keepPlace}
     >
       <h2 className="font-heading text-xl">
         <DirText>{pool.queue_name}</DirText>
@@ -208,7 +210,7 @@ function ItemRow({
   const gate = useGate(canEdit);
   const uses = formatNumber(item.uses, useFormatPrefs());
   return (
-    <tr data-testid="evergreen-item" className="border-t border-border">
+    <tr ref={keepPlace} data-testid="evergreen-item" className="border-t border-border">
       <td className="align-top py-3 pe-4">
         <DirText>{item.text === "" ? item.post_id : item.text}</DirText>
         {item.blocked === "source_deleted" ? (

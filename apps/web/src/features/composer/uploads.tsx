@@ -4,6 +4,7 @@ import { useBlocker } from "react-router";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
+import { keepPlace } from "../../ui/keep-place";
 import { type Entry, useUploader } from "./media-state";
 
 const Uploader = createContext<ReturnType<typeof useUploader> | null>(null);
@@ -98,7 +99,7 @@ function Failure({ entry, onRetry }: { entry: Entry; onRetry: (key: number) => v
         </span>
       ) : null}
       {FINAL.has(reason) ? null : (
-        <span className="flex flex-wrap items-center gap-3" role="alert">
+        <span ref={keepPlace} className="flex flex-wrap items-center gap-3" role="alert">
           <Trans id="composer.upload.failed">This file was not sent. Nothing was added.</Trans>
           <Button data-testid="upload-retry" onPress={() => onRetry(entry.key)}>
             <Trans id="composer.upload.retry">Try again</Trans>

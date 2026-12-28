@@ -1,5 +1,5 @@
 import { POST_STATUSES } from "@shoutory/core/board";
-import { type Draft, draftSchema, targetOf } from "@shoutory/core/content";
+import { type Draft, draftSchema, jsonbBytes, targetOf } from "@shoutory/core/content";
 import { providersArgument } from "@shoutory/core/ledger/client";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
@@ -403,7 +403,12 @@ function registerRelease(app: App, ipHmac: IpHmac): void {
 
 // The content fields a resume names only to refuse them with their own reason.
 // The document leaves them out, so a generated client cannot send what is always refused.
-const content = z.unknown().optional().meta({ "x-refused": true });
+// The depth bound of a draft applies before anything walks the value to hash it.
+const content = z
+  .unknown()
+  .refine((value) => value === undefined || jsonbBytes(value) !== undefined)
+  .optional()
+  .meta({ "x-refused": true });
 const resumeBody = z.strictObject({
   channel_id: uuid,
   variant_id: uuid.optional(),

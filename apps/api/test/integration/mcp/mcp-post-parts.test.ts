@@ -10,6 +10,7 @@ import {
   send,
   variantOf,
 } from "../../support/public-posts-world.js";
+import { expectedOf, restDraft, VALIDATE_CASES, verdictSaid } from "../../support/validate-cases.js";
 
 // A tool that writes a post takes the settings of each channel and the later parts of a thread, checked as v1 does.
 let w: McpWorld;
@@ -70,9 +71,24 @@ describe("a setting the channel does not take", () => {
     const made = await call(w, writer, "create_posts", { ...args, rows });
     expect(made.data?.rows?.[0]?.reason).toContain("(settings_type)");
   });
+});
 
-  it("is named by validate_post as create names it", async () => {
-    expect((await validate({ settings: wrong() })).body).toContain("settings_type");
+describe("validate_post says what the validate route says", () => {
+  it.each(VALIDATE_CASES)("gives the same verdict for $name", async (row) => {
+    const rest = await send(w, "POST", postsPath(w.ws, "/validate"), {
+      headers: bearer(writer),
+      body: restDraft(row, variantOf(w.channel, row.text)),
+    });
+
+    const tool = await validate({
+      text: row.text,
+      ...(row.parts ? { parts: row.parts } : {}),
+      ...(row.settings ? { settings: [{ channel_id: w.channel, values: row.settings }] } : {}),
+    });
+
+    expect(tool.isError).toBe(false);
+    expect(verdictSaid(tool.data ?? {})).toEqual(expectedOf(row, w.channel));
+    expect(verdictSaid(tool.data ?? {})).toEqual(verdictSaid(await dataOf(rest)));
   });
 });
 
@@ -101,15 +117,6 @@ describe("settings and a thread", () => {
     const refused = await create({ settings: other });
     expect([refused.isError, refused.data?.post_id]).toEqual([true, undefined]);
     expect(refused.error?.message).toContain("channel");
-  });
-
-  it("reports a part that is too long at its place, on validate_post", async () => {
-    const answer = await validate({ parts: ["x".repeat(600)] });
-    expect(answer.isError).toBe(false);
-    const channel = answer.data?.channels?.[0] as { issues?: unknown[] } | undefined;
-    expect(channel?.issues).toContainEqual(
-      expect.objectContaining({ field: "parts", part_index: 0, code: "too_long" }),
-    );
   });
 });
 

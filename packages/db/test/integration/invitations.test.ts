@@ -396,7 +396,46 @@ describe("the invitations made to a person's own address", () => {
     await rows(`UPDATE app.organization_invitations ${change} WHERE id = $1`, [me.ids.organization]);
     expect(await mine(asUser(me.user))).toEqual([]);
   });
+});
 
+describe("what an invitation link shows", () => {
+  it.each([
+    ["workspace", "an archived workspace", "UPDATE app.workspaces SET archived_at = $2 WHERE id = $1", WA],
+    [
+      "workspace",
+      "a workspace asked to be deleted",
+      "UPDATE app.workspaces SET deletion_requested_at = $2 WHERE id = $1",
+      WA,
+    ],
+    [
+      "workspace",
+      "a workspace of an organization asked to be deleted",
+      "UPDATE app.organizations SET deletion_requested_at = $2 WHERE id = $1",
+      OA,
+    ],
+    [
+      "organization",
+      "an organization asked to be deleted",
+      "UPDATE app.organizations SET deletion_requested_at = $2 WHERE id = $1",
+      OA,
+    ],
+  ])("the %s link of %s is not shown as live", async (kind, what, change, id) => {
+    const tag = `peek-${what.replaceAll(" ", "-")}`;
+    await invitedPerson(tag);
+    const peek = async () => {
+      const link = digestOf(`${tag}-${kind === "workspace" ? "ws" : "org"}`);
+      const found = await db.pool("auth").query("SELECT app.invitation_peek($1, $2) AS link", [kind, link]);
+      return found.rows[0]?.link.state as string;
+    };
+    expect(await peek()).toBe("live");
+    await rows(change, [id, new Date()]);
+    const state = await peek();
+    await rows(change, [id, null]);
+    expect(state).toBe("revoked");
+  });
+});
+
+describe("the invitations a person is not shown", () => {
   it("leave out an archived workspace and an inviter who lost the right", async () => {
     const me = await invitedPerson("mine-lost");
     await rows("UPDATE app.invitations SET invited_by = $2 WHERE id = $1", [me.ids.workspace, U.viewer]);

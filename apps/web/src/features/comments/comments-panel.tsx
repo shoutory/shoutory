@@ -2,7 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import { z } from "zod";
 import { useLoad } from "../../account/use-load";
-import { ApiError, request, requestPages } from "../../http/client";
+import { ApiError, outcomeUnknown, request, requestPages } from "../../http/client";
 import { useNeedsServer } from "../../shell/offline-banner";
 import { useSharesWithClients } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
@@ -10,7 +10,9 @@ import { Choice, Choices } from "../../ui/choices";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
+import { UNCONFIRMED } from "../../ui/unconfirmed";
 import { openRequestWords } from "../posts/post-words";
 import { CommentButton } from "./comment-compose";
 import { type Comment, canApply, commentList, type Visibility } from "./comment-data";
@@ -81,9 +83,10 @@ function Failure({ error }: { error: ApiError }) {
     <ErrorPanel
       focusOnMount
       error={error}
-      {...(openRequestWords(error) ?? {
-        what: <Trans id="comments.act.failed.what">We could not do that</Trans>,
-      })}
+      {...(openRequestWords(error) ??
+        (outcomeUnknown(error)
+          ? UNCONFIRMED
+          : { what: <Trans id="comments.act.failed.what">We could not do that</Trans> }))}
     />
   );
 }
@@ -240,6 +243,7 @@ function Item({ comment, place, canEdit, onDone }: ItemProps) {
   const base = `comments/${comment.id}`;
   return (
     <li
+      ref={keepPlace}
       data-testid="comment"
       data-visibility={comment.visibility}
       data-resolved={resolved}
@@ -266,12 +270,14 @@ function Item({ comment, place, canEdit, onDone }: ItemProps) {
             </p>
           )}
           {canApply(comment) ? (
-            <ApplyButton
-              comment={comment}
-              canEdit={canEdit}
-              busy={busy}
-              run={() => void act("apply", `${base}/apply`, { method: "POST", ifMatch: true })}
-            />
+            <div ref={keepPlace} className="contents">
+              <ApplyButton
+                comment={comment}
+                canEdit={canEdit}
+                busy={busy}
+                run={() => void act("apply", `${base}/apply`, { method: "POST", ifMatch: true })}
+              />
+            </div>
           ) : null}
         </div>
       )}

@@ -141,12 +141,37 @@ describe("archived campaigns", () => {
   });
 });
 
-describe("archiving a campaign", () => {
-  const archiveAnswer = (call: Call) =>
-    call.method === "POST" && call.path === "campaigns/campaign-1/archive"
-      ? json({ data: campaign({ version: 2, archived_at: "2026-11-30T00:00:00Z" }) })
-      : undefined;
+const archiveAnswer = (call: Call) =>
+  call.method === "POST" && call.path === "campaigns/campaign-1/archive"
+    ? json({ data: campaign({ version: 2, archived_at: "2026-11-30T00:00:00Z" }) })
+    : undefined;
 
+describe("the keyboard after a campaign is archived", () => {
+  it("stays on the row when its buttons give way to the archived mark", async () => {
+    let listed = campaign();
+    await open({
+      campaigns: () => json({ data: [listed] }),
+      answer: (call) => {
+        const answered = archiveAnswer(call);
+        if (answered) listed = campaign({ version: 2, archived_at: "2026-11-30T00:00:00Z" });
+        return answered;
+      },
+    });
+    await click(
+      document.querySelector('[data-testid="campaigns-page"] input[type="checkbox"]') as HTMLElement,
+    );
+    await settle();
+    byId("campaign-archive")?.focus();
+    await press("campaign-archive");
+    await press("campaign-archive-confirm");
+    await vi.waitFor(() => {
+      expect(byId("campaign-archived")).not.toBeNull();
+      expect(rows()[0]?.contains(document.activeElement)).toBe(true);
+    });
+  });
+});
+
+describe("archiving a campaign", () => {
   it("shows what stays first, sends nothing until confirmed, and then drops the row", async () => {
     const stub = await open({ answer: archiveAnswer });
     await press("campaign-archive");

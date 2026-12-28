@@ -367,10 +367,10 @@ async function holding(client: Client, h: Home): Promise<void> {
   ).rows[0]?.id as string | undefined;
   if (!policy) return;
   await plantCounter(client, h.ws, policy, "2099-08-01", 1);
-  await client.query("UPDATE app.posts SET budget_policy_id = $2, budget_day = '2099-08-01' WHERE id = $1", [
-    h.post,
-    policy,
-  ]);
+  await client.query(
+    "INSERT INTO app.agent_post_units (workspace_id, post_id, policy_id, day) VALUES ($1, $2, $3, '2099-08-01')",
+    [h.ws, h.post, policy],
+  );
 }
 
 interface Off {
@@ -427,7 +427,7 @@ async function offHome(row: Off): Promise<Home> {
 const heldBy = async (post: string) =>
   (
     await t.rows(
-      `SELECT p.budget_policy_id IS NOT NULL AS unit,
+      `SELECT EXISTS (SELECT 1 FROM app.agent_post_units u WHERE u.post_id = p.id) AS unit,
          (SELECT count(*)::int FROM app.queue_slot_claims c WHERE c.post_id = p.id) AS claims
        FROM app.posts p WHERE p.id = $1`,
       [post],

@@ -120,6 +120,89 @@ describe("the agent policies of a workspace", () => {
   });
 });
 
+interface OriginsCase {
+  readonly policy?: { readonly covered: string[] | null; readonly active: boolean };
+  readonly marked: string[];
+}
+const ORIGIN_CASES: [string, OriginsCase][] = [
+  ["a policy of every origin", { policy: { covered: null, active: true }, marked: ["api", "mcp", "cli"] }],
+  ["a policy of mcp only", { policy: { covered: ["mcp"], active: true }, marked: ["mcp"] }],
+  ["a policy that is not active", { policy: { covered: null, active: false }, marked: [] }],
+  ["no policy", { marked: [] }],
+];
+
+const listedIn = async (workspace: string) => {
+  const answer = await call(`/api/v1/workspaces/${workspace}/agent-policies`, owner, "GET");
+  return ((await answer.json()) as { data: (Policy & { approval_origins: string[] })[] }).data;
+};
+
+/** A new key of the workspace that acts for the person, named by the id of its policy. */
+async function agentOf(workspace: string, person: User): Promise<string> {
+  const before = new Set((await listedIn(workspace)).map((row) => row.id));
+  const made = await call(`/api/v1/organizations/${org}/api-keys`, owner, "POST", {
+    name: "origins-key",
+    scopes: ["posts:read"],
+    workspace_ids: [workspace],
+  });
+  expect(made.status).toBe(201);
+  const id = (await listedIn(workspace)).find((row) => !before.has(row.id))?.id as string;
+  await fx.admin((client) =>
+    client.query(
+      `UPDATE app.api_keys SET created_by_actor_ref = $1
+        WHERE id = (SELECT api_key_id FROM app.agent_policies WHERE id = $2)`,
+      [person.id, id],
+    ),
+  );
+  return id;
+}
+
+async function onlyPolicy(workspace: string, policy: OriginsCase["policy"]): Promise<void> {
+  await fx.admin(async (client) => {
+    await client.query("DELETE FROM app.approval_policies WHERE workspace_id = $1", [workspace]);
+    if (policy === undefined) return;
+    await client.query(
+      "INSERT INTO app.approval_policies (workspace_id, covered_origins, active) VALUES ($1, $2, $3)",
+      [workspace, policy.covered, policy.active],
+    );
+  });
+}
+
+describe("the origins an agent's posts would wait at", () => {
+  let team: string;
+  // One agent each for a marked person, an unmarked person and an Owner who carries the mark all the same.
+  const agents = new Map<"marked" | "unmarked" | "owner", string>();
+
+  beforeAll(async () => {
+    const [marked, unmarked] = await Promise.all([
+      signedUser(fx, "origins-marked"),
+      signedUser(fx, "origins-unmarked"),
+    ]);
+    team = await seedWorkspace(fx, org);
+    await addWorkspaceMember(fx, team, owner.id, "owner");
+    await addWorkspaceMember(fx, team, marked.id, "editor");
+    await addWorkspaceMember(fx, team, unmarked.id, "editor");
+    agents.set("marked", await agentOf(team, marked));
+    agents.set("unmarked", await agentOf(team, unmarked));
+    agents.set("owner", await agentOf(team, owner));
+    await fx.admin((client) =>
+      client.query(
+        "UPDATE app.workspace_members SET needs_approval = true WHERE workspace_id = $1 AND user_id = ANY ($2)",
+        [team, [marked.id, owner.id]],
+      ),
+    );
+  });
+
+  it.each(ORIGIN_CASES)("are listed for a marked person's agent only, with %s", async (_name, given) => {
+    await onlyPolicy(team, given.policy);
+    const found = new Map((await listedIn(team)).map((row) => [row.id, row.approval_origins]));
+    expect([...agents].map(([who, id]) => [who, found.get(id)])).toEqual([
+      ["marked", given.marked],
+      ["unmarked", []],
+      ["owner", []],
+    ]);
+  });
+});
+
 describe("an agent policy that allows nothing", () => {
   it("is saved, and saving it again changes nothing", async () => {
     const id = await newKeyPolicy();

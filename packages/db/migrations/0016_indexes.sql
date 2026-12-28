@@ -9,9 +9,13 @@ CREATE INDEX agent_policies_api_key_idx ON app.agent_policies USING btree (api_k
 
 CREATE INDEX agent_policies_oauth_grant_idx ON app.agent_policies USING btree (oauth_grant_id) WHERE (oauth_grant_id IS NOT NULL);
 
-CREATE INDEX posts_budget_policy_idx ON app.posts USING btree (workspace_id, budget_policy_id) WHERE (budget_policy_id IS NOT NULL);
+CREATE INDEX agent_post_units_policy_idx ON app.agent_post_units USING btree (workspace_id, policy_id);
 
 CREATE INDEX approval_requests_agent_policy_idx ON app.approval_requests USING btree (workspace_id, agent_policy_id) WHERE (agent_policy_id IS NOT NULL);
+
+CREATE INDEX agent_people_agent_idx ON app.agent_people USING btree (agent_id);
+
+CREATE INDEX agent_people_user_idx ON app.agent_people USING btree (user_id);
 
 CREATE INDEX api_keys_creator_idx ON app.api_keys USING btree (created_by_actor_ref) WHERE (revoked_at IS NULL);
 

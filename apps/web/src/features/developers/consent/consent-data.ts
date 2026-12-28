@@ -13,8 +13,22 @@ export const displaySchema = z.object({
   verified: z.boolean(),
   // Nothing when the request's signature or expiry does not hold.
   scopes: z.array(z.string()).nullable(),
+  // The workspaces the app reaches already, with the policy it holds in each.
+  reached: z.array(
+    z.object({
+      workspace_id: z.string(),
+      mode: z.enum(["bounded", "supervised"]),
+      daily_post_cap: z.number(),
+    }),
+  ),
 });
 export type ClientDisplay = z.infer<typeof displaySchema>;
+
+/** Which way of sending the request asks a token for: the signed query names the one server it is for. */
+export function originOf(oauthQuery: string): "api" | "mcp" {
+  const resource = new URLSearchParams(oauthQuery).get("resource") ?? "";
+  return resource.endsWith("/mcp") ? "mcp" : "api";
+}
 
 export const consentAnswer = z.object({ url: z.string() });
 

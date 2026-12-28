@@ -223,6 +223,27 @@ describe("what the device page says of publishing", () => {
   });
 });
 
+const WAITS = "Posts sent from this command line wait for approval first.";
+
+describe("a workspace whose posts from the terminal wait", () => {
+  it.each([
+    ["the command line", ["cli"], true],
+    ["AI assistants only", ["mcp"], false],
+  ])("says the terminal login's posts wait where they do: %s is covered", async (_name, origins, waits) => {
+    const rows = WORKSPACES.slice(0, 2).map((one) => ({ ...one, app_approval_origins: origins }));
+    await open({
+      asked: { scopes: ["posts:schedule"], reached: [{ ...REACHED, mode: "bounded" }] },
+      workspaces: pageOf(rows),
+    });
+    await enter();
+    await choose("w2");
+    for (const id of ["device-policy-w1", "device-policy-w2"]) {
+      expect(textOf(id).includes(WAITS)).toBe(waits);
+      expect(textOf(id).includes("publishes directly")).toBe(!waits);
+    }
+  });
+});
+
 const LONG = "x".repeat(120);
 
 describe("very long names", () => {

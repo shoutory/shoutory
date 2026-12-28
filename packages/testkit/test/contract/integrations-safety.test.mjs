@@ -35,7 +35,10 @@ const STEPS = {
       () => undefined,
       (error) => `${error.message}\n${error.stack}\n${JSON.stringify(error)}`,
     );
-    for (const options of context.requests) assert.ok(options.timeout > 0, "no timeout");
+    for (const options of context.requests) {
+      assert.ok(options.timeout > 0, "no timeout");
+      assert.ok(options.maxResponseBodyBytes > 0, "no size bound");
+    }
     return { failure, requests: context.requests.length };
   },
   async Zapier(server, key) {

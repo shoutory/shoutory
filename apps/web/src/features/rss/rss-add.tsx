@@ -167,7 +167,7 @@ function SubmitRow({ busy, blocked, onClose }: { busy: boolean; blocked: boolean
   const online = useOnline();
   return (
     <div className="flex flex-wrap justify-end gap-3">
-      <Button data-testid="rss-add-cancel" onPress={onClose}>
+      <Button data-testid="rss-add-cancel" aria-disabled={busy} onPress={onClose}>
         <Trans id="rss.add.cancel">Cancel</Trans>
       </Button>
       <Button
@@ -194,7 +194,7 @@ function useAdd(workspace: string, onSaved: (feed: Feed) => void) {
   const [refused, setRefused] = useState<ApiError | null>(null);
   const [post] = useState(keyedPost);
   const running = useRef<AbortController | null>(null);
-  // Closing the dialog ends the save's request, so the server stops reading a feed nobody waits for.
+  // Leaving the page ends the save's request, so the server stops reading a feed nobody waits for.
   useEffect(() => () => running.current?.abort(), []);
   const save = async (body: Record<string, unknown>) => {
     setBusy(true);

@@ -197,6 +197,32 @@ describe("a cursor of an endpoint's log", () => {
   });
 });
 
+describe("sends of one instant", () => {
+  it("are listed once each, page by page", async () => {
+    const endpoint = await makeEndpoint(w);
+    worker.catchUp();
+    for (let i = 0; i < 3; i += 1) await worker.emit(w.ws, "post.created", post());
+    await worker.drain();
+    await w.fx.admin((a) =>
+      a.query("UPDATE app.webhook_deliveries SET event_created_at = now() WHERE endpoint_id = $1", [
+        endpoint.id,
+      ]),
+    );
+    const seen: number[] = [];
+    let cursor: string | null = null;
+    do {
+      const query = new URLSearchParams({ limit: "1", ...(cursor === null ? {} : { cursor }) });
+      const answer = await w.fx.request(`${base(w.ws, endpoint.id)}?${query}`, {
+        headers: { cookie: w.owner.cookie },
+      });
+      const page = (await answer.json()) as Page;
+      seen.push(...page.data.map((row) => row.sequence));
+      cursor = page.meta.next_cursor;
+    } while (cursor !== null && seen.length < 6);
+    expect(seen.toSorted()).toEqual([1, 2, 3]);
+  });
+});
+
 describe("what an endpoint shows of its sends", () => {
   it("lists them newest first, page by page, and gives the newest answer with the endpoint", async () => {
     const endpoint = await makeEndpoint(w);

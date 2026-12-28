@@ -2,11 +2,12 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { type ReactNode, useState } from "react";
 import { Form } from "react-aria-components";
 import { useActions } from "../../auth/auth-frame";
-import type { ApiError } from "../../http/client";
+import { type ApiError, outcomeUnknown } from "../../http/client";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { ErrorPanel } from "../../ui/error-panel";
 import { TextField } from "../../ui/text-field";
+import { UNCONFIRMED } from "../../ui/unconfirmed";
 import { type Identity, usePortal } from "./portal-shell";
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -115,6 +116,7 @@ export function refusalCopy(error: ApiError): { what: ReactNode; meaning: ReactN
       what: <Trans id="portal.refused.ended.what">This link is no longer active</Trans>,
       meaning: <Trans id="portal.refused.ended.meaning">Nothing was recorded. Ask for a new link.</Trans>,
     };
+  if (outcomeUnknown(error)) return UNCONFIRMED;
   return {
     what: <Trans id="portal.refused.other.what">We could not save that</Trans>,
     meaning: <Trans id="portal.refused.other.meaning">Try again. Nothing was recorded.</Trans>,

@@ -3,12 +3,18 @@ name: scheduled
 # Weekly jobs that never gate a change: mutation testing of the authorization and counting modules, a probe of the
 # pinned provider API versions, the main journeys in Firefox and WebKit, a scan of the published image, and a repeat run
 # of the integration and journey tests that lists what did not end the same. The repeat run starts before midnight UTC,
-# so that one of its passes crosses it. Every job only reads; none holds a secret, and none tries a second time.
+# so that one of its passes crosses it; after a late start that pass sets its own clock to just before the next one.
+# Every job only reads; none holds a secret, and none tries a second time.
 on:
   schedule:
     - cron: "19 5 * * 1"
     - cron: "37 22 * * 0"
   workflow_dispatch:
+    inputs:
+      late:
+        description: the midnight pass of the repeat run sets its clock, as after a late start
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -161,6 +167,20 @@ jobs:
         if: matrix.pass == 'midnight' && github.event_name == 'schedule'
         run: |
           while h="$(date -u +%H)"; [ "$h" = 22 ] || { [ "$h" = 23 ] && [ "$(date -u +%M)" -lt 55 ]; }; do sleep 30; done
+      # The true time is kept beside the uptime, which no clock change moves. Of the two midnights the nearer is taken.
+      - name: set the clock when the start is late
+        if: matrix.pass == 'midnight' && (github.event_name == 'schedule' || inputs.late)
+        env:
+          LATE: ${{ inputs.late }}
+        run: |
+          if [ "$LATE" = true ] || [ "$(date -u +%H)" != 23 ]; then
+            mkdir -p "$RUNNER_TEMP/repeat"
+            read -r up _ < /proc/uptime
+            echo "$(date +%s) $up" > "$RUNNER_TEMP/true-time"
+            echo "clock set" > "$RUNNER_TEMP/repeat/clock.txt"
+            sudo timedatectl set-ntp false
+            sudo date -u -s "$(date -u -d '12 hours ago' +%F) 23:55:00"
+          fi
       - name: note the day it begins
         run: mkdir -p "$RUNNER_TEMP/repeat" && date -u +%F > "$RUNNER_TEMP/repeat/days.txt"
       - name: the integration tests
@@ -173,6 +193,15 @@ jobs:
           date -u +%F >> "$RUNNER_TEMP/repeat/days.txt"
           if [ -f .artifacts/vitest-integration.json ]; then
             cp .artifacts/vitest-integration.json "$RUNNER_TEMP/repeat/report.json"
+          fi
+      - name: put the real time back
+        if: ${{ always() }}
+        run: |
+          if [ -f "$RUNNER_TEMP/true-time" ]; then
+            read -r was then_up < "$RUNNER_TEMP/true-time"
+            read -r up _ < /proc/uptime
+            sudo date -u -s "@$((was + ${up%.*} - ${then_up%.*}))"
+            sudo timedatectl set-ntp true
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
@@ -204,6 +233,19 @@ jobs:
         if: matrix.pass == 'midnight' && github.event_name == 'schedule'
         run: |
           while h="$(date -u +%H)"; [ "$h" = 22 ] || { [ "$h" = 23 ] && [ "$(date -u +%M)" -lt 55 ]; }; do sleep 30; done
+      - name: set the clock when the start is late
+        if: matrix.pass == 'midnight' && (github.event_name == 'schedule' || inputs.late)
+        env:
+          LATE: ${{ inputs.late }}
+        run: |
+          if [ "$LATE" = true ] || [ "$(date -u +%H)" != 23 ]; then
+            mkdir -p "$RUNNER_TEMP/repeat"
+            read -r up _ < /proc/uptime
+            echo "$(date +%s) $up" > "$RUNNER_TEMP/true-time"
+            echo "clock set" > "$RUNNER_TEMP/repeat/clock.txt"
+            sudo timedatectl set-ntp false
+            sudo date -u -s "$(date -u -d '12 hours ago' +%F) 23:55:00"
+          fi
       - name: note the day it begins
         run: mkdir -p "$RUNNER_TEMP/repeat" && date -u +%F > "$RUNNER_TEMP/repeat/days.txt"
       - run: pnpm verify --only e2e
@@ -213,6 +255,15 @@ jobs:
       - name: note the day it ended
         if: ${{ !cancelled() }}
         run: date -u +%F >> "$RUNNER_TEMP/repeat/days.txt"
+      - name: put the real time back
+        if: ${{ always() }}
+        run: |
+          if [ -f "$RUNNER_TEMP/true-time" ]; then
+            read -r was then_up < "$RUNNER_TEMP/true-time"
+            read -r up _ < /proc/uptime
+            sudo date -u -s "@$((was + ${up%.*} - ${then_up%.*}))"
+            sudo timedatectl set-ntp true
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
@@ -236,8 +287,8 @@ jobs:
         with:
           pattern: repeat-*
           path: ${{ runner.temp }}/passes
-      # Only the scheduled run waits for midnight, so only it is asked to have crossed one.
+      # The scheduled run and a late path tried by hand have a midnight to cross, so only they are asked to.
       - run: node scripts/repeat-diff.mjs "$RUNNER_TEMP/passes" | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
         env:
-          REPEAT_MIDNIGHT: ${{ github.event_name == 'schedule' }}
+          REPEAT_MIDNIGHT: ${{ github.event_name == 'schedule' || inputs.late }}

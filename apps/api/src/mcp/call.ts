@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Permission } from "@shoutory/core/authz";
 import type { AuthorizedScope } from "@shoutory/core/authz/scope";
-import { KEY_ONLY_SCOPES, type Scope } from "@shoutory/core/authz/scopes";
+import { expandScopes, KEY_ONLY_SCOPES, type Scope } from "@shoutory/core/authz/scopes";
 import type { TenantTx } from "@shoutory/db/context";
 import { withKeyScope } from "@shoutory/db/context/scope";
 import type { Context } from "hono";
@@ -58,6 +58,9 @@ export function failureOfRefusal(error: Refusal): ToolFailure {
   return refusedAs(code, error.code, reason);
 }
 
+/** Whether the key's scopes, with what they imply, cover one. */
+export const holds = (key: ResolvedKey, scope: Scope): boolean => expandScopes(key.scopes).has(scope);
+
 const FINAL_OUTCOMES: ReadonlySet<unknown> = new Set(["drafted", "scheduled", "waiting_for_approval"]);
 const isFinal = (answer: Record<string, unknown>): boolean =>
   FINAL_OUTCOMES.has(answer.outcome) && answer.reason === undefined;
@@ -110,7 +113,7 @@ export class Call {
 
   /** Refuses a call the key's scopes do not cover; the request is then answered 403 with the scope in the challenge. */
   need(key: ResolvedKey, scope: Scope): void {
-    if (key.scopes.includes(scope)) return;
+    if (holds(key, scope)) return;
     // No challenge for what an app is never given: it would sign in again without end.
     if (KEY_ONLY_SCOPES.has(scope) && key.kind !== "api_key") {
       throw new ToolFailure(
@@ -130,7 +133,7 @@ export class Call {
 
   /** The workspaces whose key holds the scope, for a tool that names no workspace. */
   async reaching(scope: Scope): Promise<GrantedWorkspace[]> {
-    const held = (await this.granted()).filter((grant) => grant.key.scopes.includes(scope));
+    const held = (await this.granted()).filter((grant) => holds(grant.key, scope));
     if (held.length === 0) throw this.lacking(scope);
     return held;
   }
@@ -190,7 +193,9 @@ export class Call {
     if (outcome.ok) return outcome.value;
     if (outcome.denial === "not_found" || outcome.denial === "invalid") throw notFound();
     if (outcome.denial === "forbidden") throw said("forbidden", "forbidden");
-    throw said("conflict", "workspace_archived");
+    if (outcome.denial === "archived") throw said("conflict", "workspace_archived");
+    if (outcome.denial === "deletion_pending") throw said("conflict", "workspace_deletion_pending");
+    throw said("conflict", "limit_reached");
   }
 
   private begin(key: ResolvedKey, workspaceId: string, name: string, hash: Buffer): Promise<Begun> {

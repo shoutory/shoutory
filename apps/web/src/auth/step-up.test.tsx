@@ -304,7 +304,7 @@ describe("the step-up dialog's code mode when the code is not accepted", () => {
   });
 
   it.each([
-    ["a server error", () => refusal("internal_error", 500), /could not check the code/i],
+    ["a server error", () => refusal("internal_error", 500), /could not confirm whether this was done/i],
     ["too many attempts", () => refusal("too_many_requests", 429), /few minutes/i],
   ])("%s names the code, never the password", async (_name, answer, words) => {
     setupCode(answer);

@@ -4,6 +4,7 @@ import { definerRefusal } from "../../errors/definer-refusal.js";
 import { type App, defineRoute } from "../../http/define-route.js";
 import { POST_TEXT } from "../../posts/page.js";
 import { cursorOf, pageAnswer, pageLimitUpTo } from "../all-clients/paging.js";
+import { withoutSecrets } from "../rss/feed-address.js";
 
 // What a member does after a restore: look at what is coming, confirm that none of it has gone out, and say which held
 // posts did. All of it needs the permission that answers for a send.
@@ -43,8 +44,9 @@ const FEEDS = `SELECT f.id, f.url AS name FROM app.rss_feeds AS f
 async function makersOf(tx: TenantTx, workspaceId: string) {
   const series = await tx.query(SERIES, [workspaceId]);
   const pools = await tx.query(POOLS, [workspaceId]);
-  const feeds = await tx.query(FEEDS, [workspaceId]);
-  return { series: series.rows, pools: pools.rows, feeds: feeds.rows };
+  const feeds = await tx.query<{ id: string; name: string }>(FEEDS, [workspaceId]);
+  const shown = feeds.rows.map(({ id, name }) => ({ id, name: withoutSecrets(name) }));
+  return { series: series.rows, pools: pools.rows, feeds: shown };
 }
 
 type Coming = {

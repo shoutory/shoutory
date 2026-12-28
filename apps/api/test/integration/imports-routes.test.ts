@@ -798,6 +798,17 @@ describe("committing a job", () => {
     expect(await dataOf(await commit(user("editor"), job))).toEqual(first);
     expect(await importedOf(job)).toEqual(before);
   });
+
+  it("a second commit in the other mode is refused and makes nothing", async () => {
+    const job = await staged(user("editor"), ws, file(line({ text: "one mode only" })));
+    await validate(user("editor"), job);
+    await commit(user("editor"), job);
+    const before = await importedOf(job);
+    const key = { "idempotency-key": `import-other-mode-${job}` };
+    const refused = await commit(user("editor"), job, key, "drafts");
+    expect([refused.status, (await errorOf(refused))?.details?.reason]).toEqual([409, "mode_conflict"]);
+    expect(await importedOf(job)).toEqual(before);
+  });
 });
 
 describe("resuming and racing commits", () => {
@@ -1167,18 +1178,25 @@ const edit = (job: string, row: number, version: number, cells: Record<string, s
 
 // The fixture declares `sensitive` as a boolean and `tag` as text with two allowed values.
 describe("the setting columns of a file", () => {
-  const settingFile = (sensitive: string, tag: string) =>
-    [`${HEADER},setting.sensitive,setting.tag`, `${line({})},${sensitive},${tag}`].join("\n");
-  it.each([
-    ["a boolean written true", "true", "", []],
+  const settingFile = (settings: Record<string, string>) =>
+    [`${HEADER},${Object.keys(settings).join(",")}`, `${line({})},${Object.values(settings).join(",")}`].join(
+      "\n",
+    );
+  it.each<[string, Record<string, string>, unknown[]]>([
+    ["a boolean written true", { "setting.sensitive": "true" }, []],
+    ["setting cells left empty", { "setting.sensitive": "", "setting.tag": "" }, []],
     [
       "a value outside the allowed list",
-      "",
-      "z",
+      { "setting.tag": "z" },
       [expect.objectContaining({ reason: "settings_type", column: "setting.tag", allowed: ["x", "y"] })],
     ],
-  ])("%s", async (_what, sensitive, tag, errors) => {
-    const job = await staged(user("editor"), ws, settingFile(sensitive, tag));
+    [
+      "a setting the network does not declare",
+      { "setting.bogus": "on" },
+      [expect.objectContaining({ reason: "settings_undeclared", column: "setting.bogus" })],
+    ],
+  ])("%s", async (_what, settings, errors) => {
+    const job = await staged(user("editor"), ws, settingFile(settings));
     await validate(user("editor"), job);
     expect((await rowsOf(user("editor"), job))[0]).toMatchObject({ valid: errors.length === 0, errors });
   });
@@ -1215,6 +1233,24 @@ describe("the review edit of a row", () => {
     const stale = await edit(job, 1, version, { text: "late" });
     expect([stale.status, (await errorOf(stale))?.code]).toEqual([409, "conflict"]);
     expect((await rowsOf(user("editor"), job))[0]).toMatchObject({ valid: true, version: version + 1 });
+  });
+
+  it.each<[string, Record<string, string>, string]>([
+    ["a time in the past", { local_date: "2000-01-01" }, "in_the_past"],
+    [
+      "a time the clocks skip",
+      { time_zone: "Europe/Berlin", local_date: "2031-03-30", local_time: "02:30" },
+      "local_time_nonexistent",
+    ],
+  ])("an edit to %s is named on the time column", async (_name, cells, reason) => {
+    const job = await staged(user("editor"), ws, file(line({ text: `edit ${reason}` })));
+    await validate(user("editor"), job);
+    const [before] = await rowsOf(user("editor"), job);
+    const answer = await edit(job, 1, before?.version as number, cells);
+    expect(await dataOf(answer)).toMatchObject({
+      valid: false,
+      errors: [expect.objectContaining({ reason, column: "local_time" })],
+    });
   });
 });
 

@@ -42,16 +42,21 @@ function ChannelState({ channel, id }: { channel: Channel; id: string }) {
 const LockedReason = createContext<string | null>(null);
 const describedBy = (id: string | null) => (id === null ? {} : { "aria-describedby": id });
 
+// The channels still to be sent, which cannot be unticked until they are unscheduled.
+const StillToSend = createContext<ReadonlySet<string>>(new Set());
+
 function ChannelRow({ channel, workspace }: { channel: Channel; workspace: string }) {
-  const [nameId, stateId] = [useId(), useId()];
+  const [nameId, stateId, scheduledId] = [useId(), useId(), useId()];
   const lockedId = useContext(LockedReason);
+  const scheduled = useContext(StillToSend).has(channel.id);
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
       <Checkbox
         value={channel.id}
         data-testid="picker-channel"
         aria-labelledby={`${nameId} ${stateId}`}
-        {...describedBy(lockedId)}
+        {...describedBy(lockedId ?? (scheduled ? scheduledId : null))}
+        isReadOnly={scheduled}
         className="group flex min-h-6 pointer-coarse:min-h-11 items-center gap-3 outline-none"
       >
         <Box />
@@ -74,6 +79,13 @@ function ChannelRow({ channel, workspace }: { channel: Channel; workspace: strin
         >
           <Trans id="composer.picker.reconnect">Reconnect</Trans>
         </Link>
+      ) : null}
+      {scheduled && lockedId === null ? (
+        <p id={scheduledId} className="basis-full text-sm text-text-muted">
+          <Trans id="composer.picker.scheduled">
+            This channel is scheduled or waiting for approval. Unschedule it first, then remove it.
+          </Trans>
+        </p>
       ) : null}
     </div>
   );
@@ -118,18 +130,22 @@ function groupsOf(channels: readonly Channel[]): Channel[][] {
   return [...groups.values()];
 }
 
-// React Aria does not pass `aria-disabled` on, so it is set on each box's own input.
-function useLock(locked: boolean, channels: number) {
+// React Aria does not pass `aria-disabled` on, so it is set on each box's own input. Keyed by text, so a new set with
+// the same channels changes nothing.
+function useLock(locked: boolean, channels: number, scheduled: ReadonlySet<string>) {
   const reasonId = useId();
   const section = useRef<HTMLElement>(null);
+  const kept = [...scheduled].join();
   useEffect(() => {
-    if (!locked || channels === 0) return;
-    const boxes = [...(section.current?.querySelectorAll('input[type="checkbox"]') ?? [])];
+    if (channels === 0) return;
+    const ids = new Set(kept.split(","));
+    const inputs = [...(section.current?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]') ?? [])];
+    const boxes = inputs.filter((box) => locked || ids.has(box.value));
     for (const box of boxes) box.setAttribute("aria-disabled", "true");
     return () => {
       for (const box of boxes) box.removeAttribute("aria-disabled");
     };
-  }, [locked, channels]);
+  }, [locked, channels, kept]);
   return { reasonId: locked ? reasonId : null, section };
 }
 
@@ -158,6 +174,7 @@ export function ChannelPicker({
   onChange,
   readOnly,
   locked,
+  scheduled,
 }: {
   workspace: string;
   channels: readonly Channel[];
@@ -167,9 +184,12 @@ export function ChannelPicker({
   readOnly: boolean;
   /** Set for a post that is live: its channels are the ones it went to. */
   locked: boolean;
+  /** The channels still to be sent, which stay chosen. */
+  scheduled: ReadonlySet<string>;
 }) {
   const { t } = useLingui();
-  const { reasonId, section } = useLock(locked, channels.length);
+  const { reasonId, section } = useLock(locked, channels.length, scheduled);
+  const kept = selected.filter((id) => scheduled.has(id));
   const held = readOnly || locked;
   const navigate = useNavigate();
   if (channels.length === 0) {
@@ -199,7 +219,7 @@ export function ChannelPicker({
           isSelected={everything}
           isIndeterminate={!everything && selected.length > 0}
           isReadOnly={held}
-          onChange={(on) => onChange(on ? all : [])}
+          onChange={(on) => onChange(on ? all : kept)}
           className="group flex min-h-6 pointer-coarse:min-h-11 items-center gap-3 outline-none"
         >
           <Box />
@@ -213,14 +233,16 @@ export function ChannelPicker({
           className="flex flex-col gap-3"
         >
           <LockedReason value={reasonId}>
-            {groupsOf(channels).map((group) => (
-              <Group
-                key={group[0]?.provider_id}
-                channels={group}
-                provider={providers.get(group[0]?.provider_id ?? "")}
-                workspace={workspace}
-              />
-            ))}
+            <StillToSend value={scheduled}>
+              {groupsOf(channels).map((group) => (
+                <Group
+                  key={group[0]?.provider_id}
+                  channels={group}
+                  provider={providers.get(group[0]?.provider_id ?? "")}
+                  workspace={workspace}
+                />
+              ))}
+            </StillToSend>
           </LockedReason>
         </CheckboxGroup>
       </section>

@@ -32,6 +32,7 @@ import { Button } from "../../../ui/button";
 import { DirText, nameList } from "../../../ui/dir-text";
 import { EmptyState } from "../../../ui/empty-state";
 import { ErrorPanel } from "../../../ui/error-panel";
+import { keepPlace } from "../../../ui/keep-place";
 import { LoadingStatus } from "../../../ui/loading-status";
 import { DATE_CELL, LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
 import { useKindWord } from "../approval-words";
@@ -305,7 +306,7 @@ function Waiting({ ws, first, onChanged }: { ws: string; first: InboxAnswer; onC
         />
       ) : null}
       {cursor === null ? null : (
-        <div>
+        <div ref={keepPlace}>
           <Button data-testid="approval-more" busy={more === "busy"} onPress={() => void showMore()}>
             <Trans id="approval.inbox.more">Show more</Trans>
           </Button>

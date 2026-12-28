@@ -13,6 +13,7 @@ import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { ListSearch } from "../../ui/list-search";
 import { LoadingStatus } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
@@ -44,6 +45,7 @@ function CampaignRow({
   const archived = campaign.archived_at !== null;
   return (
     <li
+      ref={keepPlace}
       data-testid="campaign-row"
       data-archived={archived}
       className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border p-4"
@@ -63,7 +65,7 @@ function CampaignRow({
         ) : null}
       </div>
       {canEdit && !archived ? (
-        <div className="flex flex-wrap gap-3">
+        <div ref={keepPlace} className="flex flex-wrap gap-3">
           <Button data-testid="campaign-edit" onPress={onEdit}>
             <Trans id="campaigns.row.edit">Edit</Trans>
           </Button>

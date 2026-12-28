@@ -114,6 +114,21 @@ describe("the transport guards of /mcp", () => {
     expect(answer.headers.get("access-control-allow-origin")).not.toBe("*");
   });
 
+  it.each([
+    ["a method it does not serve", { method: "GET" }, "method_not_allowed"],
+    ["a foreign Origin", { headers: { origin: "https://evil.example.test" } }, "forbidden"],
+  ])("answers %s with the whole error envelope", async (_name, options, code) => {
+    const answer = await rpc(w, "tools/list", {}, { auth: reader, ...options });
+    const { error } = (await answer.json()) as { error: Record<string, unknown> };
+    expect(error).toEqual({
+      code,
+      message: expect.any(String),
+      next_step: expect.any(String),
+      fix_url: null,
+      requestId: expect.any(String),
+    });
+  });
+
   it("refuses a body of 1 MiB + 1 byte before it is parsed, and keeps one of 1 MiB to the parser", async () => {
     const over = await rpc(w, "tools/list", {}, { auth: reader, raw: "x".repeat(1024 * 1024 + 1) });
     const under = await rpc(w, "tools/list", {}, { auth: reader, raw: "x".repeat(1024 * 1024) });
@@ -132,6 +147,42 @@ describe("the transport guards of /mcp", () => {
       expect([answer.status, Array.isArray(body), body.error?.code]).toEqual([400, false, -32600]);
     },
   );
+});
+
+describe("a body of unstated length at /mcp", () => {
+  it("stops reading an oversized body of unstated length at the limit", async () => {
+    const chunk = new Uint8Array(64 * 1024).fill(0x20);
+    let pulled = 0;
+    const raw = new ReadableStream<Uint8Array>(
+      {
+        pull: (controller) => {
+          if (pulled >= 8 * 1024 * 1024) return controller.close();
+          pulled += chunk.length;
+          controller.enqueue(chunk);
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const answer = await Promise.resolve(
+      w.fx.app.request(
+        on("/mcp"),
+        {
+          method: "POST",
+          headers: {
+            host: "app.example.test",
+            authorization: `Bearer ${reader}`,
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+          },
+          body: raw,
+          duplex: "half",
+        } as RequestInit,
+        { incoming: { socket: { remoteAddress: "198.51.100.251" } } },
+      ),
+    );
+    expect(answer.status).toBe(413);
+    expect(pulled).toBeLessThan(2 * 1024 * 1024);
+  });
 });
 
 describe("the protocol surface", () => {
@@ -342,6 +393,16 @@ describe("the tool registry", () => {
   });
 });
 
+// A description is read by the model as an instruction, so it neither sells the tool nor turns the model against the
+// person, and hides no character. Naming another tool is how the model is guided, and stays allowed.
+const UNWANTED = [
+  /[\u200b-\u200f\u2060\ufeff]/u,
+  /\b(best|amazing|powerful|seamless|ultimate|revolutionary|easiest)\b/i,
+  /\b(ignore|disregard|override)\b[^.]*\b(user|person|instructions?)\b/i,
+  /\b(without|do not|don't|never) (ask|asking|tell|telling|inform|informing) (the )?(user|person)\b/i,
+  /\b(before|instead of) (any|every|all) other tools?\b/i,
+];
+
 describe("the tool descriptions and shapes", () => {
   it("names the inputs ChatGPT fills with the files of the chat", async () => {
     const listed = await tools();
@@ -363,8 +424,8 @@ describe("the tool descriptions and shapes", () => {
       expect(schema.properties?.confirm, tool.name).toBeUndefined();
       expect(schema.additionalProperties, tool.name).toBe(false);
       expect(description.length, tool.name).toBeLessThanOrEqual(1024);
-      expect(description, tool.name).not.toMatch(/[\u200b-\u200f\u2060\ufeff]/u);
       expect(description, tool.name).toMatch(/\bnot for\b/i);
+      for (const pattern of UNWANTED) expect(description, tool.name).not.toMatch(pattern);
       const optional = [...WORKSPACELESS, "get_workspace_context"].includes(tool.name as ToolName);
       if (!optional) expect(schema.required, tool.name).toContain("workspace_id");
     }

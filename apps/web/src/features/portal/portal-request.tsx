@@ -29,7 +29,7 @@ import {
 import { IdentityDialog, OwnPost, refusalCopy } from "./portal-decide";
 import { Hold, type HoldAnswers, HoldResult, SendState } from "./portal-hold";
 import { PortalFailure, usePortal } from "./portal-shell";
-import { ShownCard, ShownWarning } from "./shown-extras";
+import { ShownCard, ShownSettings, ShownWarning } from "./shown-extras";
 
 // One post in plain words, what the client can do with it now, and the talk about it.
 type Notice = "approved" | "changes" | "undone";
@@ -102,6 +102,7 @@ function VariantBlock({ variant }: { variant: Variant }) {
         </div>
       ))}
       <ShownCard card={variant.card} imageSrc={thumbPath} />
+      <ShownSettings settings={variant.settings} />
     </section>
   );
 }

@@ -260,6 +260,24 @@ describe("with no mail server", () => {
   });
 });
 
+// The operator writes the sender address as one string; the mail library reads it into the envelope and the header.
+describe("the operator's sender address", () => {
+  const AT = "noreply@mail.example.test";
+  it.each([
+    ["written plain", AT, AT],
+    ["with a display name", `Shoutory Team <${AT}>`, `Shoutory Team <${AT}>`],
+    ["with a quoted name holding a comma", `"Shoutory, Inc." <${AT}>`, `"Shoutory, Inc." <${AT}>`],
+    ["with a comma in a name not quoted", `Shoutory, Inc <${AT}>`, `"Shoutory, Inc" <${AT}>`],
+    ["with a letter outside ASCII", `Shoutory Équipe <${AT}>`, `=?UTF-8?Q?Shoutory_=C3=89quipe?= <${AT}>`],
+    ["with a comment", `Shoutory (team) <${AT}>`, `Shoutory <${AT}>`],
+  ])("%s", async (_name, from, header) => {
+    await queue(PLAIN_LINK);
+    expect(await sender({ from }).tick()).toBe(1);
+    expect(sink.senders).toEqual([AT]);
+    expect(/^From: (.*?)\r?$/m.exec(sink.messages[0] ?? "")?.[1]).toBe(header);
+  });
+});
+
 describe("STARTTLS for smtp: URLs", () => {
   it.each(["smtp://", "SMTP://", "Smtp://"])(
     "a %s URL to a server without STARTTLS is not delivered",

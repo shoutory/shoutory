@@ -1,6 +1,7 @@
 import { i18n } from "@lingui/core";
 import { useRouteLoaderData } from "react-router";
 import { z } from "zod";
+import { appOrigins } from "../features/developers/app-origins";
 import { ApiError, request, requestPages } from "../http/client";
 import { loadReasonWords } from "../i18n/reason-words";
 
@@ -20,8 +21,8 @@ const workspace = z.object({
   // The role's name for display, and the codes it holds: what the screens show or hide by, never the role's name.
   role_name: z.string(),
   permissions: z.array(z.string()),
-  // Whether the person's own posts here wait for approval.
-  needs_approval: z.boolean(),
+  // Where posts of the person's own keys and apps would wait for approval; empty when none would.
+  app_approval_origins: appOrigins,
   archived_at: z.string().nullable(),
   // Set after a backup is restored, until someone has checked the coming posts: nothing is posted while it is.
   restore_hold_at: z.string().nullable().default(null),

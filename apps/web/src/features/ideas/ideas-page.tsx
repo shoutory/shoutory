@@ -11,6 +11,7 @@ import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { ListSearch } from "../../ui/list-search";
 import { LoadingStatus } from "../../ui/loading-status";
 import { type Channel, channelSchema } from "../channels/channel-facts";
@@ -56,7 +57,11 @@ function IdeaCard({
 }) {
   const gate = useGate(canEdit);
   return (
-    <li data-testid="idea" className="flex flex-col gap-3 rounded-md border border-border p-4">
+    <li
+      ref={keepPlace}
+      data-testid="idea"
+      className="flex flex-col gap-3 rounded-md border border-border p-4"
+    >
       <h2 className="font-heading text-xl">
         <DirText>{idea.title}</DirText>
       </h2>
@@ -90,11 +95,13 @@ function Questions({
   asking,
   onClose,
   onDone,
+  onLost,
 }: {
   workspace: string;
   asking: NonNullable<Asking>;
   onClose: () => void;
   onDone: () => void;
+  onLost: () => void;
 }) {
   const navigate = useNavigate();
   const channels = useLoad(
@@ -110,11 +117,20 @@ function Questions({
         idea={asking.kind === "edit" ? asking.idea : null}
         onClose={onClose}
         onSaved={onDone}
+        onLost={onLost}
       />
     );
   }
   if (asking.kind === "delete") {
-    return <DeleteDialog workspace={workspace} idea={asking.idea} onClose={onClose} onDone={onDone} />;
+    return (
+      <DeleteDialog
+        workspace={workspace}
+        idea={asking.idea}
+        onClose={onClose}
+        onDone={onDone}
+        onLost={onLost}
+      />
+    );
   }
   const rows: readonly Channel[] | null = channels.state.status === "done" ? channels.state.data : null;
   return (
@@ -125,6 +141,7 @@ function Questions({
       failure={channels.state.status === "failed" ? channels.state.error : null}
       onRetry={channels.reload}
       onClose={onClose}
+      onLost={onLost}
       onMade={(made) =>
         void navigate(`/w/${workspace}/posts/${made.id}/edit`, { state: { dropped: made.dropped } })
       }
@@ -254,6 +271,7 @@ function Loaded({
           workspace={workspace}
           asking={asking}
           onClose={() => setAsking(null)}
+          onLost={onChanged}
           onDone={() => {
             setAsking(null);
             onChanged();

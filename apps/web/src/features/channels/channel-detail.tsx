@@ -13,6 +13,7 @@ import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus, useFirstSettled } from "../../ui/loading-status";
 import { LocalizedDateTime } from "../../ui/localized";
 import { TextField } from "../../ui/text-field";
@@ -130,7 +131,7 @@ function Move({ move, base, onChange }: { move: MoveName; base: string; onChange
     (error) => error.state === "session_expired" && expired(),
   );
   return (
-    <div className="flex flex-col items-start gap-3">
+    <div ref={keepPlace} className="flex flex-col items-start gap-3">
       {move === "confirm" ? (
         <p>
           <Trans id="channels.detail.confirm.about">

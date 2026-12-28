@@ -39,8 +39,8 @@ const agent = new Agent({ keepAlive: true, maxSockets: 500 });
 export function exchange(world, { method = "GET", path, headers = {}, body }) {
   const began = Date.now();
   return new Promise((done) => {
-    const ended = (status, answered = {}, text = "", error) =>
-      done({ status, headers: answered, text, error, ms: Date.now() - began });
+    const ended = (status, answered = {}, bytes = Buffer.alloc(0), error) =>
+      done({ status, headers: answered, bytes, text: bytes.toString("utf8"), error, ms: Date.now() - began });
     const sent = httpRequest({
       host: "127.0.0.1",
       port: world.port ?? PORT,
@@ -51,20 +51,17 @@ export function exchange(world, { method = "GET", path, headers = {}, body }) {
       signal: AbortSignal.timeout(ANSWER_WAIT_MS),
     });
     // Why there was none is kept: an unanswered request is a broken guarantee, and the reason says whose.
-    const failed = (error) => ended(0, {}, "", error.code ?? error.name);
+    const failed = (error) => ended(0, {}, undefined, error.code ?? error.name);
     // A kept connection the server closed just as it was used again took no request: a client sends it anew.
     sent.on("error", (error) => {
       if (error.code !== "ECONNRESET" || !sent.reusedSocket) return failed(error);
       return done(exchange(world, { method, path, headers, body }));
     });
     sent.on("response", (answer) => {
-      let text = "";
-      answer.setEncoding("utf8");
-      answer.on("data", (piece) => {
-        text += piece;
-      });
+      const pieces = [];
+      answer.on("data", (piece) => pieces.push(piece));
       answer.on("error", failed);
-      answer.on("end", () => ended(answer.statusCode, answer.headers, text));
+      answer.on("end", () => ended(answer.statusCode, answer.headers, Buffer.concat(pieces)));
     });
     sent.end(body);
   });

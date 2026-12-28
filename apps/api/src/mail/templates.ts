@@ -844,12 +844,12 @@ const ACCOUNT_SECURITY = template({
     en: {
       subject: ({ event }) => ACCOUNT_SECURITY_COPY[event].en.subject,
       text: ({ vars }) =>
-        `${ACCOUNT_SECURITY_COPY[vars.event].en.text}\n\nIf this was not you, sign in, change your password and check your sessions.\n`,
+        `${ACCOUNT_SECURITY_COPY[vars.event].en.text}\n\nIf this was not you, sign in, change your password and check your sessions. Also check your API keys and connected apps: they keep working after a password change.\n`,
     },
     ar: {
       subject: ({ event }) => ACCOUNT_SECURITY_COPY[event].ar.subject,
       text: ({ vars }) =>
-        `${ACCOUNT_SECURITY_COPY[vars.event].ar.text}\n\nإن لم تكن أنت، فسجّل الدخول وغيّر كلمة المرور وراجع جلساتك.\n`,
+        `${ACCOUNT_SECURITY_COPY[vars.event].ar.text}\n\nإن لم تكن أنت، فسجّل الدخول وغيّر كلمة المرور وراجع جلساتك، ثم ألغِ أي مفتاح API أو تطبيق متصل لا تعرفه، لأنها تظل تعمل بعد تغيير كلمة المرور.\n`,
     },
   },
 });

@@ -109,6 +109,49 @@ describe("replaying an outbox row creates no second notification for a user", ()
   });
 });
 
+// Makes a planted post one that an agent of `person` wrote, and answers the agent.
+async function givenToAnAgent(ws: string, post: string, person: string): Promise<string> {
+  return t.admin(async (client) => {
+    const { key } = await plantAgent(client, { ws, createdBy: person });
+    await client.query(
+      "UPDATE app.posts SET author_kind = 'service', author_id = $2, origin_principal = $2 WHERE id = $1",
+      [post, key],
+    );
+    return key;
+  });
+}
+
+describe("what happens to an agent's post is told to the person behind the agent", () => {
+  it.each([
+    [
+      "operation.failed",
+      async (ws: string) => {
+        const made = await failedOperation(ws);
+        await givenToAnAgent(ws, made.post, U.editor);
+        return failed(made.operation);
+      },
+    ],
+    [
+      "approval.decided",
+      async (ws: string) => {
+        const made = await requested(ws, [U.approver]);
+        const agent = await givenToAnAgent(ws, made.post, U.editor);
+        await t.rows("UPDATE app.approval_requests SET requested_by = $2 WHERE id = $1", [
+          made.request,
+          agent,
+        ]);
+        return { ...requestedEvent(made), outcome: "approved" };
+      },
+    ],
+  ])("%s", async (type, plant) => {
+    const ws = await t.admin((client) => freshWorkspace(client));
+    const payload = await plant(ws);
+    const outbox = randomUUID();
+    expect((await fanOut(type, outbox, ws, payload)).error).toBeUndefined();
+    expect((await forSource(outbox)).map((row) => row.user_id)).toEqual([U.editor]);
+  });
+});
+
 describe("a failed send of a part that another send published", () => {
   it("tells nobody, while the same failure without that send does", async () => {
     const ws = await t.admin((client) => freshWorkspace(client));

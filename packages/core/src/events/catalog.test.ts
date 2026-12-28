@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
-import {
-  ATTENTION_EVENTS,
-  allowedPayload,
-  EVENT_CATALOG,
-  NOTIFYING_EVENT_TYPES,
-  SUBSCRIBABLE_EVENTS,
-} from "./catalog.js";
+import { allowedPayload, EVENT_CATALOG, NOTIFYING_EVENT_TYPES, SUBSCRIBABLE_EVENTS } from "./catalog.js";
 import { webhookTestEnvelope, webhookTestEnvelopeSchema } from "./payloads.js";
 
 const entryOf = (name: string) => EVENT_CATALOG.find((entry) => entry.name === name);
+const ON_THE_ATTENTION_LIST = [
+  "approval.nobody_can_decide",
+  "approval.waiting_overdue",
+  "channel.needs_reconnect",
+  "channel.token_expiring",
+  "post.needs_a_person",
+  "queue.day_empty",
+];
 
 describe("the event catalogue", () => {
   it("names each event once and never a wildcard", () => {
@@ -18,7 +20,7 @@ describe("the event catalogue", () => {
   });
   it("lists the attention events as the entries that feed the attention list", () => {
     const fed = EVENT_CATALOG.filter((entry) => entry.feeds.includes("attention")).map((entry) => entry.name);
-    expect([...fed].sort()).toEqual([...ATTENTION_EVENTS].sort());
+    expect([...fed].sort()).toEqual(ON_THE_ATTENTION_LIST);
   });
 
   it("keeps the events nothing writes out of the subscribable list and out of the outbox", () => {

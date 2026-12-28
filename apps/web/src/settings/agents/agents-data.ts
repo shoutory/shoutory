@@ -1,6 +1,7 @@
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { z } from "zod";
+import { appOrigins } from "../../features/developers/app-origins";
 
 export const KINDS = ["create_draft", "schedule", "publish_now", "delete"] as const;
 export type Kind = (typeof KINDS)[number];
@@ -14,6 +15,8 @@ export const policySchema = z.object({
   allowed_kinds: z.array(z.string()),
   version: z.number(),
   posts_used_today: z.number(),
+  // Where posts of this agent wait for approval.
+  approval_origins: appOrigins,
 });
 export type Policy = z.infer<typeof policySchema>;
 export const savedSchema = z.object({ version: z.number() });

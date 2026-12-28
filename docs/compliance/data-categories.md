@@ -144,6 +144,8 @@ for 30 days, with credential patterns removed.
 | `app.api_key_workspaces` | `none` |
 | `app.agent_policies` | `none` |
 | `app.agent_budget_counters` | `none` |
+| `app.agent_post_units` | `none` |
+| `app.agent_people` | `account` |
 | `app.api_request_log` | `account` |
 | `app.api_request_log_instance` | `account` |
 | `app.audit_heads` | `audit` |

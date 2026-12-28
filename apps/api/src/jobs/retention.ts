@@ -35,11 +35,21 @@ export async function runRetention(deps: RetentionDeps): Promise<void> {
       next = name;
       break;
     }
+    // A class cut between two of its batches is where the next run starts.
+    let cut = false;
+    const stop = () => {
+      cut = over();
+      return cut;
+    };
     try {
-      await purgeExpired(deps.pool, name, deps.logger, deps.storage);
+      await purgeExpired(deps.pool, name, deps.logger, deps.storage, new Date(), stop);
     } catch (error) {
       deps.logger.error({ err: error, class: name }, "a retention purge failed");
       failed.push(name);
+    }
+    if (cut) {
+      next = name;
+      break;
     }
   }
   await withSystem(deps.pool, "maintenance", (tx) =>

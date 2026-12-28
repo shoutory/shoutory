@@ -12,6 +12,7 @@ import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
 import { SearchBox } from "../../ui/search-box";
 import { Select } from "../../ui/select";
@@ -338,13 +339,15 @@ function Toolbar({ filters, words, onChange }: ToolbarProps) {
       />
       <SortSelect value={filters.sort} onChange={(sort) => set({ sort })} />
       {tag === "" ? null : (
-        <Button data-testid="media-tag-active" onPress={() => set({ tag: "" })}>
-          <span>
-            <Trans id="media.filter.tag_active">
-              Remove the tag filter <DirText>{tag}</DirText>
-            </Trans>
-          </span>
-        </Button>
+        <div ref={keepPlace} className="contents">
+          <Button data-testid="media-tag-active" onPress={() => set({ tag: "" })}>
+            <span>
+              <Trans id="media.filter.tag_active">
+                Remove the tag filter <DirText>{tag}</DirText>
+              </Trans>
+            </span>
+          </Button>
+        </div>
       )}
     </div>
   );
@@ -371,7 +374,7 @@ function SortSelect({ value, onChange }: { value: string; onChange: (sort: strin
 function ShowMore({ state, loadMore }: { state: Ready; loadMore: () => void }) {
   if (state.next === null) return null;
   return (
-    <div className="flex flex-col items-start gap-3">
+    <div ref={keepPlace} className="flex flex-col items-start gap-3">
       {state.more === "failed" ? (
         <p data-testid="media-more-error" role="alert">
           <Trans id="media.more_failed">

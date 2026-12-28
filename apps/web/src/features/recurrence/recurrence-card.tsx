@@ -10,6 +10,7 @@ import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { useFormatPrefs } from "../../ui/localized";
 import { useTemporal } from "../../zones/zone-pair";
 import { cityOf } from "../../zones/zone-picker";
@@ -175,7 +176,7 @@ function PauseBody({
         />
       )}
       <div className="flex flex-wrap justify-end gap-3">
-        <Button onPress={onClose}>
+        <Button onPress={onClose} aria-disabled={busy}>
           <Trans id="recurring.pause.cancel">Cancel</Trans>
         </Button>
         <Button
@@ -298,7 +299,7 @@ function DeleteBody({
         />
       )}
       <div className="flex flex-wrap justify-end gap-3">
-        <Button onPress={onClose}>
+        <Button onPress={onClose} aria-disabled={busy}>
           <Trans id="recurring.delete.cancel">Cancel</Trans>
         </Button>
         {stale ? (
@@ -395,6 +396,7 @@ function useResume(workspace: string, rule: Rule, onResumed: (saved: Rule) => vo
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
       setFailure(error);
+    } finally {
       setResuming(false);
     }
   };
@@ -486,6 +488,7 @@ export function RecurrenceCard({
   const { resuming, failure, resume } = useResume(workspace, rule, onResumed);
   return (
     <li
+      ref={keepPlace}
       data-testid="recurring-card"
       data-rule={rule.id}
       className="flex flex-col gap-3 rounded-md border border-border p-4"

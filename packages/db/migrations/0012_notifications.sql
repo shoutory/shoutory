@@ -382,9 +382,10 @@ BEGIN
       JOIN app.posts AS p ON p.workspace_id = w.id AND p.id = target.post_id
       JOIN app.channels AS c ON c.workspace_id = w.id AND c.id = target.channel_id
       WHERE w.id = target.workspace_id AND w.archived_at IS NULL AND p.deleted_at IS NULL
-        AND p.status <> 'archived' AND p.author_kind = 'user'
+        AND p.status <> 'archived'
         AND EXISTS (SELECT 1 FROM app.workspace_members AS m WHERE m.workspace_id = p.workspace_id
-          AND m.user_id = p.author_id AND m.status = 'active');
+          AND m.user_id = app.acting_user(CASE WHEN p.author_kind = 'service' THEN p.origin_principal ELSE p.author_id END)
+          AND m.status = 'active');
     CONTINUE WHEN NOT FOUND;
     -- Asked last: they cost the most.
     CONTINUE WHEN clock_timestamp() > app.ledger_window_start(target.workspace_id, target.id, target.due_at,
@@ -411,12 +412,12 @@ BEGIN
           OFFSET 0) AS o
         CROSS JOIN LATERAL (SELECT x.workspace_id, x.post_id FROM app.post_variants AS x
           WHERE x.workspace_id = o.workspace_id AND x.id = o.variant_id OFFSET 0) AS v
-        CROSS JOIN LATERAL (SELECT y.workspace_id, y.author_id, y.author_kind FROM app.posts AS y
-          WHERE y.workspace_id = v.workspace_id AND y.id = v.post_id OFFSET 0) AS p
+        CROSS JOIN LATERAL (SELECT y.workspace_id,
+            CASE WHEN y.author_kind = 'service' THEN y.origin_principal ELSE y.author_id END AS author
+          FROM app.posts AS y WHERE y.workspace_id = v.workspace_id AND y.id = v.post_id OFFSET 0) AS p
         WHERE c.connection_state <> 'connected' AND c.reconnect_deadline <= now()
-          AND p.author_kind = 'user'
           AND EXISTS (SELECT 1 FROM app.workspace_members AS m WHERE m.workspace_id = p.workspace_id
-            AND m.user_id = p.author_id AND m.status = 'active')
+            AND m.user_id = app.acting_user(p.author) AND m.status = 'active')
           AND NOT EXISTS (SELECT 1 FROM app.notifications AS n WHERE n.workspace_id = v.workspace_id
             AND n.kind = 'drafts_day_30' AND n.subject_id = v.post_id AND n.level = '30d')
         ORDER BY v.workspace_id, v.post_id, o.settled_at) AS d
@@ -614,8 +615,10 @@ BEGIN
           AND (channel_known OR (post IS NOT NULL AND notice_people.kind IN ('needs_human', 'unverified'))
             OR (feed_creator IS NOT NULL AND NOT creator_member))
       UNION
-      SELECT p.author_id FROM app.posts AS p
-        WHERE p.workspace_id = notice_people.workspace_id AND p.id = post AND p.author_kind = 'user'
+      -- A post is its author's, or the person's an agent wrote it for.
+      SELECT app.acting_user(CASE WHEN p.author_kind = 'service' THEN p.origin_principal ELSE p.author_id END)
+        FROM app.posts AS p
+        WHERE p.workspace_id = notice_people.workspace_id AND p.id = post
           AND notice_people.kind IN ('needs_human', 'unverified', 'held_media', 'drafts_day_30')
       UNION
       -- A published post is told to its author, or to the person an agent wrote it for, and to nobody else.
@@ -1054,12 +1057,11 @@ BEGIN
     SELECT p_ws, t.id, source, made_kind, subject, made_level FROM app.notification_targets AS t
       WHERE t.workspace_id = p_ws AND grouped.event_group = ANY (t.event_groups) AND t.off_since IS NULL
     ON CONFLICT (workspace_id, target_id, source_outbox_id) WHERE source_outbox_id IS NOT NULL DO NOTHING;
-  SELECT p.author_id INTO author FROM app.posts AS p
-    WHERE p.workspace_id = p_ws AND p.id = post AND p.author_kind = 'user';
-  -- A held post is told to its author, or to the person behind the agent that made it, else to the admins.
+  -- A post is its author's, or the person's an agent wrote it for.
+  SELECT app.acting_user(CASE WHEN p.author_kind = 'service' THEN p.origin_principal ELSE p.author_id END)
+    INTO author FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = post;
+  -- A held post nobody is there to answer for is told to the admins.
   IF p_type IN ('approval.admission_blocked', 'post.held_by_client') THEN
-    SELECT app.acting_user(CASE WHEN p.author_kind = 'service' THEN p.origin_principal ELSE p.author_id END)
-      INTO author FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = post;
     to_admins := app.user_suspended(author) OR NOT EXISTS (SELECT 1 FROM app.workspace_members AS m
       WHERE m.workspace_id = p_ws AND m.user_id = author AND m.status = 'active');
     to_author := NOT to_admins;

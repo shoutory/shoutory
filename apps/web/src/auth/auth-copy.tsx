@@ -1,6 +1,7 @@
 import { Trans } from "@lingui/react/macro";
 import type { ReactNode } from "react";
-import type { ApiError } from "../http/client";
+import { type ApiError, outcomeUnknown } from "../http/client";
+import { UNCONFIRMED } from "../ui/unconfirmed";
 
 export type Screen =
   "sign-in" | "challenge" | "step-up" | "step-up-code" | "sign-up" | "reset" | "link" | "admin-link";
@@ -14,10 +15,11 @@ const TOO_MANY: Words = {
   what: <Trans id="auth.copy.too_many.what">Too many attempts</Trans>,
   meaning: <Trans id="auth.copy.too_many.meaning">Try again in a few minutes.</Trans>,
 };
-const UNAVAILABLE: Words = {
-  what: <Trans id="auth.copy.unavailable.what">Shoutory is not reachable right now</Trans>,
-  meaning: <Trans id="auth.copy.unavailable.meaning">Nothing was changed. Try again in a moment.</Trans>,
-};
+const UNAVAILABLE = <Trans id="auth.copy.unavailable.what">Shoutory is not reachable right now</Trans>;
+// These two use a link that may work once only, so the way to find out is to sign in.
+const SPENDS_LINK = (
+  <Trans id="auth.copy.unconfirmed_link.meaning">Try signing in before you use the link again.</Trans>
+);
 const WRONG_CODE: Words = {
   what: <Trans id="auth.copy.wrong_code.what">That code is not right</Trans>,
   meaning: (
@@ -230,6 +232,11 @@ export function authCopy(screen: Screen, error: ApiError): Words {
   const own = BY_CODE[screen][error.code];
   if (own) return own;
   if (error.code === "too_many_requests") return TOO_MANY;
-  if (error.state === "maintenance") return UNAVAILABLE;
-  return GENERIC[screen];
+  // A lost connection leaves the outcome unknown; only a server that says it is down is called unreachable.
+  const down = error.state === "maintenance" && error.code !== "network";
+  if (!down && !outcomeUnknown(error)) return GENERIC[screen];
+  return {
+    what: down ? UNAVAILABLE : UNCONFIRMED.what,
+    meaning: screen === "reset" || screen === "admin-link" ? SPENDS_LINK : UNCONFIRMED.meaning,
+  };
 }

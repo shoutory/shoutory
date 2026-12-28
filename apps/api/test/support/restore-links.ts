@@ -67,7 +67,10 @@ const PNG = Buffer.from(
 const uploadLink: Link = {
   name: "an upload link",
   make: async (at, api) => {
-    const key = await createKey(at.world, api, await cookieOf(at, api, at.owner.email), at.workspace);
+    const session = await cookieOf(at, api, at.owner.email);
+    // The tool that makes the link asks for `drafts:create`.
+    const scopes = ["posts:read", "posts:schedule", "drafts:create"];
+    const key = await createKey(at.world, api, session, at.workspace, scopes);
     const token = randomBytes(32).toString("base64url");
     const digest = keyDigest(new SealedSecret("ledger-test-pepper-0123456789abcdef"), `upload-link:${token}`);
     await at.world.rows(

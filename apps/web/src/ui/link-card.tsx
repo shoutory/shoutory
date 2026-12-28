@@ -35,24 +35,34 @@ export function LinkCard({
       <p dir="auto" className="text-start text-sm wrap-anywhere">
         {card.description}
       </p>
-      {WEB_ADDRESS.test(card.uri) ? (
-        <a
-          href={card.uri}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center self-start text-sm underline wrap-anywhere"
-        >
-          <DirText dir="ltr">{card.uri}</DirText>
-          <span className="sr-only">
-            {" "}
-            <Trans id="portal.link.new_tab">(opens in a new tab)</Trans>
-          </span>
-        </a>
-      ) : (
-        <p className="text-sm wrap-anywhere">
-          <DirText dir="ltr">{card.uri}</DirText>
-        </p>
-      )}
+      <WebAddress value={card.uri} />
     </div>
   );
 }
+
+/** An address shown whole, to read before opening it; only a web address is a link, any other stays text. */
+export function WebAddress({ value }: { value: string }) {
+  if (!WEB_ADDRESS.test(value)) {
+    return (
+      <p className="text-sm wrap-anywhere">
+        <DirText dir="ltr">{value}</DirText>
+      </p>
+    );
+  }
+  return (
+    <a
+      href={value}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center self-start text-sm underline wrap-anywhere"
+    >
+      <DirText dir="ltr">{value}</DirText>
+      <span className="sr-only">
+        {" "}
+        <Trans id="portal.link.new_tab">(opens in a new tab)</Trans>
+      </span>
+    </a>
+  );
+}
+
+export const isWebAddress = (value: string): boolean => WEB_ADDRESS.test(value);

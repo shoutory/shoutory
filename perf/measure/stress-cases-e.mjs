@@ -91,9 +91,26 @@ async function writeMedia(world, evidence) {
       body: image,
     });
     answers.push({ what: "upload media", status: sent.status, ms: sent.ms });
+    if (sent.status === 200) {
+      evidence.stored.push({ id: JSON.parse(registered.text).data.id, sha256: sha256Of(image) });
+    }
   }
   evidence.requests.push(...unanswered("write on a full disk", answers));
   return answers.map((one) => one.status);
+}
+
+/** Completes and downloads each stored file, and says on it whether it came back as it was sent. */
+export async function readBack(world, stored) {
+  const { workspace } = world.targets[0];
+  for (const one of stored) {
+    const path = `/api/v1/workspaces/${workspace}/media/${one.id}`;
+    const headers = { ...webOf(world), ...keyed() };
+    const done = await exchange(world, { method: "POST", path: `${path}/complete`, headers });
+    const read = await exchange(world, { path: `${path}/original`, headers: webOf(world) });
+    if (done.status !== 200) one.read = `completing it answered ${done.status}`;
+    else if (read.status !== 200) one.read = `reading it answered ${read.status}`;
+    else one.read = sha256Of(read.bytes) === one.sha256 ? "as sent" : "other bytes";
+  }
 }
 
 const isRunning = (world, id) => world.docker("inspect", "-f", "{{.State.Running}}", id).trim() === "true";
@@ -188,13 +205,15 @@ const since = (after, before) => (after >= before ? after - before : after);
 
 export async function disksFullPhase(run, world) {
   const seen = startOf(world);
-  const evidence = { case: 9, cuts: [], requests: seen.requests, disks: [], answered500: [] };
+  const evidence = { case: 9, cuts: [], requests: seen.requests, disks: [], stored: [], answered500: [] };
   await observing({ run, seen, world }, "case-9", evidence, async () => {
     const [before] = await rows(world, CHECKPOINTS_SQL);
     const oldest = watchOldest(world);
     try {
       await disturbed(world, "case9", evidence, DISKS_SECONDS, () =>
         publishing(world, seen, async () => {
+          // One file stored while there is room, so there is something to lose.
+          await writeMedia(world, evidence);
           for (const disk of DISKS) await fillAndFree(world, evidence, disk);
         }),
       );
@@ -209,6 +228,7 @@ export async function disksFullPhase(run, world) {
     };
     evidence.answered500 = answered500(world);
     Object.assign(evidence, await aftermath(world, seen));
+    await readBack(world, evidence.stored);
   });
   await concluded(run, "case-9", evidence);
 }

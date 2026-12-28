@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNeedsServer } from "../../shell/offline-banner";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
+import { keepPlace } from "../../ui/keep-place";
 import { TextArea } from "../../ui/text-area";
 import type { Comment } from "./comment-data";
 
@@ -116,7 +117,7 @@ export function OwnActions({ comment, busy, save, remove }: Props) {
     return <Editor from={comment.body} held={held} save={save} close={() => setEditing(false)} />;
   }
   return (
-    <div className="flex flex-wrap gap-3">
+    <div ref={keepPlace} className="flex flex-wrap gap-3">
       {comment.can_edit ? (
         <Button ref={edit} data-testid="comment-edit" {...needsServer} onPress={press(setEditing)}>
           <Trans id="comments.edit">Edit</Trans>

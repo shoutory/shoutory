@@ -115,8 +115,16 @@ msgid "portal.bulk.result"
 msgstr "وافقت على {approved}. لم يتغيّر {left}: افتح كل واحد لترى السبب."
 
 #. js-lingui-explicit-id
+msgid "agents.policy.impact.widen"
+msgstr "يستطيع {agent} النشر مباشرةً من جديد، حتى {cap, plural, zero {{shown} منشور} one {منشور واحد} two {منشورين} few {{shown} منشورات} many {{shown} منشورًا} other {{shown} منشور}} في اليوم. الطلبات المنتظرة تبقى منتظرة."
+
+#. js-lingui-explicit-id
 msgid "agents.policy.supervised.body"
 msgstr "{cap, plural, zero {يمكنه إنشاء المسودات وجدولة المنشورات، لكن لا يُنشر شيء قبل أن يوافق عليه شخص. حتى {shown} منشور في اليوم.} one {يمكنه إنشاء المسودات وجدولة المنشورات، لكن لا يُنشر شيء قبل أن يوافق عليه شخص. حتى منشور واحد في اليوم.} two {يمكنه إنشاء المسودات وجدولة المنشورات، لكن لا يُنشر شيء قبل أن يوافق عليه شخص. حتى منشورين في اليوم.} few {يمكنه إنشاء المسودات وجدولة المنشورات، لكن لا يُنشر شيء قبل أن يوافق عليه شخص. حتى {shown} منشورات في اليوم.} many {يمكنه إنشاء المسودات وجدولة المنشورات، لكن لا يُنشر شيء قبل أن يوافق عليه شخص. حتى {shown} منشورًا في اليوم.} other {يمكنه إنشاء المسودات وجدولة المنشورات، لكن لا يُنشر شيء قبل أن يوافق عليه شخص. حتى {shown} منشور في اليوم.}}"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.impact.widen_some"
+msgstr "{cap, plural, zero {المنشورات التي يرسلها {agent} عبر {held} تنتظر الموافقة أولًا. وعبر {free} يستطيع النشر مباشرةً من جديد، حتى {shown} منشور في اليوم. الطلبات المنتظرة تبقى منتظرة.} one {المنشورات التي يرسلها {agent} عبر {held} تنتظر الموافقة أولًا. وعبر {free} يستطيع النشر مباشرةً من جديد، حتى منشور واحد في اليوم. الطلبات المنتظرة تبقى منتظرة.} two {المنشورات التي يرسلها {agent} عبر {held} تنتظر الموافقة أولًا. وعبر {free} يستطيع النشر مباشرةً من جديد، حتى منشورين في اليوم. الطلبات المنتظرة تبقى منتظرة.} few {المنشورات التي يرسلها {agent} عبر {held} تنتظر الموافقة أولًا. وعبر {free} يستطيع النشر مباشرةً من جديد، حتى {shown} منشورات في اليوم. الطلبات المنتظرة تبقى منتظرة.} many {المنشورات التي يرسلها {agent} عبر {held} تنتظر الموافقة أولًا. وعبر {free} يستطيع النشر مباشرةً من جديد، حتى {shown} منشورًا في اليوم. الطلبات المنتظرة تبقى منتظرة.} other {المنشورات التي يرسلها {agent} عبر {held} تنتظر الموافقة أولًا. وعبر {free} يستطيع النشر مباشرةً من جديد، حتى {shown} منشور في اليوم. الطلبات المنتظرة تبقى منتظرة.}}"
 
 #. js-lingui-explicit-id
 msgid "composer.issue.unsupported"
@@ -297,6 +305,10 @@ msgid "media.bulk.tagged"
 msgstr "{count, plural, zero {لم يُضف الوسم إلى أي ملف} one {أُضيف الوسم إلى ملف واحد} two {أُضيف الوسم إلى ملفين} few {أُضيف الوسم إلى {shown} ملفات} many {أُضيف الوسم إلى {shown} ملفًا} other {أُضيف الوسم إلى {shown} ملف}}"
 
 #. js-lingui-explicit-id
+msgid "oauth.consent.existing_limit"
+msgstr "{count, plural, zero {لهذا التطبيق حدّ محدد هنا: {shown} منشور في اليوم.} one {لهذا التطبيق حدّ محدد هنا: منشور واحد في اليوم.} two {لهذا التطبيق حدّ محدد هنا: منشوران في اليوم.} few {لهذا التطبيق حدّ محدد هنا: {shown} منشورات في اليوم.} many {لهذا التطبيق حدّ محدد هنا: {shown} منشورًا في اليوم.} other {لهذا التطبيق حدّ محدد هنا: {shown} منشور في اليوم.}}"
+
+#. js-lingui-explicit-id
 msgid "device.daily_limit"
 msgstr "{count, plural, zero {حتى {shown} منشور يوميًا.} one {حتى منشور واحد يوميًا.} two {حتى منشورين يوميًا.} few {حتى {shown} منشورات يوميًا.} many {حتى {shown} منشورًا يوميًا.} other {حتى {shown} منشور يوميًا.}}"
 
@@ -359,6 +371,10 @@ msgstr "{kills, plural, zero {أُوقف بسبب الذاكرة {shown} مرة 
 #. js-lingui-explicit-id
 msgid "admin.monitoring.storage_of"
 msgstr "{left} من {whole}"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.meter.used"
+msgstr "استُخدم {used} من {limit, plural, zero {{cap} منشور} one {منشور واحد} two {منشورين} few {{cap} منشورات} many {{cap} منشورًا} other {{cap} منشور}} اليوم"
 
 #. js-lingui-explicit-id
 msgid "rss.counts"
@@ -492,10 +508,6 @@ msgstr "الوقت {time} غير موجود في {day}؛ سيُنشر ذلك ا�
 #. js-lingui-explicit-id
 msgid "queues.slot.swap"
 msgstr "{time}، بالتبادل مع {text}"
-
-#. js-lingui-explicit-id
-msgid "agents.policy.meter.used"
-msgstr "استُخدم {used} من {cap} منشورات اليوم"
 
 #. js-lingui-explicit-id
 msgid "admin.monitoring.memory_of"
@@ -667,10 +679,6 @@ msgstr "سيخرج <0>{name}</0> من المكتبة ويُحذف. لا يمكن
 #. js-lingui-explicit-id
 msgid "connected_apps.revoke_app_impact"
 msgstr "يفقد <0>{name}</0> الوصول إلى {workspaces} ويتوقف عن العمل فورًا. ويحتاج إلى موافقتك من جديد قبل أن يتصل."
-
-#. js-lingui-explicit-id
-msgid "agents.policy.impact.widen"
-msgstr "يستطيع <0>{name}</0> النشر مباشرةً من جديد، حتى {shown} منشورات في اليوم. الطلبات المنتظرة تبقى منتظرة."
 
 #. js-lingui-explicit-id
 msgid "danger.banner"
@@ -1656,11 +1664,11 @@ msgstr "إضافة عميل"
 
 #. js-lingui-explicit-id
 msgid "share_links.add_submit"
-msgstr "أضف جهة اتصال"
+msgstr "إضافة جهة اتصال"
 
 #. js-lingui-explicit-id
 msgid "share_links.add"
-msgstr "أضف جهة اتصال"
+msgstr "إضافة جهة اتصال"
 
 #. js-lingui-explicit-id
 msgid "org.sso.domain_add"
@@ -1969,6 +1977,10 @@ msgstr "كهرماني"
 #. js-lingui-explicit-id
 msgid "notices.agent_budget_request"
 msgstr "لدى وكيل منشور تجاوز حده اليومي. افتح الطلب للسماح به أو رفضه."
+
+#. js-lingui-explicit-id
+msgid "app_origin.mcp"
+msgstr "مساعد ذكاء اصطناعي"
 
 #. js-lingui-explicit-id
 msgid "agents.policy.empty_body"
@@ -3298,6 +3310,10 @@ msgid "approval.bulk.failed.meaning"
 msgstr "راجع القائمة وحاول مرة أخرى."
 
 #. js-lingui-explicit-id
+msgid "ideas.save.lost.meaning"
+msgstr "راجع القائمة قبل حفظها مرة أخرى."
+
+#. js-lingui-explicit-id
 msgid "posts.bulk.failed.meaning"
 msgstr "تحقّق من القائمة ثم حاول مرة أخرى."
 
@@ -4109,7 +4125,7 @@ msgstr "نسخ الإعدادات من"
 
 #. js-lingui-explicit-id
 msgid "settings.notifications.target.refused.bot.meaning"
-msgstr "انسخ رمز البوت كاملًا مرة أخرى، وتحقّق من معرّف المحادثة أو ‎@channel‎."
+msgstr "انسخ رمز البوت كاملًا مرة أخرى، وتحقّق من معرّف الدردشة أو ‎@channel‎."
 
 #. js-lingui-explicit-id
 msgid "media.copy.stripped"
@@ -4337,10 +4353,6 @@ msgstr "التاريخ (YYYY-MM-DD)"
 
 #. js-lingui-explicit-id
 msgid "import.rows.col_when"
-msgstr "التاريخ والوقت"
-
-#. js-lingui-explicit-id
-msgid "composer.queue.date"
 msgstr "التاريخ والوقت"
 
 #. js-lingui-explicit-id
@@ -4983,7 +4995,7 @@ msgstr "نسخه كمسودة"
 
 #. js-lingui-explicit-id
 msgid "agents.policy.intro"
-msgstr "لكل مفتاح API وتطبيق متصل يكتب نيابةً عنك حدٌّ يومي. وما زاد عليه ينتظر مالكًا أو مديرًا. يبدأ المفتاح الجديد، أو التطبيق الذي يُربط من جديد، بالوضع الافتراضي: ينشر مباشرة حتى 3 منشورات في اليوم."
+msgstr "لكل مفتاح API وتطبيق متصل يكتب نيابةً عنك حدٌّ يومي. وما زاد عليه ينتظر مالكًا أو مديرًا. يبدأ المفتاح الجديد، أو التطبيق الذي يُربط من جديد، بالحد الافتراضي: حتى 3 منشورات في اليوم."
 
 #. js-lingui-explicit-id
 msgid "admin.providers.empty_body"
@@ -5831,7 +5843,7 @@ msgstr "أفرغ مساحة على القرص أو أضف إليها."
 
 #. js-lingui-explicit-id
 msgid "composer.queue.offered"
-msgstr "المواعيد المتاحة"
+msgstr "المواعيد المتاحة ({zone})"
 
 #. js-lingui-explicit-id
 msgid "admin.monitoring.col.storage"
@@ -6250,6 +6262,10 @@ msgid "admin.numbers.origin.imports"
 msgstr "الاستيراد"
 
 #. js-lingui-explicit-id
+msgid "api_keys.create.waits_some"
+msgstr "في {name}، تنتظر المنشورات التي يرسلها هذا المفتاح عبر {held} الموافقة أولًا، ولا تنتظرها عبر {free}."
+
+#. js-lingui-explicit-id
 msgid "rss.destination.unnamed"
 msgstr "في قائمة نشر، بحد أقصى {cap} في اليوم"
 
@@ -6496,6 +6512,10 @@ msgstr "العناصر الموجودة في المصدر الآن لا تُنش
 #. js-lingui-explicit-id
 msgid "settings.notifications.group.needs_check"
 msgstr "عناصر تحتاج إلى مراجعة"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.lost.meaning"
+msgstr "لا يمكن عرض سرّه مرة أخرى. راجع القائمة وألغِه إن وجدته."
 
 #. js-lingui-explicit-id
 msgid "composer.language.impact.text"
@@ -7291,7 +7311,7 @@ msgstr "الإدارة"
 
 #. js-lingui-explicit-id
 msgid "roles.code.developers.manage"
-msgstr "إدارة مفاتيح API وخطافات الويب وعملاء MCP"
+msgstr "إدارة مفاتيح API والويبهوك وعملاء MCP"
 
 #. js-lingui-explicit-id
 msgid "roles.code.portal.manage"
@@ -7303,7 +7323,7 @@ msgstr "إدارة الإعدادات والأعضاء وسياسة المواف
 
 #. js-lingui-explicit-id
 msgid "api_keys.scope.webhooks_manage"
-msgstr "إدارة خطافات الويب"
+msgstr "إدارة الويبهوك"
 
 #. js-lingui-explicit-id
 msgid "notices.mark_all"
@@ -7982,7 +8002,7 @@ msgstr "أقرب موعد متاح"
 
 #. js-lingui-explicit-id
 msgid "composer.queue.next"
-msgstr "أقرب موعد متاح: <0>{when}</0>"
+msgstr "أقرب موعد متاح: <0>{when}</0>، {zone}"
 
 #. js-lingui-explicit-id
 msgid "all_clients.col.next_post"
@@ -8527,6 +8547,10 @@ msgstr "ليس لأي من المنشورات المختارة موعد قادم
 #. js-lingui-explicit-id
 msgid "restore.start"
 msgstr "لم يُنشر أي منها. ابدأ النشر"
+
+#. js-lingui-explicit-id
+msgid "evergreen.posts_none_here"
+msgstr "لا يمكن إضافة أيٍّ من هذه المنشورات. اعرض المزيد لرؤية غيرها."
 
 #. js-lingui-explicit-id
 msgid "admin.releases.behind"
@@ -9939,6 +9963,10 @@ msgid "approval.empty.title"
 msgstr "المنشورات لا تحتاج إلى موافقة بعد"
 
 #. js-lingui-explicit-id
+msgid "agents.policy.impact.widen_waits"
+msgstr "تعود منشورات {agent} إلى انتظار الموافقة، كما تشترط مساحة العمل هذه. الطلبات المنتظرة تبقى منتظرة."
+
+#. js-lingui-explicit-id
 msgid "approval.origin.csv"
 msgstr "المنشورات من استيراد CSV"
 
@@ -9947,8 +9975,16 @@ msgid "approval.origin.rss"
 msgstr "المنشورات من خلاصة"
 
 #. js-lingui-explicit-id
+msgid "agents.policy.waits.title"
+msgstr "تنتظر منشورات هذا الوكيل الموافقة أولًا."
+
+#. js-lingui-explicit-id
 msgid "oauth.consent.needs_approval"
 msgstr "تنتظر منشورات هذا التطبيق الموافقة أولًا، لأن حسابك في مساحة العمل هذه يحتاج إليها."
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.waits"
+msgstr "تنتظر منشورات هذا المفتاح الموافقة أولًا في {names}."
 
 #. js-lingui-explicit-id
 msgid "settings.notifications.group.post_held"
@@ -10003,6 +10039,10 @@ msgid "all_clients.calendar.empty.body"
 msgstr "تظهر هنا المنشورات المجدولة لعملائك في هذا الأسبوع."
 
 #. js-lingui-explicit-id
+msgid "device.waits"
+msgstr "المنشورات المرسلة من سطر الأوامر هذا تنتظر الموافقة أولًا."
+
+#. js-lingui-explicit-id
 msgid "queues.resume.miss"
 msgstr "منشورات ستصبح فائتة ({shown}):"
 
@@ -10025,6 +10065,10 @@ msgstr "منشورات نُشرت"
 #. js-lingui-explicit-id
 msgid "settings.notifications.group.post_missed"
 msgstr "منشورات فاتها موعدها"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.waits_some.title"
+msgstr "تنتظر المنشورات التي يرسلها هذا الوكيل عبر {held} الموافقة أولًا، ولا تنتظرها عبر {free}."
 
 #. js-lingui-explicit-id
 msgid "connect.result.wrong_account.meaning_no_handle"
@@ -10638,6 +10682,10 @@ msgid "activity.decision.reject"
 msgstr "رفض المنشور"
 
 #. js-lingui-explicit-id
+msgid "approval.done.rejected_budget"
+msgstr "رفضت الطلب."
+
+#. js-lingui-explicit-id
 msgid "approval.done.rejected"
 msgstr "رفضت الطلب. يستطيع الكاتب قراءة ملاحظتك."
 
@@ -10668,6 +10716,10 @@ msgstr "إعادة التحميل"
 #. js-lingui-explicit-id
 msgid "composer.edit.reload"
 msgstr "إعادة التحميل"
+
+#. js-lingui-explicit-id
+msgid "shared.unconfirmed.meaning"
+msgstr "أعد تحميل الصفحة وتحقق قبل أن تحاول مرة أخرى."
 
 #. js-lingui-explicit-id
 msgid "system.maintenance.action"
@@ -10983,7 +11035,7 @@ msgstr "اطلب رابطًا جديدًا"
 
 #. js-lingui-explicit-id
 msgid "data_export.request"
-msgstr "اطلب تصديرًا"
+msgstr "طلب تصدير"
 
 #. js-lingui-explicit-id
 msgid "portal.changes.start"
@@ -11051,7 +11103,7 @@ msgstr "أُعيدت الجدولة."
 
 #. js-lingui-explicit-id
 msgid "share_links.resend"
-msgstr "أعد الإرسال"
+msgstr "إعادة الإرسال"
 
 #. js-lingui-explicit-id
 msgid "org.branding.reset_confirm"
@@ -11873,7 +11925,7 @@ msgstr "إرسال"
 
 #. js-lingui-explicit-id
 msgid "share_links.send"
-msgstr "أرسل رابطًا"
+msgstr "إرسال رابط"
 
 #. js-lingui-explicit-id
 msgid "auth.reset.new_link"
@@ -12018,6 +12070,10 @@ msgstr "جارٍ الإرسال"
 #. js-lingui-explicit-id
 msgid "admin.system.domain"
 msgstr "نطاق الإرسال"
+
+#. js-lingui-explicit-id
+msgid "shared.comment_unconfirmed.meaning"
+msgstr "إرساله مرة أخرى قد يجعله يظهر مرتين."
 
 #. js-lingui-explicit-id
 msgid "posts.resolve.done.again"
@@ -12312,6 +12368,10 @@ msgid "media.more"
 msgstr "عرض المزيد"
 
 #. js-lingui-explicit-id
+msgid "evergreen.posts_more"
+msgstr "عرض المزيد"
+
+#. js-lingui-explicit-id
 msgid "webhooks.log.more"
 msgstr "عرض المزيد"
 
@@ -12397,7 +12457,7 @@ msgstr "نعرضه كما كان في <0/>."
 
 #. js-lingui-explicit-id
 msgid "shell.attention.cut"
-msgstr "عرض أول {MAX_ITEMS}."
+msgstr "عرض أول {max}."
 
 #. js-lingui-explicit-id
 msgid "admin.notice.ends"
@@ -12565,7 +12625,7 @@ msgstr "تخطَّ إلى المحتوى الرئيسي"
 
 #. js-lingui-explicit-id
 msgid "queues.slot.label"
-msgstr "الموعد"
+msgstr "الموعد ({place})"
 
 #. js-lingui-explicit-id
 msgid "channels.hub.health.degraded"
@@ -13275,6 +13335,10 @@ msgid "webhooks.test.too_large"
 msgstr "الرد كبير جدًا"
 
 #. js-lingui-explicit-id
+msgid "app_origin.api"
+msgstr "واجهة API"
+
+#. js-lingui-explicit-id
 msgid "start.openapi"
 msgstr "وصف الواجهة البرمجية (OpenAPI)"
 
@@ -13447,6 +13511,10 @@ msgid "settings.brand.intro"
 msgstr "الألوان والشعار كما يراها عملاؤك في البوابة وفي الرسائل المرسلة إليهم. والاسم الذي يرونه هو اسم مساحة العمل."
 
 #. js-lingui-explicit-id
+msgid "app_origin.cli"
+msgstr "سطر الأوامر"
+
+#. js-lingui-explicit-id
 msgid "start.cli"
 msgstr "سطر الأوامر"
 
@@ -13607,6 +13675,10 @@ msgid "start.first.workspace"
 msgstr "معرّف مساحة العمل هذه:"
 
 #. js-lingui-explicit-id
+msgid "ideas.save.lost.what"
+msgstr "ربما حُفظت الفكرة"
+
+#. js-lingui-explicit-id
 msgid "import.review.failed.what"
 msgstr "لم يكتمل الاستيراد"
 
@@ -13629,6 +13701,10 @@ msgstr "المفتاح ظاهر على الشاشة."
 #. js-lingui-explicit-id
 msgid "links.shortener.key.new"
 msgstr "يُحفظ المفتاح مشفّرًا ولا يُعرض مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.lost.what"
+msgstr "ربما أُنشئ المفتاح"
 
 #. js-lingui-explicit-id
 msgid "audit.verify.key_unknown"
@@ -13969,6 +14045,10 @@ msgstr "يُغلق الطلب ولا يُنشر ما كان ينتظره. يعو
 #. js-lingui-explicit-id
 msgid "approval.reject.impact"
 msgstr "يُغلق الطلب مرفوضًا ويستطيع الكاتب قراءة ملاحظتك. لا يُنشر المنشور."
+
+#. js-lingui-explicit-id
+msgid "approval.reject.impact_budget"
+msgstr "يُغلق الطلب مرفوضًا، ولا يُنشر المنشور على القنوات المذكورة فيه."
 
 #. js-lingui-explicit-id
 msgid "board.withdraw.done"
@@ -14461,7 +14541,7 @@ msgstr "لا يمكن التراجع عن هذه الموافقة الآن: ان
 
 #. js-lingui-explicit-id
 msgid "settings.notifications.target.refused.bot.what"
-msgstr "لا يمكن استخدام رمز البوت هذا أو معرّف المحادثة"
+msgstr "لا يمكن استخدام رمز البوت هذا أو معرّف الدردشة"
 
 #. js-lingui-explicit-id
 msgid "posts.refused.not_editable.what"
@@ -14518,6 +14598,10 @@ msgstr "تُنشر هذه القناة الآن"
 #. js-lingui-explicit-id
 msgid "channels.hub.check.not_connected"
 msgstr "هذه القناة لم تعد متصلة. تعرض بطاقتها الآن حالتها الحالية."
+
+#. js-lingui-explicit-id
+msgid "composer.picker.scheduled"
+msgstr "هذه القناة مجدولة أو تنتظر الموافقة. ألغِ جدولتها أولًا، ثم أزلها."
 
 #. js-lingui-explicit-id
 msgid "channels.disconnect.queues"
@@ -15547,6 +15631,10 @@ msgid "campaigns.search.empty_meaning"
 msgstr "جرّب كلمات أخرى أو كلمات أقل."
 
 #. js-lingui-explicit-id
+msgid "auth.copy.unconfirmed_link.meaning"
+msgstr "جرّب تسجيل الدخول قبل أن تستخدم الرابط مرة أخرى."
+
+#. js-lingui-explicit-id
 msgid "approval.off"
 msgstr "إيقاف الموافقة"
 
@@ -15733,6 +15821,10 @@ msgstr "تغييرات غير محفوظة"
 #. js-lingui-explicit-id
 msgid "posts.action.unschedule"
 msgstr "إلغاء الجدولة"
+
+#. js-lingui-explicit-id
+msgid "composer.language.remove_scheduled"
+msgstr "ألغِ جدولة هذه القناة أولًا، ثم أزل اللغة."
 
 #. js-lingui-explicit-id
 msgid "posts.result.unscheduled"
@@ -16395,6 +16487,10 @@ msgid "posts.resolve.intro.change"
 msgstr "تعذّر علينا التأكد من إجراء التعديل على {place}. افتح {place} وتحقق قبل أن تختار."
 
 #. js-lingui-explicit-id
+msgid "shared.unconfirmed.what"
+msgstr "تعذّر التأكد من تنفيذ ذلك"
+
+#. js-lingui-explicit-id
 msgid "posts.resolve.title_unclear"
 msgstr "لم نتمكن من التأكد مما إذا كان قد نُشر"
 
@@ -16577,6 +16673,10 @@ msgstr "تعذّر تحميل التسميات والحملة"
 #. js-lingui-explicit-id
 msgid "today.recent.failed"
 msgstr "تعذر تحميل آخر النتائج"
+
+#. js-lingui-explicit-id
+msgid "settings.notes.latest_failed"
+msgstr "تعذّر علينا تحميل أحدث نص"
 
 #. js-lingui-explicit-id
 msgid "approval.members_failed"
@@ -16817,6 +16917,10 @@ msgstr "تعذّرت قراءة الرابط"
 #. js-lingui-explicit-id
 msgid "import.errors.failed"
 msgstr "تعذّرت قراءة الصفوف فلم يُنشأ الملف. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "posts.resolve.zone_failed"
+msgstr "تعذّر علينا قراءة المنطقة الزمنية لمساحة العمل"
 
 #. js-lingui-explicit-id
 msgid "composer.helpers.use_failed.what"
@@ -17096,7 +17200,7 @@ msgstr "الويبهوك"
 
 #. js-lingui-explicit-id
 msgid "admin.monitoring.webhooks"
-msgstr "ويبهوك (webhook)"
+msgstr "الويبهوك"
 
 #. js-lingui-explicit-id
 msgid "settings.general.week"
@@ -18024,6 +18128,10 @@ msgstr "تعليقك"
 #. js-lingui-explicit-id
 msgid "comments.edit.label"
 msgstr "تعليقك"
+
+#. js-lingui-explicit-id
+msgid "shared.comment_unconfirmed.what"
+msgstr "ربما أُرسل تعليقك"
 
 #. js-lingui-explicit-id
 msgid "share.comment.sent"

@@ -9,6 +9,7 @@ import { Choice, Choices } from "../../ui/choices";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
 import { Select } from "../../ui/select";
 import { TextField } from "../../ui/text-field";
@@ -102,7 +103,7 @@ function Footer({
   const online = useOnline();
   return (
     <div className="flex flex-wrap justify-end gap-3">
-      <Button onPress={onClose}>
+      <Button onPress={onClose} aria-disabled={busy}>
         <Trans id="evergreen.cancel">Cancel</Trans>
       </Button>
       <Button
@@ -314,12 +315,7 @@ function PostChoices({
   onChange: (id: string) => void;
 }) {
   const { t } = useLingui();
-  const posts = useLoad(
-    publishedPosts,
-    `/api/v1/workspaces/${workspace}/posts?status=published&limit=100`,
-    0,
-    readBare,
-  );
+  const { posts, rows, next, busy, failure, more } = usePublished(workspace);
   if (posts.state.status === "loading") {
     return (
       <LoadingStatus
@@ -338,8 +334,8 @@ function PostChoices({
       />
     );
   }
-  const free = posts.state.data.data.filter((one) => !taken.has(one.id));
-  if (free.length === 0) {
+  const free = rows.filter((one) => !taken.has(one.id));
+  if (free.length === 0 && next === null) {
     return (
       <p data-testid="evergreen-no-posts">
         <Trans id="evergreen.no_posts">
@@ -349,18 +345,68 @@ function PostChoices({
     );
   }
   return (
-    <Choices
-      label={t({ id: "evergreen.add_post.pick", message: "Published post" })}
-      value={value}
-      onChange={onChange}
-    >
-      {free.map((one) => (
-        <Choice key={one.id} value={one.id} testId="evergreen-post-choice">
-          <DirText>{one.excerpt ?? one.id}</DirText>
-        </Choice>
-      ))}
-    </Choices>
+    <>
+      {free.length === 0 ? (
+        <p data-testid="evergreen-none-here">
+          <Trans id="evergreen.posts_none_here">
+            None of these posts can be added. Show more to see others.
+          </Trans>
+        </p>
+      ) : (
+        <Choices
+          label={t({ id: "evergreen.add_post.pick", message: "Published post" })}
+          value={value}
+          onChange={onChange}
+        >
+          {free.map((one) => (
+            <Choice key={one.id} value={one.id} testId="evergreen-post-choice">
+              <DirText>{one.excerpt ?? one.id}</DirText>
+            </Choice>
+          ))}
+        </Choices>
+      )}
+      {failure ? (
+        <ErrorPanel
+          error={failure}
+          what={<Trans id="evergreen.posts_failed">We could not load your published posts</Trans>}
+        />
+      ) : null}
+      {next === null ? null : (
+        <div ref={keepPlace}>
+          <Button data-testid="evergreen-posts-more" busy={busy} onPress={() => void more()}>
+            <Trans id="evergreen.posts_more">Show more</Trans>
+          </Button>
+        </div>
+      )}
+    </>
   );
+}
+
+// The first page is read as the dialog opens; each further one is added below it.
+function usePublished(workspace: string) {
+  const path = `/api/v1/workspaces/${workspace}/posts?status=published&limit=100`;
+  const posts = useLoad(publishedPosts, path, 0, readBare);
+  const [later, setLater] = useState<z.infer<typeof publishedPosts>[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<ApiError | null>(null);
+  const pages = posts.state.status === "done" ? [posts.state.data, ...later] : [];
+  const rows = pages.flatMap((page) => page.data);
+  const next = pages.at(-1)?.meta.next_cursor ?? null;
+  const more = async () => {
+    if (busy || next === null) return;
+    setBusy(true);
+    setFailure(null);
+    try {
+      const page = await readBare(publishedPosts, `${path}&cursor=${encodeURIComponent(next)}`);
+      setLater((now) => [...now, page]);
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      setFailure(error);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { posts, rows, next, busy, failure, more };
 }
 
 export function AddPostDialog({

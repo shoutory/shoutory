@@ -273,6 +273,15 @@ REGISTRY["app.oauth_workspace_grants"] = {
   ],
   insertForB: () => grantRow(WB, "matrix-client-1"),
 };
+const personRow = (workspace: string, user: string) =>
+  `INSERT INTO app.agent_people (workspace_id, agent_id, user_id) VALUES ('${workspace}', uuidv7(), '${user}')`;
+REGISTRY["app.agent_people"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [personRow(WA, UA), personRow(WB, UB)],
+  insertForB: () => personRow(WB, UA),
+};
 const AGENT_POLICY_A = randomUUID();
 const AGENT_POLICY_B = randomUUID();
 const agentPolicyRow = (id: string, workspace: string, key: string) =>
@@ -649,6 +658,16 @@ REGISTRY["app.post_undo"] = {
   b: WB,
   seed: [undoRow(PA, WA), undoRow(PB, WB)],
   insertForB: () => undoRow(PB, WB),
+};
+const unitRow = (post: string, policy: string, workspace: string) =>
+  `INSERT INTO app.agent_post_units (workspace_id, post_id, policy_id, day)
+   VALUES ('${workspace}', '${post}', '${policy}', '2099-01-05')`;
+REGISTRY["app.agent_post_units"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [unitRow(PA, AGENT_POLICY_A, WA), unitRow(PB, AGENT_POLICY_B, WB)],
+  insertForB: () => unitRow(PB, AGENT_POLICY_B, WB),
 };
 const RULE_A = randomUUID();
 const RULE_B = randomUUID();
@@ -1283,6 +1302,7 @@ const SEED_ORDER = [
   "app.oauth_workspace_grants",
   "app.agent_policies",
   "app.agent_budget_counters",
+  "app.agent_people",
   "app.channels",
   "app.channel_capability_snapshots",
   "app.sync_cursors",
@@ -1299,6 +1319,7 @@ const SEED_ORDER = [
   "app.queue_slots",
   "app.queue_slot_claims",
   "app.post_undo",
+  "app.agent_post_units",
   "app.recurrence_rules",
   "app.labels",
   "app.campaigns",
@@ -1376,7 +1397,7 @@ beforeAll(async () => {
       // thing under test.
       await admin.query(
         `GRANT SELECT ON app.idempotency_keys, app.portal_decision_ips, app.share_link_devices,
-           app.sso_identity, app.sso_group_mappings, app.media_upload_links TO shoutory_app`,
+           app.sso_identity, app.sso_group_mappings, app.media_upload_links, app.agent_people TO shoutory_app`,
       );
       if (withGrants)
         await admin.query(`GRANT INSERT, UPDATE, DELETE ON ${TABLES.join(", ")} TO shoutory_app`);

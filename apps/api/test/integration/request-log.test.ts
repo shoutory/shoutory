@@ -93,6 +93,23 @@ describe("the calls a workspace's log holds", () => {
     expect(crossed.rows.filter((row) => theirs.includes(row.request_id))).toEqual([]);
     expect((await list(bearer(there.key), w.wsA)).status).toBe(404);
   });
+
+  it("lists calls of one instant once each, page by page", async () => {
+    await clear();
+    const key = await mintKey(w, ["posts:read"]);
+    // One statement, so all three rows carry the same time.
+    await w.fx.admin((a) =>
+      a.query(
+        `INSERT INTO app.api_request_log
+           (at, workspace_id, principal_kind, principal_id, route, method, status, duration_ms, request_id)
+         SELECT now(), $1, 'service', $2, '/api/v1/posts', 'GET', 200, 1, 'instant-' || n
+         FROM generate_series(1, 3) AS n`,
+        [w.wsA, key.id],
+      ),
+    );
+    const listed = (await walk(w.wsA, 1)).map((row) => row.request_id);
+    expect(listed.toSorted()).toEqual(["instant-1", "instant-2", "instant-3"]);
+  });
 });
 
 let developer: { id: string; cookie: string };

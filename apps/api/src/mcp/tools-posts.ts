@@ -12,7 +12,7 @@ import { activitySchema } from "../posts/activity.js";
 import { APPROVAL_NOTICE } from "../posts/page.js";
 import { verdictOutput } from "../posts/resolve.js";
 import { approvalRequest, openRequests } from "./approval-requests.js";
-import type { Call } from "./call.js";
+import { type Call, holds } from "./call.js";
 import { fitted, fittedPage, shorter } from "./fit.js";
 import {
   files,
@@ -146,6 +146,10 @@ const TO_OUTCOME: Readonly<Record<string, Outcome>> = {
 };
 const outcomeOfRoute = (answer: Record<string, unknown>): Outcome =>
   TO_OUTCOME[String(answer.outcome)] ?? "scheduled";
+// A scheduled or approved post keeps what it was scheduled with until it is scheduled again.
+const OLD_TEXT_NEXT =
+  "The old text and files still go out at the scheduled time. To send the new ones, call schedule_post again for this post.";
+
 const UNREAD_NEXT =
   "This connection lacks the posts:read scope, so it cannot read the post back. Do not repeat the change: authorize again with that scope, or ask the person to check the post in Shoutory.";
 
@@ -454,7 +458,7 @@ async function standingAfter(
   post: string,
   written: Outcome,
 ) {
-  if (key.scopes.includes("posts:read")) return standing(call, key, workspace, post);
+  if (holds(key, "posts:read")) return standing(call, key, workspace, post);
   return { post_id: lower(post), outcome: written, next_step: UNREAD_NEXT };
 }
 
@@ -584,15 +588,19 @@ const getPostStatus = tool({
       }),
     );
     const request = (await openRequests(call, key, workspace, [String(post.id)])).get(String(post.id));
+    const targets = targetsOf(post);
+    const unsent = targets.some((target) => target.record.unscheduled_change === true);
     return {
       post_id: String(post.id),
       status: String(post.status),
       ...(request ? { approval_request: request } : {}),
       ...(await statusOutcome(call, key, workspace, post)),
+      ...(unsent ? { next_step: OLD_TEXT_NEXT } : {}),
       version_id: String(post.current_version_id),
       activity: activitySchema.parse(post.activity),
-      targets: targetsOf(post).map((target) => ({
+      targets: targets.map((target) => ({
         channel_id: String(target.record.channel_id),
+        unscheduled_change: target.record.unscheduled_change === true,
         state: target.state,
         due_at: target.record.due_at,
         due_tz: target.record.due_tz,
@@ -719,7 +727,7 @@ const validatePost = tool({
   name: "validate_post",
   title: "Check a post against channel limits",
   description:
-    "Checks text and media against each channel's rules (length, media, formats) and lists every problem with a fix, without saving anything. Use it before create_draft when a channel's limit is in doubt. Not for creating a post.",
+    "Checks text and media against each channel's rules (length, media, formats) and lists every problem with a fix, without saving anything. In a workspace that shortens links, it counts the long link. Use it before create_draft when a channel's limit is in doubt. Not for creating a post.",
   scope: "posts:read",
   kind: "read",
   input: z
@@ -871,6 +879,15 @@ function capLabels(current: Record<string, unknown>, added: readonly string[]): 
   );
 }
 
+// What a saved edit left undone: labels that were refused, and a scheduled text that has not changed yet.
+function savedNotes(saved: Record<string, unknown>, refused: ToolFailure | undefined) {
+  const note = refused ? unnamedNote(refused) : undefined;
+  const pending = z.array(z.string()).parse(saved.pending_changes);
+  if (pending.length === 0) return note ?? {};
+  const next_step = note ? `${note.next_step} ${OLD_TEXT_NEXT}` : OLD_TEXT_NEXT;
+  return { ...note, pending_changes: pending, next_step };
+}
+
 async function revise(
   call: Call,
   key: ResolvedKey,
@@ -910,7 +927,7 @@ async function revise(
   const refused = await attachAfterSave(call, key, workspace, lower(args.post_id), names);
   return {
     ...(await standing(call, key, workspace, args.post_id)),
-    ...(refused ? unnamedNote(refused) : {}),
+    ...savedNotes(saved, refused),
     ...withLeftOut(items),
     version_id: String(saved.version_id),
     ...(await dailyCap(call, key, workspace)),
@@ -935,6 +952,7 @@ const updatePost = tool({
     hold_reason: holdReason,
     scheduled: scheduledTimes,
     reason: z.string().optional(),
+    pending_changes: z.array(z.string()).optional(),
     items: itemsOutput,
     next_step: z.string(),
     ...capOutput,

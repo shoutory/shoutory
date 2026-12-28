@@ -478,6 +478,8 @@ INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('workspace_notes', 'workspace', true, true, NULL, '{workspace_id,body,version,updated_at}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('agent_policies', 'workspace', true, true, NULL, '{id,workspace_id,api_key_id,oauth_grant_id,mode,daily_post_cap,allowed_kinds,version,created_at,updated_at}', 2);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('agent_budget_counters', 'workspace', false, true, NULL, NULL, 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('agent_post_units', 'workspace', false, true, NULL, NULL, 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('agent_people', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('api_request_log', 'workspace', false, false, 'kept: thirty-day retention drops its leaves, never a purge', NULL, NULL);
 
 ALTER TABLE ONLY app.tenant_data_catalog FORCE ROW LEVEL SECURITY;
@@ -539,6 +541,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('approval_requests', 'select', 'role_named_in_approvals', false),
   ('approval_requests', 'insert', 'approval_core', false),
   ('approval_requests', 'update', 'approval_core', true),
+  ('approval_requests', 'update', 'purge_rows', true),
   ('approval_requests', 'select', 'notice_candidates', false),
   ('approval_requests', 'select', 'notice_recipients', false),
   ('approval_requests', 'delete', 'purge_rows', false),
@@ -3249,7 +3252,8 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
   UNION ALL
   SELECT 'oauth_workspace_grants', 'update', p.name, true
     FROM unnest(ARRAY['grant_workspace_consent', 'revoke_oauth_grant', 'revoke_oauth_client_grants',
-      'revoke_member_oauth_grants', 'oauth_access', 'oauth_grant_used', 'oauth_grant_scopes_set']) AS p (name)
+      'revoke_member_oauth_grants', 'oauth_access', 'oauth_grant_used', 'oauth_grant_scopes_set', 'purge_rows'])
+      AS p (name)
   UNION ALL
   SELECT 'oauth_workspace_grants', 'delete', p.name, false
     FROM unnest(ARRAY['purge_rows', 'purge_expired']) AS p (name)
@@ -3318,6 +3322,12 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
 INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
   ('api_keys', 'select', 'acting_user', false),
   ('oauth_workspace_grants', 'select', 'acting_user', false)
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
+-- An upload link reads what its key or grant holds now.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
+  ('api_keys', 'select', 'media_upload_link_take', false),
+  ('oauth_workspace_grants', 'select', 'media_upload_link_take', false)
   ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
 
 -- Discarding a never-published post: who may call, which rows are read, and the soft delete itself.
@@ -3526,9 +3536,32 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
   UNION ALL
   SELECT 'agent_budget_counters', 'delete', p.name, false FROM unnest(ARRAY['purge_rows', 'purge_expired']) AS p (name)
   UNION ALL
+  SELECT 'agent_post_units', 'select', p.name, false
+    FROM unnest(ARRAY['approval_core', 'purge_rows', 'recurrence_delete', 'recurrence_pause', 'recurrence_save']) AS p (name)
+  UNION ALL
+  SELECT 'agent_post_units', 'insert', 'approval_core', false
+  UNION ALL
+  SELECT 'agent_post_units', 'delete', p.name, false FROM unnest(ARRAY['approval_core', 'purge_rows']) AS p (name)
+  UNION ALL
+  SELECT 'queue_slot_claims', 'update', 'approval_core', true
+  UNION ALL
   SELECT t.name, 'select', 'agent_policy', false
     FROM unnest(ARRAY['workspace_members', 'workspaces', 'roles', 'organization_members', 'api_keys',
-      'oauth_workspace_grants', 'agent_budget_counters']) AS t (name)
+      'oauth_workspace_grants', 'agent_budget_counters', 'approval_policies']) AS t (name)
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
+-- The person behind each agent: written where a key or a grant is made or changes hands, read to name who acts.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
+  SELECT 'agent_people', 'select', p.name, false
+    FROM unnest(ARRAY['acting_user', 'reassign_api_key', 'restore_access', 'grant_workspace_consent', 'purge_rows'])
+      AS p (name)
+  UNION ALL
+  SELECT 'agent_people', 'insert', p.name, false
+    FROM unnest(ARRAY['create_api_key', 'grant_workspace_consent']) AS p (name)
+  UNION ALL
+  SELECT 'agent_people', 'update', p.name, true FROM unnest(ARRAY['reassign_api_key', 'restore_access']) AS p (name)
+  UNION ALL
+  SELECT 'agent_people', 'delete', 'purge_rows', false
   ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
 
 -- The take-over of an account nobody confirmed: it stands aside for an erasure already asked.
@@ -3637,6 +3670,8 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
 CALL app.rebuild_definer_policies('admin_links');
 CALL app.rebuild_definer_policies('agent_policies');
 CALL app.rebuild_definer_policies('agent_budget_counters');
+CALL app.rebuild_definer_policies('agent_post_units');
+CALL app.rebuild_definer_policies('agent_people');
 CALL app.rebuild_definer_policies('api_keys');
 CALL app.rebuild_definer_policies('api_key_workspaces');
 CALL app.rebuild_definer_policies('api_request_log');

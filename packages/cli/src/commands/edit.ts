@@ -23,6 +23,8 @@ const variant = z.object({
       }),
     )
     .default([]),
+  // Sent back as read: a draft saved without it loses the card.
+  card: z.record(z.string(), z.unknown()).optional(),
 });
 type Variant = z.infer<typeof variant>;
 
@@ -72,7 +74,8 @@ async function revised(
     if (post_type === undefined) return next;
     const kept = new Map(one.media.map((medium) => [medium.media_id, medium]));
     const files = media.map((media_id) => kept.get(media_id) ?? { media_id, crop: null });
-    return { ...next, post_type, media: files };
+    // A post with files takes no link card.
+    return { ...next, post_type, media: files, card: undefined };
   });
 }
 

@@ -11,7 +11,9 @@ it.
 
 ## Before you open a pull request
 
-- Run `pnpm verify`. It must be green; a skipped check counts as a failure.
+- Run the steps your change can break with `pnpm verify --only <step>`, and the test files you changed or reach, by
+  name: `pnpm exec vitest run --project <unit|web|integration> <file> ...`. CI runs the whole of `pnpm verify`, which
+  takes long; it must be green, and a skipped check counts as a failure.
 - Write the test first and watch it fail for the right reason. A test asserts behaviour through the public contract,
   once, at one level.
 - Keep one behaviour per commit. Commit subjects are conventional: `type(scope): imperative summary`, with `!` for a

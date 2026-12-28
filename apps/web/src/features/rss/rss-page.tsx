@@ -15,6 +15,7 @@ import { Dialog } from "../../ui/dialog";
 import { DirText, isolate } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
 import { DATE_CELL, useFormatPrefs } from "../../ui/localized";
 import { AddFeed } from "./rss-add";
@@ -141,7 +142,7 @@ function Confirm({
           />
         )}
         <div className="flex flex-wrap justify-end gap-3">
-          <Button onPress={onClose}>
+          <Button onPress={onClose} aria-disabled={busy}>
             <Trans id="rss.confirm.cancel">Cancel</Trans>
           </Button>
           <Button
@@ -232,7 +233,7 @@ function FeedRow({
         reason: t({ id: "auth.offline", message: "You are offline. This needs the server." }),
       };
   return (
-    <tr data-testid="rss-row" data-feed={feed.id} className="border-t border-border">
+    <tr ref={keepPlace} data-testid="rss-row" data-feed={feed.id} className="border-t border-border">
       <td className="align-top py-3 pe-4">
         <span className="block max-w-80 break-words">
           <DirText dir="ltr">{feed.url}</DirText>

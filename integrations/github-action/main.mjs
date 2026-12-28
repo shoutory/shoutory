@@ -143,6 +143,9 @@ function parsed(text) {
 /** A word of the server's answer, printed only when it cannot be read as a command of the runner. */
 const word = (value) => (typeof value === "string" && /^[\w.-]{1,100}$/.test(value) ? value : "unknown");
 
+// An earlier request with this key is still running, or ran and its answer is not kept.
+const KEY_TAKEN = new Set(["idempotency_key_in_flight", "idempotency_key_consumed"]);
+
 async function post(inputs, path, keyParts, body) {
   const headers = {
     authorization: `Bearer ${inputs.apiKey}`,
@@ -157,8 +160,9 @@ async function post(inputs, path, keyParts, body) {
     if (value === undefined) throw new Unsure(`the server answered ${answer.status} with nothing readable`);
     return value;
   }
-  const { code, requestId } = value?.error ?? {};
-  const Failure = answer.status >= 500 ? Unsure : Stop;
+  const { code, requestId, details } = value?.error ?? {};
+  const inDoubt = answer.status >= 500 || (answer.status === 409 && KEY_TAKEN.has(details?.reason));
+  const Failure = inDoubt ? Unsure : Stop;
   throw new Failure(`the server answered ${answer.status}, code ${word(code)}, request ${word(requestId)}`);
 }
 

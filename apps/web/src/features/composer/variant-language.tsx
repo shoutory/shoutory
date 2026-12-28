@@ -7,6 +7,7 @@ import {
   canonicalLocale,
   type Doc,
   hasRecord,
+  isToBeSent,
   MAX_VARIANTS,
   mediaOf,
   type Target,
@@ -249,7 +250,19 @@ export function RemoveLanguage(props: RemoveProps) {
   if (variant.locale === null || readOnly) return null;
   const { fixed } = props;
   const recorded = target !== undefined && hasRecord(target);
-  const locked = fixed !== null || recorded;
+  const due = target !== undefined && isToBeSent(target);
+  const locked = fixed !== null || recorded || due;
+  const why = recorded
+    ? t({
+        id: "composer.language.remove_locked",
+        message: "This variant has a posting record, so it cannot be removed.",
+      })
+    : due
+      ? t({
+          id: "composer.language.remove_scheduled",
+          message: "Unschedule this channel first, then remove the language.",
+        })
+      : null;
   if (asking && !locked) {
     return (
       <div className="flex flex-col items-start gap-2">
@@ -275,14 +288,7 @@ export function RemoveLanguage(props: RemoveProps) {
       data-testid="variant-remove"
       aria-disabled={locked}
       {...describedBy(fixed)}
-      {...(recorded && fixed === null
-        ? {
-            reason: t({
-              id: "composer.language.remove_locked",
-              message: "This variant has a posting record, so it cannot be removed.",
-            }),
-          }
-        : {})}
+      {...(why !== null && fixed === null ? { reason: why } : {})}
       onPress={() => setAsking(true)}
     >
       <Trans id="composer.language.remove">Remove this language</Trans>

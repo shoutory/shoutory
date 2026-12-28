@@ -70,6 +70,41 @@ test("axe finds no violation on the open notification panel (390 px, ar, dark)",
   });
 });
 
+// A wider bell wraps the top bar and moves the page when the count arrives.
+for (const locale of LOCALES) {
+  for (const width of [320, 390]) {
+    test(`a large unread count moves nothing on the page (${width} px, ${locale})`, async ({ browser }) => {
+      const screen = SCREENS.find((entry) => entry.id === "notifications");
+      if (!screen) throw new Error("no notifications screen");
+      const viewport = { width, height: 844 };
+      await inPage(browser, { audience: "founder", locale, theme: "light", viewport }, async (page) => {
+        await openScreen(page, screen, browser);
+        let answer: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+        await page.route("**/api/v1/workspaces/*/notifications/count", async (route) => {
+          await held;
+          await route.fulfill({ json: { data: { unread: 1234 } } });
+        });
+        await page.reload();
+        const bell = page.getByTestId("bell");
+        const count = page.getByTestId("bell-count");
+        await expect(bell).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        const before = [await bell.boundingBox(), (await page.locator("#main").boundingBox())?.y];
+        answer();
+        await expect(count).toContainText("99+");
+        expect([await bell.boundingBox(), (await page.locator("#main").boundingBox())?.y]).toEqual(before);
+        const [button, number] = [await bell.boundingBox(), await count.locator("> span").boundingBox()];
+        if (!button || !number) throw new Error("the bell or its number has no box");
+        expect(number.x).toBeGreaterThanOrEqual(button.x);
+        expect(number.x + number.width).toBeLessThanOrEqual(button.x + button.width);
+      });
+    });
+  }
+}
+
 // The all-clients screens and the channel's own screen, whose tables turn into cards on the narrowest screen.
 for (const id of [
   "all-clients",

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { differences, PASSES, SUITES } from "./repeat-diff.mjs";
+import { clockNotes, differences, PASSES, SUITES } from "./repeat-diff.mjs";
 
 const vitest = (status) => ({
   testResults: [{ name: "/w/a.test.ts", assertionResults: [{ fullName: "a holds", status }] }],
@@ -68,4 +68,12 @@ test("a midnight pass that crossed no midnight is named, where one is asked for"
   const folder = downloaded(t, () => ({ days: DAYS.same }));
   assert.equal(differences(folder, { midnight: true }).length, SUITES.length);
   assert.deepEqual(differences(folder, { midnight: false }), []);
+});
+
+test("a midnight pass that set its clock is noted, and is no difference", (t) => {
+  const folder = downloaded(t);
+  assert.deepEqual(clockNotes(folder), []);
+  writeFileSync(join(folder, "repeat-journeys-a-midnight", "clock.txt"), "clock set\n");
+  assert.deepEqual(clockNotes(folder), ["journeys-a: the midnight pass ran with its clock set"]);
+  assert.deepEqual(differences(folder, { midnight: true }), []);
 });

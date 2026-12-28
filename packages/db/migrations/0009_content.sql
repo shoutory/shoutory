@@ -20,6 +20,7 @@ DECLARE
 BEGIN
   PERFORM set_config('app.job_purpose', 'allocate_queue_slot', true);
   PERFORM app.media_caller(allocate_queue_slot.workspace_id, 3, false);
+  PERFORM app.agent_policy_hold(allocate_queue_slot.workspace_id);
   IF allocate_queue_slot.mode IS DISTINCT FROM 'slot' AND allocate_queue_slot.mode IS DISTINCT FROM 'date'
       OR allocate_queue_slot.lead_seconds IS NULL OR allocate_queue_slot.lead_seconds NOT BETWEEN 0 AND 86400
       OR allocate_queue_slot.candidates IS NULL OR cardinality(allocate_queue_slot.candidates) NOT BETWEEN 1 AND 100
@@ -2395,6 +2396,7 @@ DECLARE
 BEGIN
   PERFORM set_config('app.job_purpose', 'post_discard', true);
   PERFORM app.media_caller(post_discard.workspace_id, 3, false);
+  PERFORM app.agent_policy_hold(post_discard.workspace_id);
   locked := app.approval_lock_open(post_discard.workspace_id, post_discard.post_id);
   SELECT p.current_version_id, p.deleted_at INTO current_id, gone FROM app.posts AS p
     WHERE p.workspace_id = post_discard.workspace_id AND p.id = post_discard.post_id
@@ -2429,7 +2431,7 @@ BEGIN
   PERFORM app.post_cancel_sends(post_discard.workspace_id, everyone);
   UPDATE app.posts AS p SET deleted_at = clock_timestamp(), updated_at = clock_timestamp()
     WHERE p.workspace_id = post_discard.workspace_id AND p.id = post_discard.post_id;
-  PERFORM app.agent_budget_sync(post_discard.workspace_id, post_discard.post_id);
+  PERFORM app.agent_units_sync(post_discard.workspace_id, post_discard.post_id);
   PERFORM app.audit_insert('post.discarded', 'post', post_discard.post_id::text, NULL, NULL,
     jsonb_build_object('post_id', post_discard.post_id, 'version_id', current_id));
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
@@ -2536,6 +2538,7 @@ DECLARE
 BEGIN
   PERFORM set_config('app.job_purpose', 'post_bulk_discard', true);
   PERFORM app.media_caller(p_ws, 3, false);
+  PERFORM app.agent_policy_hold(p_ws);
   IF app.principal_kind() = 'service' THEN
     PERFORM app.agent_decider(p_ws, 'posts:delete');
   END IF;
@@ -2585,7 +2588,7 @@ BEGIN
       queue_id = EXCLUDED.queue_id, slot_at = EXCLUDED.slot_at;
   UPDATE app.posts AS p SET deleted_at = clock_timestamp(), updated_at = clock_timestamp()
     WHERE p.workspace_id = p_ws AND p.id = p_post;
-  PERFORM app.agent_budget_sync(p_ws, p_post);
+  PERFORM app.agent_units_sync(p_ws, p_post);
   PERFORM app.audit_insert('post.discarded', 'post', p_post::text, NULL, NULL,
     jsonb_build_object('post_id', p_post, 'version_id', author.current_version_id));
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
@@ -2697,7 +2700,7 @@ BEGIN
   DELETE FROM app.post_undo AS u WHERE u.workspace_id = p_ws AND u.post_id = p_post;
   outcome := CASE WHEN gone IS NOT NULL OR kept.drafted OR cardinality(live) < cardinality(kept.targets)
     THEN 'restored_as_draft' WHEN made IS NOT NULL THEN 'needs_approval' ELSE 'restored' END;
-  PERFORM app.agent_budget_sync(p_ws, p_post);
+  PERFORM app.agent_units_sync(p_ws, p_post);
   PERFORM app.audit_insert('post.undiscarded', 'post', p_post::text, NULL, NULL,
     jsonb_build_object('post_id', p_post, 'outcome', outcome));
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
@@ -2778,6 +2781,7 @@ DECLARE
 BEGIN
   PERFORM set_config('app.job_purpose', 'post_edit', true);
   PERFORM app.media_caller(post_edit.workspace_id, 3, false);
+  PERFORM app.agent_policy_hold(post_edit.workspace_id);
   IF jsonb_typeof(post_edit.providers) IS DISTINCT FROM 'object'
      OR jsonb_typeof(post_edit.snapshot -> 'draft' -> 'variants') IS DISTINCT FROM 'array' THEN
     RAISE EXCEPTION 'post: the edit needs a draft with variants and the provider facts' USING ERRCODE = '22023';
@@ -2964,6 +2968,10 @@ BEGIN
       WHERE o.workspace_id = post_guard_variant.workspace_id AND o.variant_id = post_guard_variant.variant_id
         AND o.kind = 'publish' AND o.state = 'published') THEN
     RAISE EXCEPTION 'post: use_edit' USING ERRCODE = 'SH409';
+  END IF;
+  -- Dropping it would stop the send without a word.
+  IF dropped AND state IN ('scheduled', 'needs_approval', 'approved') THEN
+    RAISE EXCEPTION 'post: channel_still_scheduled' USING ERRCODE = 'SH409';
   END IF;
   IF state <> 'settled' OR dropped THEN
     RETURN false;
@@ -3222,6 +3230,7 @@ DECLARE
 BEGIN
   PERFORM set_config('app.job_purpose', 'post_reschedule', true);
   PERFORM app.media_caller(p_ws, 3, false);
+  PERFORM app.agent_policy_hold(p_ws);
   IF jsonb_typeof(p_args) = 'object' AND jsonb_exists(p_args, 'operation_id') THEN
     RAISE EXCEPTION 'post: refused' USING ERRCODE = '22023';
   END IF;
@@ -3305,6 +3314,7 @@ BEGIN
   IF app.principal_kind() = 'service' THEN
     PERFORM app.agent_decider(p_ws, 'posts:schedule');
   END IF;
+  PERFORM app.agent_policy_hold(p_ws);
   IF jsonb_typeof(p_targets) IS DISTINCT FROM 'array' THEN
     RAISE EXCEPTION 'post: refused' USING ERRCODE = '42501';
   END IF;
@@ -3421,9 +3431,11 @@ DECLARE
   made uuid;
   saver uuid;
   held boolean := false;
+  asked uuid;
 BEGIN
   PERFORM set_config('app.job_purpose', 'post_schedule', true);
   PERFORM app.media_caller(post_schedule.workspace_id, 3, false);
+  PERFORM app.agent_policy_hold(post_schedule.workspace_id);
   IF post_schedule.publish_now THEN
     PERFORM app.agent_gate(post_schedule.workspace_id, 'publish_now');
   END IF;
@@ -3462,9 +3474,12 @@ BEGIN
   SELECT coalesce(array_agg(v.id ORDER BY v.id), '{}') INTO everyone FROM app.post_variants AS v
     WHERE v.workspace_id = post_schedule.workspace_id AND v.post_id = post_schedule.post_id
       AND (v.id = ANY (picked) OR (v.schedule_state = 'needs_approval' AND v.restore_held_at IS NULL));
+  -- Asked before the grants are touched: it may send a channel back to draft.
+  asked := app.agent_budget_ask(post_schedule.workspace_id, post_schedule.post_id, post_schedule.expected_version,
+    picked);
   PERFORM app.approval_revoke_live(post_schedule.workspace_id, everyone, 'publish', 'resubmitted');
-  made := app.approval_submit(post_schedule.workspace_id, post_schedule.post_id, post_schedule.expected_version,
-    'publish', everyone, app.principal_id());
+  made := coalesce(app.approval_submit(post_schedule.workspace_id, post_schedule.post_id,
+    post_schedule.expected_version, 'publish', everyone, app.principal_id()), asked);
   variant_ids := picked;
   outcome := CASE WHEN made IS NULL THEN 'scheduled' ELSE 'needs_approval' END;
   request_id := made;
@@ -3564,11 +3579,13 @@ BEGIN
       local_due = post_schedule_apply.local_due, due_tz = post_schedule_apply.due_tz,
       due_at = post_schedule_apply.due_at, due_disambiguation = post_schedule_apply.due_disambiguation,
       publish_now = coalesce(post_schedule_apply.publish_now, false), admit_skip_until = NULL, restore_held_at = NULL,
+      sent_by_agent = CASE WHEN app.principal_kind() = 'service' AND app.service_kind() IN ('api_key', 'oauth_client')
+        THEN app.principal_id() END,
       updated_at = clock_timestamp()
     WHERE v.workspace_id = post_schedule_apply.workspace_id AND v.id = ANY (picked);
   UPDATE app.posts AS p SET status = 'scheduled', updated_at = clock_timestamp()
     WHERE p.workspace_id = post_schedule_apply.workspace_id AND p.id = post_schedule_apply.post_id;
-  PERFORM app.agent_budget_sync(post_schedule_apply.workspace_id, post_schedule_apply.post_id);
+  PERFORM app.agent_units_sync(post_schedule_apply.workspace_id, post_schedule_apply.post_id);
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN picked;
 END
@@ -3589,6 +3606,7 @@ DECLARE
 BEGIN
   PERFORM set_config('app.job_purpose', 'post_unschedule', true);
   PERFORM app.media_caller(post_unschedule.workspace_id, 3, false);
+  PERFORM app.agent_policy_hold(post_unschedule.workspace_id);
   locked := app.approval_lock_held(post_unschedule.workspace_id, post_unschedule.post_id);
   PERFORM 1 FROM app.posts AS p
     WHERE p.workspace_id = post_unschedule.workspace_id AND p.id = post_unschedule.post_id AND p.deleted_at IS NULL
@@ -3622,7 +3640,7 @@ BEGIN
     RAISE EXCEPTION 'post: post_in_flight' USING ERRCODE = 'SH409';
   END IF;
   PERFORM app.post_require_cancel(post_unschedule.workspace_id, post_unschedule.post_id, picked);
-  PERFORM app.approval_unschedule_hold(post_unschedule.workspace_id, locked);
+  PERFORM app.approval_unschedule_hold(post_unschedule.workspace_id, locked, picked);
   PERFORM app.release_queue_slot(post_unschedule.workspace_id, post_unschedule.post_id, picked);
   PERFORM app.post_cancel_sends(post_unschedule.workspace_id, picked);
   UPDATE app.post_variants AS v SET schedule_state = 'draft', publish_now = false, frozen_version_id = NULL,
@@ -3631,8 +3649,23 @@ BEGIN
   FOR r IN SELECT x AS id FROM unnest(picked) AS x ORDER BY x LOOP
     PERFORM app.ledger_rollup(post_unschedule.workspace_id, r.id, NULL);
   END LOOP;
-  PERFORM app.agent_budget_sync(post_unschedule.workspace_id, post_unschedule.post_id);
-  PERFORM app.approval_resubmit(post_unschedule.workspace_id, post_unschedule.post_id, locked, '{}', 'unscheduled');
+  PERFORM app.agent_budget_ask(post_unschedule.workspace_id, post_unschedule.post_id);
+  BEGIN
+    PERFORM app.approval_resubmit(post_unschedule.workspace_id, post_unschedule.post_id, locked, '{}', 'unscheduled');
+  EXCEPTION WHEN SQLSTATE 'SH409' THEN
+    -- A stop is never refused for want of someone to ask: what would have waited for the policy goes to draft.
+    IF SQLERRM <> 'approval: no_eligible_approver' THEN
+      RAISE;
+    END IF;
+    PERFORM app.approval_supersede(post_unschedule.workspace_id, post_unschedule.post_id, locked, 'unscheduled',
+      'publish');
+    PERFORM app.approval_variants_to_draft(post_unschedule.workspace_id, post_unschedule.post_id,
+      ARRAY(SELECT v.id FROM app.post_variants AS v WHERE v.workspace_id = post_unschedule.workspace_id
+        AND v.post_id = post_unschedule.post_id AND v.schedule_state = 'needs_approval'
+        AND NOT EXISTS (SELECT 1 FROM app.approval_requests AS b WHERE b.workspace_id = v.workspace_id
+          AND b.post_id = v.post_id AND b.kind = 'budget' AND b.state = 'open'
+          AND b.variant_fingerprints ? v.id::text)));
+  END;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN picked;
 END
@@ -3691,7 +3724,7 @@ BEGIN
       -- One change revokes every channel of a post at one time, and the notice of it is told once.
       VALUES (NEW.workspace_id, 'approval.grant_revoked',
         jsonb_build_object('variant_id', NEW.id, 'reason', why, 'changed_at', transaction_timestamp()));
-    IF NEW.schedule_state = 'scheduled' AND (app.approval_budget_held(NEW.workspace_id, NEW.post_id)
+    IF NEW.schedule_state = 'scheduled' AND (app.approval_budget_held(NEW.workspace_id, NEW.id)
         OR app.approval_coverage(NEW.workspace_id, NEW.post_id, 'publish', (SELECT f.created_by
           FROM app.post_versions AS f JOIN app.posts AS p ON p.workspace_id = f.workspace_id AND p.id = f.post_id
           WHERE f.workspace_id = NEW.workspace_id AND p.id = NEW.post_id
@@ -3863,6 +3896,7 @@ DECLARE
 BEGIN
   PERFORM set_config('app.job_purpose', 'queue_arrange', true);
   PERFORM app.media_caller(p_ws, 3, false);
+  PERFORM app.agent_policy_hold(p_ws);
   IF app.principal_kind() = 'service' THEN
     PERFORM app.agent_decider(p_ws, 'posts:schedule');
   END IF;
@@ -4341,7 +4375,7 @@ BEGIN
   FOR candidate IN
     SELECT p.id FROM app.posts AS p
       WHERE p.workspace_id = recurrence_clear.workspace_id AND p.recurrence_rule_id = recurrence_clear.rule_id
-        AND p.status = 'scheduled' AND p.deleted_at IS NULL
+        AND p.status IN ('scheduled', 'in_review') AND p.deleted_at IS NULL
       ORDER BY p.id
   LOOP
     asked := asked || jsonb_build_object(candidate::text,
@@ -4350,7 +4384,7 @@ BEGIN
   FOR candidate IN
     SELECT p.id FROM app.posts AS p
       WHERE p.workspace_id = recurrence_clear.workspace_id AND p.recurrence_rule_id = recurrence_clear.rule_id
-        AND p.status = 'scheduled' AND p.deleted_at IS NULL
+        AND p.status IN ('scheduled', 'in_review') AND p.deleted_at IS NULL
       ORDER BY p.id FOR UPDATE SKIP LOCKED
   LOOP
     SELECT count(*) INTO total FROM app.post_variants AS v
@@ -4414,7 +4448,7 @@ BEGIN
     FOR candidate IN
       SELECT p.id FROM app.posts AS p
         WHERE p.workspace_id = recurrence_delete.workspace_id AND p.recurrence_rule_id = recurrence_delete.rule_id
-          AND p.status = 'scheduled' AND p.deleted_at IS NULL
+          AND p.status IN ('scheduled', 'in_review') AND p.deleted_at IS NULL
         ORDER BY p.id
     LOOP
       PERFORM app.approval_lock_open(recurrence_delete.workspace_id, candidate);
@@ -4422,7 +4456,7 @@ BEGIN
     FOR candidate IN
       SELECT p.id FROM app.posts AS p
         WHERE p.workspace_id = recurrence_delete.workspace_id AND p.recurrence_rule_id = recurrence_delete.rule_id
-          AND p.status = 'scheduled' AND p.deleted_at IS NULL
+          AND p.status IN ('scheduled', 'in_review') AND p.deleted_at IS NULL
         ORDER BY p.id
     LOOP
       PERFORM 1 FROM app.posts AS p
@@ -4595,15 +4629,23 @@ CREATE FUNCTION app.recurrence_plain(workspace_id uuid, post_id uuid, cutoff tim
     AS $$
   SELECT EXISTS (SELECT 1 FROM app.posts AS p
       WHERE p.workspace_id = recurrence_plain.workspace_id AND p.id = recurrence_plain.post_id
-        AND p.status = 'scheduled' AND p.deleted_at IS NULL)
+        AND p.status IN ('scheduled', 'in_review') AND p.deleted_at IS NULL
+        -- An agent's send and its unit of the daily cap would be lost with the post.
+        AND NOT EXISTS (SELECT 1 FROM app.post_variants AS s
+          WHERE s.workspace_id = p.workspace_id AND s.post_id = p.id AND s.sent_by_agent IS NOT NULL)
+        AND NOT EXISTS (SELECT 1 FROM app.agent_post_units AS u WHERE u.workspace_id = p.workspace_id AND u.post_id = p.id))
     AND (SELECT count(*) FROM app.post_versions AS f
       WHERE f.workspace_id = recurrence_plain.workspace_id AND f.post_id = recurrence_plain.post_id) = 1
     AND EXISTS (SELECT 1 FROM app.post_variants AS v
       WHERE v.workspace_id = recurrence_plain.workspace_id AND v.post_id = recurrence_plain.post_id)
     AND NOT EXISTS (SELECT 1 FROM app.post_variants AS v
+      JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
+      JOIN app.recurrence_rules AS r ON r.workspace_id = p.workspace_id AND r.id = p.recurrence_rule_id
       WHERE v.workspace_id = recurrence_plain.workspace_id AND v.post_id = recurrence_plain.post_id
-        AND NOT (v.schedule_state = 'scheduled' AND v.updated_at = v.created_at
-          AND v.held_at IS NULL AND coalesce(v.due_at > recurrence_plain.cutoff, false)
+        -- Still at the time its rule gave it. A time that the clock change skips is moved forward, as expansion moves it.
+        AND NOT (v.schedule_state IN ('scheduled', 'needs_approval', 'approved')
+          AND v.due_tz = r.tz AND v.local_due = (p.occurrence_local AT TIME ZONE r.tz) AT TIME ZONE r.tz
+          AND v.held_at IS NULL AND v.restore_held_at IS NULL AND coalesce(v.due_at > recurrence_plain.cutoff, false)
           AND NOT EXISTS (SELECT 1 FROM app.operations AS o
             WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id)))
 $$;
@@ -4914,7 +4956,6 @@ BEGIN
     ELSE 'scheduled' END;
   UPDATE app.posts AS p SET status = shown, updated_at = clock_timestamp()
     WHERE p.workspace_id = p_ws AND p.id = pid AND p.status <> 'archived' AND p.status IS DISTINCT FROM shown;
-  PERFORM app.agent_budget_sync(p_ws, pid);
   INSERT INTO app.outbox (workspace_id, type, payload)
     VALUES (p_ws, 'post.rescheduled', jsonb_build_object('variant_id', p_variant));
 END
@@ -5756,6 +5797,8 @@ CREATE TABLE app.post_variants (
     card jsonb,
     -- When the published notice next looks at this target: empty until it has, infinity once no notice can follow.
     notice_next_at timestamp with time zone,
+    -- The key or app that last scheduled or sent this target; empty where a person did, and on a copy.
+    sent_by_agent uuid,
     CONSTRAINT post_variants_card_check CHECK ((octet_length((card)::text) <= 16384)),
     CONSTRAINT post_variants_resume_count_check CHECK (((resume_count >= 0) AND (resume_count <= 5))),
     CONSTRAINT post_variants_due_disambiguation_check CHECK ((due_disambiguation = ANY (ARRAY['earlier'::text, 'later'::text]))),
@@ -5819,8 +5862,6 @@ CREATE TABLE app.posts (
     campaign_id uuid,
     evergreen_item_id uuid,
     origin_principal uuid,
-    budget_policy_id uuid,
-    budget_day date,
     approval_asked_by uuid,
     CONSTRAINT posts_author_kind_check CHECK ((author_kind = ANY (ARRAY['user'::text, 'service'::text]))),
     CONSTRAINT posts_origin_check CHECK ((origin = ANY (ARRAY['ui'::text, 'recurrence'::text, 'csv'::text, 'rss'::text, 'evergreen'::text, 'api'::text, 'mcp'::text, 'cli'::text]))),
@@ -7465,6 +7506,7 @@ GRANT UPDATE(held_at) ON TABLE app.post_variants TO shoutory_definer;
 GRANT UPDATE(held_by_contact) ON TABLE app.post_variants TO shoutory_definer;
 GRANT UPDATE(restore_held_at) ON TABLE app.post_variants TO shoutory_definer;
 GRANT UPDATE(notice_next_at) ON TABLE app.post_variants TO shoutory_definer;
+GRANT UPDATE(sent_by_agent) ON TABLE app.post_variants TO shoutory_definer;
 
 GRANT SELECT ON TABLE app.post_versions TO shoutory_app;
 GRANT SELECT ON TABLE app.post_versions TO shoutory_worker;
@@ -7502,9 +7544,6 @@ GRANT UPDATE(campaign_id) ON TABLE app.posts TO shoutory_definer;
 
 GRANT UPDATE(deleted_at) ON TABLE app.posts TO shoutory_definer;
 
-GRANT UPDATE(budget_policy_id) ON TABLE app.posts TO shoutory_definer;
-
-GRANT UPDATE(budget_day) ON TABLE app.posts TO shoutory_definer;
 
 
 --
@@ -7725,6 +7764,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE app.post_undo TO shoutory_definer;
 GRANT SELECT ON TABLE app.queue_slot_claims TO shoutory_app;
 GRANT SELECT ON TABLE app.queue_slot_claims TO shoutory_worker;
 GRANT SELECT,INSERT,DELETE ON TABLE app.queue_slot_claims TO shoutory_definer;
+GRANT UPDATE(post_id) ON TABLE app.queue_slot_claims TO shoutory_definer;
 
 GRANT SELECT(workspace_id) ON TABLE app.queue_slot_claims TO shoutory_worker;
 

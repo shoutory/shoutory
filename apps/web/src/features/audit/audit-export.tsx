@@ -5,6 +5,7 @@ import { useStepUp } from "../../auth/step-up";
 import { ApiError } from "../../http/client";
 import { Button } from "../../ui/button";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { TextField } from "../../ui/text-field";
 import { type ExportStatus, exportBase, listExports, readExport, requestExport } from "./audit-data";
 
@@ -175,9 +176,11 @@ function ExportRows(props: {
         ))}
       </ul>
       {state.next !== null ? (
-        <Button data-testid="audit-export-more" busy={state.more === "busy"} onPress={props.loadMore}>
-          <Trans id="audit.export.more">Show older exports</Trans>
-        </Button>
+        <div ref={keepPlace} className="contents">
+          <Button data-testid="audit-export-more" busy={state.more === "busy"} onPress={props.loadMore}>
+            <Trans id="audit.export.more">Show older exports</Trans>
+          </Button>
+        </div>
       ) : null}
       {state.more === "failed" ? (
         <p role="alert">

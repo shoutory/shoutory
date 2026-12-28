@@ -6,6 +6,7 @@ import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
 import { type Media, mediaSchema } from "../media/media";
 import { useStateWord } from "./media-state";
@@ -98,9 +99,11 @@ export function LibraryDialog({
           </ul>
         ) : null}
         {listed.status === "ready" && listed.next !== null ? (
-          <Button onPress={() => void more(listed)}>
-            <Trans id="composer.library.more">Show more</Trans>
-          </Button>
+          <div ref={keepPlace} className="contents">
+            <Button onPress={() => void more(listed)}>
+              <Trans id="composer.library.more">Show more</Trans>
+            </Button>
+          </div>
         ) : null}
         <Button onPress={onClose}>
           <Trans id="composer.library.close">Close</Trans>

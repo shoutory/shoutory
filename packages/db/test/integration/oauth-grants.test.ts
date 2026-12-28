@@ -597,6 +597,35 @@ describe("the audit rows of a removed member's grants", () => {
   });
 });
 
+describe("the person behind a grant whose app is deleted", () => {
+  it("is still known", async () => {
+    const w = await world();
+    const client = await plantClientRow();
+    await t.exec(asUser(w.member), CONSENT, [client, [w.wsA], ["posts:read"]]);
+    const grant = await liveGrantOf(client, w.member, w.wsA);
+    await t.rows("DELETE FROM auth.oauth_client WHERE client_id = $1", [client]);
+    expect(await t.rows("SELECT id FROM app.oauth_workspace_grants WHERE id = $1", [grant])).toEqual([]);
+    const [behind] = await t.rows("SELECT app.acting_user($1) AS person", [grant]);
+    expect(behind?.person).toBe(w.member);
+  });
+});
+
+// The record that outlives a key or a grant: a definer's to write and to read.
+describe("who may read the record of the person behind an agent", () => {
+  it.each([
+    ["a member of another workspace", (w: World) => asUser(w.stranger)],
+    ["the person it names", (w: World) => asUser(w.member)],
+  ])("%s reads nothing from it", async (_who, ctx) => {
+    const w = await world();
+    const client = await plantClientRow();
+    await t.exec(asUser(w.member), CONSENT, [client, [w.wsA], ["posts:read"]]);
+    const written = await t.rows("SELECT user_id FROM app.agent_people WHERE workspace_id = $1", [w.wsA]);
+    expect(written).toEqual([{ user_id: w.member }]);
+    const read = await t.exec(ctx(w), "SELECT * FROM app.agent_people");
+    expect(read.error?.code).toBe("42501");
+  });
+});
+
 describe("revoking a grant closes what its agent still has open", () => {
   it("withdraws the open request of the grant's policy and keeps the history", async () => {
     const w = await world();
@@ -606,14 +635,15 @@ describe("revoking a grant closes what its agent still has open", () => {
     const request = await t.admin(async (c) => {
       const policy = (await c.query("SELECT id FROM app.agent_policies WHERE oauth_grant_id = $1", [grant]))
         .rows[0].id as string;
-      const { post, version } = await plantPost(c, w.wsA, { author: w.member });
+      const { post, version, variants } = await plantPost(c, w.wsA, { author: w.member });
+      await c.query("UPDATE app.post_variants SET sent_by_agent = $2 WHERE id = $1", [variants[0], grant]);
       return (
         await c.query(
           `INSERT INTO app.approval_requests (workspace_id, post_id, version_id, kind, policy_id, agent_policy_id,
              policy_version, step_plan, variant_fingerprints, requested_by)
-           VALUES ($1, $2, $3, 'budget', NULL, $4, 1,
-             '[{"step_no":1,"kind":"owner_or_admin","min_approvals":1}]'::jsonb, '{}'::jsonb, $5) RETURNING id`,
-          [w.wsA, post, version, policy, grant],
+           VALUES ($1, $2, $3, 'budget', NULL, $4, 1, '[{"step_no":1,"kind":"owner_or_admin","min_approvals":1}]'::jsonb,
+             jsonb_build_object($6::text, 'f'), $5) RETURNING id`,
+          [w.wsA, post, version, policy, grant, variants[0]],
         )
       ).rows[0].id as string;
     });

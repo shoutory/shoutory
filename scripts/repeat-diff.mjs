@@ -1,6 +1,7 @@
 // Lists what did not end the same in the passes of the weekly repeat run: `node scripts/repeat-diff.mjs <folder>`, the
 // folder holding one `repeat-<suite>-<pass>` folder for each pass, with its `report.json` (vitest's or Playwright's
-// JSON) and `days.txt` (the UTC date before and after). REPEAT_MIDNIGHT=true asks for a pass across midnight.
+// JSON) and `days.txt` (the UTC date before and after), and `clock.txt` where a pass set its clock. REPEAT_MIDNIGHT=true
+// asks for a pass across midnight.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -55,11 +56,16 @@ export function differences(folder, { midnight }) {
   });
 }
 
+export const clockNotes = (folder) =>
+  SUITES.filter((suite) => existsSync(join(folder, `repeat-${suite}-midnight`, "clock.txt"))).map(
+    (suite) => `${suite}: the midnight pass ran with its clock set`,
+  );
+
 if (import.meta.main) {
   const folder = process.argv[2];
   if (!folder) throw new Error("usage: repeat-diff.mjs <folder>");
   const found = differences(folder, { midnight: process.env.REPEAT_MIDNIGHT === "true" });
-  for (const line of found) process.stdout.write(`${line}\n`);
+  for (const line of [...clockNotes(folder), ...found]) process.stdout.write(`${line}\n`);
   process.stdout.write(`repeat-diff: ${found.length === 0 ? "the same every time" : found.length}\n`);
   process.exitCode = found.length === 0 ? 0 : 1;
 }

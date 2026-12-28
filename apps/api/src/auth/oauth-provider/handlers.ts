@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { callDefiner, holdSession } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
 import { requestLocale } from "../../mail/templates.js";
@@ -219,12 +220,26 @@ const token: Handler = async (ctx) => {
 const METADATA_CACHE = "public, max-age=3600";
 const SERVER_METADATA = "/.well-known/oauth-authorization-server";
 
+// The library also names the methods of secrets and keys, and an introspection we do not serve. Every client here is
+// public: it authenticates with nothing, for a token and for a revocation.
+function ofPublicClients(document: string): string {
+  const stated = Object.entries(z.record(z.string(), z.unknown()).parse(JSON.parse(document))).filter(
+    ([key]) => !key.startsWith("introspection_") && !key.endsWith("_auth_signing_alg_values_supported"),
+  );
+  return JSON.stringify({
+    ...Object.fromEntries(stated),
+    token_endpoint_auth_methods_supported: ["none"],
+    revocation_endpoint_auth_methods_supported: ["none"],
+  });
+}
+
 /** The library's authorization server document (RFC 8414). */
 export async function serverMetadata(auth: AuthService): Promise<Response> {
   const answer = await auth.library.handler(
     new Request(`${auth.publicOrigin}${AUTH_BASE}${SERVER_METADATA}`, { method: "GET" }),
   );
-  return new Response(await answer.text(), {
+  const text = await answer.text();
+  return new Response(answer.ok ? ofPublicClients(text) : text, {
     status: answer.status,
     headers: { "content-type": "application/json", "cache-control": METADATA_CACHE },
   });

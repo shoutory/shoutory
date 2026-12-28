@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { expandRule, parseRule } from "@shoutory/core/time/rrule";
 import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from "vitest";
 import type { TenantCtx } from "../../src/context/with-tenant.js";
@@ -9,6 +10,7 @@ import {
   withAdminClient,
   withDatabase,
 } from "../../src/testing/template.js";
+import { plantAgent } from "../support/agent-seed.js";
 import {
   coverWorkspace,
   markAsked,
@@ -169,6 +171,16 @@ interface Occurrence {
   deleted?: boolean;
   /** A client put it on hold, which leaves the variant's own state and times as they were. */
   onClientHold?: boolean;
+  /** The post's state, when its approval changed it. */
+  status?: string;
+  /** An approval wrote the variant again, its time untouched. */
+  rewritten?: boolean;
+  /** The post holds a unit of an agent's daily cap. */
+  unit?: boolean;
+  /** The post names the agent that sent it. */
+  sender?: boolean;
+  /** The time the variant got and its zone, when they are not the occurrence's own time in UTC. */
+  due?: { local: string; tz: string };
 }
 // The ledger writes its rows only through its own definers, so the planting turns the guard triggers off.
 async function plantOperation(variant: string): Promise<void> {
@@ -186,12 +198,26 @@ async function plantOperation(variant: string): Promise<void> {
     await client.query("COMMIT");
   });
 }
+// The post holds a unit of the daily cap of an agent.
+async function plantUnit(post: string): Promise<void> {
+  const { policy } = await admin((client) => plantAgent(client, { ws: WA, createdBy: U.editor }));
+  await rows(
+    "INSERT INTO app.agent_post_units (workspace_id, post_id, policy_id, day) VALUES ($1, $2, $3, '2099-01-05')",
+    [WA, post, policy],
+  );
+}
+const anHourLater = (local: string) => local.replace("09:00", "10:00");
+// The local time and zone a planted variant holds.
+function dueOf(local: string, o: Occurrence): [string, string] {
+  if (o.due) return [o.due.local, o.due.tz];
+  return [o.moved ? anHourLater(local) : local, "UTC"];
+}
 // An occurrence as expansion wrote it: one version, variants whose created and updated times are the same.
 async function plantOccurrence(rule: string, local: string, o: Occurrence = {}): Promise<{ post: string }> {
   const [post] = await rows(
     `INSERT INTO app.posts (workspace_id, author_kind, author_id, status, origin, recurrence_rule_id, occurrence_local)
-     VALUES ($1, 'user', $2, 'scheduled', 'recurrence', $3, $4) RETURNING id`,
-    [WA, U.editor, rule, local],
+     VALUES ($1, 'user', $2, $5, 'recurrence', $3, $4) RETURNING id`,
+    [WA, U.editor, rule, local, o.status ?? "scheduled"],
   );
   let current = "";
   for (let number = 1; number <= (o.versions ?? 1); number++) {
@@ -205,15 +231,18 @@ async function plantOccurrence(rule: string, local: string, o: Occurrence = {}):
   await rows("UPDATE app.posts SET current_version_id = $2 WHERE id = $1", [post?.id, current]);
   const [variant] = await rows(
     `INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state, frozen_version_id, due_at, local_due, due_tz)
-     VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6::float8), $7, 'UTC') RETURNING id`,
-    [WA, post?.id, channelA, o.state ?? "scheduled", current, o.dueInSeconds ?? 86_400, local],
+     VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6::float8), $7, $8) RETURNING id`,
+    [WA, post?.id, channelA, o.state ?? "scheduled", current, o.dueInSeconds ?? 86_400, ...dueOf(local, o)],
   );
+  if (o.unit) await plantUnit(post?.id as string);
+  if (o.sender)
+    await rows("UPDATE app.post_variants SET sent_by_agent = uuidv7() WHERE id = $1", [variant?.id]);
   if (o.operation) await plantOperation(variant?.id as string);
   if (o.onClientHold) await admin((client) => markHeld(client, variant?.id as string, randomUUID()));
   // The two defaults read the clock one after the other, so the equal times an untouched variant has are set here.
   await rows(
     "UPDATE app.post_variants SET updated_at = created_at + CASE WHEN $2 THEN interval '1 minute' ELSE interval '0' END WHERE post_id = $1",
-    [post?.id, o.moved ?? false],
+    [post?.id, Boolean(o.moved || o.rewritten)],
   );
   if (o.sibling !== undefined) await plantSibling(post?.id as string, current, local, o.sibling);
   if (o.deleted) await rows("UPDATE app.posts SET deleted_at = now() WHERE id = $1", [post?.id]);
@@ -224,7 +253,14 @@ async function plantSibling(post: string, version: string, local: string, kind: 
   const [second] = await rows(
     `INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state, frozen_version_id, due_at, local_due, due_tz)
      VALUES ($1, $2, $3, $4, $5, now() + interval '1 day', $6, 'UTC') RETURNING id`,
-    [WA, post, channelA2, kind === "held" ? "held" : "scheduled", version, local],
+    [
+      WA,
+      post,
+      channelA2,
+      kind === "held" ? "held" : "scheduled",
+      version,
+      kind === "moved" ? anHourLater(local) : local,
+    ],
   );
   await rows(
     "UPDATE app.post_variants SET updated_at = created_at + CASE WHEN $2 THEN interval '1 minute' ELSE interval '0' END WHERE id = $1",
@@ -465,6 +501,21 @@ const REPLACEABLE: [string, Occurrence, boolean][] = [
   ["an occurrence with a second variant that is held", { sibling: "held" }, false],
   ["an occurrence a member deleted", { deleted: true }, false],
   ["an occurrence a client put on hold", { onClientHold: true }, false],
+  ["an occurrence that waits for approval", { state: "needs_approval", status: "in_review" }, true],
+  ["an approved occurrence", { state: "approved" }, true],
+  ["an occurrence an approval wrote again", { rewritten: true }, true],
+  [
+    "a waiting occurrence a person edited",
+    { state: "needs_approval", status: "in_review", versions: 2 },
+    false,
+  ],
+  [
+    "a waiting occurrence a person moved",
+    { state: "needs_approval", status: "in_review", moved: true },
+    false,
+  ],
+  ["an occurrence that holds a unit of an agent's cap", { unit: true }, false],
+  ["an occurrence an agent sent", { sender: true }, false],
 ];
 
 const REMOVERS: [string, (rule: string) => Promise<Answer>, string][] = [
@@ -526,6 +577,48 @@ describe("an edit or a pause removes the replaceable set and nothing else", () =
 
 const DELETE_RULE = "SELECT * FROM app.recurrence_delete($1, $2, $3, $4)";
 const ruleCount = async () => Number((await rows("SELECT count(*) AS n FROM app.recurrence_rules"))[0]?.n);
+
+describe("an untouched copy and the clock change", () => {
+  // Europe/Berlin has no 02:30 on the last Sunday of March: the expansion gives the copy the time the clock jumps to.
+  const ZONE = "Europe/Berlin";
+  const NOMINAL = "2099-03-29T02:30";
+  const copy = () => {
+    const parsed = parseRule("FREQ=DAILY");
+    if (!parsed.ok) throw new Error("the daily rule is refused");
+    const [made] = expandRule(
+      parsed.rule,
+      "2099-03-29",
+      "02:30",
+      ZONE,
+      null,
+      "2099-01-01T00:00:00Z",
+      1,
+    ).occurrences;
+    return made as { occurrenceLocal: string; localDue: string };
+  };
+
+  it("the database shifts a time that does not exist to the one the expansion writes", async () => {
+    const made = copy();
+    expect([made.occurrenceLocal, made.localDue]).toEqual([NOMINAL, "2099-03-29T03:30"]);
+    const [shifted] = await rows(
+      "SELECT to_char(($1::timestamp AT TIME ZONE $2) AT TIME ZONE $2, 'YYYY-MM-DD\"T\"HH24:MI') AS local",
+      [NOMINAL, ZONE],
+    );
+    expect(shifted?.local).toBe(made.localDue);
+  });
+
+  it("a shifted copy that waits for approval is still an untouched one", async () => {
+    const rule = await plantRule();
+    await rows("UPDATE app.recurrence_rules SET tz = $2, local_time = '02:30' WHERE id = $1", [rule, ZONE]);
+    await plantOccurrence(rule, NOMINAL, {
+      state: "needs_approval",
+      status: "in_review",
+      due: { local: copy().localDue, tz: ZONE },
+    });
+    expect((await saveEdit(rule, 1)).rows[0]?.replaced).toBe(1);
+    expect(await postsOf(rule)).toEqual([]);
+  });
+});
 
 describe("deleting a rule", () => {
   const KEPT: [string, Occurrence][] = [
@@ -1026,6 +1119,35 @@ describe("an expansion under a covering policy", () => {
       await admin((client) => uncoverWorkspace(client, WA));
     }
   });
+
+  it.each([
+    ["edited", (rule: string) => saveEdit(rule, 1), "replaced"],
+    ["paused", (rule: string) => exec(EDITOR, PAUSE, [WA, rule, MARGIN]), "removed"],
+    [
+      "deleted",
+      (rule: string) =>
+        exec(EDITOR, "SELECT * FROM app.recurrence_delete($1, $2, $3, $4)", [WA, rule, 1, MARGIN]),
+      "removed",
+    ],
+  ])(
+    "removes its waiting copies when the rule is %s, and leaves no request open",
+    async (_how, run, field) => {
+      await admin((client) => coverWorkspace(client, WA, U.editor));
+      try {
+        const rule = await plantRule();
+        expect((await apply(rule, {})).rows[0]?.created).toBe(2);
+        const answer = await run(rule);
+        expect(answer.error).toBeUndefined();
+        expect(answer.rows[0]?.[field]).toBe(2);
+        expect(await rows("SELECT 1 FROM app.posts WHERE origin = 'recurrence'")).toEqual([]);
+        expect(
+          await rows("SELECT 1 FROM app.approval_requests WHERE state = 'open' AND workspace_id = $1", [WA]),
+        ).toEqual([]);
+      } finally {
+        await admin((client) => uncoverWorkspace(client, WA));
+      }
+    },
+  );
 });
 
 describe("occurrences of a covered rule are approved one by one", () => {

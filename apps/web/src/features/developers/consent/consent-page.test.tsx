@@ -18,7 +18,9 @@ beforeAll(() => loadReasonWords("ar"));
 
 // The consent screen: the app is named and labelled, the scopes are in plain words, nothing is sent until a person
 // presses a button, and an invalid or expired request is explained without any redirect.
-const QUERY = "response_type=code&client_id=app-1&scope=posts%3Aread+offline_access&exp=4102444800&sig=abc";
+const signed = (resource: string) =>
+  `response_type=code&client_id=app-1&scope=posts%3Aread+offline_access&resource=${encodeURIComponent(`https://app.example.test${resource}`)}&exp=4102444800&sig=abc`;
+const QUERY = signed("/mcp");
 const CALLBACK = "https://client.example.test/callback?code=code-1&iss=https%3A%2F%2Fapp.example.test";
 const DISPLAY = {
   client_id: "app-1",
@@ -28,6 +30,7 @@ const DISPLAY = {
   redirect_local: false,
   verified: false,
   scopes: ["posts:read", "offline_access"],
+  reached: [] as unknown[],
 };
 
 type Call = { path: string; body: unknown };
@@ -354,16 +357,63 @@ describe("what the app will not do", () => {
   });
 });
 
-describe("a workspace where this person's posts need approval", () => {
-  const NEEDS =
-    "Posts from this app wait for approval first, because your account in this workspace needs it.";
-  const DIRECT = "This agent publishes directly, within its daily limit";
-  const CAP = "Over the cap, posts wait for a person instead of failing.";
-  const two = (marked: readonly string[]) =>
-    pageOf(WORKSPACES.slice(0, 2).map((one) => ({ ...one, needs_approval: marked.includes(one.id) })));
-  const writer = asking(["posts:read", "posts:schedule"]);
-  const pageText = () => document.body.textContent ?? "";
+const NEEDS = "Posts from this app wait for approval first, because your account in this workspace needs it.";
+const DIRECT = "This agent publishes directly, within its daily limit";
+const CAP = "Over the cap, posts wait for a person instead of failing.";
+const two = (marked: readonly string[]) =>
+  pageOf(
+    WORKSPACES.slice(0, 2).map((one) => ({
+      ...one,
+      app_approval_origins: marked.includes(one.id) ? ["api", "mcp", "cli"] : [],
+    })),
+  );
+const writer = asking(["posts:read", "posts:schedule"]);
+const pageText = () => document.body.textContent ?? "";
 
+describe("a workspace where this person's posts need approval", () => {
+  it.each([
+    ["no policy at all", [], "/mcp", false],
+    ["a policy for the command line only", ["cli"], "/mcp", false],
+    ["a policy for AI assistants", ["mcp"], "/mcp", true],
+    ["a policy for AI assistants, asked for the API", ["mcp"], "/api/v1", false],
+  ])(
+    "says an app's posts wait only where the app's way of sending is covered: %s",
+    async (_name, origins, resource, waits) => {
+      const one = { ...WORKSPACES[0], app_approval_origins: origins };
+      stub({ display: writer, workspaces: pageOf([one]) });
+      await open(signed(resource));
+      expect([pageText().includes(NEEDS), pageText().includes(DIRECT)]).toEqual([waits, !waits]);
+    },
+  );
+});
+
+describe("an app that already has a limit in a workspace", () => {
+  const EXISTING = { workspace_id: "w1", name: "Acme One", mode: "bounded", daily_post_cap: 8 };
+  const reaching = (row: object) => () =>
+    json({ data: { ...DISPLAY, scopes: ["posts:schedule"], reached: [row] } });
+
+  it.each([
+    ["en", EXISTING, "This app already has a limit here: 8 posts a day.", true],
+    [
+      "en",
+      { ...EXISTING, mode: "supervised" },
+      "A person approves before this app publishes anything",
+      false,
+    ],
+    ["ar", { ...EXISTING, daily_post_cap: 2 }, "لهذا التطبيق حدّ محدد هنا: منشوران في اليوم.", true],
+  ] as const)(
+    "shows in %s the mode and daily cap the app already has: %j",
+    async (locale, row, words, direct) => {
+      stub({ display: reaching(row), workspaces: pageOf([WORKSPACES[0]]) });
+      await open(QUERY, locale);
+      expect(pageText()).toContain(words);
+      expect(byId("consent-limit")).toBeNull();
+      if (locale === "en") expect(pageText().includes(DIRECT)).toBe(direct);
+    },
+  );
+});
+
+describe("choosing among workspaces where posts need approval", () => {
   it("says so under that workspace only, and promises direct publishing only without it", async () => {
     stub({ display: writer, workspaces: two(["w1"]) });
     await open();
@@ -392,7 +442,7 @@ describe("a workspace where this person's posts need approval", () => {
     ["en", NEEDS],
     ["ar", "تنتظر منشورات هذا التطبيق الموافقة أولًا، لأن حسابك في مساحة العمل هذه يحتاج إليها."],
   ] as const)("says it in %s to a person with one workspace", async (locale, words) => {
-    stub({ display: writer, workspaces: pageOf([{ ...WORKSPACES[0], needs_approval: true }]) });
+    stub({ display: writer, workspaces: pageOf([{ ...WORKSPACES[0], app_approval_origins: ["mcp"] }]) });
     await open(QUERY, locale);
     expect(pageText()).toContain(words);
   });

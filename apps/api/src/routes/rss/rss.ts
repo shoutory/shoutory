@@ -8,6 +8,7 @@ import { type FeedFailure, type FeedFetch, readFeed } from "../../feeds/read.js"
 import { type App, type AppEnv, defineRoute, type Scoped } from "../../http/define-route.js";
 import { requireIdempotencyKey } from "../../http/idempotency-key.js";
 import { inFlightLimit } from "../in-flight.js";
+import { withoutSecrets } from "./feed-address.js";
 
 // A feed's new items become draft posts. Reads need posts.view and every write posts.edit; the definers write and check the
 // caller again. A save reads the feed before any transaction (no external call inside one) and keeps no item: the first run
@@ -250,12 +251,6 @@ function registerRead(app: App): void {
       return { items, approval_policy: policy.rows[0]?.active === true };
     },
   });
-}
-
-// A feed address can carry a token in its query, so a reader who cannot edit sees only where it points.
-function withoutSecrets(address: string): string {
-  const parsed = URL.parse(address);
-  return parsed === null ? "" : `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
 }
 
 function registerChange(app: App, ipHmac: IpHmac): void {

@@ -7,6 +7,7 @@ import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
 import { NoticeItem, type Shown, useMarkAllState, useMarkedSummary, useSentence } from "./notice-items";
 import {
@@ -68,7 +69,7 @@ function Loaded({
         ))}
       </ul>
       {state.next === null ? null : (
-        <div className="flex flex-col items-start gap-3">
+        <div ref={keepPlace} className="flex flex-col items-start gap-3">
           {state.more === "failed" ? (
             <p data-testid="notices-more-error" role="alert">
               <Trans id="notices.more_failed">

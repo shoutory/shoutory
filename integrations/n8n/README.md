@@ -30,6 +30,11 @@ signature. The `id` of an event is the same when the server delivers it again; t
 When n8n's address changes, the trigger makes a new endpoint and leaves the old one for you to delete; an endpoint that
 is switched off stays off.
 
+## Size of an answer
+
+The nodes ask n8n to stop reading an answer of the server past 8 MiB. n8n 2.20.0 and older releases ignore that
+limit.
+
 ## Licence
 
 MIT, see `LICENSE`. The rest of the Shoutory repository is AGPL-3.0.

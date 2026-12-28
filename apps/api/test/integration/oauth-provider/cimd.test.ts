@@ -18,6 +18,7 @@ import {
   startOrigin,
   textOf,
 } from "../../support/cimd-world.js";
+import { CHATGPT_DOCUMENT, VSCODE_DOCUMENT } from "../../support/client-documents.js";
 import {
   API,
   consent,
@@ -171,7 +172,29 @@ const cases: [string, (id: string) => Served][] = [
   ["a client_secret", (id) => jsonAnswer(documentOf(id, { client_secret: CANARY }))],
   ["a client_secret_expires_at", (id) => jsonAnswer(documentOf(id, { client_secret_expires_at: 0 }))],
   ["an inline jwks", (id) => jsonAnswer(documentOf(id, { jwks: { keys: [] } }))],
-  ["a jwks_uri", (id) => jsonAnswer(documentOf(id, { jwks_uri: `${id}/keys` }))],
+  [
+    "private_key_jwt with no offer of none",
+    (id) =>
+      jsonAnswer(
+        documentOf(id, {
+          token_endpoint_auth_method: "private_key_jwt",
+          token_endpoint_auth_methods_supported: ["private_key_jwt"],
+          jwks_uri: `${id}/keys`,
+        }),
+      ),
+  ],
+  [
+    "a secret beside an offer of none",
+    (id) =>
+      jsonAnswer(
+        documentOf(id, {
+          token_endpoint_auth_method: "private_key_jwt",
+          token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+          client_secret: CANARY,
+        }),
+      ),
+  ],
+  ["no authorization_code grant", (id) => jsonAnswer(documentOf(id, { grant_types: ["refresh_token"] }))],
   [
     "client_secret_basic",
     (id) => jsonAnswer(documentOf(id, { token_endpoint_auth_method: "client_secret_basic" })),
@@ -260,6 +283,30 @@ describe("the redirects of a metadata document", () => {
     const other = freshClientId();
     scripted.put(other, jsonAnswer(documentOf(other, { redirect_uris: [redirect] })));
     expect(await consentFor(other, "https://claude.ai/api/mcp/other")).toBe(false);
+  });
+});
+
+describe("the documents real clients publish", () => {
+  it.each([
+    ["VS Code's", VSCODE_DOCUMENT, VSCODE],
+    ["ChatGPT's", CHATGPT_DOCUMENT, "https://chatgpt.com/connector_platform_oauth_redirect"],
+  ])("accepts %s as a public client with the grants we support", async (_name, document, redirect) => {
+    const id = document.client_id;
+    scripted.put(id, jsonAnswer(document));
+    expect(await consentFor(id, redirect)).toBe(true);
+    const row = await clientRow(w, id);
+    expect([row?.token_endpoint_auth_method, row?.grant_types, row?.client_secret]).toEqual([
+      "none",
+      ["authorization_code", "refresh_token"],
+      null,
+    ]);
+  });
+
+  it("ignores a jwks_uri and never fetches it", async () => {
+    const id = freshClientId();
+    scripted.put(id, jsonAnswer(documentOf(id, { jwks_uri: `${id}/keys` })));
+    expect(await consentFor(id)).toBe(true);
+    expect(scripted.callsTo(`${id}/keys`)).toBe(0);
   });
 });
 

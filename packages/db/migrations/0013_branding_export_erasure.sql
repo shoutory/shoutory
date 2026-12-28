@@ -130,6 +130,7 @@ BEGIN
         AND (d.decider_id = r.subject_id OR d.claimed_identity_id IN (
           SELECT i.id FROM app.portal_contact_identities AS i
           WHERE i.workspace_id = r.workspace_id AND i.portal_contact_id = r.subject_id)));
+    PERFORM app.approval_lock_policy(r.workspace_id);
     DELETE FROM app.portal_contacts AS c WHERE c.workspace_id = r.workspace_id AND c.id = r.subject_id;
     SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = r.workspace_id;
   END IF;
@@ -450,6 +451,54 @@ $$;
 
 ALTER FUNCTION app.purge_revoke_begin(p_workspace uuid, p_age interval) OWNER TO shoutory_definer;
 
+-- The apps a workspace registered end in a transaction of their own, before its rows go: what their agents ask for in
+-- other workspaces is closed there, under the locks of those workspaces' posts.
+CREATE FUNCTION app.purge_workspace_apps(p_workspace uuid, p_now timestamp with time zone) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  asked timestamp with time zone;
+  revoked jsonb;
+BEGIN
+  IF app.principal_kind() IS DISTINCT FROM 'job' OR app.job_purpose() IS DISTINCT FROM 'purge' THEN
+    RAISE EXCEPTION 'purge_workspace_apps: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'purge_rows', true);
+  SELECT x.deletion_requested_at INTO asked FROM app.workspaces AS x WHERE x.id = p_workspace FOR UPDATE;
+  IF NOT FOUND THEN
+    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+    RETURN;
+  END IF;
+  IF asked IS NULL OR p_now < asked + interval '30 days' THEN
+    RAISE EXCEPTION 'purge_workspace_apps: refused' USING ERRCODE = '42501';
+  END IF;
+  -- The grants are of other workspaces, so they are locked, and audited, workspace by workspace in one order.
+  PERFORM 1 FROM app.oauth_workspace_grants AS g
+    WHERE g.revoked_at IS NULL AND g.client_id IN (SELECT c.client_id FROM auth.oauth_client AS c
+      WHERE c.registration_kind = 'k08' AND c.reference_id = p_workspace::text)
+    ORDER BY g.workspace_id, g.id FOR UPDATE;
+  WITH ended AS (
+      UPDATE app.oauth_workspace_grants AS g SET revoked_at = p_now
+        WHERE g.revoked_at IS NULL AND g.client_id IN (SELECT c.client_id FROM auth.oauth_client AS c
+          WHERE c.registration_kind = 'k08' AND c.reference_id = p_workspace::text)
+        RETURNING g.id, g.workspace_id, g.client_id)
+    SELECT coalesce(jsonb_agg(to_jsonb(e) ORDER BY e.workspace_id, e.id), '[]'::jsonb) INTO revoked FROM ended AS e;
+  PERFORM app.agent_close_open_requests(
+    ARRAY(SELECT DISTINCT (j.item ->> 'workspace_id')::uuid FROM jsonb_array_elements(revoked) AS j (item)), NULL);
+  PERFORM app.audit_append(x.id, x.organization_id, 'job', 'purge', 'oauth.grant_revoked', 'oauth_grant',
+      j.item ->> 'id', 'purge-' || p_workspace::text, NULL, jsonb_build_object('client_id', j.item ->> 'client_id'))
+    FROM jsonb_array_elements(revoked) WITH ORDINALITY AS j (item, at)
+    JOIN app.workspaces AS x ON x.id = (j.item ->> 'workspace_id')::uuid
+    ORDER BY j.at;
+  DELETE FROM auth.oauth_client AS c WHERE c.registration_kind = 'k08' AND c.reference_id = p_workspace::text;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.purge_workspace_apps(p_workspace uuid, p_now timestamp with time zone) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.purge_workspace(p_workspace uuid, p_now timestamp with time zone, p_limit integer DEFAULT 2000) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -583,7 +632,10 @@ BEGIN
     WHERE k.organization_id = w.organization_id AND k.revoked_at IS NULL
       AND EXISTS (SELECT 1 FROM app.api_key_workspaces AS x WHERE x.api_key_id = k.id AND x.workspace_id = p_workspace)
       AND NOT EXISTS (SELECT 1 FROM app.api_key_workspaces AS x WHERE x.api_key_id = k.id AND x.workspace_id <> p_workspace);
-  PERFORM app.agent_close_open_requests(ARRAY[p_workspace], NULL);
+  -- What an agent asked for here can no longer be approved. The posts go with the workspace, so none is redrafted.
+  UPDATE app.approval_requests AS r SET state = 'withdrawn', closed_reason = 'agent_revoked',
+      updated_at = clock_timestamp()
+    WHERE r.workspace_id = p_workspace AND r.state = 'open' AND r.agent_policy_id IS NOT NULL;
   more := app.purge_end_operations(p_workspace, greatest(batch / 10, 1));
   IF NOT more THEN
     UPDATE app.posts AS p SET recurrence_rule_id = NULL WHERE p.workspace_id = p_workspace AND p.id = ANY (ARRAY(
@@ -1646,6 +1698,9 @@ REVOKE ALL ON FUNCTION app.purge_delete_batch(p_workspace uuid, p_limit integer)
 
 REVOKE ALL ON FUNCTION app.purge_revoke_begin(p_workspace uuid, p_age interval) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.purge_revoke_begin(p_workspace uuid, p_age interval) TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.purge_workspace_apps(p_workspace uuid, p_now timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.purge_workspace_apps(p_workspace uuid, p_now timestamp with time zone) TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.purge_workspace(p_workspace uuid, p_now timestamp with time zone, p_limit integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.purge_workspace(p_workspace uuid, p_now timestamp with time zone, p_limit integer) TO shoutory_worker;

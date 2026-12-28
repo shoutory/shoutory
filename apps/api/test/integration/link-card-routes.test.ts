@@ -161,6 +161,27 @@ describe("a card in a workspace with no room for its picture", () => {
   }, 60_000);
 });
 
+describe("a card in a workspace with a hundred unfinished uploads", () => {
+  const pending = (sql: string, params: unknown[]) => fx.admin((client) => client.query(sql, params));
+
+  it("answers the words without the picture", async () => {
+    await pending(
+      `INSERT INTO app.media_assets (workspace_id, object_key, file_name, source, created_by, state)
+       SELECT $1::uuid, 'ws/' || $1::text || '/' || gen_random_uuid()::text || '/1/original', 'gone.png', 'upload',
+         $2::uuid, 'pending_upload' FROM generate_series(1, 100)`,
+      [ws, user("editor").id],
+    );
+    serve("/page", "text/html", page("/a.png"));
+    serve("/a.png", "image/png", await png());
+    const answer = await ask(user("editor"), at("/page"));
+    await pending("DELETE FROM app.media_assets WHERE workspace_id = $1 AND state = 'pending_upload'", [ws]);
+    expect([answer.status, await cardOf(answer)]).toEqual([
+      200,
+      { uri: at("/page"), title: "A page", description: "" },
+    ]);
+  });
+});
+
 describe("the card of a link", () => {
   it("answers the page's words and stores its picture as a file of the workspace", async () => {
     const bytes = await png();

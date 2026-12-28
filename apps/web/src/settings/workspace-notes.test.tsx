@@ -150,6 +150,28 @@ describe("the workspace notes field when a save or a read goes wrong", () => {
     expect(byText(host, "button", "Load the latest").tagName).toBe("BUTTON");
   });
 
+  it("says the latest text could not be loaded", async () => {
+    let reads = 0;
+    stubApi({
+      notes: (method) => {
+        if (method === "PUT") return refusal("conflict", 409);
+        reads += 1;
+        return reads === 1
+          ? json({ data: { text: "First text", version: 1 } })
+          : refusal("internal_error", 500);
+      },
+    });
+    const { host } = await openApp(PATH);
+    typeInto(field(NOTES), "My long edit");
+    click(saveNotes(host));
+    await settle();
+    click(byText<HTMLButtonElement>(host, "button", "Load the latest"));
+    click(byText<HTMLButtonElement>(host, "button", "Replace my text"));
+    await settle();
+    expect(host.textContent).toContain("We could not load the latest text");
+    expect(field(NOTES).value).toBe("My long edit");
+  });
+
   it("keeps the text after a failed save and shows an error", async () => {
     stubApi({ notes: (method) => (method === "PUT" ? refusal("service_unavailable", 503) : saved("", 1)()) });
     const { host } = await openApp(PATH);
@@ -159,7 +181,9 @@ describe("the workspace notes field when a save or a read goes wrong", () => {
     expect(field(NOTES).value).toBe("Do not lose this");
     expect(host.querySelector('[role="alert"]')).not.toBeNull();
   });
+});
 
+describe("the workspace notes field: its read, its counter and Arabic", () => {
   it("shows an error with a retry when the notes cannot be read, and no empty field to overwrite them", async () => {
     stubApi({ notes: () => refusal("service_unavailable", 503) });
     const { host } = await openApp(PATH);
@@ -173,7 +197,7 @@ describe("the workspace notes field when a save or a read goes wrong", () => {
     const described = (field(NOTES).getAttribute("aria-describedby") ?? "")
       .split(" ")
       .map((id) => document.getElementById(id)?.textContent ?? "");
-    expect(described.join(" ")).toContain("3 / 2000");
+    expect(described.join(" ")).toContain("3 / 2,000");
   });
 
   it("is an Arabic page too: the label and the counter read in Arabic", async () => {

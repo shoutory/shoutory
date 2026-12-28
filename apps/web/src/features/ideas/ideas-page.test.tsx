@@ -136,6 +136,37 @@ describe("adding, changing and deleting", () => {
     expect(allById("idea")).toHaveLength(1);
   });
 
+  it("says an idea whose answer is lost may have been saved, and reads the list again", async () => {
+    let rows: unknown[] = [];
+    await open([], (call) => {
+      if (call.method === "POST" && call.path === "ideas") {
+        rows = [IDEA];
+        return refusal("internal_error", 500);
+      }
+      return call.method === "GET" && call.path === "ideas" ? page(rows) : undefined;
+    });
+    await click(byId("ideas-add") as HTMLElement);
+    await settle();
+    typeInto(byId("ideas-title") as HTMLInputElement, "Launch day");
+    await settle();
+    await click(byId("ideas-save") as HTMLElement);
+    await settle();
+    expect(document.body.textContent).toContain("The idea may have been saved");
+    expect(document.body.textContent).toContain("Check the list before you save it again.");
+    expect(allById("idea")).toHaveLength(1);
+  });
+});
+
+describe("changing and deleting an idea", () => {
+  it("holds the notes of an idea until they are read", async () => {
+    await open([IDEA], (call) =>
+      call.method === "GET" && call.path === "ideas/i1" ? new Promise<Response>(() => undefined) : undefined,
+    );
+    await click(byId("idea-edit") as HTMLElement);
+    await settle();
+    expect(field("ideas-body").readOnly).toBe(true);
+  });
+
   it("a change names the version it was made against, and a stale one is said to be someone else's change", async () => {
     await open([IDEA], (call) => {
       if (call.method === "GET" && call.path === "ideas/i1") {
@@ -218,6 +249,29 @@ describe("making a draft", () => {
       "None of the channels you picked can be reached",
     );
     expect(router.state.location.pathname).toBe("/w/w1/ideas");
+  });
+});
+
+describe("a change to an idea whose answer is lost", () => {
+  it.each([
+    ["turned into a draft", "idea-convert", "ideas-convert-confirm"],
+    ["deleted", "idea-delete", "ideas-delete-confirm"],
+  ])("says it could not confirm an idea %s, and reads the list again", async (_name, ask, confirm) => {
+    const { stub } = await open([IDEA], (call) =>
+      call.method === "GET" ? undefined : refusal("internal_error", 500),
+    );
+    await click(byId(ask) as HTMLElement);
+    await settle();
+    const channel = allById("ideas-channel")[0];
+    if (channel) await click(channel);
+    await settle();
+    const reads = () => callsOf(stub, "GET", "/ideas").length;
+    const before = reads();
+    await click(byId(confirm) as HTMLElement);
+    await settle();
+    expect(document.body.textContent).toContain("We could not confirm whether this was done");
+    expect(document.body.textContent).not.toContain("We could not make this change");
+    expect(reads()).toBe(before + 1);
   });
 });
 

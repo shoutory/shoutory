@@ -14,6 +14,7 @@ import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
 import { hasNoPassword, NoPassword } from "../../ui/no-password";
@@ -191,7 +192,7 @@ function Scheduled({ ws, impact }: { ws: string; impact: Impact }) {
         })}
       </ul>
       {count > SHOWN_AT_FIRST && !all ? (
-        <div>
+        <div ref={keepPlace}>
           <Button data-testid="disconnect-show-all" onPress={() => setAll(true)}>
             <Trans id="channels.disconnect.show_all">Show all posts</Trans>
           </Button>

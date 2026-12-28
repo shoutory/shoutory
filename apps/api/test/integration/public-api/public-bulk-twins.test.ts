@@ -228,7 +228,9 @@ describe("what a key's bulk call may not pass", () => {
     const body = { posts: [{ post_id: post, first_due_at: START }], shift_days: 7 };
     const answer = await ask(`${base(w.ws)}/post-bulk/reschedule`, body, keyed(made.key));
     expect(await rowsOf(answer)).toEqual([{ post_id: post, outcome: "done", state: "scheduled" }]);
-    const [counted] = await query("SELECT budget_day::text AS day FROM app.posts WHERE id = $1", [post]);
+    const [counted] = await query("SELECT day::text AS day FROM app.agent_post_units WHERE post_id = $1", [
+      post,
+    ]);
     expect(counted?.day).toBe("2099-07-08");
   });
 });

@@ -194,10 +194,10 @@ describe("a queue in a zone this browser does not know", () => {
   });
 });
 
-describe("pausing and resuming show what they change first", () => {
-  const impact = (change: Record<string, unknown> = {}) =>
-    json({ data: { held: 3, would_miss: [], truncated: false, ...change } });
+const impact = (change: Record<string, unknown> = {}) =>
+  json({ data: { held: 3, would_miss: [], truncated: false, ...change } });
 
+describe("pausing and resuming show what they change first", () => {
   it("pause says how many posts are held, and the queue shows the paused label once confirmed", async () => {
     const stub = await open({
       answer: (call) =>
@@ -227,7 +227,9 @@ describe("pausing and resuming show what they change first", () => {
     expect(byId("queue-would-miss")?.querySelectorAll("li")).toHaveLength(1);
     expect(byId("queue-impact")?.textContent).toContain("never publishes late");
   });
+});
 
+describe("a pause that is refused or gets no answer", () => {
   it("a refused pause says nothing was changed and keeps the dialog open", async () => {
     await open({
       answer: (call) =>
@@ -241,6 +243,21 @@ describe("pausing and resuming show what they change first", () => {
     await press("queue-impact-confirm");
     expect(byId("queue-impact")?.textContent).toContain("We could not change this queue");
     expect(byId("queue-impact")?.textContent).toContain("Ask a workspace Owner or Admin");
+  });
+
+  it("a pause whose answer is lost is not said to have failed", async () => {
+    await open({
+      answer: (call) =>
+        call.path === "queues/queue-1/impact"
+          ? impact()
+          : call.path === "queues/queue-1/pause"
+            ? refusal("internal_error", 500)
+            : undefined,
+    });
+    await press("queue-toggle");
+    await press("queue-impact-confirm");
+    expect(byId("queue-impact")?.textContent).toContain("We could not confirm whether this was done");
+    expect(byId("queue-impact")?.textContent).not.toContain("We could not change this queue");
   });
 });
 
@@ -368,6 +385,23 @@ describe("making a queue", () => {
     });
     expect(callsOf(stub, "POST", "/queues")[0]?.headers["Idempotency-Key"]).toBeTruthy();
     expect(document.body.textContent).toContain("Evenings");
+  });
+
+  it("says it could not confirm a save whose answer is lost", async () => {
+    await open({
+      queues: () => json({ data: [] }),
+      answer: (call) =>
+        call.method === "POST" && call.path === "queues" ? refusal("internal_error", 500) : undefined,
+    });
+    await press("queue-new");
+    typeInto(byId("queue-name") as HTMLInputElement, "Evenings");
+    await press("queue-add-slot");
+    const box = document.querySelector('[data-testid="queue-editor"] input[type="checkbox"]');
+    await click(box as HTMLElement);
+    await press("queue-save");
+    const said = byId("queue-editor")?.textContent;
+    expect(said).toContain("We could not confirm whether this was done");
+    expect(said).not.toContain("We could not save this queue");
   });
 
   it("will not save a queue with no name", async () => {

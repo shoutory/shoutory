@@ -414,6 +414,20 @@ describe("a link that is not https", () => {
   );
 });
 
+describe("Reschedule before the zone is known", () => {
+  it("sends nothing while the zone of the times is still on its way", async () => {
+    const workspace = () => new Promise<Response>(() => undefined);
+    const { stub } = await open({ ...answers(PAST_DUE), workspace });
+    choose("reschedule");
+    await settle();
+    typeInto("resolve-date", "2026-12-05");
+    typeInto("resolve-time", "10:30");
+    await submit();
+    expect(byId("resolve-submit")?.getAttribute("aria-disabled")).toBe("true");
+    expect(posts(stub, "/resolutions")).toHaveLength(0);
+  });
+});
+
 describe("Reschedule", () => {
   const fill = (date: string, time: string) => {
     typeInto("resolve-date", date);
@@ -435,9 +449,20 @@ describe("Reschedule", () => {
     expect(byId("resolve-result")?.textContent).toMatch(/Rescheduled/);
   });
 
+  it("sends nothing while the zone of the times cannot be read", async () => {
+    const { stub } = await open2({ workspace: () => refusal("internal_error", 500) });
+    choose("reschedule");
+    await settle();
+    fill("2026-12-05", "10:30");
+    await submit();
+    expect(dialog()?.textContent).toContain("We could not read the time zone of this workspace");
+    expect(posts(stub, "/resolutions")).toHaveLength(0);
+  });
+
   it("asks for a date and a time before any call", async () => {
     const { stub } = await open2();
     choose("reschedule");
+    await settle();
     await submit();
     expect(errorOf("resolve-time")).toMatch(/Enter a date and a time/);
     expect(posts(stub, "/resolutions")).toHaveLength(0);
@@ -449,6 +474,7 @@ describe("Reschedule", () => {
   ])("shows %s on the time field and keeps what was typed", async (reason, code, words) => {
     await open2({ resolve: () => refusal(code, 422, { reason }) });
     choose("reschedule");
+    await settle();
     fill("2026-03-29", "02:30");
     await submit();
     expect(errorOf("resolve-time")).toMatch(words);
@@ -503,6 +529,7 @@ describe("a time that repeats", () => {
       },
     });
     choose("reschedule");
+    await settle();
     fill("2026-10-25", "01:30");
     await submit();
     expect(errorOf("resolve-time")).toMatch(/happens twice/);
@@ -617,6 +644,7 @@ describe("a choice that would ask for approval again", () => {
       resolve: () => (++calls === 1 ? asks() : done(kind, waits)),
     });
     choose(kind);
+    await settle();
     fill[kind]?.();
     await submit();
     expect(byId("approval-reset-note")?.textContent).toMatch(/ask for approval again/);

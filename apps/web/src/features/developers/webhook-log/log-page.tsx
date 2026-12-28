@@ -15,6 +15,7 @@ import {
 } from "../../../ui/change-actions";
 import { EmptyState } from "../../../ui/empty-state";
 import { ErrorPanel } from "../../../ui/error-panel";
+import { keepPlace } from "../../../ui/keep-place";
 import { DeveloperGate } from "../developer-gate";
 import { WEBHOOKS_REFUSED } from "../webhooks/write-copy";
 import { DeliveryItem } from "./delivery-item";
@@ -148,14 +149,16 @@ function LogList({
         />
       ) : null}
       {page.meta.next_cursor === null ? null : (
-        <Button
-          className="mt-4"
-          data-testid="delivery-more"
-          busy={more === "busy"}
-          onPress={() => void showMore()}
-        >
-          <Trans id="webhooks.log.more">Show more</Trans>
-        </Button>
+        <div ref={keepPlace} className="contents">
+          <Button
+            className="mt-4"
+            data-testid="delivery-more"
+            busy={more === "busy"}
+            onPress={() => void showMore()}
+          >
+            <Trans id="webhooks.log.more">Show more</Trans>
+          </Button>
+        </div>
       )}
     </>
   );

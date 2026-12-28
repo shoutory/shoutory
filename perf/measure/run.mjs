@@ -724,11 +724,11 @@ async function seedLarge(world, workspace, cookie) {
   const plant = { workspace, ...planter, count, from: 1, to: 60, labels: 2 };
   if (count > 0) for (const statement of plantStatements(plant)) await world.client.query(statement);
   await world.client.query("ANALYZE");
-  const from = new Date().toISOString();
-  const to = new Date(Date.now() + 62 * DAY_MS).toISOString();
+  const from = new Date();
+  const to = new Date(from.getTime() + 62 * DAY_MS);
   const read = await call(
     "GET",
-    `/api/v1/workspaces/${workspace}/calendar?from=${from}&to=${to}`,
+    `/api/v1/workspaces/${workspace}/calendar?from=${from.toISOString()}&to=${to.toISOString()}`,
     undefined,
     cookie,
   );

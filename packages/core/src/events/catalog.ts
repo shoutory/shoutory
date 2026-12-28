@@ -71,7 +71,6 @@ const ATTENTION = [
   post("needs_a_person", { feeds: ["attention"], outbox: false }),
 ] as const;
 export type AttentionEvent = (typeof ATTENTION)[number]["name"];
-export const ATTENTION_EVENTS: readonly AttentionEvent[] = ATTENTION.map((entry) => entry.name);
 
 export const EVENT_CATALOG: readonly EventEntry[] = [
   operation("published", { subscribable: true }),

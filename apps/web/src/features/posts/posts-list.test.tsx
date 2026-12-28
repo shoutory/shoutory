@@ -454,6 +454,20 @@ describe("reading the list", () => {
   });
 });
 
+describe("the keyboard's place after the last page", () => {
+  it("stays in the list when Show more goes away", async () => {
+    let read = 0;
+    const { host } = await visit({
+      postList: () => (read++ === 0 ? page([listRow(1)], "cursor-1") : page([listRow(2)])),
+    });
+    (byId(host, "posts-more") as HTMLElement).focus();
+    click(byId(host, "posts-more") as HTMLElement);
+    await settle();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.querySelectorAll('[data-testid="post-row"]')).toHaveLength(2);
+  });
+});
+
 describe("an answer that comes too late", () => {
   it("drops the answer of Show more that arrives after the filter changed", async () => {
     let release: (answer: Response) => void = () => undefined;

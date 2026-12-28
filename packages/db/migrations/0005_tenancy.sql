@@ -252,6 +252,10 @@ BEGIN
         CASE WHEN i.accepted_at IS NOT NULL THEN 'used'
              WHEN i.revoked_at IS NOT NULL THEN 'revoked'
              WHEN i.expires_at <= now() THEN 'expired'
+             -- Nobody joins a workspace that is archived, or one on its way to be deleted.
+             WHEN w.archived_at IS NOT NULL OR w.deletion_requested_at IS NOT NULL OR EXISTS (
+               SELECT 1 FROM app.organizations AS o
+               WHERE o.id = w.organization_id AND o.deletion_requested_at IS NOT NULL) THEN 'revoked'
              WHEN app.user_suspended(i.invited_by)
                OR NOT app.has_permission(i.workspace_id, i.invited_by, 'settings.manage')
                OR NOT (ro.permissions <@ app.member_permissions(i.workspace_id, i.invited_by)) THEN 'revoked'
@@ -264,6 +268,7 @@ BEGIN
         CASE WHEN i.accepted_at IS NOT NULL THEN 'used'
              WHEN i.revoked_at IS NOT NULL THEN 'revoked'
              WHEN i.expires_at <= now() THEN 'expired'
+             WHEN o.deletion_requested_at IS NOT NULL THEN 'revoked'
              WHEN app.user_suspended(i.invited_by) OR NOT EXISTS (SELECT 1 FROM app.organization_members AS m
                  WHERE m.organization_id = i.organization_id AND m.user_id = i.invited_by
                    AND m.org_role IN ('owner', 'admin')) THEN 'revoked'

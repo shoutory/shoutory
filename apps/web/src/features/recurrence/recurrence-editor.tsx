@@ -366,7 +366,7 @@ function EditorBody({ workspace, rule, drafts, zone, onClose, onSaved, onExists 
         {rule === null ? null : <ReplaceCount count={rule.replaceable_count} />}
         {failure === null ? null : <SaveFailure error={failure} />}
         <div className="flex flex-wrap justify-end gap-3">
-          <Button onPress={onClose}>
+          <Button onPress={onClose} aria-disabled={busy}>
             <Trans id="recurring.editor.cancel">Cancel</Trans>
           </Button>
           <Button

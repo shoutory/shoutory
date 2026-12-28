@@ -112,6 +112,26 @@ describe("the shared preview page: what goes with the text", () => {
   });
 });
 
+describe("the shared preview page: published settings", () => {
+  it("shows each published setting with its name, and a link whole", async () => {
+    const link = "https://example.test/a/very/long/path?campaign=autumn";
+    const settings = [
+      { key: "embed_link", value: link },
+      { key: "headline", value: "Extra words" },
+    ];
+    stubApi({ sharePreview: () => preview({ variants: [variant({ settings })] }) });
+    await openApp("/share/preview");
+    await settle();
+    const shown = byId("shown-settings") as HTMLElement;
+    expect([...shown.querySelectorAll("dt")].map((one) => one.textContent)).toEqual([
+      "Embed link",
+      "Headline",
+    ]);
+    expect(shown.querySelector("a")?.getAttribute("href")).toBe(link);
+    expect(shown.textContent).toContain("Extra words");
+  });
+});
+
 describe("the shared preview page: media and links", () => {
   it.each([
     ["no alt text", null],
@@ -169,15 +189,15 @@ describe("the shared preview page: media and links", () => {
   });
 });
 
-describe("the comments of a preview", () => {
-  const sent = (stub: ReturnType<typeof stubApi>) =>
-    callsTo(stub, "POST", "/api/share/preview/comment").map((call) => JSON.parse(String(call[1]?.body)));
-  const write = (name: string, body: string) => {
-    typeInto(field("share-comment-name"), name);
-    typeInto(field("share-comment-body"), body);
-    click(byId("share-comment-send") as HTMLElement);
-  };
+const sent = (stub: ReturnType<typeof stubApi>) =>
+  callsTo(stub, "POST", "/api/share/preview/comment").map((call) => JSON.parse(String(call[1]?.body)));
+const write = (name: string, body: string) => {
+  typeInto(field("share-comment-name"), name);
+  typeInto(field("share-comment-body"), body);
+  click(byId("share-comment-send") as HTMLElement);
+};
 
+describe("the comments of a preview", () => {
   it("sends the typed name with the words, thanks, and keeps the name for the next one", async () => {
     const stub = stubApi({ sharePreview: () => preview() });
     const { host } = await openApp("/share/preview");
@@ -201,7 +221,9 @@ describe("the comments of a preview", () => {
     await settle();
     expect(sent(stub)).toEqual([]);
   });
+});
 
+describe("a comment the preview cannot take", () => {
   it("is not offered while the link is at its limit", async () => {
     stubApi({ sharePreview: () => preview({ can_comment: false }) });
     const { host } = await openApp("/share/preview");
@@ -223,6 +245,29 @@ describe("the comments of a preview", () => {
     await settle();
     expect(host.textContent).toContain(words);
     expect((field("share-comment-body") as HTMLTextAreaElement).value).toBe("A note");
+  });
+
+  it("stops typing at the length the server accepts", async () => {
+    stubApi({ sharePreview: () => preview() });
+    await openApp("/share/preview");
+    await settle();
+    expect((field("share-comment-body") as HTMLTextAreaElement).maxLength).toBe(2000);
+  });
+
+  it.each([
+    ["a lost answer", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["a server failure", () => refusal("internal_error", 500)],
+  ])("after %s says the comment may have been sent", async (_name, shareComment) => {
+    stubApi({ sharePreview: () => preview(), shareComment });
+    const { host } = await openApp("/share/preview");
+    await settle();
+    typeInto(field("share-comment-name"), "Sam");
+    typeInto(field("share-comment-body"), "A note");
+    click(byId("share-comment-send") as HTMLElement);
+    await settle();
+    expect(host.textContent).toContain("Your comment may have been sent");
+    expect(host.textContent).toContain("Sending it again can post it twice.");
+    expect(host.textContent).not.toContain("Nothing was changed");
   });
 });
 

@@ -1,3 +1,4 @@
+import type { Scope } from "@shoutory/core/authz/scopes";
 import { TEXTS } from "@shoutory/core/reasons/en";
 import type { EgressRequest, EgressResponse } from "@shoutory/provider-sdk/egress";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -20,6 +21,7 @@ import {
   waitingRequest,
   whileLocked,
 } from "../../support/mcp-world.js";
+import { API, issue, seedClient } from "../../support/oauth-world.js";
 import {
   bearer,
   CANARY,
@@ -252,6 +254,40 @@ describe("update_post and unschedule_post answer where the post stands now", () 
   });
 });
 
+describe("an edit of a scheduled post", () => {
+  it("says that the old text of an edited scheduled post goes out until it is scheduled again", async () => {
+    const made = await call(w, writer, "create_draft", draft("first words"));
+    const post = made.data?.post_id;
+    const schedule = (key: string) =>
+      call(w, writer, "schedule_post", {
+        ...argsFor("schedule_post", w.ws, w.channel),
+        idempotency_key: key,
+        post_id: post,
+      });
+    const status = () => call(w, writer, "get_post_status", { workspace_id: w.ws, post_id: post });
+    await schedule(idemKey("p1"));
+    const edited = await call(w, writer, "update_post", {
+      ...argsFor("update_post", w.ws, w.channel),
+      post_id: post,
+      version_id: (await status()).data?.version_id,
+      text: "second words",
+    });
+    const before = (await status()).data;
+    await schedule(idemKey("p2"));
+    const after = (await status()).data;
+    const unscheduled = (data: typeof before) => JSON.stringify(data).includes('"unscheduled_change":true');
+    expect(edited.data).toMatchObject({
+      pending_changes: [expect.any(String)],
+      next_step: expect.stringMatching(/old text.*schedule_post/),
+    });
+    expect([unscheduled(before), before?.next_step, unscheduled(after)]).toEqual([
+      true,
+      expect.stringMatching(/old text.*schedule_post/),
+      false,
+    ]);
+  });
+});
+
 describe("media by address on a server without the import", () => {
   it("says so in words and writes no post", async () => {
     const before = await w.fx.admin(
@@ -289,35 +325,116 @@ describe("a client key that starts with fb:", () => {
   });
 });
 
+// The workspace's one policy, made with the Admin as its approver when it is not there yet.
+const coverOrigins = (covered: string[]) =>
+  w.fx.admin(async (c) => {
+    const held = await c.query(
+      "UPDATE app.approval_policies SET covered_origins = $2 WHERE workspace_id = $1",
+      [w.ws, covered],
+    );
+    if (held.rowCount) return;
+    const id = (
+      await c.query(
+        "INSERT INTO app.approval_policies (workspace_id, covered_origins) VALUES ($1, $2) RETURNING id",
+        [w.ws, covered],
+      )
+    ).rows[0].id;
+    const step = (
+      await c.query(
+        "INSERT INTO app.approval_policy_steps (workspace_id, policy_id, step_no, kind, min_approvals) VALUES ($1, $2, 1, 'members', 1) RETURNING id",
+        [w.ws, id],
+      )
+    ).rows[0].id;
+    await c.query(
+      "INSERT INTO app.approval_step_approvers (workspace_id, step_id, user_id) VALUES ($1, $2, $3)",
+      [w.ws, step, w.admin.id],
+    );
+  });
+
+const APP_SCOPES_HELD: Scope[] = ["posts:read", "posts:schedule", "drafts:create"];
+
+// The post a person's own app makes and schedules over REST.
+async function scheduledOverRest(person: McpWorld["editor"]): Promise<string> {
+  const clientId = await seedClient(w, { scopes: [...APP_SCOPES_HELD, "offline_access"] });
+  const scope = APP_SCOPES_HELD.join(" ");
+  const granted = await issue(w, person, { clientId, workspaceIds: [w.ws], scope, resource: API });
+  const rest = (path: string, body: unknown) =>
+    w.fx.request(path, {
+      method: "POST",
+      headers: { ...bearer(granted.access), "idempotency-key": idemKey("origin") },
+      body,
+      keyless: true,
+    });
+  const made = await rest(`/api/v1/workspaces/${w.ws}/posts`, {
+    draft: { variants: [variantOf(w.channel)] },
+  });
+  const { data } = (await made.json()) as { data: { id: string } };
+  await rest(`/api/v1/workspaces/${w.ws}/posts/${data.id}/schedule`, { local_due: "2099-03-01T09:00" });
+  return data.id;
+}
+
+const scheduleStateOf = async (post: unknown) =>
+  (
+    await w.fx.admin((c) =>
+      c.query("SELECT schedule_state FROM app.post_variants WHERE post_id = $1", [post]),
+    )
+  ).rows[0]?.schedule_state as string | undefined;
+
+const markEditor = (marked: boolean) =>
+  w.fx.admin((c) =>
+    c.query("UPDATE app.workspace_members SET needs_approval = $3 WHERE workspace_id = $1 AND user_id = $2", [
+      w.ws,
+      w.editor.id,
+      marked,
+    ]),
+  );
+
+describe("what the workspaces answer says of a person's app posts", () => {
+  it("lists as waiting exactly the origins under which a marked person's app post waits", async () => {
+    await coverOrigins(["mcp"]);
+    await markEditor(true);
+    const overRest = await scheduledOverRest(w.editor);
+    const forMcp = await tokenFor(w, w.editor, [w.ws], APP_SCOPES_HELD);
+    const sent = await call(w, forMcp, "create_posts", argsFor("create_posts", w.ws, w.channel));
+    const listed = await w.fx.request("/api/v1/workspaces?limit=100", {
+      headers: { cookie: w.editor.cookie },
+    });
+    const { data } = (await listed.json()) as { data: { id: string; app_approval_origins?: string[] }[] };
+    await markEditor(false);
+    await coverOrigins(["ui"]);
+    expect([
+      await scheduleStateOf(overRest),
+      await scheduleStateOf(sent.data?.rows?.[0]?.post_id),
+      data.find((one) => one.id === w.ws)?.app_approval_origins,
+    ]).toEqual(["scheduled", "needs_approval", ["mcp"]]);
+  });
+});
+
+describe("a write in a workspace whose deletion is asked", () => {
+  const asked = (when: string) =>
+    w.fx.admin((c) =>
+      c.query(
+        `UPDATE app.workspaces SET archived_at = ${when}, deletion_requested_at = ${when} WHERE id = $1`,
+        [w.ws],
+      ),
+    );
+
+  // No key or app reaches a workspace that is not live, so the answer is the one of an unreachable workspace.
+  it("is answered as a workspace that cannot be reached and writes no post", async () => {
+    const before = await posts();
+    await asked("now()");
+    const answer = await call(w, writer, "create_draft", draft("kept out of a closing workspace"));
+    await asked("NULL");
+    expect(answer.error?.code).toBe("not_found");
+    expect(await posts()).toBe(before);
+  });
+});
+
 describe("a post under a policy", () => {
   it("never holds a bounded agent's post, even when the policy covers the MCP origin", async () => {
-    const policy = (covered: string[]) =>
-      w.fx.admin(async (c) => {
-        const held = await c.query(
-          "UPDATE app.approval_policies SET covered_origins = $2 WHERE workspace_id = $1",
-          [w.ws, covered],
-        );
-        if (held.rowCount) return;
-        const id = (
-          await c.query(
-            "INSERT INTO app.approval_policies (workspace_id, covered_origins) VALUES ($1, $2) RETURNING id",
-            [w.ws, covered],
-          )
-        ).rows[0].id;
-        const step = (
-          await c.query(
-            "INSERT INTO app.approval_policy_steps (workspace_id, policy_id, step_no, kind, min_approvals) VALUES ($1, $2, 1, 'members', 1) RETURNING id",
-            [w.ws, id],
-          )
-        ).rows[0].id;
-        await c.query(
-          "INSERT INTO app.approval_step_approvers (workspace_id, step_id, user_id) VALUES ($1, $2, $3)",
-          [w.ws, step, w.admin.id],
-        );
-      });
-    await policy(["mcp"]);
+    await coverOrigins(["mcp"]);
     const covered = await call(w, writer, "create_posts", argsFor("create_posts", w.ws, w.channel));
-    await policy(["ui"]);
+    await coverOrigins(["ui"]);
     const free = await call(w, writer, "create_posts", {
       ...argsFor("create_posts", w.ws, w.channel),
       idempotency_key: idemKey("free"),

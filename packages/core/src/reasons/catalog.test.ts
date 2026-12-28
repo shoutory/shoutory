@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { ATTENTION_EVENTS } from "../events/catalog.js";
+import { type AttentionEvent, EVENT_CATALOG } from "../events/catalog.js";
 import { REASONS, reasonOf } from "./catalog.js";
+
+const ATTENTION_EVENTS = EVENT_CATALOG.filter((entry) => entry.feeds.includes("attention")).map(
+  (entry) => entry.name as AttentionEvent,
+);
 
 describe("the attention reason catalogue", () => {
   it("holds exactly one reason for each attention event, and no reason for an event outside the list", () => {

@@ -14,6 +14,7 @@ import { Box } from "../../ui/box";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
 import {
@@ -448,7 +449,7 @@ function FitRows({ state, names, loadMore }: FitRowsProps) {
         })}
       </ul>
       {state.next === null ? null : (
-        <div className="flex flex-col items-start gap-2">
+        <div ref={keepPlace} className="flex flex-col items-start gap-2">
           {state.more === "failed" ? (
             <p data-testid="fit-more-error" role="alert">
               <Trans id="media.fit.more_failed">We could not load more channels. Try again.</Trans>

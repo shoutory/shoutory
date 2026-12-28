@@ -8,6 +8,7 @@ import { useOnline } from "../../shell/offline-banner";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { isolate } from "../../ui/dir-text";
+import { keepPlace } from "../../ui/keep-place";
 import { useFormatPrefs } from "../../ui/localized";
 import { Select } from "../../ui/select";
 import { labelSchema } from "../labels/label-data";
@@ -150,6 +151,7 @@ export function BulkBar({ ws, bulk }: { ws: string; bulk: Bulk }) {
       <Reset bulk={bulk} />
       {count === 0 ? null : (
         <section
+          ref={keepPlace}
           data-testid="bulk-bar"
           aria-label={t({ id: "posts.bulk.bar", message: "Chosen posts" })}
           className="flex flex-col gap-3 rounded-md border border-border-control bg-surface p-4"

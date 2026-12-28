@@ -17,6 +17,7 @@ import { Banner } from "../../ui/banner";
 import { Button } from "../../ui/button";
 import { isolate } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { LocalizedDateTime } from "../../ui/localized";
 import { browserKnowsZone } from "../../zones/known-zone";
 import { wallClock } from "../../zones/wall-clock";
@@ -64,7 +65,8 @@ export interface PublishProps {
   onIssues: (issues: Issue[]) => void;
   onEdit: () => void;
   onDuplicate: () => void;
-  onChanged: () => void;
+  /** Reads the post again; settles when that read has ended. */
+  onChanged: () => Promise<void>;
 }
 
 const keyOfTarget = (target: Target) => variantKey({ channelId: target.channel_id, locale: target.locale });
@@ -363,8 +365,8 @@ function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction
         confirmFor(error);
         throw shown(props, error);
       });
-      // Read again, so what was said about an unsent change goes.
-      props.onChanged();
+      // Read again first: what that adds above would move the answer's button under a press.
+      await props.onChanged();
       if (done.outcome === "needs_approval") return setAwaiting(true);
       setScheduled({ at: new Date(done.due_at), zone: done.due_tz, keptLong: keptLong(done.warnings) });
     });
@@ -459,7 +461,7 @@ function Sending({
   const { call } = actions;
   return (
     <Banner tone="info" announce={false}>
-      <div data-testid="publish-sent" className="flex flex-wrap items-center gap-3">
+      <div ref={keepPlace} data-testid="publish-sent" className="flex flex-wrap items-center gap-3">
         <span>
           <Trans id="composer.publish.sent">Sent to the queue</Trans>
         </span>

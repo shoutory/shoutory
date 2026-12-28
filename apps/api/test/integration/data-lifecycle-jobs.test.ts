@@ -637,6 +637,26 @@ describe("a purge deletes objects before rows and resumes after a stop", () => {
   });
 });
 
+describe("a purge removes what the workspace registered", () => {
+  it("removes its own apps", async () => {
+    const ws = await inGrace();
+    const app = `lifecycle-app-${ws}`;
+    await fx.admin((a) =>
+      a.query(
+        `INSERT INTO auth.oauth_client (client_id, redirect_uris, registration_kind, reference_id)
+         VALUES ($1, '{https://client.example.test/callback}', 'k08', $2)`,
+        [app, ws],
+      ),
+    );
+    await runPurges(purgeNow());
+    expect(await exists(ws)).toBe(false);
+    const left = await fx.admin((a) =>
+      a.query("SELECT 1 FROM auth.oauth_client WHERE client_id = $1", [app]),
+    );
+    expect(left.rowCount).toBe(0);
+  });
+});
+
 describe("the purge job ends with an error when a subject failed", () => {
   it("runs every subject, then names the number that failed, and ends quietly when none did", async () => {
     const first = await inGrace();

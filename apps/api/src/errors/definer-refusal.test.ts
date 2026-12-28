@@ -282,9 +282,10 @@ const WRITE_REFUSALS: [string, string[]][] = [
   ["use_edit", ["edit", "duplicate"]],
   ["variant_has_history", ["duplicate"]],
   ["post_archived", ["duplicate"]],
+  ["channel_still_scheduled", ["unschedule", "duplicate"]],
 ];
 
-describe("the four write refusals of a post", () => {
+describe("the write refusals of a post", () => {
   it.each(WRITE_REFUSALS)("%s carries its reason and the actions %j", (reason, actions) => {
     const refusal = definerRefusal(raised("SH409", `post: ${reason}`));
     expect([refusal?.code, refusal?.details]).toEqual(["conflict", { reason, actions }]);

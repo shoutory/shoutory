@@ -369,6 +369,23 @@ const moving = (size: number): NonNullable<AdapterContext["media"]> => ({
   items: [{ mime: "image/webp", size, altText: null, animated: true }],
 });
 
+describe("a post of blank text", () => {
+  it.each([
+    ["with no file is refused with no request", undefined, { ok: false, providerCode: "text_empty" }, []],
+    ["with a file goes out", mediaOf(1), { ok: true }, ["sendPhoto"]],
+  ])("%s", async (_name, media, expected, methods) => {
+    const { context, calls } = fake({ sendPhoto: ok({ message_id: 3 }) });
+    const result = await createTelegramAdapter().commit(media ? { ...context, media } : context, {
+      idempotencyKey: "blank-1",
+      text: " \n ",
+      account,
+      ...(media ? { mediaIds: ["0"] } : {}),
+    });
+    expect(result).toMatchObject(expected);
+    expect(calls.map((call) => call.method)).toEqual(methods);
+  });
+});
+
 describe("what is checked before an image is sent", () => {
   it("accepts an alt text, which Telegram carries nowhere, and does not send it", async () => {
     const { context, calls } = fake({ sendPhoto: ok({ message_id: 5 }) });

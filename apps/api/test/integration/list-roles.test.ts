@@ -60,11 +60,11 @@ describe("the list routes answer the caller's own role", () => {
     expect(rows.some((row) => row.id === foreign)).toBe(false);
     for (const row of rows) {
       expect(Object.keys(row).sort()).toEqual([
+        "app_approval_origins",
         "archived_at",
         "avatar",
         "id",
         "name",
-        "needs_approval",
         "organization_id",
         "organization_type",
         "permissions",

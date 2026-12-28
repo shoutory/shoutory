@@ -635,8 +635,36 @@ async function readSource(context: AdapterContext, post: RemotePost): Promise<Pr
   };
 }
 
+const publishedStatus = z.object({
+  id: z.string().min(1).max(64),
+  media_attachments: z
+    .array(z.object({ id: z.string().min(1).max(64), description: z.string().nullish() }))
+    .max(16),
+});
+
+// An edit replaces the media set with what `media_ids` names, and with nothing when the field is absent
+// (mastodon/mastodon `update_status_service.rb` on main, read 2026-12-28), so the status's own set is named again.
+// This is a read: when it fails nothing was changed.
+async function namedMedia(
+  context: AdapterContext,
+  host: string,
+  target: { readonly id: string; readonly path: string },
+  token: SealedSecret,
+): Promise<{ readonly fields: object } | { readonly failed: ProviderResult }> {
+  const answer = await call(context, host, target.path, { headers: bearer(token) });
+  if (!answer.ok) return { failed: answer.result };
+  const status = publishedStatus.safeParse(answer.json);
+  if (!status.success || status.data.id !== target.id) return { failed: unusable() };
+  const media = status.data.media_attachments;
+  if (media.length === 0) return { fields: {} };
+  const described = media.flatMap(({ id, description }) =>
+    typeof description === "string" ? [{ id, description }] : [],
+  );
+  return { fields: { media_ids: media.map(({ id }) => id), media_attributes: described } };
+}
+
 // PUT /api/v1/statuses/:id (docs.joinmastodon.org/methods/statuses/, read 2026-11-27) answers the edited status; a 404
-// is a status that is missing, private or not the account's. Media is not sent: `media_ids` would replace the set.
+// is a status that is missing, private or not the account's.
 // A 5xx or a cut answer may follow an applied edit, and an answer for another status proves nothing, so both are unknown.
 async function edit(
   context: AdapterContext,
@@ -647,10 +675,12 @@ async function edit(
   const target = targetOf(post);
   const presentation = presentationOf(input, true);
   if (channel === undefined || target === undefined || presentation === undefined) return refusedInput();
+  const named = await namedMedia(context, channel.instanceHost, target, channel.accessToken);
+  if ("failed" in named) return named.failed;
   const init = {
     method: "PUT",
     headers: { "content-type": "application/json", ...bearer(channel.accessToken) },
-    body: JSON.stringify({ status: input.text, ...presentation }),
+    body: JSON.stringify({ status: input.text, ...presentation, ...named.fields }),
   };
   const answer = await call(context, channel.instanceHost, target.path, init, true);
   if (!answer.ok) return answer.result;

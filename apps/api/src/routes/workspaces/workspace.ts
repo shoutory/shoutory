@@ -1,6 +1,7 @@
 import type { ReasonCode } from "@shoutory/core/reasons/catalog";
 import { zoneIsKnown } from "@shoutory/core/time";
 import type { TenantTx } from "@shoutory/db/context";
+import { coveredOrigins } from "@shoutory/db/context/scope";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
@@ -218,6 +219,23 @@ function registerArchive(app: App, auth: Pick<AuthService, "ipHmac">, action: "a
   });
 }
 
+// Where a person's own app posts from; their screens never go through this.
+const APP_ORIGINS = ["api", "mcp", "cli"] as const;
+
+// Which app posts of the person would wait, by the rule posts are held by: the mark on a member counts only under an
+// active policy that covers where the post comes from.
+async function withAppOrigins<Row extends { id: string; needs_approval: boolean }>(
+  tx: TenantTx,
+  rows: Row[],
+) {
+  const marked = rows.filter((row) => row.needs_approval).map((row) => row.id);
+  const covered = await coveredOrigins(tx, marked, APP_ORIGINS);
+  return rows.map(({ needs_approval: _mark, ...row }) => ({
+    ...row,
+    app_approval_origins: APP_ORIGINS.filter((origin) => covered.get(row.id)?.includes(origin)),
+  }));
+}
+
 export function registerWorkspaces(app: App, auth: Pick<AuthService, "ipHmac" | "bucketKey">): void {
   defineRoute(app, {
     method: "get",
@@ -227,13 +245,13 @@ export function registerWorkspaces(app: App, auth: Pick<AuthService, "ipHmac" | 
     query: pageQuery,
     handler: async ({ c, query, inUserTx }) => {
       const rows = await inUserTx(async (tx) => {
-        const found = await tx.query<{ id: string }>(
+        const found = await tx.query<{ id: string; needs_approval: boolean }>(
           `SELECT workspace_id AS id, organization_id, name, slug, role_key AS role, role_name, permissions,
                   archived_at, avatar, organization_type, needs_approval, restore_hold_at
              FROM app.my_workspaces($1, $2)`,
           [query.limit, query.cursor ?? null],
         );
-        return found.rows;
+        return withAppOrigins(tx, found.rows);
       });
       return pageAnswer(c, rows, query.limit);
     },

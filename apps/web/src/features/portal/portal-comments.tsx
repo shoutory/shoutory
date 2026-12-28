@@ -8,6 +8,7 @@ import { request } from "../../http/client";
 import { Button } from "../../ui/button";
 import { DirText, isolate } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { TextArea } from "../../ui/text-area";
 import { selectedUnits } from "../comments/comment-compose";
 import { pickAnchor } from "../comments/comment-data";
@@ -107,15 +108,17 @@ export function CommentThread({
     <>
       <CommentList comments={[...first.data, ...(extra?.rows ?? [])]} variants={variants} />
       {next === null ? null : (
-        <Button
-          data-testid="portal-comments-more"
-          busy={actions.busy !== null}
-          aria-disabled={actions.busy !== null || !actions.online}
-          onPress={() => void showMore()}
-          className="self-start bg-surface text-text"
-        >
-          <Trans id="portal.comments.more">Show more</Trans>
-        </Button>
+        <div ref={keepPlace} className="contents">
+          <Button
+            data-testid="portal-comments-more"
+            busy={actions.busy !== null}
+            aria-disabled={actions.busy !== null || !actions.online}
+            onPress={() => void showMore()}
+            className="self-start bg-surface text-text"
+          >
+            <Trans id="portal.comments.more">Show more</Trans>
+          </Button>
+        </div>
       )}
       {actions.failure ? (
         <ErrorPanel focusOnMount error={actions.failure} {...refusalCopy(actions.failure)} />

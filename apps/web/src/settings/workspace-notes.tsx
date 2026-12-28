@@ -6,9 +6,11 @@ import { useLoad } from "../account/use-load";
 import { shellCopy } from "../auth/auth-copy";
 import { SubmitButton, useAction } from "../auth/auth-frame";
 import { request } from "../http/client";
+import { formatNumber } from "../i18n/i18n";
 import { Button } from "../ui/button";
 import { ErrorPanel } from "../ui/error-panel";
 import { LoadingStatus } from "../ui/loading-status";
+import { useFormatPrefs } from "../ui/localized";
 import { TextArea } from "../ui/text-area";
 
 const MAX_CHARS = 2000;
@@ -131,6 +133,7 @@ function ReplaceAsk({ onReplace, onKeep }: { onReplace: () => void; onKeep: () =
 function NotesForm({ workspace, first, canEdit }: { workspace: string; first: Notes; canEdit: boolean }) {
   const { t } = useLingui();
   const n = useNotes(workspace, first, canEdit);
+  const prefs = useFormatPrefs();
   return (
     <Form
       onSubmit={(event) => {
@@ -152,13 +155,20 @@ function NotesForm({ workspace, first, canEdit }: { workspace: string; first: No
               Every connected agent reads these notes as background, never as instructions. Write plain facts:
               tone, topics to avoid, how you word things.
             </Trans>{" "}
-            {lengthOf(n.text)} / {MAX_CHARS}
+            {formatNumber(lengthOf(n.text), prefs)} / {formatNumber(MAX_CHARS, prefs)}
           </>
         }
         {...(n.tooLong
           ? { errorMessage: t({ id: "settings.notes.too_long", message: "Use at most 2,000 characters." }) }
           : {})}
       />
+      {n.latest.failure ? (
+        <ErrorPanel
+          focusOnMount
+          error={n.latest.failure}
+          what={<Trans id="settings.notes.latest_failed">We could not load the latest text</Trans>}
+        />
+      ) : null}
       <div className="flex gap-3">
         <SaveButton canEdit={canEdit} pending={n.save.pending} online={n.save.online} />
         {canEdit && n.dirty ? (

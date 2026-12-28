@@ -3,15 +3,17 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { type DstNote, dstNote, nextOccurrences, type Slot } from "@shoutory/core/queue";
 import { useEffect, useState } from "react";
 import { z } from "zod";
-import { ApiError, keyedPost, request } from "../../http/client";
+import { ApiError, keyedPost, outcomeUnknown, request } from "../../http/client";
 import { formatDate, formatNumber } from "../../i18n/i18n";
 import { useOnline } from "../../shell/offline-banner";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
+import { UNCONFIRMED } from "../../ui/unconfirmed";
 import { browserKnowsZone } from "../../zones/known-zone";
 import { UnknownZoneNote } from "../../zones/unknown-zone";
 import { useTemporal } from "../../zones/zone-pair";
@@ -284,6 +286,7 @@ function ConfirmLabel({ action }: { action: Action }) {
 }
 
 function Refusal({ action, error }: { action: Action; error: ApiError }) {
+  if (outcomeUnknown(error)) return <ErrorPanel focusOnMount error={error} {...UNCONFIRMED} />;
   if (action === "delete") {
     return (
       <ErrorPanel
@@ -343,7 +346,7 @@ function ImpactBody({
       ) : null}
       {refused === null ? null : <Refusal action={action} error={refused} />}
       <div className="flex flex-wrap justify-end gap-3">
-        <Button onPress={onClose}>
+        <Button onPress={onClose} aria-disabled={busy}>
           <Trans id="queues.impact.cancel">Cancel</Trans>
         </Button>
         {action === "delete" && refused?.details?.reason === "version_changed" ? (
@@ -415,6 +418,7 @@ export function QueueCard({
   const city = cityOf(queue.tz, i18n.locale === "ar" ? "ar" : "en");
   return (
     <li
+      ref={keepPlace}
       data-testid="queue-card"
       data-queue={queue.id}
       className="flex flex-col gap-3 rounded-md border border-border p-4"

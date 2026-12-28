@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { type ActionRun, release, runAction } from "../../support/integration-hosts.js";
 import {
@@ -69,6 +71,33 @@ it.each(OLD_OR_MISSING)("only drafts for an event %s", async (name, event) => {
   expect(drafted.code, drafted.log).toBe(0);
   expect(await postCount(world.w)).toBe(before + 1);
 });
+
+/** A server that answers every write with a conflict of the idempotency key. */
+async function conflicting(reason: string) {
+  const server = createServer((request, response) => {
+    request.resume();
+    response.writeHead(409, { "content-type": "application/json" });
+    response.end(JSON.stringify({ error: { code: "conflict", details: { reason } } }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  const close = () => new Promise<void>((resolve) => server.close(() => resolve()));
+  return { url: `http://127.0.0.1:${port}`, close };
+}
+
+it.each(["idempotency_key_in_flight", "idempotency_key_consumed"])(
+  "calls a conflict of the key in doubt, never a failure: %s",
+  async (reason) => {
+    const server = await conflicting(reason);
+    try {
+      const result = await run(release({ id: 8 }), { server: server.url });
+      expect(result.code).toBe(1);
+      expect(logOf(result)).toContain("the draft step may have happened");
+    } finally {
+      await server.close();
+    }
+  },
+);
 
 it("keeps the draft's id when the second step fails, and finishes that post on a re-run", async () => {
   const event = release({ id: 7 });

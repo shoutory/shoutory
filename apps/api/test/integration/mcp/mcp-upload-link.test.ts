@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Scope } from "@shoutory/core/authz/scopes";
 import { SealedSecret } from "@shoutory/core/crypto";
 import { pepperDigest } from "@shoutory/core/crypto/digest";
 import { MAX_UPLOAD_BYTES } from "@shoutory/core/media";
@@ -232,6 +233,35 @@ describe("a link that no longer opens", () => {
     });
     expect([await outcome(refused), foreign.error?.code]).toEqual([NOT_FOUND, "not_found"]);
     expect((await asset(made.media_id))?.sha).toBeNull();
+  });
+});
+
+describe("a link follows the live scopes of who made it", () => {
+  const WRITES: Scope[] = ["drafts:create", "posts:read"];
+  const made = async (holder: "grant" | "key", scopes: Scope[]) => {
+    if (holder === "grant") {
+      const token = await tokenFor(w, w.owner, [w.ws], scopes);
+      const narrow = "UPDATE app.oauth_workspace_grants SET scopes = $1 WHERE user_id = $2";
+      return { auth: token, narrow, id: w.owner.id };
+    }
+    const key = await keyFor(w, scopes);
+    return { auth: key.key, narrow: "UPDATE app.api_keys SET scopes = $1 WHERE id = $2", id: key.id };
+  };
+
+  it.each<["grant" | "key", string, Scope[] | undefined, number]>([
+    ["grant", "is unchanged", undefined, 200],
+    ["key", "is unchanged", undefined, 200],
+    ["grant", "lost drafts:create", ["posts:read"], 404],
+    ["key", "lost drafts:create", ["posts:read"], 404],
+    ["grant", "now implies drafts:create through posts:create", ["posts:create"], 200],
+  ])("a link of a %s that %s: held after %j, answers %i", async (holder, _what, after, status) => {
+    const bytes = await png();
+    const { auth, narrow, id } = await made(holder, WRITES);
+    const opened = await link(bytes.length, "image/png", auth);
+    if (after) await w.fx.admin((c) => c.query(narrow, [after, id]));
+    const before = stored;
+    const answer = await put(opened.upload_url, bytes);
+    expect([answer.status, stored > before]).toEqual([status, status === 200]);
   });
 });
 

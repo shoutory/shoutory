@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import { Checkbox } from "react-aria-components";
@@ -6,12 +7,15 @@ import { useLoad } from "../../../account/use-load";
 import { AuthFrame, useActions } from "../../../auth/auth-frame";
 import { useStepUp } from "../../../auth/step-up";
 import { ApiError, request } from "../../../http/client";
+import { formatNumber } from "../../../i18n/i18n";
 import type { ShellData, Workspace } from "../../../shell/shell-data";
 import { Box } from "../../../ui/box";
 import { Button } from "../../../ui/button";
 import { changeCopy, Listed } from "../../../ui/change-actions";
 import { DirText, nameList } from "../../../ui/dir-text";
 import { ErrorPanel } from "../../../ui/error-panel";
+import { useFormatPrefs } from "../../../ui/localized";
+import type { AppOrigin } from "../app-origins";
 import { DELETE_BARRED_WHAT } from "../device/device-data";
 import { WorkspaceChooser } from "../workspace-chooser";
 import { WRITING_SCOPES } from "../writing-scopes";
@@ -22,6 +26,7 @@ import {
   consentAnswer,
   displayPath,
   displaySchema,
+  originOf,
   scopeWords,
   signedRequestOf,
 } from "./consent-data";
@@ -106,10 +111,12 @@ function ScopeList({
   scopes,
   decide,
   onDecide,
+  fresh,
 }: {
   scopes: readonly string[];
   decide: boolean;
   onDecide: (next: boolean) => void;
+  fresh: boolean;
 }) {
   const { i18n } = useLingui();
   const granted = decide ? scopes : scopes.filter((code) => code !== DECIDE);
@@ -124,7 +131,7 @@ function ScopeList({
           return <li key={code}>{typeof words === "string" ? words : i18n._(words)}</li>;
         })}
       </ul>
-      {scopes.some((code) => WRITING_SCOPES.has(code)) ? (
+      {fresh && scopes.some((code) => WRITING_SCOPES.has(code)) ? (
         <p className="text-sm text-text-muted" data-testid="consent-limit">
           <Trans id="agents.policy.consent_limit">
             It starts with a limit of 3 posts a day. An Owner or an Admin can change that under Agents.
@@ -188,25 +195,65 @@ function PublishesDirectly() {
   );
 }
 
-function needsApprovalNote(workspace: Workspace) {
-  return workspace.needs_approval ? (
-    <span className="block text-sm text-text-muted">
-      <Trans id="oauth.consent.needs_approval">
-        Posts from this app wait for approval first, because your account in this workspace needs it.
-      </Trans>
+type Reach = ClientDisplay["reached"][number];
+
+// What the app already holds in a workspace it reaches: its own mode and daily cap, which a new consent keeps.
+function ExistingPolicy({ row }: { row: Reach }) {
+  const { t } = useLingui();
+  const count = row.daily_post_cap;
+  const shown = formatNumber(count, useFormatPrefs());
+  return (
+    <span className="block text-sm text-text-muted" data-testid="consent-existing">
+      {row.mode === "supervised" ? (
+        <Trans id="device.supervised_title">A person approves before this app publishes anything</Trans>
+      ) : (
+        t({
+          id: "oauth.consent.existing_limit",
+          message: plural(count, {
+            one: `This app already has a limit here: ${shown} post a day.`,
+            other: `This app already has a limit here: ${shown} posts a day.`,
+          }),
+        })
+      )}
     </span>
-  ) : null;
+  );
+}
+
+function workspaceNote(display: ClientDisplay, origin: AppOrigin) {
+  return (workspace: Workspace) => {
+    const existing = display.reached.find((row) => row.workspace_id === workspace.id);
+    return (
+      <>
+        {workspace.app_approval_origins.includes(origin) ? (
+          <span className="block text-sm text-text-muted">
+            <Trans id="oauth.consent.needs_approval">
+              Posts from this app wait for approval first, because your account in this workspace needs it.
+            </Trans>
+          </span>
+        ) : null}
+        {existing ? <ExistingPolicy row={existing} /> : null}
+      </>
+    );
+  };
 }
 
 // A first policy allows drafts and scheduling, not sending at once, so `posts:create` alone publishes nothing.
 function publishesDirectly(
-  scopes: readonly string[],
+  display: ClientDisplay,
+  origin: AppOrigin,
   chosen: readonly string[],
   workspaces: readonly Workspace[],
 ) {
-  const marked = workspaces.some((one) => one.needs_approval && chosen.includes(one.id));
-  return !marked && chosen.length > 0 && scopes.includes("posts:schedule");
+  const held = workspaces.some((one) => chosen.includes(one.id) && one.app_approval_origins.includes(origin));
+  const supervised = display.reached.some(
+    (row) => row.mode === "supervised" && chosen.includes(row.workspace_id),
+  );
+  return !held && !supervised && chosen.length > 0 && (display.scopes ?? []).includes("posts:schedule");
 }
+
+// The default limit is said only while some chosen workspace would start from it.
+const startsAtDefault = (display: ClientDisplay, chosen: readonly string[]) =>
+  chosen.length === 0 || chosen.some((id) => !display.reached.some((row) => row.workspace_id === id));
 
 const REFUSED = {
   what: <Trans id="oauth.consent.failed.what">The connection was not made</Trans>,
@@ -242,6 +289,16 @@ function refusalCopy(failure: ApiError, workspaces: readonly Workspace[]) {
   return changeCopy(failure);
 }
 
+function decisionBody(name: "allow" | "deny", oauthQuery: string, chosen: string[], decides: boolean) {
+  if (name === "deny") return { accept: false, oauth_query: oauthQuery };
+  return {
+    accept: true,
+    oauth_query: oauthQuery,
+    workspace_ids: chosen,
+    ...(decides && { decide_approvals: true }),
+  };
+}
+
 function Decision({
   display,
   oauthQuery,
@@ -259,15 +316,7 @@ function Decision({
   const stepUp = useStepUp();
   const decide = (name: "allow" | "deny") =>
     actions.run(name, async () => {
-      const body =
-        name === "allow"
-          ? {
-              accept: true,
-              oauth_query: oauthQuery,
-              workspace_ids: chosen,
-              ...(decides && { decide_approvals: true }),
-            }
-          : { accept: false, oauth_query: oauthQuery };
+      const body = decisionBody(name, oauthQuery, chosen, decides);
       const answer = await stepUp(() =>
         request(consentAnswer, CONSENT_PATH, { method: "POST", body, envelope: false }),
       );
@@ -279,11 +328,17 @@ function Decision({
   const held = actions.busy !== null || leaving;
   const cannotAllow = chosen.length === 0;
   const writes = (display.scopes ?? []).some((code) => WRITING_SCOPES.has(code));
+  const origin = originOf(oauthQuery);
   const failure = actions.failure;
   return (
     <div className="flex flex-col gap-5">
       <Publisher display={display} />
-      <ScopeList scopes={display.scopes ?? []} decide={decides} onDecide={setDecides} />
+      <ScopeList
+        scopes={display.scopes ?? []}
+        decide={decides}
+        onDecide={setDecides}
+        fresh={startsAtDefault(display, chosen)}
+      />
       <NeverList granted={(display.scopes ?? []).filter((code) => decides || code !== DECIDE)} />
       <WorkspaceChooser
         testId="consent"
@@ -296,9 +351,9 @@ function Decision({
         value={chosen}
         onChange={setChosen}
         // An app that writes nothing has no post to wait for approval.
-        {...(writes && { note: needsApprovalNote })}
+        {...(writes && { note: workspaceNote(display, origin) })}
       />
-      {publishesDirectly(display.scopes ?? [], chosen, workspaces) ? <PublishesDirectly /> : null}
+      {publishesDirectly(display, origin, chosen, workspaces) ? <PublishesDirectly /> : null}
       <p className="text-sm text-text-muted">
         <Trans id="oauth.consent.ceiling">
           The app can never do more than your own role allows, and you can remove its access at any time under

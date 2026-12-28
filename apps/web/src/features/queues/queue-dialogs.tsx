@@ -8,6 +8,7 @@ import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { useFormatPrefs } from "../../ui/localized";
 import { Select } from "../../ui/select";
+import { cityOf } from "../../zones/zone-picker";
 import { instantOf, movable, type QueuedPost } from "./arrange";
 import { freeSlotsSchema } from "./queue-data";
 
@@ -100,8 +101,9 @@ export function SlotDialog({
   onChoose: (slot: string) => void;
   onClose: () => void;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const prefs = useFormatPrefs();
+  const place = cityOf(zone, i18n.locale === "ar" ? "ar" : "en");
   const free = useLoad(freeSlotsSchema, `${base}/free-slots?post_id=${post.post_id}&limit=10`);
   const [chosen, setChosen] = useState("");
   const when = (slot: string) => formatDate(new Date(slot), prefs, zone, SLOT_WHEN);
@@ -126,7 +128,7 @@ export function SlotDialog({
     >
       <Select
         testId="queue-slot-choice"
-        label={t({ id: "queues.slot.label", message: "Slot" })}
+        label={t({ id: "queues.slot.label", message: `Slot (${place})` })}
         value={chosen}
         onChange={setChosen}
         options={options}

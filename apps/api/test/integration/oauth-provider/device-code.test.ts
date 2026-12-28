@@ -57,7 +57,7 @@ describe("the code request", () => {
       [400, 401],
       undefined,
     ],
-    ["an unknown field", () => ({ extra: "1" }), [400], undefined],
+    ["a client_secret", () => ({ client_secret: "device-secret-sample-1" }), [400], "invalid_request"],
     ["approvals:decide", () => ({ scope: "posts:read approvals:decide" }), [400], "invalid_scope"],
     ["channels:manage", () => ({ scope: "posts:read channels:manage" }), [400], "invalid_scope"],
     ["an empty scope", () => ({ scope: "" }), [400], "invalid_scope"],
@@ -76,6 +76,11 @@ describe("the code request", () => {
       async (a) => (await a.query("SELECT user_id, client_id FROM auth.device_code")).rows,
     );
     expect(rows).toEqual([{ user_id: null, client_id: CLI }]);
+  });
+
+  it("ignores a field it does not know", async () => {
+    const answer = await requestCode(w, { extra: "1" });
+    expect(answer.status).toBe(200);
   });
 
   it("allows 10 requests per address in ten minutes, then answers 429 to that address only", async () => {

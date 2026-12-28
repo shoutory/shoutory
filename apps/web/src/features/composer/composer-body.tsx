@@ -26,6 +26,7 @@ import {
   isSending,
   isStuck,
   issuesOf,
+  isToBeSent,
   localeOnlyChange,
   mediaOf,
   outKeys,
@@ -343,6 +344,7 @@ function Fields({
           onChange={onChannels}
           readOnly={readOnly}
           locked={isLive(targets)}
+          scheduled={new Set(targets.filter(isToBeSent).map((one) => one.channel_id))}
         />
         <HelpersBar
           workspace={workspace}
@@ -674,7 +676,7 @@ interface ComposerProps {
   targets: readonly Target[];
   approval: Approval;
   onCreated: (id: string) => void;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 }
 
 export function Composer({
@@ -784,7 +786,7 @@ function Footer({
   canEdit: boolean;
   /** Whether a channel takes an edit now, and whether other channels are still to go. */
   edit: { listed: boolean; both: boolean; onSent: (answer: EditAnswer) => void };
-  actions: { onIssues: (issues: Issue[]) => void; onDuplicate: () => void; onRefresh: () => void };
+  actions: { onIssues: (issues: Issue[]) => void; onDuplicate: () => void; onRefresh: () => Promise<void> };
 }) {
   return (
     <>

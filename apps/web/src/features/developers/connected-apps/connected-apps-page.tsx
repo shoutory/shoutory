@@ -257,7 +257,7 @@ function Impact({ open }: { open: Open }) {
       </Trans>
     );
   }
-  const member = open.grant.user_name ?? "";
+  const member = open.grant.user_name ?? <Trans id="connected_apps.member_gone">A member who has left</Trans>;
   return (
     <Trans id="connected_apps.revoke_member_impact">
       This removes the connection of <DirText>{member}</DirText> to <DirText>{name}</DirText> in{" "}

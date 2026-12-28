@@ -498,6 +498,27 @@ describe("a candidate about a post names it, for the link of its mail", () => {
     const [only] = await candidates(planted.post);
     expect(only?.vars).toEqual({ name: "Shop page", days: 30, post_id: planted.post });
   });
+
+  it.each([
+    ["held media", { schedule: "scheduled", dueAgo: "1 minute" }, "processing"],
+    ["a draft of thirty days", { state: "cancelled" }, null],
+  ] as const)("%s of an agent's post, for the person behind it", async (_what, shape, held) => {
+    const planted = await plantTarget({ ...shape, ...(held ? { media: await asset(held) } : {}) });
+    if (!held)
+      await rows(
+        "UPDATE app.channels SET connection_state = 'disconnected', reconnect_deadline = now() - interval '1 hour' WHERE id = $1",
+        [planted.channel],
+      );
+    await admin(async (client) => {
+      const { key } = await plantAgent(client, { ws: WA, createdBy: U.editor });
+      await client.query(
+        "UPDATE app.posts SET author_kind = 'service', author_id = $2, origin_principal = $2 WHERE id = $1",
+        [planted.post, key],
+      );
+    });
+    const found = await candidates(held ? planted.variant : planted.post);
+    expect(found.map((row) => row.vars.post_id)).toEqual([planted.post]);
+  });
 });
 
 describe("who may call the scans", () => {

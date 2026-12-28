@@ -111,6 +111,9 @@ const fail = (status: number, error: string, description?: string): SimReply => 
   body: description === undefined ? { error } : { error, error_description: description },
 });
 
+/** A stored status with the ids of its media, where it has any. */
+type SimStatus = StoredPost & { readonly mediaIds?: unknown };
+
 interface State {
   readonly now: () => Date;
   apps: App[];
@@ -120,7 +123,7 @@ interface State {
   revoked: Set<string>;
   codes: Map<string, Grant>;
   settings: SimulatorSettings;
-  statuses: Map<string, StoredPost>;
+  statuses: Map<string, SimStatus>;
   keys: Map<string, { id: string; at: number }>;
   uploads: UploadedMedium[];
   reads: Map<string, number>;
@@ -367,8 +370,17 @@ function refusedToken(
   return state.tokens.includes(header.replace(/^Bearer /, "")) ? undefined : fail(401, INVALID_TOKEN);
 }
 
-function statusBody(post: StoredPost, host: string | undefined) {
+// `media_attachments` of a Status lists each medium with its alt text (docs.joinmastodon.org/entities/Status/).
+const attachmentsOf = (state: State, post: SimStatus) =>
+  ((post.mediaIds ?? []) as string[]).map((id) => ({
+    id,
+    type: "image",
+    description: state.uploads.find((medium) => medium.id === id)?.description ?? null,
+  }));
+
+function statusBody(state: State, post: SimStatus, host: string | undefined) {
   return {
+    media_attachments: attachmentsOf(state, post),
     id: post.externalId,
     created_at: "2026-11-24T00:00:00.000Z",
     in_reply_to_id: post.replyToExternalId ?? null,
@@ -453,7 +465,7 @@ const createStatus =
       return fail(422, "Cannot attach files that have not finished processing. Try again in a moment!");
     const key = request.headers["idempotency-key"];
     const known = keptFor(state, key);
-    if (known) return { status: 200, body: statusBody(known, request.headers.host) };
+    if (known) return { status: 200, body: statusBody(state, known, request.headers.host) };
     const id = `1090000000000${String(state.statuses.size + 1).padStart(5, "0")}${randomBytes(2).toString("hex")}`;
     const reply =
       typeof fields.in_reply_to_id === "string" ? { replyToExternalId: fields.in_reply_to_id } : {};
@@ -461,7 +473,7 @@ const createStatus =
     state.statuses.set(id, post);
     if (key !== undefined) state.keys.set(key, { id, at: state.now().getTime() });
     effect();
-    return { status: 200, body: statusBody(post, request.headers.host) };
+    return { status: 200, body: statusBody(state, post, request.headers.host) };
   };
 
 // A status is public here, so a read needs no token; a token that is sent and is not the instance's is still refused.
@@ -473,7 +485,7 @@ const readStatus =
       if (refused) return refused;
     }
     const post = state.statuses.get(request.params.id ?? "");
-    return post ? { status: 200, body: statusBody(post, request.headers.host) } : fail(404, NOT_FOUND);
+    return post ? { status: 200, body: statusBody(state, post, request.headers.host) } : fail(404, NOT_FOUND);
   };
 
 // GET /api/v1/statuses/:id/source (docs.joinmastodon.org/methods/statuses/#source, read 2026-11-27) answers the plain
@@ -489,8 +501,20 @@ const readSource =
       : fail(404, NOT_FOUND);
   };
 
+// The descriptions an edit gives (`media_attributes`) are written to the media it keeps; no other medium is touched.
+function describeKept(state: State, keptIds: readonly unknown[], attributes: unknown): void {
+  const given = (Array.isArray(attributes) ? attributes : []) as { id: string; description?: string }[];
+  for (const { id, description } of given) {
+    if (description === undefined || !keptIds.includes(id)) continue;
+    state.uploads = state.uploads.map((medium) => (medium.id === id ? { ...medium, description } : medium));
+  }
+}
+
 // PUT /api/v1/statuses/:id (docs.joinmastodon.org/methods/statuses/, read 2026-11-27): the text of a status the account
 // owns is replaced; a missing status is a 404. The visibility is not an edit parameter and is ignored.
+// The media set is what `media_ids` names, and nothing when the field is absent: the controller always passes the
+// parameter on and the service then replaces the set (mastodon/mastodon `statuses_controller.rb` and
+// `update_status_service.rb` on main, read 2026-12-28).
 const editStatus =
   (state: State): Handler =>
   (request, { effect }) => {
@@ -498,13 +522,17 @@ const editStatus =
     if (refused) return refused;
     const post = state.statuses.get(request.params.id ?? "");
     if (!post) return fail(404, NOT_FOUND);
-    const { status } = jsonOrForm(request.body);
+    const fields = jsonOrForm(request.body);
+    const { status, media_ids: ids } = fields;
     if (typeof status !== "string" || status === "")
       return fail(422, "Validation failed: Text can't be blank");
-    const edited = { ...post, text: status };
+    const { mediaIds: _replaced, ...rest } = post;
+    const edited: SimStatus = { ...rest, text: status, ...sentWith({ media_ids: ids }) };
     state.statuses.set(post.externalId, edited);
+    const kept = attachmentsOf(state, edited).map(({ id }) => id);
+    describeKept(state, kept, fields.media_attributes);
     effect();
-    return { status: 200, body: statusBody(edited, request.headers.host) };
+    return { status: 200, body: statusBody(state, edited, request.headers.host) };
   };
 
 const deleteStatus =
@@ -516,7 +544,7 @@ const deleteStatus =
     if (!post) return fail(404, NOT_FOUND);
     state.statuses.delete(post.externalId);
     effect();
-    return { status: 200, body: statusBody(post, request.headers.host) };
+    return { status: 200, body: statusBody(state, post, request.headers.host) };
   };
 
 interface Part {

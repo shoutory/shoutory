@@ -3,7 +3,7 @@ import { type SharePreview, sharePreview } from "@shoutory/core/portal/share-vie
 import { useCallback, useEffect, useState } from "react";
 import { z } from "zod";
 import { useActions } from "../../auth/auth-frame";
-import { ApiError, request } from "../../http/client";
+import { ApiError, outcomeUnknown, request } from "../../http/client";
 import { OfflineBanner } from "../../shell/offline-banner";
 import { BrandMark } from "../../ui/brand";
 import { Button } from "../../ui/button";
@@ -14,13 +14,15 @@ import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime } from "../../ui/localized";
 import { TextArea } from "../../ui/text-area";
 import { TextField } from "../../ui/text-field";
+import { COMMENT_UNCONFIRMED } from "../../ui/unconfirmed";
 import { NoAltText } from "../approval/request/variant-card";
 import { Tokens } from "../portal/portal-comments";
-import { ShownCard, ShownWarning } from "../portal/shown-extras";
+import { ShownCard, ShownSettings, ShownWarning } from "../portal/shown-extras";
 import { ShareGate } from "./share-gate";
 import { useShareOpen } from "./use-share-open";
 
 const PREVIEW = "/api/share/preview";
+const MAX_COMMENT = 2000;
 const stored = z.object({ stored: z.boolean() });
 const thumbPath = (media: string) => `/api/share/media/${media}/thumb`;
 
@@ -82,6 +84,7 @@ function VariantBlock({ variant }: { variant: Variant }) {
         </div>
       ))}
       <ShownCard card={variant.card} imageSrc={thumbPath} />
+      <ShownSettings settings={variant.settings} />
     </section>
   );
 }
@@ -96,6 +99,7 @@ function CommentFailure({ error }: { error: ApiError }) {
         meaning={<Trans id="share.comment.limit.meaning">Wait a while, then try again.</Trans>}
       />
     );
+  if (outcomeUnknown(error)) return <ErrorPanel focusOnMount error={error} {...COMMENT_UNCONFIRMED} />;
   return (
     <ErrorPanel
       focusOnMount
@@ -148,6 +152,7 @@ function CommentBox() {
         value={form.body}
         onChange={form.setBody}
         rows={3}
+        maxLength={MAX_COMMENT}
       />
       <div>
         <Button

@@ -18,7 +18,7 @@ shoutory-cli login --server https://social.example.com
 ```
 
 It prints a code and an address on your own server, opens the address, and waits while you approve in the browser.
-The server must be `https`; plain `http` is accepted only for `localhost` and `127.0.0.1`.
+The server must be `https`; plain `http` is accepted only for `localhost`, `127.0.0.1` and `[::1]`.
 
 What you approve is one grant per person and workspace for the app "Shoutory CLI", on every machine together:
 

@@ -329,6 +329,20 @@ describe("the command line's device code", () => {
   });
 });
 
+describe("what a revocation says besides the token", () => {
+  it.each<[string, Record<string, string>, number]>([
+    ["ignores a field it does not know", { extra: "1" }, 200],
+    ["refuses a client_secret", { client_secret: "revoke-secret-sample-1" }, 400],
+  ])("revoke %s", async (_name, over, status) => {
+    const answer = await raw(
+      w,
+      "/api/auth/oauth2/revoke",
+      form({ client_id: CLI, token: "shyr_no-such-token", ...over }),
+    );
+    expect(answer.status).toBe(status);
+  });
+});
+
 describe("revoking a token of the command line", () => {
   it("revoke ends this refresh token and its access token on the next request; another machine's token still works; revoking the grant ends all", async () => {
     const who = await member("editor");

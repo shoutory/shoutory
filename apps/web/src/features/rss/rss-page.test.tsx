@@ -315,19 +315,30 @@ describe("the add form while it waits and when it cannot send", () => {
 });
 
 describe("closing the add form and having no channel", () => {
-  it("ends the save's request when the dialog is closed while the feed is being read", async () => {
+  it("holds Cancel while the feed is being read", async () => {
+    await open({
+      feeds: empty,
+      answer: (call) => (call.method === "POST" ? new Promise<Response>(() => undefined) : undefined),
+    });
+    await fill("https://slow.example.test/feed");
+    await press("rss-add-submit");
+    expect(byId("rss-add-cancel")?.getAttribute("aria-disabled")).toBe("true");
+    await click(byId("rss-add-cancel") as HTMLElement);
+    await settle();
+    expect(byId("rss-add-form")).not.toBeNull();
+  });
+
+  it("ends the save's request when the page is left while the feed is being read", async () => {
     const stub = await open({
       feeds: empty,
       answer: (call) => (call.method === "POST" ? new Promise<Response>(() => undefined) : undefined),
     });
-    await fill("https://closed.example.test/feed");
+    await fill("https://left.example.test/feed");
     await press("rss-add-submit");
     const post = stub.mock.calls.find(([, init]) => init?.method === "POST");
     const signal = post?.[1]?.signal as AbortSignal;
     expect(signal.aborted).toBe(false);
-    await click(byId("rss-add-cancel") as HTMLElement);
-    await settle();
-    expect(byId("rss-add-form")).toBeNull();
+    closeApp();
     expect(signal.aborted).toBe(true);
   });
 

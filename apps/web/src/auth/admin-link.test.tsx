@@ -54,7 +54,11 @@ describe("the admin link page", () => {
 
 const NEW_ADMIN = { name: "Sam Sample", email: "new@example.test", password: "correct horse battery 7" };
 
-async function press(answer: () => Response, path: string, fields: Record<string, string>) {
+async function press(
+  answer: () => Response | Promise<Response>,
+  path: string,
+  fields: Record<string, string>,
+) {
   const stub = stubApi({ session: () => refusal("unauthenticated", 401), adminLink: answer });
   const { host } = await openApp(path);
   for (const [name, value] of Object.entries(fields)) {
@@ -83,6 +87,25 @@ const ANSWERS = [
     /signs in with a company account.*link still works/i,
   ],
 ] as const;
+
+describe("using the admin link with no clear answer", () => {
+  it.each([
+    [
+      "the answer is lost",
+      () => Promise.reject(new TypeError("Failed to fetch")),
+      "/auth/admin#a.link-token-1",
+    ],
+    ["the server fails", () => refusal("internal_error", 500), "/auth/admin#r.link-token-1"],
+  ])("does not say nothing changed when %s", async (_name, answer, path) => {
+    const fields: Record<string, string> = path.includes("#r.")
+      ? { password: NEW_ADMIN.password }
+      : NEW_ADMIN;
+    const { host } = await press(answer, path, fields);
+    expect(host.textContent).toContain("We could not confirm whether this was done");
+    expect(host.textContent).toContain("Try signing in before you use the link again");
+    expect(host.textContent).not.toContain("Nothing was changed");
+  });
+});
 
 describe("using the admin link", () => {
   it.each(ANSWERS)("says what happened when %s", async (_name, answer, words) => {

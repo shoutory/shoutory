@@ -61,6 +61,9 @@ describe("the count on the bell", () => {
     [0, "Notifications"],
     [1, "Notifications 1 unread"],
     [7, "Notifications 7 unread"],
+    [99, "Notifications 99 unread"],
+    [100, "Notifications 99+ unread"],
+    [1234, "Notifications 99+ unread"],
   ])("comes from the server: %i unread is named %s", async (unread, label) => {
     const { host, stub } = await open({ noticeCount: counted(unread) });
     expect(bell(host)?.getAttribute("aria-label")).toBe(label);
@@ -68,17 +71,28 @@ describe("the count on the bell", () => {
   });
 
   it.each([
-    ["en", 2],
-    ["en", 12],
-    ["ar", 1],
-    ["ar", 2],
-    ["ar", 11],
-  ] as const)("its name holds the text it shows, in order, with a count (%s, %i)", async (locale, unread) => {
-    const { host } = await open({ noticeCount: counted(unread) }, locale);
-    const shown = (bell(host)?.textContent ?? "").replace(/\s+/g, " ").trim();
-    expect(shown).toMatch(/\d/);
-    expect(bell(host)?.getAttribute("aria-label")).toContain(shown);
-  });
+    ["en", 2, "latn", "2"],
+    ["en", 12, "latn", "12"],
+    ["en", 99, "latn", "99"],
+    ["en", 100, "latn", "99+"],
+    ["en", 1234, "latn", "99+"],
+    ["ar", 1, "latn", "1"],
+    ["ar", 2, "latn", "2"],
+    ["ar", 11, "latn", "11"],
+    ["ar", 100, "latn", "99+"],
+    ["ar", 1234, "arab", "٩٩+"],
+  ] as const)(
+    "its name holds the text it shows, in order, with a count (%s, %i, %s digits)",
+    async (locale, unread, digits, count) => {
+      localStorage.setItem("shoutory.digits", digits);
+      const { host } = await open({ noticeCount: counted(unread) }, locale);
+      // Read left to right in both directions, so the plus stays after the number.
+      expect(host.querySelector('[data-testid="bell-count"] [dir="ltr"]')?.textContent).toBe(count);
+      const shown = (bell(host)?.textContent ?? "").replace(/\s+/g, " ").trim();
+      expect(shown).toContain(count);
+      expect(bell(host)?.getAttribute("aria-label")).toContain(shown);
+    },
+  );
 
   it("keeps the room of the count before the server has answered, so the bar does not move", async () => {
     const { host } = await open({ noticeCount: () => new Promise<Response>(() => undefined) });

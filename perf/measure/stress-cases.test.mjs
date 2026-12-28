@@ -61,8 +61,16 @@ const { EXPIRED_TABLES, expiredCounts, expiredDue, expiredStatements, operations
 const { planted } = await import("./planting.mjs");
 const { settledWorkspace } = await import("./stress-cases-d.mjs");
 const { createRun, phase } = await import("./phases.mjs");
-const { heldUploads, LIMITS_LOAD_SECONDS, noSpaceSaid, paddedVideo, partsOf, serverErrors, throttledOf } =
-  await import("./stress-cases-e.mjs");
+const {
+  heldUploads,
+  LIMITS_LOAD_SECONDS,
+  noSpaceSaid,
+  paddedVideo,
+  partsOf,
+  readBack,
+  serverErrors,
+  throttledOf,
+} = await import("./stress-cases-e.mjs");
 const { FAULT_CASE_SECONDS, LOCK_REFUSED, passedRows } = await import("./stress-cases-f.mjs");
 
 test("a video of a set size is the clip with a box after it that players skip", () => {
@@ -1314,6 +1322,32 @@ test("a kept connection the server closed as it was used again is replaced, not 
   await exchange(world, { path: "/first" });
   const second = await exchange(world, { path: "/second" });
   assert.deepEqual([second.status, second.text, second.error], [200, "kept", undefined]);
+});
+
+test("a stored file is read back byte for byte, and one that differs or is refused says so", async (t) => {
+  // Bytes that are not text, as a picture's are.
+  const bytes = Buffer.from([0x89, 0x50, 0xff, 0x00, 0xfe]);
+  const server = createServer((request, response) => {
+    if (request.method === "POST") return response.end("{}");
+    if (request.url.includes("/gone/")) return response.writeHead(404).end();
+    return response.end(request.url.includes("/short/") ? bytes.subarray(1) : bytes);
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  t.after(() => server.close());
+  const world = {
+    publicHost: "app.test",
+    port: server.address().port,
+    origin: "https://app.test",
+    helper: "session=1",
+    targets: [{ workspace: "w1" }],
+  };
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const stored = ["whole", "short", "gone"].map((id) => ({ id, sha256 }));
+  await readBack(world, stored);
+  assert.deepEqual(
+    stored.map((one) => one.read),
+    ["as sent", "other bytes", "reading it answered 404"],
+  );
 });
 
 test("the steady load is browsing and publishing at one rate, a stage for each window", () => {

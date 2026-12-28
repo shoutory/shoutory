@@ -4,14 +4,14 @@ import { Form } from "react-aria-components";
 import { Link, useLoaderData, useNavigate } from "react-router";
 import { z } from "zod";
 import { forgetKeptWords } from "../features/composer/kept-words";
-import { ApiError, request } from "../http/client";
+import { ApiError, outcomeUnknown, request } from "../http/client";
 import { signInPath } from "../session/return-to";
 import type { Session } from "../session/session";
 import { forgetWorkspace } from "../shell/last-workspace";
 import { Button } from "../ui/button";
 import { ErrorPanel } from "../ui/error-panel";
 import { LoadingStatus } from "../ui/loading-status";
-import { authCopy } from "./auth-copy";
+import { authCopy, shellCopy } from "./auth-copy";
 import { AuthFrame, SubmitButton, useAction } from "./auth-frame";
 import { useInstanceMode } from "./instance-mode";
 import { InvitedTo, useInvitationLink } from "./invitation-link";
@@ -278,7 +278,9 @@ function InviteBody({ token, kind }: { token: string; kind: Kind }) {
     body = <Notice outcome={outcome} path={path} kind={kind} signedIn={session !== null} />;
   } else if (link.state.status === "failed") {
     const { error } = link.state;
-    body = <ErrorPanel error={error} {...authCopy("link", error)} onRetry={link.refresh} />;
+    // Nothing was changed by a read, so a lost one is not told as unconfirmed.
+    const words = outcomeUnknown(error) ? shellCopy("link", error) : authCopy("link", error);
+    body = <ErrorPanel error={error} {...words} onRetry={link.refresh} />;
   } else if (read?.state !== "live") {
     const label = <Trans id="auth.invite.loading">Opening the invitation</Trans>;
     body = <LoadingStatus shape="detail" retry={link.refresh} label={label} />;

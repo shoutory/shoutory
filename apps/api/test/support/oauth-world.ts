@@ -101,6 +101,9 @@ export async function startOAuthWorld(
   return { fx, org, wsA, wsB, other, owner, editor, viewer, foreign };
 }
 
+// The flow needs the running app alone, so a test with a world of its own can use it.
+type Running = Pick<OAuthWorld, "fx">;
+
 let clientNo = 0;
 export interface ClientOptions {
   readonly redirectUris?: string[];
@@ -113,7 +116,7 @@ export interface ClientOptions {
 }
 // A client planted through the plugin's own adapter as client registration will leave it: public, `none`
 // authentication, linked to the two resource URLs.
-export async function seedClient(w: OAuthWorld, o: ClientOptions = {}): Promise<string> {
+export async function seedClient(w: Running, o: ClientOptions = {}): Promise<string> {
   const clientId = o.clientId ?? `oauth-test-client-${++clientNo}`;
   const { adapter } = await w.fx.auth.library.$context;
   await adapter.create({
@@ -199,7 +202,7 @@ export const authorizeQuery = (o: AuthorizeOptions): string => {
   if (o.resource !== null) query.set("resource", o.resource ?? API);
   return query.toString();
 };
-export const authorize = (w: OAuthWorld, who: User | undefined, o: AuthorizeOptions): Promise<Response> =>
+export const authorize = (w: Running, who: User | undefined, o: AuthorizeOptions): Promise<Response> =>
   raw(w, `/api/auth/oauth2/authorize?${authorizeQuery(o)}`, {
     headers: who ? { cookie: who.cookie } : {},
   });
@@ -219,7 +222,7 @@ export interface ConsentOptions {
   headers?: Record<string, string>;
   cookie?: string | undefined;
 }
-export const consent = (w: OAuthWorld, o: ConsentOptions): Promise<Response> =>
+export const consent = (w: Running, o: ConsentOptions): Promise<Response> =>
   raw(w, "/api/auth/oauth2/consent", {
     method: "POST",
     headers: { ...SAME_ORIGIN, ...(o.cookie ? { cookie: o.cookie } : {}), ...o.headers },
@@ -256,7 +259,7 @@ export const form = (body: Record<string, string>) => ({
   headers: { "content-type": "application/x-www-form-urlencoded" },
   body: new URLSearchParams(body).toString(),
 });
-export const tokenCall = async (w: OAuthWorld, body: Record<string, string>) => {
+export const tokenCall = async (w: Running, body: Record<string, string>) => {
   const answer = await raw(w, "/api/auth/oauth2/token", form(body));
   return { status: answer.status, body: (await answer.json()) as Record<string, unknown> };
 };
@@ -268,7 +271,7 @@ export interface ApproveOptions {
   resource?: string;
 }
 // The whole front half of the flow for a signed-in member: authorize, consent for the named workspaces, and the code.
-export async function approve(w: OAuthWorld, who: User, o: ApproveOptions) {
+export async function approve(w: Running, who: User, o: ApproveOptions) {
   const { verifier, challenge } = pkce();
   const started = await authorize(w, who, {
     clientId: o.clientId,
@@ -290,7 +293,7 @@ export async function approve(w: OAuthWorld, who: User, o: ApproveOptions) {
   };
 }
 export const exchange = (
-  w: OAuthWorld,
+  w: Running,
   o: { clientId: string; code: string; verifier?: string; resource?: string },
 ) =>
   tokenCall(w, {
@@ -310,7 +313,7 @@ export const refreshWith = (w: OAuthWorld, o: { clientId: string; refresh: strin
   });
 
 // A member's token for the named workspaces, end to end.
-export async function issue(w: OAuthWorld, who: User, o: ApproveOptions): Promise<Issued> {
+export async function issue(w: Running, who: User, o: ApproveOptions): Promise<Issued> {
   const approved = await approve(w, who, o);
   const issued = await exchange(w, {
     clientId: o.clientId,

@@ -385,6 +385,11 @@ export const TEXTS: EnglishTexts = {
     message: "The queue does not post to every channel of this post.",
     next_step: "Add the missing channel to the queue, or choose another queue.",
   },
+  channel_still_scheduled: {
+    message: "A channel you removed is still waiting to be sent.",
+    next_step: "Unschedule this channel first, then remove it.",
+    agent_next_step: "Unschedule the post with unschedule_post, remove the channel, then schedule it again.",
+  },
   comment_cap: {
     message: "This version has the most comments it can hold.",
     next_step: "Older comments must be deleted first, or comment on a newer version.",

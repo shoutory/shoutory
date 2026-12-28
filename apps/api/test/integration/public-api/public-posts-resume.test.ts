@@ -59,6 +59,34 @@ const publishOps = (p: Planted) =>
       ).rows,
   );
 
+describe("POST resume with content nested thousands deep", () => {
+  // Written by hand: the helper's own JSON encoder cannot go that deep either.
+  const deep = `${"[".repeat(20_000)}${"]".repeat(20_000)}`;
+
+  it("refuses it as invalid input, never as a fault of the server", async () => {
+    const p = await partial();
+    const answer = await w.fx.app.request(
+      `https://app.example.test${postsPath(p.workspace, `/${p.post}/resume`)}`,
+      {
+        method: "POST",
+        headers: {
+          host: "app.example.test",
+          "content-type": "application/json",
+          ...bearer(key.key),
+          ...idem(),
+        },
+        body: `{"channel_id":"${w.channel}","text":${deep}}`,
+      },
+      { incoming: { socket: { remoteAddress: "198.51.100.249" } } },
+    );
+    expect([answer.status < 500, answer.status >= 400, await publishOps(p)]).toEqual([
+      true,
+      true,
+      expect.objectContaining({ length: 2 }),
+    ]);
+  });
+});
+
 describe("POST resume", () => {
   it("answers 202 with the variant and the part it continues from, and queues one operation", async () => {
     const p = await partial();

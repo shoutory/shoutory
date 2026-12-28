@@ -13,6 +13,7 @@ import { LoadingStatus } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
 import { Select } from "../../ui/select";
 import { TextField } from "../../ui/text-field";
+import { cityOf } from "../../zones/zone-picker";
 import { LinkNote } from "../links/link-note";
 import { keptLong } from "../links/links-data";
 import { refusalWords } from "../posts/post-words";
@@ -295,16 +296,7 @@ function Panel({
           workspace={props.workspace}
         />
       ) : null}
-      {mode === "date" ? (
-        <TextField
-          label={t({ id: "composer.queue.date", message: "Date and time" })}
-          type="datetime-local"
-          ltr
-          testId="queue-date"
-          value={local}
-          onChange={setLocal}
-        />
-      ) : null}
+      {mode === "date" ? <OwnTime zone={props.zone} value={local} onChange={setLocal} /> : null}
       {canAsk ? <AskBox checked={ask.asking} onChange={ask.setAsking} describedBy={describedBy} /> : null}
       {failure === null ? null : (
         <Failure error={failure} slotNamed={mode === "pick"} workspace={props.workspace} />
@@ -312,6 +304,22 @@ function Panel({
       <PanelButtons ready={ready} busy={busy} onAdd={add} onClose={() => onClose(false)} />
       <Reviewers steps={ask.asking ? reviewers : undefined} id={listId} />
     </div>
+  );
+}
+
+// A time that is not a slot is read in the workspace's zone, never the queue's.
+function OwnTime({ zone, value, onChange }: { zone: string; value: string; onChange: (to: string) => void }) {
+  const { t, i18n } = useLingui();
+  const city = cityOf(zone, i18n.locale === "ar" ? "ar" : "en");
+  return (
+    <TextField
+      label={t({ id: "composer.schedule.label", message: `Date and time (Time zone: ${city})` })}
+      type="datetime-local"
+      ltr
+      testId="queue-date"
+      value={value}
+      onChange={onChange}
+    />
   );
 }
 
@@ -359,6 +367,8 @@ function SlotList({
   workspace: string;
 }) {
   const prefs = useFormatPrefs();
+  const { i18n } = useLingui();
+  const zone = cityOf(queue.tz, i18n.locale === "ar" ? "ar" : "en");
   if (offered.none) {
     return (
       <p data-testid="queue-no-slot-peek">
@@ -375,14 +385,14 @@ function SlotList({
     return first === undefined ? null : (
       <p data-testid="queue-next-slot">
         <Trans id="composer.queue.next">
-          Next free slot: <time dateTime={first}>{when}</time>
+          Next free slot: <time dateTime={first}>{when}</time>, {zone}
         </Trans>
       </p>
     );
   }
   return (
     <Choices
-      label={<Trans id="composer.queue.offered">Free slots</Trans>}
+      label={<Trans id="composer.queue.offered">Free slots ({zone})</Trans>}
       value={slot ?? ""}
       onChange={onSlot}
     >

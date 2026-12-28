@@ -91,6 +91,12 @@ async function removeRows(deps: PurgeDeps, due: Due): Promise<PurgeOutcome> {
   return outcome === undefined || outcome === "more" ? "waiting" : outcome;
 }
 
+// The apps a workspace registered hold grants in other workspaces, so they end in a transaction of their own.
+const removeApps = (deps: PurgeDeps, workspaceId: string) =>
+  withSystem(deps.pool, "purge", (tx) =>
+    tx.query("SELECT app.purge_workspace_apps($1, $2)", [workspaceId, deps.now]),
+  );
+
 // Tokens are ended and objects are deleted before any row goes, and the salt goes last in the database call, so a run
 // that stops anywhere is resumed by the next one and leaves nothing that cannot be reached again.
 async function readyWorkspaces(deps: PurgeDeps, ids: string[]): Promise<PurgeOutcome | undefined> {
@@ -99,6 +105,7 @@ async function readyWorkspaces(deps: PurgeDeps, ids: string[]): Promise<PurgeOut
     for (const folder of workspaceFolders(id)) {
       if (!(await deletePrefix(deps.storage, folder)).complete) return "objects_left";
     }
+    await removeApps(deps, id);
   }
   return undefined;
 }

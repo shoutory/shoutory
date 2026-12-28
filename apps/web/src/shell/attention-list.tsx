@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { z } from "zod";
 import { useLoad } from "../account/use-load";
 import { shellCopy } from "../auth/auth-copy";
-import { formatDate } from "../i18n/i18n";
+import { formatDate, formatNumber } from "../i18n/i18n";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { LoadingStatus } from "../ui/loading-status";
@@ -50,6 +50,7 @@ function When({ item }: { item: Item }) {
 }
 
 function Items({ ws, items, locale }: { ws: string; items: Item[]; locale: "en" | "ar" }) {
+  const max = formatNumber(MAX_ITEMS, useFormatPrefs());
   return (
     <>
       <ul className="flex flex-col gap-3">
@@ -69,7 +70,7 @@ function Items({ ws, items, locale }: { ws: string; items: Item[]; locale: "en" 
       </ul>
       {items.length >= MAX_ITEMS ? (
         <p className="text-sm text-text-muted">
-          <Trans id="shell.attention.cut">Showing the first {MAX_ITEMS}.</Trans>
+          <Trans id="shell.attention.cut">Showing the first {max}.</Trans>
         </p>
       ) : null}
     </>

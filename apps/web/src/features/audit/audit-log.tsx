@@ -6,6 +6,7 @@ import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime } from "../../ui/localized";
 import { Select } from "../../ui/select";
@@ -261,9 +262,11 @@ export function AuditLog({
       ) : null}
       {state.status === "ready" && !empty ? <Table rows={state.rows} columns={{ names }} /> : null}
       {state.status === "ready" && state.next !== null ? (
-        <Button data-testid="audit-more" busy={state.more === "busy"} onPress={loadMore}>
-          <Trans id="audit.more">Show more</Trans>
-        </Button>
+        <div ref={keepPlace} className="contents">
+          <Button data-testid="audit-more" busy={state.more === "busy"} onPress={loadMore}>
+            <Trans id="audit.more">Show more</Trans>
+          </Button>
+        </div>
       ) : null}
       {state.status === "ready" && state.more === "failed" ? (
         <p role="alert" data-testid="audit-more-error">

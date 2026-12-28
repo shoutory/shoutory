@@ -473,6 +473,20 @@ describe("the password check on a sensitive change", () => {
   );
 });
 
+describe("removing a member with no password to confirm with", () => {
+  it("keeps the dialog open and says a password is needed", async () => {
+    const { host } = await openMembers("admin", {
+      removeMember: () => refusal("step_up_required", 403, { method: "none" }),
+    });
+    await remove(host, "Editor Three");
+    confirm("Remove");
+    await settle();
+    expect(document.querySelector('[role="dialog"], [role="alertdialog"]')?.textContent).toContain(
+      "This needs a password to confirm",
+    );
+  });
+});
+
 describe("removing a member", () => {
   it("names the member and sends nothing until confirmed, then reads the lists, keeps the table and closes", async () => {
     let reads = 0;

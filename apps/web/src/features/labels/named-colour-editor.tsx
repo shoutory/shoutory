@@ -157,7 +157,7 @@ export function NamedColourEditor<T>({
         <ColourChoice value={draft.colour} onChange={(colour) => setDraft((now) => ({ ...now, colour }))} />
         {failure === null ? null : <SaveFailure error={failure} />}
         <div className="flex flex-wrap justify-end gap-3">
-          <Button onPress={onClose}>
+          <Button onPress={onClose} aria-disabled={busy}>
             <Trans id="labels.editor.cancel">Cancel</Trans>
           </Button>
           <Button

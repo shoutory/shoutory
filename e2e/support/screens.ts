@@ -837,6 +837,7 @@ const CONSENT_DISPLAY = {
   redirect_local: false,
   verified: false,
   scopes: ["posts:read", "posts:create", "offline_access"],
+  reached: [],
 } satisfies Sent<typeof displaySchema>;
 const DEVICE_REQUEST = {
   app_name: "Shoutory CLI",
@@ -975,6 +976,7 @@ const AGENT_POLICIES = [
     allowed_kinds: ["create_draft", "schedule"],
     version: 1,
     posts_used_today: 1,
+    approval_origins: [],
   },
   {
     id: "0190a000-0000-7000-8000-0000000000e2",
@@ -985,6 +987,7 @@ const AGENT_POLICIES = [
     allowed_kinds: ["create_draft"],
     version: 2,
     posts_used_today: 3,
+    approval_origins: [],
   },
 ] satisfies Sent<typeof policyList>;
 const API_KEYS = [

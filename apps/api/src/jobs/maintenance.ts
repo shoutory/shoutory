@@ -99,8 +99,10 @@ export async function purgeExpired(
   logger: Logger,
   storage?: StorageDriver,
   now: Date = new Date(),
+  /** Asked between batches: a run whose time is up leaves the rest of the class to the next one. */
+  over: () => boolean = () => false,
 ): Promise<number> {
-  const total = await purgeCalls(pool, retentionClass, logger, storage);
+  const total = await purgeCalls(pool, retentionClass, logger, storage, over);
   if (storage && retentionClass === "audit_logs") await sweepHeadObjects(pool, storage, now);
   return total;
 }
@@ -111,6 +113,7 @@ async function purgeCalls(
   retentionClass: string,
   logger: Logger,
   storage: StorageDriver | undefined,
+  over: () => boolean,
 ): Promise<number> {
   let total = 0;
   const partitioned = (PARTITION_CLASSES as readonly string[]).includes(retentionClass);
@@ -133,7 +136,7 @@ async function purgeCalls(
         "purge kept leaves that hold undispatched events",
       );
     }
-    if (removed < PURGE_BATCH) return total;
+    if (removed < PURGE_BATCH || over()) return total;
   }
   logger.warn(
     { class: retentionClass, removed: total },

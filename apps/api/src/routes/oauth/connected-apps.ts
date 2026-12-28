@@ -1,6 +1,7 @@
 import { APP_SCOPES } from "@shoutory/core/authz/scopes";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
+import { LOOPBACK_HOSTS } from "../../auth/oauth-provider/callbacks.js";
 import { grantableOf } from "../../auth/oauth-provider/provider.js";
 import { callDefiner, callDefinerRows } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
@@ -72,8 +73,6 @@ function identityOf(
   };
 }
 
-const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
 // A loopback address and any scheme but the web's open a program on the person's own computer.
 function returnsTo(address: string | null) {
   const url = address === null ? null : URL.parse(address);
@@ -108,10 +107,14 @@ function registerDisplay(app: App, auth: AuthService): void {
     cookieOnly: true,
     query: displayQuery,
     handler: async ({ c, query, inUserTx }) => {
-      const rows = await inUserTx((tx) =>
-        callDefinerRows<DisplayRow>(tx, "SELECT * FROM app.oauth_client_display($1)", [query.client_id]),
-      );
-      const row = rows[0];
+      const found = await inUserTx(async (tx) => ({
+        rows: await callDefinerRows<DisplayRow>(tx, "SELECT * FROM app.oauth_client_display($1)", [
+          query.client_id,
+        ]),
+        // The caller's own live grants of the app: what a new approval reaches as well.
+        reached: await callDefinerRows(tx, "SELECT * FROM app.oauth_client_reach($1)", [query.client_id]),
+      }));
+      const row = found.rows[0];
       if (row === undefined) throw new Refusal("not_found", "no such app");
       const scopes = query.oauth_query === undefined ? null : await auth.signedScopes(query.oauth_query);
       c.header("Cache-Control", "no-store");
@@ -124,6 +127,7 @@ function registerDisplay(app: App, auth: AuthService): void {
             ...returnsTo(requestedAddress(row, query.client_id, query.oauth_query, scopes !== null)),
             verified: row.verified,
             scopes,
+            reached: found.reached,
           },
         },
         200,

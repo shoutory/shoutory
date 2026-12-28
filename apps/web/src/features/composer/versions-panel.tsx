@@ -7,6 +7,7 @@ import { readZone } from "../../account/prefs";
 import { ApiError, request } from "../../http/client";
 import { Button } from "../../ui/button";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { LocalizedDateTime } from "../../ui/localized";
 import { openRequestWords } from "../posts/post-words";
 import type { LayerOf } from "./channel-layer";
@@ -75,7 +76,7 @@ function useVersions(base: string) {
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: the first page is read once, when the panel opens
   useEffect(() => read(), []);
-  return { rows, next, failure, loading, more: () => next && read(next) };
+  return { rows, next, failure, loading, more: () => next && !loading && read(next) };
 }
 
 function Rows(
@@ -189,9 +190,11 @@ function Sheet({ props, onClose }: { props: Props; onClose: () => void }) {
           ) : null}
           <Rows {...props} rows={list.rows} busy={busy} onView={view} onRestore={restore} />
           {list.next ? (
-            <Button data-testid="versions-more" onPress={() => list.more()}>
-              <Trans id="composer.versions.more">Show older versions</Trans>
-            </Button>
+            <div ref={keepPlace} className="contents">
+              <Button data-testid="versions-more" busy={list.loading} onPress={() => list.more()}>
+                <Trans id="composer.versions.more">Show older versions</Trans>
+              </Button>
+            </div>
           ) : null}
           {viewing ? (
             <DraftView

@@ -5,16 +5,17 @@ import { Checkbox, CheckboxGroup, Form, Label } from "react-aria-components";
 import type { ShellWords } from "../../../auth/auth-copy";
 import { SubmitButton } from "../../../auth/auth-frame";
 import { useStepUp } from "../../../auth/step-up";
-import type { ApiError } from "../../../http/client";
-import { request } from "../../../http/client";
+import { ApiError, outcomeUnknown, request } from "../../../http/client";
 import type { Workspace } from "../../../shell/shell-data";
 import { Box } from "../../../ui/box";
 import { Button } from "../../../ui/button";
 import { changeCopy, useChange } from "../../../ui/change-actions";
 import { Dialog } from "../../../ui/dialog";
+import { isolate, nameList } from "../../../ui/dir-text";
 import { ErrorPanel } from "../../../ui/error-panel";
 import { Select } from "../../../ui/select";
 import { TextField } from "../../../ui/text-field";
+import { APP_ORIGINS, useOriginSplit } from "../app-origins";
 import { WRITING_SCOPES } from "../writing-scopes";
 import {
   createdSchema,
@@ -37,6 +38,16 @@ function createCopy(error: ApiError): ShellWords {
       meaning: (
         <Trans id="api_keys.create.not_confirmed.meaning">
           No key was made. Press Create key again and confirm when asked.
+        </Trans>
+      ),
+    };
+  }
+  if (outcomeUnknown(error)) {
+    return {
+      what: <Trans id="api_keys.create.lost.what">The key may have been made</Trans>,
+      meaning: (
+        <Trans id="api_keys.create.lost.meaning">
+          Its secret cannot be shown again: check the list and revoke it.
         </Trans>
       ),
     };
@@ -64,15 +75,59 @@ function createCopy(error: ApiError): ShellWords {
   return changeCopy(error);
 }
 
-function DailyLimitNote({ scopes }: { scopes: readonly string[] }) {
-  if (!scopes.some((scope) => WRITING_SCOPES.has(scope))) return null;
+// A policy can cover some ways of sending and not others, so each chosen workspace says which of the key's posts wait.
+function WaitingNotes({ workspaces }: { workspaces: readonly Workspace[] }) {
+  const split = useOriginSplit();
+  const all = workspaces.filter((one) => one.app_approval_origins.length === APP_ORIGINS.length);
+  const names = nameList(all.map((one) => one.name));
   return (
-    <p className="text-sm text-text-muted" data-testid="key-limit">
-      <Trans id="agents.policy.key_limit">
-        A new key may publish up to 3 posts a day on its own. An Owner or an Admin can change that under
-        Agents.
-      </Trans>
-    </p>
+    <>
+      {all.length > 0 ? (
+        <p className="text-sm text-text-muted">
+          <Trans id="api_keys.create.waits">Posts from this key wait for approval first in {names}.</Trans>
+        </p>
+      ) : null}
+      {workspaces.map((workspace) => {
+        const parts = split(workspace.app_approval_origins);
+        if (!parts) return null;
+        const { held, free } = parts;
+        const name = isolate(workspace.name);
+        return (
+          <p key={workspace.id} className="text-sm text-text-muted">
+            <Trans id="api_keys.create.waits_some">
+              In {name}, posts this key sends through {held} wait for approval first. Through {free} they do
+              not.
+            </Trans>
+          </p>
+        );
+      })}
+    </>
+  );
+}
+
+function DailyLimitNote({
+  scopes,
+  workspaces,
+}: {
+  scopes: readonly string[];
+  workspaces: readonly Workspace[];
+}) {
+  if (!scopes.some((scope) => WRITING_SCOPES.has(scope))) return null;
+  const allHeld =
+    workspaces.length > 0 &&
+    workspaces.every((one) => one.app_approval_origins.length === APP_ORIGINS.length);
+  return (
+    <>
+      <WaitingNotes workspaces={workspaces} />
+      {allHeld ? null : (
+        <p className="text-sm text-text-muted" data-testid="key-limit">
+          <Trans id="agents.policy.key_limit">
+            A new key may publish up to 3 posts a day on its own. An Owner or an Admin can change that under
+            Agents.
+          </Trans>
+        </p>
+      )}
+    </>
   );
 }
 
@@ -280,6 +335,15 @@ interface Where {
   role: string;
 }
 
+const createBody = (choices: Choices) => ({
+  name: choices.name.trim(),
+  scopes: choices.scopes,
+  workspace_ids: choices.reach,
+  ...(choices.expiry === "never"
+    ? { never_expires_reason: choices.reason.trim() }
+    : { expires_at: expiryAt(choices.expiry, Date.now()) }),
+});
+
 function KeyForm({
   organization,
   workspaces,
@@ -288,7 +352,13 @@ function KeyForm({
   onClose,
   onMade,
   onPending,
-}: Where & { onClose: () => void; onMade: (secret: string) => void; onPending: (pending: boolean) => void }) {
+  onLost,
+}: Where & {
+  onClose: () => void;
+  onMade: (secret: string) => void;
+  onPending: (pending: boolean) => void;
+  onLost: () => void;
+}) {
   const { t } = useLingui();
   const stepUp = useStepUp();
   const [choices, setChoices] = useState<Choices>({
@@ -306,17 +376,14 @@ function KeyForm({
     choices.reach.length === 0 ||
     (choices.expiry === "never" && choices.reason.trim() === "");
   const save = useChange(async () => {
-    const body = {
-      name: choices.name.trim(),
-      scopes: choices.scopes,
-      workspace_ids: choices.reach,
-      ...(choices.expiry === "never"
-        ? { never_expires_reason: choices.reason.trim() }
-        : { expires_at: expiryAt(choices.expiry, Date.now()) }),
-    };
+    const body = createBody(choices);
     const made = await stepUp(() =>
       request(createdSchema, createPath(organization), { method: "POST", body }),
-    );
+    ).catch((error: unknown) => {
+      // The list is read again, so a key that was made can be found and revoked.
+      if (error instanceof ApiError && outcomeUnknown(error)) onLost();
+      throw error;
+    });
     onMade(made.key);
   });
   const { pending } = save;
@@ -342,7 +409,10 @@ function KeyForm({
           : {})}
       />
       <ScopeChoices role={role} value={choices.scopes} onChange={(scopes) => set({ scopes })} />
-      <DailyLimitNote scopes={choices.scopes} />
+      <DailyLimitNote
+        scopes={choices.scopes}
+        workspaces={workspaces.filter((one) => choices.reach.includes(one.id))}
+      />
       <ReachChoices workspaces={workspaces} value={choices.reach} onChange={(reach) => set({ reach })} />
       <ExpiryFields choices={choices} set={set} />
       {invalid ? (
@@ -369,8 +439,9 @@ function KeyForm({
 export function CreateKeyDialog({
   onClose,
   onDone,
+  onLost,
   ...where
-}: Where & { onClose: () => void; onDone: () => void }) {
+}: Where & { onClose: () => void; onDone: () => void; onLost: () => void }) {
   const [secret, setSecret] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   return (
@@ -387,7 +458,7 @@ export function CreateKeyDialog({
       }
     >
       {secret === null ? (
-        <KeyForm {...where} onClose={onClose} onMade={setSecret} onPending={setPending} />
+        <KeyForm {...where} onClose={onClose} onMade={setSecret} onPending={setPending} onLost={onLost} />
       ) : (
         <ShownOnce
           secret={secret}

@@ -78,7 +78,11 @@ function useSaid(view: RequestAnswer): (done: Done) => string {
         id: "approval.done.recorded",
         message: "Your approval is recorded. The next step decides.",
       }),
-      rejected: t({ id: "approval.done.rejected", message: "Rejected. The author can read your note." }),
+      // A request over an agent's limit stores no note, so none is promised.
+      rejected:
+        view.kind === "budget"
+          ? t({ id: "approval.done.rejected_budget", message: "Rejected." })
+          : t({ id: "approval.done.rejected", message: "Rejected. The author can read your note." }),
       changes_requested: t({
         id: "approval.done.changes",
         message: "Changes requested. The author can read your note.",
@@ -165,13 +169,23 @@ function useSpecs(view: RequestAnswer): Record<DialogSpec["act"], DialogSpec> {
     reject: {
       act: "reject",
       title: <Trans id="approval.reject.title">Reject</Trans>,
-      impact: (
-        <Trans id="approval.reject.impact">
-          The request closes as rejected and the author can read your note. The post does not publish.
-        </Trans>
-      ),
       confirm: <Trans id="approval.reject.confirm">Reject</Trans>,
-      field: t({ id: "approval.reject.note", message: "Why you are rejecting it" }),
+      ...(view.kind === "budget"
+        ? {
+            impact: (
+              <Trans id="approval.reject.impact_budget">
+                The request closes as rejected. The channels it names are not published.
+              </Trans>
+            ),
+          }
+        : {
+            impact: (
+              <Trans id="approval.reject.impact">
+                The request closes as rejected and the author can read your note. The post does not publish.
+              </Trans>
+            ),
+            field: t({ id: "approval.reject.note", message: "Why you are rejecting it" }),
+          }),
     },
     undo: {
       act: "undo",
@@ -231,7 +245,7 @@ function ActionDialog({
         <TextArea label={spec.field} testId="approval-note" value={note} onChange={setNote} isRequired />
       )}
       <div className="flex flex-wrap justify-end gap-3">
-        <Button data-testid="approval-dialog-cancel" onPress={onClose}>
+        <Button data-testid="approval-dialog-cancel" onPress={onClose} aria-disabled={busy}>
           <Trans id="approval.dialog.cancel">Cancel</Trans>
         </Button>
         <Button

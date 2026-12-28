@@ -4,7 +4,7 @@ import { Form } from "react-aria-components";
 import { z } from "zod";
 import { useAction } from "../../auth/auth-frame";
 import { useStepUp } from "../../auth/step-up";
-import { type ApiError, keyedPost, request } from "../../http/client";
+import { ApiError, keyedPost, request } from "../../http/client";
 import { useSignIn } from "../../session/use-sign-in";
 import { Button } from "../../ui/button";
 import { Choice, Choices } from "../../ui/choices";
@@ -277,20 +277,39 @@ const zoneName = (zone: string, locale: string) =>
   zone;
 
 // The workspace's own zone, read when a time has to be typed.
-function useZone(ws: string, wanted: boolean): string | null {
+function useZone(ws: string, wanted: boolean) {
   const [zone, setZone] = useState<string | null>(null);
+  const [failure, setFailure] = useState<ApiError | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!wanted || zone !== null) return;
     let live = true;
+    void attempt;
+    setFailure(null);
     request(profileSchema, `/api/v1/workspaces/${ws}`).then(
       (profile) => live && setZone(profile.default_tz),
-      () => undefined,
+      (error: unknown) => {
+        if (!(error instanceof ApiError)) throw error;
+        if (live) setFailure(error);
+      },
     );
     return () => {
       live = false;
     };
-  }, [ws, wanted, zone]);
-  return zone;
+  }, [ws, wanted, zone, attempt]);
+  // No time is sent before the person has been told which zone it is typed in.
+  const holds = wanted && zone === null;
+  return { zone, failure: wanted ? failure : null, holds, retry: () => setAttempt((now) => now + 1) };
+}
+
+function ZoneFailure({ error, retry }: { error: ApiError; retry: () => void }) {
+  return (
+    <ErrorPanel
+      error={error}
+      what={<Trans id="posts.resolve.zone_failed">We could not read the time zone of this workspace</Trans>}
+      onRetry={retry}
+    />
+  );
 }
 
 const TIME_REASONS: Readonly<Record<string, string>> = {
@@ -559,7 +578,15 @@ function ChoiceList({ r, kinds }: { r: ReturnType<typeof useResolve>; kinds: Res
   );
 }
 
-function Submit({ r, at }: { r: ReturnType<typeof useResolve>; at: RefObject<HTMLButtonElement | null> }) {
+function Submit({
+  r,
+  at,
+  holds,
+}: {
+  r: ReturnType<typeof useResolve>;
+  at: RefObject<HTMLButtonElement | null>;
+  holds: boolean;
+}) {
   const { t } = useLingui();
   return (
     <Button
@@ -567,7 +594,7 @@ function Submit({ r, at }: { r: ReturnType<typeof useResolve>; at: RefObject<HTM
       type="submit"
       data-testid="resolve-submit"
       busy={r.action.pending}
-      aria-disabled={r.kind === "" || r.action.pending || !r.action.online}
+      aria-disabled={r.kind === "" || r.action.pending || !r.action.online || holds}
       {...(r.action.online
         ? {}
         : { reason: t({ id: "auth.offline", message: "You are offline. This needs the server." }) })}
@@ -579,13 +606,14 @@ function Submit({ r, at }: { r: ReturnType<typeof useResolve>; at: RefObject<HTM
 
 function Body({ place, target, named, flavour, kinds, stepUps, onDone }: BodyProps) {
   const r = useResolve(place, target, stepUps, onDone);
-  const zone = useZone(place.ws, r.kind === "reschedule");
+  const clock = useZone(place.ws, r.kind === "reschedule");
+  const { zone } = clock;
   const address = permalinkOf(target.evidence);
   return (
     <Form
       onSubmit={(event) => {
         event.preventDefault();
-        // The words at the time field say why nothing is sent.
+        if (clock.holds) return;
         if (r.kind === "reschedule" && zone !== null && !browserKnowsZone(zone)) return;
         r.submit();
       }}
@@ -604,6 +632,7 @@ function Body({ place, target, named, flavour, kinds, stepUps, onDone }: BodyPro
       ) : null}
       <ChoiceList r={r} kinds={kinds} />
       <Extras r={r} zone={zone} />
+      {clock.failure ? <ZoneFailure error={clock.failure} retry={clock.retry} /> : null}
       {r.question.asked ? <ResetPrompt onCancel={r.question.cancel} /> : null}
       {r.action.failure &&
       !asksAgain(r.action.failure) &&
@@ -616,7 +645,7 @@ function Body({ place, target, named, flavour, kinds, stepUps, onDone }: BodyPro
           />
         </div>
       ) : null}
-      {kinds.length === 0 ? null : <Submit r={r} at={r.question.submit} />}
+      {kinds.length === 0 ? null : <Submit r={r} at={r.question.submit} holds={clock.holds} />}
     </Form>
   );
 }

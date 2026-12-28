@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { Checkbox, CheckboxGroup } from "react-aria-components";
-import { ApiError, keyedPost, request, uuidv7 } from "../../http/client";
+import { ApiError, keyedPost, outcomeUnknown, request, uuidv7 } from "../../http/client";
 import { Box } from "../../ui/box";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
@@ -10,6 +10,7 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { TextArea } from "../../ui/text-area";
 import { TextField } from "../../ui/text-field";
+import { UNCONFIRMED } from "../../ui/unconfirmed";
 import { type Channel, RECONNECTABLE } from "../channels/channel-facts";
 import { madeDraft } from "../composer/helpers/helpers-data";
 import { BODY_MAX, type Idea, ideaFull, savedIdea, TITLE_MAX } from "./ideas-data";
@@ -35,6 +36,29 @@ function Refusal({ error }: { error: ApiError }) {
       : (titles[error.details?.reason ?? ""] ??
         t({ id: "ideas.refused.failed", message: "We could not make this change" }));
   return <ErrorPanel focusOnMount error={error} what={what} />;
+}
+
+function ChangeRefusal({ error }: { error: ApiError }) {
+  if (!outcomeUnknown(error)) return <Refusal error={error} />;
+  return <ErrorPanel focusOnMount error={error} {...UNCONFIRMED} />;
+}
+
+// A lost answer may hide a change that was made, so the list is read again.
+const lostReads = (onLost: () => void) => (error: unknown) => {
+  if (error instanceof ApiError && outcomeUnknown(error)) onLost();
+  throw error;
+};
+
+function SaveRefusal({ error }: { error: ApiError }) {
+  if (!outcomeUnknown(error)) return <Refusal error={error} />;
+  return (
+    <ErrorPanel
+      focusOnMount
+      error={error}
+      what={<Trans id="ideas.save.lost.what">The idea may have been saved</Trans>}
+      meaning={<Trans id="ideas.save.lost.meaning">Check the list before you save it again.</Trans>}
+    />
+  );
 }
 
 // One write at a time: busy while it runs, and its refusal kept for the dialog to show.
@@ -75,7 +99,7 @@ function Footer({
       <Button type="submit" data-testid={testId} busy={busy} aria-disabled={busy || blocked}>
         {label}
       </Button>
-      <Button data-testid="ideas-cancel" onPress={onClose}>
+      <Button data-testid="ideas-cancel" onPress={onClose} aria-disabled={busy}>
         <Trans id="ideas.cancel">Cancel</Trans>
       </Button>
     </div>
@@ -111,11 +135,13 @@ export function IdeaDialog({
   idea,
   onClose,
   onSaved,
+  onLost,
 }: {
   workspace: string;
   idea: Idea | null;
   onClose: () => void;
   onSaved: () => void;
+  onLost: () => void;
 }) {
   const { t } = useLingui();
   const [title, setTitle] = useState(idea?.title ?? "");
@@ -126,7 +152,7 @@ export function IdeaDialog({
         method: idea === null ? "POST" : "PUT",
         body: idea === null ? { title, body } : { title, body, version: idea.version },
         idempotencyKey: uuidv7(),
-      }),
+      }).catch(lostReads(onLost)),
     onSaved,
   );
   const submit = (event: FormEvent) => {
@@ -159,11 +185,12 @@ export function IdeaDialog({
           label={t({ id: "ideas.field.body", message: "Notes" })}
           testId="ideas-body"
           value={body}
+          isReadOnly={!loaded}
           maxLength={BODY_MAX}
           onChange={setBody}
           rows={6}
         />
-        {write.refused === null ? null : <Refusal error={write.refused} />}
+        {write.refused === null ? null : <SaveRefusal error={write.refused} />}
         <Footer
           busy={write.busy}
           blocked={!loaded || title.trim() === ""}
@@ -186,9 +213,11 @@ export function ConvertDialog({
   onRetry,
   onClose,
   onMade,
+  onLost,
 }: {
   workspace: string;
   idea: Idea;
+  onLost: () => void;
   /** The workspace's channels; none while they are still being read. */
   channels: readonly Channel[] | null;
   /** Set when the channels could not be read. */
@@ -201,7 +230,10 @@ export function ConvertDialog({
   const usable = (channels ?? []).filter((channel) => !RECONNECTABLE.has(channel.connection_state));
   const [picked, setPicked] = useState<string[]>([]);
   const write = useWrite(
-    () => post(madeDraft, `${base(workspace)}/${idea.id}/convert`, { channel_ids: picked }),
+    () =>
+      post(madeDraft, `${base(workspace)}/${idea.id}/convert`, { channel_ids: picked }).catch(
+        lostReads(onLost),
+      ),
     onMade,
   );
   const submit = (event: FormEvent) => {
@@ -237,7 +269,7 @@ export function ConvertDialog({
         ) : (
           <ChannelChoice channels={usable} picked={picked} onChange={setPicked} />
         )}
-        {write.refused === null ? null : <Refusal error={write.refused} />}
+        {write.refused === null ? null : <ChangeRefusal error={write.refused} />}
         <Footer
           busy={write.busy}
           blocked={picked.length === 0}
@@ -294,14 +326,16 @@ export function DeleteDialog({
   idea,
   onClose,
   onDone,
+  onLost,
 }: {
   workspace: string;
   idea: Idea;
   onClose: () => void;
   onDone: () => void;
+  onLost: () => void;
 }) {
   const write = useWrite(
-    () => request(savedIdea, `${base(workspace)}/${idea.id}`, { method: "DELETE" }),
+    () => request(savedIdea, `${base(workspace)}/${idea.id}`, { method: "DELETE" }).catch(lostReads(onLost)),
     onDone,
   );
   return (
@@ -319,7 +353,7 @@ export function DeleteDialog({
             cannot be undone.
           </Trans>
         </p>
-        {write.refused === null ? null : <Refusal error={write.refused} />}
+        {write.refused === null ? null : <ChangeRefusal error={write.refused} />}
         <div className="flex flex-wrap gap-3">
           <Button
             data-testid="ideas-delete-confirm"
@@ -329,7 +363,7 @@ export function DeleteDialog({
           >
             <Trans id="ideas.delete.confirm">Delete idea</Trans>
           </Button>
-          <Button data-testid="ideas-cancel" onPress={onClose}>
+          <Button data-testid="ideas-cancel" onPress={onClose} aria-disabled={write.busy}>
             <Trans id="ideas.cancel">Cancel</Trans>
           </Button>
         </div>

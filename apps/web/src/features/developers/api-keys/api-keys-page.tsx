@@ -6,13 +6,14 @@ import { z } from "zod";
 import { readZone } from "../../../account/prefs";
 import { useLoad } from "../../../account/use-load";
 import { request, requestPages } from "../../../http/client";
+import { formatNumber } from "../../../i18n/i18n";
 import { NotFoundPage } from "../../../pages/system-pages";
 import { useShellData, type Workspace } from "../../../shell/shell-data";
 import { Button } from "../../../ui/button";
 import { ConfirmChange, Listed, useHeadingFocus } from "../../../ui/change-actions";
 import { DirText } from "../../../ui/dir-text";
 import { EmptyState } from "../../../ui/empty-state";
-import { DATE_CELL, LocalizedDateTime } from "../../../ui/localized";
+import { DATE_CELL, LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
 import {
   type ApiKeyRow,
   keySchema,
@@ -59,6 +60,7 @@ type KeyRowProps = { row: ApiKeyRow; zone: string; now: number; onRevoke: () => 
 
 function KeyRow({ row, zone, now, onRevoke }: KeyRowProps) {
   const { i18n } = useLingui();
+  const prefs = useFormatPrefs();
   const state = stateOf(row, now);
   const scopes = new Intl.ListFormat(i18n.locale, { type: "unit", style: "short" }).format(
     row.scopes.map((code) => (isScope(code) ? i18n._(SCOPE_NAMES[code]) : code)),
@@ -82,7 +84,7 @@ function KeyRow({ row, zone, now, onRevoke }: KeyRowProps) {
         <div className="min-w-40 max-w-80 break-words">{scopes}</div>
       </td>
       <td className="py-2 pe-5" data-testid="key-workspaces">
-        {row.workspace_count}
+        {formatNumber(row.workspace_count, prefs)}
       </td>
       <td className={`py-2 pe-5 ${DATE_CELL}`}>
         <ExpiryCell row={row} zone={zone} />
@@ -187,7 +189,8 @@ function Keys({ workspace, others }: { workspace: Workspace; others: readonly Wo
   const { state, reload, refresh } = useLoad(listSchema, keysPath(workspace.id), 0, readAll);
   const [open, setOpen] = useState<Open>(null);
   const revoking = open?.mode === "revoke" ? open.row : null;
-  const count = revoking?.workspace_count ?? 0;
+  const reaches = revoking?.workspace_count ?? 0;
+  const count = formatNumber(reaches, useFormatPrefs());
   const name = revoking?.name ?? "";
   return (
     <>
@@ -218,6 +221,7 @@ function Keys({ workspace, others }: { workspace: Workspace; others: readonly Wo
           current={workspace.id}
           role={workspace.role}
           onClose={() => setOpen(null)}
+          onLost={refresh}
           onDone={() => {
             refresh();
             heading.move();
@@ -244,7 +248,7 @@ function Keys({ workspace, others }: { workspace: Workspace; others: readonly Wo
         <Trans id="api_keys.revoke_impact">
           Calls with this key fail from now on. This cannot be undone; make a new key if you need one.
         </Trans>
-        {count > 1 ? (
+        {reaches > 1 ? (
           <p className="mt-2">
             <Trans id="api_keys.revoke_all">
               This key reaches {count} workspaces, and it stops working in all its workspaces.

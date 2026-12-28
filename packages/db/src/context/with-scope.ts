@@ -72,6 +72,28 @@ async function setReach(
   );
 }
 
+/**
+ * Which of the asked origins an active approval policy covers, for each workspace that has any. The ids are the
+ * caller's own, from its list of workspaces and never from input: the reach is set to them, with no write workspace.
+ */
+export async function coveredOrigins(
+  tx: TenantTx,
+  workspaceIds: readonly string[],
+  asked: readonly string[],
+): Promise<ReadonlyMap<string, readonly string[]>> {
+  if (workspaceIds.length === 0) return new Map();
+  await setReach(tx, "", workspaceIds, "");
+  const found = await tx.query<{ workspace_id: string; origins: string[] }>(
+    `SELECT p.workspace_id, array_agg(DISTINCT o.origin) AS origins
+       FROM app.approval_policies AS p
+       JOIN unnest($2::text[]) AS o(origin) ON p.covered_origins IS NULL OR o.origin = ANY (p.covered_origins)
+      WHERE p.active AND p.workspace_id = ANY ($1::uuid[])
+      GROUP BY p.workspace_id`,
+    [workspaceIds, asked],
+  );
+  return new Map(found.rows.map((row) => [row.workspace_id, row.origins]));
+}
+
 /** The reachable, active workspaces of one organization with the role the caller holds in each. */
 export interface OrganizationScope {
   readonly principalId: string;

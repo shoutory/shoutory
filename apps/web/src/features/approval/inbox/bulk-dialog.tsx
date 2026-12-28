@@ -143,7 +143,11 @@ export function BulkDialog({
         />
       ) : null}
       <div className="flex flex-wrap justify-end gap-3">
-        <Button data-testid="approval-bulk-close" onPress={() => onClose(done)}>
+        <Button
+          data-testid="approval-bulk-close"
+          onPress={() => onClose(done)}
+          aria-disabled={phase.at === "busy"}
+        >
           {done ? (
             <Trans id="approval.bulk.close">Close</Trans>
           ) : (

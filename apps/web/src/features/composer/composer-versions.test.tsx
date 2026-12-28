@@ -28,7 +28,7 @@ const row = (id: string, no: number, kind: string) => ({
 
 interface Setup {
   restore?: (call: Call) => Response;
-  list?: (call: Call) => Response;
+  list?: (call: Call) => Response | Promise<Response>;
 }
 
 async function open(setup: Setup = {}) {
@@ -92,6 +92,18 @@ describe("version history", () => {
     expect(callsOf(stub, "GET", `versions?limit=20&cursor=${VERSION_2}`)).toHaveLength(1);
   });
 
+  it("reads the older versions once when the button is pressed again before they arrive", async () => {
+    const stub = await open({
+      list: (call) =>
+        call.query.get("cursor") === null
+          ? json({ data: [row(VERSION_2, 2, "save")], meta: { next_cursor: VERSION_2 } })
+          : new Promise<Response>(() => undefined),
+    });
+    await click(byId("versions-more") as HTMLElement);
+    await click(byId("versions-more") as HTMLElement);
+    expect(callsOf(stub, "GET", `cursor=${VERSION_2}`)).toHaveLength(1);
+  });
+
   it("previews one version's text without changing the draft", async () => {
     await open();
     await click(allById("version-preview")[1] as HTMLElement);
@@ -99,7 +111,9 @@ describe("version history", () => {
     expect(byId("version-view")?.textContent).toContain("Older words");
     expect(field("composer-base").value).toBe("Current words");
   });
+});
 
+describe("restoring a version", () => {
   it("restores a version as a new one against the version the page holds, and shows its text", async () => {
     const stub = await open();
     await click(allById("version-restore")[1] as HTMLElement);

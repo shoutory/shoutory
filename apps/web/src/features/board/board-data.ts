@@ -41,7 +41,8 @@ export const pageSchema = z.object({
 });
 export type ColumnPage = z.infer<typeof pageSchema>;
 
-const PAGE_SIZE = 50;
+// Opening a menu lays the whole board out again, so its delay on a slow phone grows with the cards shown.
+const PAGE_SIZE = 20;
 
 export function readColumn(ws: string, column: BoardColumn, cursor: string | null): Promise<ColumnPage> {
   const query = new URLSearchParams({ column, limit: String(PAGE_SIZE) });

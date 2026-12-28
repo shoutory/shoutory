@@ -7,7 +7,7 @@ import { CliError } from "./errors.js";
 import { answerOf, parseServerUrl, REQUEST_TIMEOUT_MS, send, sendWrite, systemTransport } from "./http.js";
 
 describe("the server address", () => {
-  it.each(["https://example.test", "http://localhost:3000", "http://127.0.0.1:3000"])(
+  it.each(["https://example.test", "http://localhost:3000", "http://127.0.0.1:3000", "http://[::1]:3000"])(
     "is accepted: %s",
     (address) => {
       expect(parseServerUrl(address).origin).toBe(address);
@@ -120,6 +120,7 @@ describe("the reason a server gives", () => {
     ["agent_policy_required", "An Owner or Admin"],
     ["agent_kind_not_allowed", "Settings > Agents"],
     ["channel_not_connected", "channels connect"],
+    ["channel_still_scheduled", "posts unschedule"],
     ["in_the_past", "--at"],
     ["held_by_client", "releases it in the web app"],
     ["not_partial", "posts status"],

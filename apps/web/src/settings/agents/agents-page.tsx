@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ROLE_PERMISSIONS } from "@shoutory/core/authz";
 import { type ReactNode, useRef, useState } from "react";
@@ -6,6 +7,7 @@ import { useParams } from "react-router";
 import { z } from "zod";
 import { useLoad } from "../../account/use-load";
 import { useStepUp } from "../../auth/step-up";
+import { useOriginSplit } from "../../features/developers/app-origins";
 import { request, requestPages } from "../../http/client";
 import { formatNumber } from "../../i18n/i18n";
 import { NotFoundPage } from "../../pages/system-pages";
@@ -13,7 +15,7 @@ import { useShellData, type Workspace } from "../../shell/shell-data";
 import { Box } from "../../ui/box";
 import { Button } from "../../ui/button";
 import { ConfirmChange, Listed, useHeadingFocus } from "../../ui/change-actions";
-import { DirText } from "../../ui/dir-text";
+import { DirText, isolate } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { useFormatPrefs } from "../../ui/localized";
 import { Switch } from "../../ui/switch";
@@ -39,9 +41,11 @@ export const listSchema = z.array(policySchema);
 // What each agent key and connected app may do, and how many posts it has used today. A change is shown in words
 // first, then confirmed with a fresh step-up, and the screen shows it only after the server answered.
 function MeterLine({ policy }: { policy: Policy }) {
+  const { t } = useLingui();
   const prefs = useFormatPrefs();
   const used = formatNumber(policy.posts_used_today, prefs);
-  const cap = formatNumber(policy.daily_post_cap, prefs);
+  const limit = policy.daily_post_cap;
+  const cap = formatNumber(limit, prefs);
   const state: Meter = meterOf(policy);
   const words: Record<Meter, ReactNode> = {
     within: <Trans id="agents.policy.meter.within">Within the daily limit.</Trans>,
@@ -59,9 +63,13 @@ function MeterLine({ policy }: { policy: Policy }) {
   return (
     <div className="flex flex-col gap-1" data-testid="agent-meter" data-state={state}>
       <p>
-        <Trans id="agents.policy.meter.used">
-          {used} of {cap} posts used today
-        </Trans>
+        {t({
+          id: "agents.policy.meter.used",
+          message: plural(limit, {
+            one: `${used} of 1 post used today`,
+            other: `${used} of ${cap} posts used today`,
+          }),
+        })}
       </p>
       {policy.daily_post_cap > 0 ? (
         <meter
@@ -88,10 +96,39 @@ const draftOf = (policy: Policy): Draft => ({
   kinds: [...policy.allowed_kinds],
 });
 
+// What ending supervision lets the agent do: where the workspace needs approval, nothing promises it publishes directly.
+function useWidenWords(policy: Policy, cap: number) {
+  const { t } = useLingui();
+  const split = useOriginSplit();
+  const agent = isolate(policy.name);
+  const shown = formatNumber(cap, useFormatPrefs());
+  if (policy.approval_origins.length === 0)
+    return t({
+      id: "agents.policy.impact.widen",
+      message: plural(cap, {
+        one: `${agent} may publish directly again, up to 1 post a day. Requests already waiting stay waiting.`,
+        other: `${agent} may publish directly again, up to ${shown} posts a day. Requests already waiting stay waiting.`,
+      }),
+    });
+  const parts = split(policy.approval_origins);
+  if (!parts)
+    return t({
+      id: "agents.policy.impact.widen_waits",
+      message: `Posts from ${agent} go back to waiting for approval, as this workspace requires. Requests already waiting stay waiting.`,
+    });
+  const { held, free } = parts;
+  return t({
+    id: "agents.policy.impact.widen_some",
+    message: plural(cap, {
+      one: `Posts ${agent} sends through ${held} wait for approval first. Through ${free} it may publish directly again, up to 1 post a day. Requests already waiting stay waiting.`,
+      other: `Posts ${agent} sends through ${held} wait for approval first. Through ${free} it may publish directly again, up to ${shown} posts a day. Requests already waiting stay waiting.`,
+    }),
+  });
+}
+
 function Impact({ policy, draft, cap }: { policy: Policy; draft: Draft; cap: number }) {
   const name = policy.name;
-  const prefs = useFormatPrefs();
-  const shown = formatNumber(cap, prefs);
+  const widen = useWidenWords(policy, cap);
   if (draft.supervised && policy.mode !== "supervised")
     return (
       <Trans id="agents.policy.impact.narrow">
@@ -99,13 +136,7 @@ function Impact({ policy, draft, cap }: { policy: Policy; draft: Draft; cap: num
         Posts already scheduled keep their time.
       </Trans>
     );
-  if (!draft.supervised && policy.mode === "supervised")
-    return (
-      <Trans id="agents.policy.impact.widen">
-        <DirText>{name}</DirText> may publish directly again, up to {shown} posts a day. Requests already
-        waiting stay waiting.
-      </Trans>
-    );
+  if (!draft.supervised && policy.mode === "supervised") return widen;
   return (
     <Trans id="agents.policy.impact.other">
       The new limit and kinds apply to what <DirText>{name}</DirText> does from now on. Nothing already
@@ -116,9 +147,27 @@ function Impact({ policy, draft, cap }: { policy: Policy; draft: Draft; cap: num
 
 const PUBLISHING_KINDS: ReadonlySet<string> = new Set(["schedule", "publish_now"]);
 
+function PublishingLine({ policy }: { policy: Policy }) {
+  const split = useOriginSplit();
+  if (!policy.allowed_kinds.some((kind) => PUBLISHING_KINDS.has(kind)))
+    return <Trans id="agents.policy.unpublishing.title">This agent does not publish</Trans>;
+  if (policy.approval_origins.length === 0)
+    return (
+      <Trans id="agents.policy.bounded.title">This agent publishes directly, within its daily limit</Trans>
+    );
+  const parts = split(policy.approval_origins);
+  if (!parts)
+    return <Trans id="agents.policy.waits.title">Posts from this agent wait for approval first.</Trans>;
+  const { held, free } = parts;
+  return (
+    <Trans id="agents.policy.waits_some.title">
+      Posts this agent sends through {held} wait for approval first. Through {free} they do not.
+    </Trans>
+  );
+}
+
 function ModeLine({ policy }: { policy: Policy }) {
   const supervised = useSupervisedBody(policy.daily_post_cap);
-  const publishes = policy.allowed_kinds.some((kind) => PUBLISHING_KINDS.has(kind));
   return (
     <p data-testid="agent-mode" data-mode={policy.mode}>
       {policy.mode === "supervised" ? (
@@ -132,13 +181,7 @@ function ModeLine({ policy }: { policy: Policy }) {
         </>
       ) : (
         <strong>
-          {publishes ? (
-            <Trans id="agents.policy.bounded.title">
-              This agent publishes directly, within its daily limit
-            </Trans>
-          ) : (
-            <Trans id="agents.policy.unpublishing.title">This agent does not publish</Trans>
-          )}
+          <PublishingLine policy={policy} />
         </strong>
       )}
     </p>
@@ -375,8 +418,8 @@ function Agents({ workspace }: { workspace: Workspace }) {
       <p className="text-text-muted">
         <Trans id="agents.policy.intro">
           Each API key and connected app that writes for you has a daily limit. Past it, a post waits for an
-          Owner or an Admin. A new key, or an app connected again, starts with the default: it publishes
-          directly, up to 3 posts a day.
+          Owner or an Admin. A new key, or an app connected again, starts with the default limit of up to 3
+          posts a day.
         </Trans>
       </p>
       <Listed state={state} reload={reload} shape="cards" reserve="min-h-56">

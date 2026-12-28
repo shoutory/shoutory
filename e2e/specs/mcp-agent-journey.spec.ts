@@ -181,6 +181,13 @@ async function usedToday(page: Page, world: World): Promise<number> {
   return policy?.posts_used_today ?? 0;
 }
 
+// The meter on the Agents screen, read afresh: it shows the counter that decides what goes out.
+async function meterShows(page: Page, world: World, state: "within" | "at_cap" | "over"): Promise<void> {
+  await page.goto(`/w/${world.workspace}/settings/agents`);
+  const card = page.getByTestId("agent-policy").filter({ hasText: "Journey assistant" });
+  await expect(card.getByTestId("agent-meter")).toHaveAttribute("data-state", state);
+}
+
 const approvalPolicy = (workspace: string) => `${APP_ORIGIN}/api/v1/workspaces/${workspace}/approval-policy`;
 
 // The founder never decides what their own agent asked for, so the policy names a second person.
@@ -217,10 +224,15 @@ test("the person is asked before an agent goes past its daily limit, and what th
 
   // Room for exactly one more post today, whatever the agent has scheduled before.
   await setPolicy(page, world, { supervised: false, cap: (await usedToday(page, world)) + 1 });
+  await meterShows(page, world, "within");
   const within = await schedulePost(world, asked, `${tag}-a`, `${tag} first`);
   expect(within.outcome).toBe("scheduled");
+  await meterShows(page, world, "at_cap");
   const over = await schedulePost(world, asked, `${tag}-b`, `${tag} over`);
   expect(over).toMatchObject({ outcome: "waiting_for_approval", hold_reason: "over_budget" });
+  // A limit lowered under what the day already holds.
+  await setPolicy(page, world, { supervised: false, cap: (await usedToday(page, world)) - 1 });
+  await meterShows(page, world, "over");
   await inBothLanguages(page, `/w/${world.workspace}/notifications`, "notice");
   await expect(
     page.locator('[data-testid="notice"][data-kind="agent_budget_request"]').first(),

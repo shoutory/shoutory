@@ -151,6 +151,7 @@ export const REASONS = {
   channel_busy: { kind: "reason", fix: "channels" },
   channel_not_connected: { kind: "reason", fix: "channels" },
   channel_not_in_queue: { kind: "reason", fix: "queues" },
+  channel_still_scheduled: { kind: "reason", fix: "posts/{postId}" },
   comment_cap: { kind: "reason", fix: "posts/{postId}" },
   contact_cap: { kind: "reason", fix: "settings/share-links" },
   contact_disabled: { kind: "reason", fix: "settings/share-links" },

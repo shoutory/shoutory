@@ -9,18 +9,26 @@ const FIELDS = {
   redirect_uris: z.array(z.string().max(2048)).min(1).max(10),
   application_type: z.enum(["web", "native"]).optional(),
   token_endpoint_auth_method: z.literal("none").optional(),
-  grant_types: z
-    .array(z.enum(["authorization_code", "refresh_token"]))
-    .min(1)
-    .max(2)
-    .optional(),
+  grant_types: z.array(z.string().max(128)).min(1).max(10).optional(),
   response_types: z.array(z.literal("code")).length(1).optional(),
   scope: z.string().max(512).optional(),
 };
-const DCR_BODY = z.strictObject(FIELDS);
-const CIMD_DOCUMENT = z.object({ client_id: z.string(), ...FIELDS });
+// A field we do not know is dropped here (RFC 7591 section 2), so it is neither stored nor logged.
+const DCR_BODY = z.object(FIELDS);
+// A published document serves many servers, so it may prefer a method with a key as long as it offers `none` too.
+const CIMD_DOCUMENT = z
+  .object({
+    client_id: z.string(),
+    ...FIELDS,
+    token_endpoint_auth_method: z.string().max(64).optional(),
+    token_endpoint_auth_methods_supported: z.array(z.string().max(64)).max(10).optional(),
+  })
+  .refine(
+    ({ token_endpoint_auth_method: preferred, token_endpoint_auth_methods_supported: offered }) =>
+      preferred === undefined || preferred === "none" || offered?.includes("none") === true,
+  );
 
-// A document that carries any of these asks for a secret, a key or a trust we never give a stranger.
+// Each of these asks for a secret, a key or a trust we never give a stranger.
 const FORBIDDEN_KEYS = [
   "client_secret",
   "client_secret_expires_at",
@@ -31,9 +39,22 @@ const FORBIDDEN_KEYS = [
   "registration_client_uri",
   "skip_consent",
 ];
+// The address of a document's keys is dropped unread: nothing here verifies with a key, so it is never fetched.
+const FORBIDDEN_IN_DOCUMENT = FORBIDDEN_KEYS.filter((key) => key !== "jwks_uri");
+
+export const carriesForbidden = (body: object, keys: readonly string[] = FORBIDDEN_KEYS): boolean =>
+  keys.some((key) => key in body);
 
 const SCOPES_OF_CATALOG: ReadonlySet<string> = new Set(OAUTH_SCOPES);
-const DEFAULT_GRANTS: ("authorization_code" | "refresh_token")[] = ["authorization_code", "refresh_token"];
+type Grant = "authorization_code" | "refresh_token";
+const DEFAULT_GRANTS: Grant[] = ["authorization_code", "refresh_token"];
+
+// The grants we do not serve are left out; without the code grant there is no way in.
+function grantsOf(offered: readonly string[] | undefined): Grant[] | undefined {
+  if (offered === undefined) return DEFAULT_GRANTS;
+  const kept = DEFAULT_GRANTS.filter((grant) => offered.includes(grant));
+  return kept.includes("authorization_code") ? kept : undefined;
+}
 
 // The address a client gives for its home page is read and then dropped: nothing shown to a person comes from it.
 export interface ClientMetadata {
@@ -52,7 +73,7 @@ export type Vetted =
 
 const BAD_METADATA: Vetted = { ok: false, error: "invalid_client_metadata" };
 const BAD_REDIRECT: Vetted = { ok: false, error: "invalid_redirect_uri" };
-type Parsed = z.infer<typeof DCR_BODY>;
+type Parsed = Omit<z.infer<typeof DCR_BODY>, "token_endpoint_auth_method">;
 
 const scopesAreCatalog = (scope: string | undefined): boolean =>
   scope === undefined || grantableOf(scope.split(" ")).every((one) => SCOPES_OF_CATALOG.has(one));
@@ -75,7 +96,8 @@ function vet(parsed: Parsed, kind: "cimd" | "dcr" | "k08", clientId: string | un
     ...(clientId === undefined ? {} : { clientId }),
   });
   if (!verdict.ok) return BAD_REDIRECT;
-  if (!scopesAreCatalog(parsed.scope)) return BAD_METADATA;
+  const grants = grantsOf(parsed.grant_types);
+  if (grants === undefined || !scopesAreCatalog(parsed.scope)) return BAD_METADATA;
   const name = cleanName(parsed.client_name ?? "");
   return {
     ok: true,
@@ -84,17 +106,18 @@ function vet(parsed: Parsed, kind: "cimd" | "dcr" | "k08", clientId: string | un
       redirect_uris: parsed.redirect_uris,
       application_type: applicationType,
       token_endpoint_auth_method: "none",
-      grant_types: parsed.grant_types ?? DEFAULT_GRANTS,
+      grant_types: grants,
       response_types: ["code"],
       ...registeredScope(parsed.scope),
     },
   };
 }
 
-/** The body of a dynamic registration: only the allowed keys, every other one refuses it. */
+/** The body of a dynamic registration: the fields we read, unknown ones dropped and forbidden ones refused. */
 export function vetDcrBody(body: unknown): Vetted {
   const parsed = DCR_BODY.safeParse(body);
-  return parsed.success ? vet(parsed.data, "dcr", undefined) : BAD_METADATA;
+  if (!parsed.success || carriesForbidden(body as object)) return BAD_METADATA;
+  return vet(parsed.data, "dcr", undefined);
 }
 
 /** What an Owner or Admin types to register a third-party app: a name, callbacks and web or native, and nothing else. */
@@ -112,7 +135,7 @@ export function vetApp({ name, ...rest }: z.infer<typeof appBody>): Vetted {
 /** A fetched client document: it names the address it was fetched from, asks for no secret or key, and lists callbacks the rules allow. */
 export function vetCimdDocument(clientId: string, document: unknown): Vetted {
   if (typeof document !== "object" || document === null || Array.isArray(document)) return BAD_METADATA;
-  if (FORBIDDEN_KEYS.some((key) => key in document)) return BAD_METADATA;
+  if (carriesForbidden(document, FORBIDDEN_IN_DOCUMENT)) return BAD_METADATA;
   const parsed = CIMD_DOCUMENT.safeParse(document);
   if (!parsed.success || parsed.data.client_id !== clientId) return BAD_METADATA;
   return vet(parsed.data, "cimd", clientId);

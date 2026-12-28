@@ -13,6 +13,7 @@ import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
 import { Select } from "../../ui/select";
 import { SendLink } from "../../ui/send-link";
@@ -439,7 +440,7 @@ function Table({ rows, names, onRevoke }: { rows: Row[]; names: Providers; onRev
 function More({ path, onRead }: { path: string; onRead: (page: Page) => void }) {
   const more = useChange(async () => onRead(await readPage(linkPage, path)));
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={keepPlace} className="flex flex-col gap-3">
       {more.failure ? <ErrorPanel focusOnMount error={more.failure} {...changeCopy(more.failure)} /> : null}
       <div>
         <Button

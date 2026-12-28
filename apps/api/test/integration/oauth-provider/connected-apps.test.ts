@@ -119,6 +119,7 @@ describe("the client display", () => {
       "client_id",
       "name",
       "publisher_host",
+      "reached",
       "redirect_host",
       "redirect_local",
       "registration_kind",
@@ -143,6 +144,40 @@ describe("the client display", () => {
     };
     expect(await shape(off)).toEqual(await shape(unknown));
     expect((await display(undefined, disabled)).status).toBe(401);
+  });
+});
+
+describe("the workspaces an app already reaches", () => {
+  const reached = async (who: User, client: string) => {
+    const answer = await as(who, `/api/oauth/client-display?client_id=${encodeURIComponent(client)}`);
+    expect(answer.status).toBe(200);
+    return ((await answer.json()) as { data: { reached: Record<string, unknown>[] } }).data.reached;
+  };
+  const row = (workspace_id: string) => ({
+    workspace_id,
+    name: expect.any(String),
+    mode: expect.stringMatching(/^(supervised|bounded)$/),
+    daily_post_cap: expect.any(Number),
+  });
+
+  it("lists each one with its mode and daily cap", async () => {
+    const client = await seedClient(w);
+    await issue(w, w.owner, { clientId: client, workspaceIds: [w.wsA, w.wsB] });
+    const rows = await reached(w.owner, client);
+    expect(rows).toHaveLength(2);
+    expect(rows).toEqual(expect.arrayContaining([row(w.wsA), row(w.wsB)]));
+  });
+
+  it("is empty for an app with no grant", async () => {
+    expect(await reached(w.owner, await seedClient(w))).toEqual([]);
+  });
+
+  it("never shows another person's grant of the same app", async () => {
+    const client = await seedClient(w);
+    await issue(w, w.editor, { clientId: client, workspaceIds: [w.wsA] });
+    expect(await reached(w.owner, client)).toEqual([]);
+    await issue(w, w.owner, { clientId: client, workspaceIds: [w.wsB] });
+    expect(await reached(w.owner, client)).toEqual([row(w.wsB)]);
   });
 });
 

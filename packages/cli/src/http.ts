@@ -6,7 +6,7 @@ import { CliError, EXIT, exitForStatus } from "./errors.js";
 
 export const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1"]);
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 export interface Api {
   readonly server: URL;
@@ -136,7 +136,7 @@ export function parseServerUrl(text: string): URL {
   if (!url || !secure || url.href !== `${url.origin}/`) {
     throw new CliError(
       EXIT.usage,
-      "give the server as https://host with no path (http only for localhost or 127.0.0.1)",
+      "give the server as https://host with no path (http only for localhost, 127.0.0.1 or [::1])",
     );
   }
   return url;
@@ -202,6 +202,8 @@ const NEXT_STEPS: Readonly<Record<string, string>> = {
   agent_policy_required: "An Owner or Admin gives this sign-in a policy under workspace Settings > Agents.",
   agent_kind_not_allowed: "An Owner or Admin allows this kind of action under workspace Settings > Agents.",
   channel_not_connected: "Connect the channel again with shoutory-cli channels connect.",
+  channel_still_scheduled:
+    "Take the post off the schedule with shoutory-cli posts unschedule <post-id>, remove the channel, then schedule it again.",
   in_the_past: "Give a later time with --at.",
   not_partial: "Only a thread that stopped part way can be resumed; see shoutory-cli posts status.",
   publish_resolve_needed:

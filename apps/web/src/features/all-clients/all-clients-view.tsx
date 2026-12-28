@@ -4,6 +4,7 @@ import { Navigate, NavLink, useLocation, useParams } from "react-router";
 import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
 import { Button } from "../../ui/button";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
 import type { ListState } from "./all-clients-data";
 
@@ -90,7 +91,7 @@ export function ListBody<T>({
         </p>
       ) : null}
       {state.next === null ? null : (
-        <div>
+        <div ref={keepPlace}>
           <Button data-testid="all-clients-more" busy={state.more === "busy"} onPress={showMore}>
             <Trans id="all_clients.more">Show more</Trans>
           </Button>

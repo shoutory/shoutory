@@ -300,33 +300,81 @@ describe("the create key and the template", () => {
   });
 });
 
-describe("whether a person's own posts need approval", () => {
-  it("is said of each workspace, and never of one where the person is the Owner", async () => {
-    const writer = await signedUser(fx, "workspace-writer");
-    // Someone else owns the organization: its Owner and Admins are exempt in every workspace.
-    const founder = await signedUser(fx, "workspace-founder");
+interface OriginCase {
+  name: string;
+  role: "editor" | "owner";
+  marked: boolean;
+  policy: { covered: string[] | null; active: boolean } | undefined;
+  origins: string[];
+}
+const EVERY_ORIGIN = { covered: null, active: true };
+const originCase = (
+  name: string,
+  origins: string[],
+  change: Partial<Omit<OriginCase, "name" | "origins">> = {},
+): OriginCase => ({ name, role: "editor", marked: true, policy: EVERY_ORIGIN, origins, ...change });
+const ORIGIN_CASES: OriginCase[] = [
+  originCase("an unmarked person", [], { marked: false }),
+  originCase("no policy", [], { policy: undefined }),
+  originCase("a policy of every origin", ["api", "mcp", "cli"]),
+  originCase("a policy of mcp", ["mcp"], { policy: { covered: ["mcp", "ui"], active: true } }),
+  originCase("a policy of no app origin", [], { policy: { covered: ["ui", "csv"], active: true } }),
+  originCase("a policy turned off", [], { policy: { covered: null, active: false } }),
+  originCase("a marked Owner", [], { role: "owner" }),
+];
+
+describe("the app origins under which a person's own posts would wait", () => {
+  it.each(ORIGIN_CASES)("lists $origins for $name", async ({ role, marked, policy, origins }) => {
+    const person = await signedUser(fx, "origins-person");
+    const founder = await signedUser(fx, "origins-founder");
     const org = await seedOrganization(fx, founder.id);
-    await addOrganizationMember(fx, org, writer.id, "member");
-    const marked = await seedWorkspace(fx, org);
-    const free = await seedWorkspace(fx, org);
-    const owned = await seedWorkspace(fx, org);
-    await addWorkspaceMember(fx, marked, writer.id, "editor");
-    await addWorkspaceMember(fx, free, writer.id, "editor");
-    await addWorkspaceMember(fx, owned, writer.id, "owner");
-    // The flag stays set on the owned one, which an Owner is exempt from.
-    await fx.admin((client) =>
-      client.query(
-        "UPDATE app.workspace_members SET needs_approval = true WHERE user_id = $1 AND workspace_id = ANY ($2)",
-        [writer.id, [marked, owned]],
-      ),
-    );
-    const answer = await fx.request("/api/v1/workspaces?limit=100", { headers: { cookie: writer.cookie } });
-    const { data } = (await answer.json()) as { data: { id: string; needs_approval: boolean }[] };
-    expect(Object.fromEntries(data.map((row) => [row.id, row.needs_approval]))).toEqual({
-      [marked]: true,
-      [free]: false,
-      [owned]: false,
+    await addOrganizationMember(fx, org, person.id, "member");
+    const id = await seedWorkspace(fx, org);
+    await addWorkspaceMember(fx, id, person.id, role);
+    await fx.admin(async (client) => {
+      await client.query(
+        "UPDATE app.workspace_members SET needs_approval = $3 WHERE workspace_id = $1 AND user_id = $2",
+        [id, person.id, marked],
+      );
+      if (policy === undefined) return;
+      await client.query(
+        "INSERT INTO app.approval_policies (workspace_id, covered_origins, active) VALUES ($1, $2, $3)",
+        [id, policy.covered, policy.active],
+      );
     });
+    const answer = await fx.request("/api/v1/workspaces?limit=100", { headers: { cookie: person.cookie } });
+    const { data } = (await answer.json()) as { data: { id: string; app_approval_origins?: string[] }[] };
+    expect(data.find((row) => row.id === id)?.app_approval_origins).toEqual(origins);
+  });
+
+  it("lists each workspace's own origins when one person is in three of them", async () => {
+    const person = await signedUser(fx, "origins-person");
+    const founder = await signedUser(fx, "origins-founder");
+    const org = await seedOrganization(fx, founder.id);
+    await addOrganizationMember(fx, org, person.id, "member");
+    const join = async (marked: boolean, covered: string[] | null) => {
+      const id = await seedWorkspace(fx, org);
+      await addWorkspaceMember(fx, id, person.id, "editor");
+      await fx.admin(async (client) => {
+        await client.query(
+          "UPDATE app.workspace_members SET needs_approval = $3 WHERE workspace_id = $1 AND user_id = $2",
+          [id, person.id, marked],
+        );
+        await client.query(
+          "INSERT INTO app.approval_policies (workspace_id, covered_origins, active) VALUES ($1, $2, true)",
+          [id, covered],
+        );
+      });
+      return id;
+    };
+    const ids = [await join(true, ["mcp"]), await join(true, null), await join(false, null)];
+    const answer = await fx.request("/api/v1/workspaces?limit=100", { headers: { cookie: person.cookie } });
+    const { data } = (await answer.json()) as { data: { id: string; app_approval_origins?: string[] }[] };
+    expect(ids.map((id) => data.find((row) => row.id === id)?.app_approval_origins)).toEqual([
+      ["mcp"],
+      ["api", "mcp", "cli"],
+      [],
+    ]);
   });
 });
 

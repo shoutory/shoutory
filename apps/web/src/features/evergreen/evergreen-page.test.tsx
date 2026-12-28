@@ -264,6 +264,51 @@ describe("adding a post", () => {
     expect(sent).toEqual({ post_id: "post-2" });
   });
 
+  it("reaches the published posts past the first page", async () => {
+    const page = (id: string, excerpt: string, next: string | null) =>
+      json({ data: [{ id, excerpt }], meta: { next_cursor: next } });
+    const stub = stubComposerApi({
+      answer: (call) => {
+        if (call.path === "evergreen-pools") return json({ data: [pool()] });
+        if (call.path === "queues") return json({ data: [{ id: "queue-1", name: "Morning posts" }] });
+        if (call.path !== "posts") return undefined;
+        return call.query.get("cursor") === null
+          ? page("post-2", "Ten ways to finish a draft", "c2")
+          : page("post-3", "An older post", null);
+      },
+    });
+    await openApp("/w/w1/evergreen");
+    await settle();
+    await press("evergreen-add-post");
+    await press("evergreen-posts-more");
+    expect(allById("evergreen-post-choice").map((one) => one.textContent)).toEqual([
+      "Ten ways to finish a draft",
+      "An older post",
+    ]);
+    expect(callsOf(stub, "GET", "cursor=c2")).toHaveLength(1);
+    expect(byId("evergreen-posts-more")).toBeNull();
+  });
+
+  it("shows no empty group when every post read so far is taken and more are left", async () => {
+    stubComposerApi({
+      answer: (call) => {
+        if (call.path === "evergreen-pools") return json({ data: [pool()] });
+        if (call.path === "queues") return json({ data: [{ id: "queue-1", name: "Morning posts" }] });
+        if (call.path !== "posts") return undefined;
+        return json({ data: [{ id: "post-1", excerpt: "Taken" }], meta: { next_cursor: "c2" } });
+      },
+    });
+    await openApp("/w/w1/evergreen");
+    await settle();
+    await press("evergreen-add-post");
+    const form = byId("evergreen-post-form") as HTMLElement;
+    expect(form.querySelector('[role="radiogroup"]')).toBeNull();
+    expect(form.textContent).toMatch(/none of these/i);
+    expect(byId("evergreen-posts-more")).not.toBeNull();
+  });
+});
+
+describe("a post that cannot be added", () => {
   it.each([
     ["not_published", "This post has not gone out yet"],
     ["already_in_pool", "This post is already in a pool"],

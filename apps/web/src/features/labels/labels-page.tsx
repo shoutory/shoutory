@@ -13,6 +13,7 @@ import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { ListSearch } from "../../ui/list-search";
 import { LoadingStatus } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
@@ -42,6 +43,7 @@ function LabelRow({
   const shown = formatNumber(posts, useFormatPrefs());
   return (
     <li
+      ref={keepPlace}
       data-testid="label-row"
       className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border p-4"
     >

@@ -6,6 +6,7 @@ import { Banner } from "../../ui/banner";
 import { Button } from "../../ui/button";
 import { isolate } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { LocalizedDateTime } from "../../ui/localized";
 import { fitWords, kindOf } from "../media/media";
 import { savedRefusalWords } from "../posts/post-words";
@@ -80,7 +81,7 @@ export function RestoreOffer({
   if (offer === null) return null;
   const at = new Date(offer.at);
   return (
-    <div data-testid="restore-offer">
+    <div ref={keepPlace} data-testid="restore-offer">
       <Banner tone="info">
         <div className="flex flex-wrap items-center gap-3">
           <span>

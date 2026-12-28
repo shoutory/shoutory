@@ -6,12 +6,14 @@ import {
   confirmPassword,
   json,
   openApp,
+  pageOf,
   press,
   refusal,
   roleOf,
   settle,
   stubApi,
   type,
+  WORKSPACES,
 } from "../../../../test/support/app";
 import type { ApiKeyRow } from "./api-keys-data";
 
@@ -38,16 +40,20 @@ interface Setup {
   rows?: () => ApiKeyRow[];
   create?: () => Response;
   role?: string;
+  workspaces?: () => Response;
   /** What the server says of the step-up it wants. */
   stepUp?: Record<string, string>;
 }
 type Call = { method: string; path: string; body: unknown };
 
+const roleRows = (origins: string[]) =>
+  WORKSPACES.map((one) => (one.id === "w1" ? { ...one, app_approval_origins: origins } : one));
+
 function stubKeys(setup: Setup = {}) {
   let verified = false;
   const calls: Call[] = [];
   stubApi({
-    workspaces: roleOf(setup.role ?? "owner"),
+    workspaces: setup.workspaces ?? roleOf(setup.role ?? "owner"),
     verifyPassword: () => {
       verified = true;
       return json({ status: true });
@@ -203,6 +209,15 @@ describe("the list of keys", () => {
     expect(rows[1]?.querySelector("button")).toBeNull();
   });
 
+  it("writes the workspace count in the digits the person chose", async () => {
+    localStorage.setItem("shoutory.digits", "arab");
+    stubKeys({ rows: () => [row({ workspace_count: 3 })] });
+    const { host } = await open();
+    const cells = [...host.querySelectorAll('[data-testid="key-row"] td')].map((cell) => cell.textContent);
+    expect(cells).toContain("٣");
+    localStorage.removeItem("shoutory.digits");
+  });
+
   it("says there are no keys yet and shows the first request with a placeholder", async () => {
     stubKeys();
     const { host } = await open();
@@ -252,7 +267,35 @@ describe("creating a key", () => {
     await settle();
     expect(byId("key-limit").textContent).toContain("up to 3 posts a day");
   });
+});
 
+describe("what a new key's posts wait for", () => {
+  it.each([
+    ["none", [], [], true],
+    ["every way", ["api", "mcp", "cli"], ["Posts from this key wait for approval first in Acme One."], false],
+    [
+      "one way",
+      ["mcp"],
+      [
+        "In Acme One, posts this key sends through an AI assistant wait for approval first. Through the API and the command line they do not.",
+      ],
+      true,
+    ],
+  ])("says per way of sending which posts of the key wait: %s", async (_name, origins, said, directly) => {
+    stubKeys({ workspaces: pageOf(roleRows(origins)) });
+    await open();
+    click(byId("key-new"));
+    await settle();
+    click(document.querySelector('[data-testid="key-scope-posts:schedule"] input') as HTMLInputElement);
+    await settle();
+    const text = dialog()?.textContent?.replace(/[\u2066-\u2069]/g, "") ?? "";
+    for (const words of said) expect(text).toContain(words);
+    if (said.length === 0) expect(text).not.toContain("wait for approval first");
+    expect(byId("key-limit") !== null).toBe(directly);
+  });
+});
+
+describe("a key that could not be created", () => {
   it("answers a failed create in words, with no key shown and the form still open", async () => {
     stubKeys({ create: () => refusal("server_error", 500) });
     await open();
@@ -260,6 +303,15 @@ describe("creating a key", () => {
     expect(document.querySelector('[data-testid="key-secret"]')).toBeNull();
     expect(dialog()?.querySelector('[role="alert"]')).not.toBeNull();
     expect(document.querySelector('[data-testid="key-name"]')).not.toBeNull();
+  });
+
+  it("says a key whose answer is lost may have been made, and reads the list again", async () => {
+    const calls = stubKeys({ create: () => refusal("internal_error", 500) });
+    await open();
+    await makeKey();
+    expect(dialog()?.textContent).toContain("The key may have been made");
+    expect(dialog()?.textContent).toContain("check the list and revoke it");
+    expect(calls.filter((one) => one.method === "GET")).toHaveLength(2);
   });
 
   it("refuses an empty name before any call", async () => {

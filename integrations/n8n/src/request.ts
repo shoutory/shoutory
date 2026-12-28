@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import type { Context, Values } from "./host";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1"]);
+// Far above the largest answer of the API.
+const MAX_ANSWER_BYTES = 8 * 1024 * 1024;
 
 export interface Call {
   readonly method: "GET" | "POST" | "DELETE";
@@ -81,6 +83,7 @@ async function send(context: Context, call: Call, credentials: Values): Promise<
     headers: headersOf(credentials.apiKey, call),
     ...(call.body === undefined ? {} : { body: call.body }),
     timeout: 30_000,
+    maxResponseBodyBytes: MAX_ANSWER_BYTES,
     disableFollowRedirect: true,
     ignoreHttpStatusErrors: true,
     returnFullResponse: true,

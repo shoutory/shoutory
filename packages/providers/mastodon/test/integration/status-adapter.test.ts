@@ -227,6 +227,67 @@ describe("an edit sends the whole of what the post says and never its visibility
   });
 });
 
+const READ = "GET /api/v1/statuses/:id";
+
+/** A published status with two media, each with its alt text. */
+async function seededWithMedia(key: string) {
+  sim.reset();
+  const { context, seen } = recorder(sim);
+  const token = sim.issueToken();
+  const account = accountOf(token);
+  const upload = async (description: string) => {
+    const form = new FormData();
+    form.append("file", new Blob(["image-bytes"], { type: "image/png" }), "photo.png");
+    form.append("description", description);
+    const answer = await fetch(new URL("/api/v2/media", sim.url), {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      body: form,
+    });
+    return ((await answer.json()) as { id: string }).id;
+  };
+  const media = [
+    { id: await upload("a red door"), description: "a red door" },
+    { id: await upload("a blue door"), description: "a blue door" },
+  ];
+  const mediaIds = media.map((medium) => medium.id);
+  const made = await adapter.commit(context, { idempotencyKey: key, text: "first", account, mediaIds });
+  return { context, seen, account, id: String(made.externalId), media, mediaIds };
+}
+const keptMedia = () => (sim.stored()[0] as { mediaIds?: string[] } | undefined)?.mediaIds;
+
+describe("an edit of a published status and its media", () => {
+  it("keeps the published media and their alt text", async () => {
+    const post = await seededWithMedia("edit-media-1");
+    expect(await edit(post)).toMatchObject({ ok: true, effect: "confirmed" });
+    expect(lastBody("PUT")).toMatchObject({ media_ids: post.mediaIds, media_attributes: post.media });
+    expect(keptMedia()).toEqual(post.mediaIds);
+    expect(sim.media().map((medium) => medium.description)).toEqual(["a red door", "a blue door"]);
+  });
+
+  it("leaves a status without media without media", async () => {
+    const post = await seeded("edit-media-2");
+    expect(await edit(post)).toMatchObject({ ok: true, effect: "confirmed" });
+    expect(lastBody("PUT")).not.toHaveProperty("media_ids");
+    expect(keptMedia()).toBeUndefined();
+  });
+
+  it.each<[string, (id: string) => object]>([
+    ["fails", () => ({ kind: "respond", status: 503, body: { error: "unavailable" } })],
+    ["names no media list", (id) => ({ kind: "respond", status: 200, body: { id } })],
+    [
+      "answers another status id",
+      () => ({ kind: "respond", status: 200, body: { id: "109000000000000999", media_attachments: [] } }),
+    ],
+  ])("sends nothing when the read of the published media %s", async (_name, fault) => {
+    const post = await seededWithMedia("edit-media-3");
+    sim.faults.failNext(READ, fault(post.id) as Parameters<typeof sim.faults.failNext>[1]);
+    expect(await edit(post)).toMatchObject({ ok: false, effect: "none" });
+    expect(post.seen.filter((request) => request.method === "PUT")).toEqual([]);
+    expect(keptMedia()).toEqual(post.mediaIds);
+  });
+});
+
 const TOKEN = "canary-token-status-1";
 const TEXT = 'canary "text" status é';
 const forms = (value: string) => [

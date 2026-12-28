@@ -124,6 +124,20 @@ describe("what posts publish asks about", () => {
   });
 });
 
+describe("what posts publish asks about a link card", () => {
+  it("at a terminal shows the card's title and address", async () => {
+    const card = { uri: "https://example.test/a", title: "A page", description: "About it" };
+    const variant = { channel_id: post, locale: null, text: "Words", parts: [], media: [], card };
+    const shown = {
+      ...routes,
+      [`GET ${base}`]: () =>
+        json({ data: { id: post, state: "draft", variants: [variant] } }, 200, { etag: `"${version}"` }),
+    };
+    const run = await runSignedIn(home, ["posts", "publish", post], shown, { ask: async () => "no" });
+    expect(run.written.stdout).toContain("link card: A page (https://example.test/a)");
+  });
+});
+
 describe("S a draft file that cannot be read", () => {
   it("S is refused without repeating its text, and nothing is sent", async () => {
     const path = join(home, "draft.json");

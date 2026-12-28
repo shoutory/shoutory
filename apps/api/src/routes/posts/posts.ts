@@ -83,6 +83,11 @@ function registerValidate(app: App, providers: Providers): void {
     bucket: "api_validate",
     output: verdictOutput,
     access: VIEW,
+    meta: {
+      summary: "Check a post",
+      description:
+        "Lists every problem a create or a schedule would refuse, and writes nothing. In a workspace that shortens links, the check counts the long link.",
+    },
     params: workspaceParams,
     body: draftBody.extend(z.strictObject(timeFields).partial().shape),
     handler: ({ tx, scope, body }) => verdictOf(tx, scope.workspaceId, body.draft, providers, body),

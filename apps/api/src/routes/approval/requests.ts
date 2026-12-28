@@ -20,8 +20,8 @@ import { type App, defineRoute } from "../../http/define-route.js";
 import { pageQuery } from "../../http/input.js";
 import { factsOf } from "../posts/publish.js";
 
-// What a member does with approval requests. Every route acts on the request's state alone, so none takes an
-// Idempotency-Key and a resend answers that the request is no longer open.
+// What a member does with approval requests. Every route acts on the request's state, so a resend answers that the
+// request is no longer open; a decision also takes an Idempotency-Key, which answers its repeat with the first answer.
 const params = z.strictObject({
   workspace_id: z.uuid().transform((id) => id.toLowerCase()),
   request_id: z.uuid().transform((id) => id.toLowerCase()),

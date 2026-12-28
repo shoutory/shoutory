@@ -12,6 +12,7 @@ import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
 import { TextField } from "../../ui/text-field";
 import { ImpactDialog } from "../labels/impact-dialog";
@@ -206,7 +207,7 @@ function PresetForm({
         <FormFields form={save.form} onChange={save.setForm} />
         {save.failure === null ? null : <SaveFailed error={save.failure} />}
         <div className="flex flex-wrap justify-end gap-3">
-          <Button onPress={onClose}>
+          <Button onPress={onClose} aria-disabled={save.busy}>
             <Trans id="links.presets.cancel">Cancel</Trans>
           </Button>
           <SaveButton busy={save.busy} blocked={incomplete(save.form)} />
@@ -230,6 +231,7 @@ function PresetRow({
   const { source, medium, campaign } = preset;
   return (
     <li
+      ref={keepPlace}
       data-testid="preset-row"
       className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border p-4"
     >

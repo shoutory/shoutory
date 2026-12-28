@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { GrantedWorkspace } from "../auth/oauth-provider/verify.js";
 import type { AttentionItem } from "../context/attention.js";
 import { type ContextPart, readWorkspaceContext } from "../context/workspace-context.js";
-import type { Call } from "./call.js";
+import { type Call, holds } from "./call.js";
 import { fewer, fitted } from "./fit.js";
 import { OUTCOMES } from "./result.js";
 import { type ToolDef, tool, workspaceId } from "./tool.js";
@@ -128,7 +128,7 @@ const getWorkspaceContext = tool({
     if (workspace === undefined) return listed(await call.reaching("posts:read"));
     const key = await call.keyFor(workspace);
     call.need(key, "posts:read");
-    const scopeHeld = key.scopes.includes("channels:read");
+    const scopeHeld = holds(key, "channels:read");
     const context = await call.scoped(
       key,
       workspace,

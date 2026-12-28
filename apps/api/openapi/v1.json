@@ -5174,6 +5174,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/posts/validate": {
       "post": {
+        "description": "Lists every problem a create or a schedule would refuse, and writes nothing. In a workspace that shortens links, the check counts the long link.",
         "operationId": "validatePost",
         "parameters": [
           {
@@ -5559,7 +5560,8 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "summary": "Check a post"
       }
     },
     "/api/v1/workspaces/{workspace_id}/posts/{post_id}": {

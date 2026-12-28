@@ -2,7 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { Dialog, DialogTrigger, Heading, Popover } from "react-aria-components";
 import { z } from "zod";
-import { ApiError, request } from "../../http/client";
+import { ApiError, outcomeUnknown, request } from "../../http/client";
 import { useNeedsServer } from "../../shell/offline-banner";
 import { useSharesWithClients } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
@@ -10,6 +10,7 @@ import { Choice, Choices } from "../../ui/choices";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { TextArea } from "../../ui/text-area";
+import { COMMENT_UNCONFIRMED } from "../../ui/unconfirmed";
 import { type Anchor, type Picked, pickAnchor, type Visibility } from "./comment-data";
 
 // The comment box. It opens on a button, never on a drag, so a keyboard user reaches it too. Nothing is shown
@@ -24,6 +25,7 @@ interface Where {
 }
 
 function Failure({ error }: { error: ApiError }) {
+  if (outcomeUnknown(error)) return <ErrorPanel focusOnMount error={error} {...COMMENT_UNCONFIRMED} />;
   const what =
     error.details?.reason === "comment_cap" ? (
       <Trans id="comments.send.cap.what">This version has the most comments it can hold</Trans>

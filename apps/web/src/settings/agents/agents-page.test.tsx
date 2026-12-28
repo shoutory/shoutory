@@ -27,6 +27,7 @@ const policy = (change: Partial<Policy> = {}): Policy => ({
   allowed_kinds: ["create_draft", "schedule"],
   version: 1,
   posts_used_today: 1,
+  approval_origins: [],
   ...change,
 });
 
@@ -125,10 +126,88 @@ describe("the list of agents", () => {
     expect(byId("agent-mode").textContent).not.toContain("publishes directly");
   });
 
+  it.each([
+    ["no way of sending", [], "This agent publishes directly, within its daily limit"],
+    ["every way", ["api", "mcp", "cli"], "Posts from this agent wait for approval first."],
+    [
+      "one way",
+      ["mcp"],
+      "Posts this agent sends through an AI assistant wait for approval first. Through the API and the command line they do not.",
+    ],
+  ] as const)("says where the posts of the agent wait: %s", async (_name, origins, words) => {
+    stubAgents({ rows: () => [policy({ approval_origins: [...origins] })] });
+    await open();
+    expect(byId("agent-mode").textContent?.replace(/[\u2066-\u2069]/g, "")).toBe(words);
+  });
+
   it("offers no control that approves everything automatically", async () => {
     stubAgents({ rows: () => [policy()] });
     const { host } = await open();
     expect(host.textContent?.toLowerCase()).not.toContain("auto");
+  });
+});
+
+describe("a number of posts in Arabic", () => {
+  it.each([
+    [1, "من منشور واحد"],
+    [2, "من منشورين"],
+    [3, "من 3 منشورات"],
+    [11, "من 11 منشورًا"],
+    [100, "من 100 منشور"],
+  ])("counts a daily limit of %s in its own form", async (cap, words) => {
+    stubAgents({ rows: () => [policy({ daily_post_cap: cap, posts_used_today: 0 })] });
+    await open("ar");
+    expect(byId("agent-meter").textContent).toContain(words);
+  });
+
+  it.each([
+    [1, "حتى منشور واحد"],
+    [2, "حتى منشورين"],
+    [11, "حتى 11 منشورًا"],
+  ])("counts a limit of %s the same way before publishing is allowed again", async (cap, words) => {
+    stubAgents({ rows: () => [policy({ mode: "supervised", daily_post_cap: cap })] });
+    await open("ar");
+    click(document.querySelector('[data-testid="agent-policy"] input[type="checkbox"]') as HTMLInputElement);
+    click(byId("agent-save"));
+    await settle();
+    expect(dialog()?.textContent).toContain(words);
+  });
+});
+
+const WAITING = "Requests already waiting stay waiting.";
+const WAITING_AR = "الطلبات المنتظرة تبقى منتظرة.";
+
+describe("what ending supervision promises", () => {
+  it.each([
+    ["en", [], `Zapier may publish directly again, up to 3 posts a day. ${WAITING}`],
+    [
+      "en",
+      ["api", "mcp", "cli"],
+      `Posts from Zapier go back to waiting for approval, as this workspace requires. ${WAITING}`,
+    ],
+    [
+      "en",
+      ["mcp"],
+      `Posts Zapier sends through an AI assistant wait for approval first. Through the API and the command line it may publish directly again, up to 3 posts a day. ${WAITING}`,
+    ],
+    ["ar", [], `يستطيع Zapier النشر مباشرةً من جديد، حتى 3 منشورات في اليوم. ${WAITING_AR}`],
+    [
+      "ar",
+      ["api", "mcp", "cli"],
+      `تعود منشورات Zapier إلى انتظار الموافقة، كما تشترط مساحة العمل هذه. ${WAITING_AR}`,
+    ],
+    [
+      "ar",
+      ["mcp"],
+      `المنشورات التي يرسلها Zapier عبر مساعد ذكاء اصطناعي تنتظر الموافقة أولًا. وعبر واجهة API وسطر الأوامر يستطيع النشر مباشرةً من جديد، حتى 3 منشورات في اليوم. ${WAITING_AR}`,
+    ],
+  ] as const)("says in %s what waits when %j need approval", async (locale, origins, words) => {
+    stubAgents({ rows: () => [policy({ mode: "supervised", approval_origins: [...origins] })] });
+    await open(locale);
+    click(document.querySelector('[data-testid="agent-policy"] input[type="checkbox"]') as HTMLInputElement);
+    click(byId("agent-save"));
+    await settle();
+    expect(dialog()?.textContent?.replace(/[\u2066-\u2069]/g, "")).toContain(words);
   });
 });
 

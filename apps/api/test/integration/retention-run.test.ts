@@ -44,6 +44,21 @@ describe("one run of the retention purge", () => {
     expect(await next()).toBe("");
   });
 
+  it("stops between the batches of one class when its time is up, and starts there next time", async () => {
+    await rows(
+      "UPDATE app.instance_settings SET value = '\"app.rate_buckets\"' WHERE key = 'job_retention_next'",
+    );
+    await rows(
+      `INSERT INTO app.rate_buckets (scope, key, tokens, refilled_at)
+       SELECT 'invite', md5(n::text) || md5(n::text), 1, now() - interval '60 days' FROM generate_series(1, 10003) AS n`,
+    );
+    await run(fiveMinutesEachRead());
+    const left = await rows("SELECT count(*)::int AS n FROM app.rate_buckets");
+    expect([await next(), left]).toEqual(["app.rate_buckets", [{ n: 3 }]]);
+    await rows("DELETE FROM app.rate_buckets");
+    await rows("UPDATE app.instance_settings SET value = '\"\"' WHERE key = 'job_retention_next'");
+  });
+
   it("starts no class after twelve minutes, and the next run starts at the first it did not reach", async () => {
     await run(fiveMinutesEachRead());
     expect(await next()).toBe(RETENTION_CLASSES[2]);

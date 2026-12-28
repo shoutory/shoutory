@@ -444,6 +444,28 @@ describe("deciding a request over an agent's daily limit", () => {
   });
 });
 
+describe("rejecting a request over an agent's daily limit", () => {
+  it("asks no note when rejecting a budget request, and says what stays unpublished", async () => {
+    const { stub } = await open(requestView({ kind: "budget" }), (call) =>
+      call.method === "POST" && call.path.includes("budget-requests/")
+        ? json({ data: { outcome: "rejected" } })
+        : undefined,
+    );
+    await click(byId("approval-reject") as HTMLElement);
+    await settle();
+    expect(byId("approval-note")).toBeNull();
+    expect(byId("approval-impact")?.textContent).toBe(
+      "The request closes as rejected. The channels it names are not published.",
+    );
+    await click(byId("approval-dialog-confirm") as HTMLElement);
+    await settle();
+    expect(callsOf(stub, "POST", "/budget-requests/").map((call) => call.body)).toEqual([
+      { decision: "reject" },
+    ]);
+    expect(byId("approval-said")?.textContent).toBe("Rejected.");
+  });
+});
+
 describe("deciding", () => {
   it("approves with the version it names and tells which version was approved", async () => {
     const { stub } = await open(requestView(), (call) =>

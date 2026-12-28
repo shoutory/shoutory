@@ -115,8 +115,16 @@ msgid "portal.bulk.result"
 msgstr "{approved} approved. {left} not changed: open each one to see why."
 
 #. js-lingui-explicit-id
+msgid "agents.policy.impact.widen"
+msgstr "{cap, plural, one {{agent} may publish directly again, up to 1 post a day. Requests already waiting stay waiting.} other {{agent} may publish directly again, up to {shown} posts a day. Requests already waiting stay waiting.}}"
+
+#. js-lingui-explicit-id
 msgid "agents.policy.supervised.body"
 msgstr "{cap, plural, one {It can create drafts and schedule posts, but nothing is published until a person approves it. Up to {shown} post a day.} other {It can create drafts and schedule posts, but nothing is published until a person approves it. Up to {shown} posts a day.}}"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.impact.widen_some"
+msgstr "{cap, plural, one {Posts {agent} sends through {held} wait for approval first. Through {free} it may publish directly again, up to 1 post a day. Requests already waiting stay waiting.} other {Posts {agent} sends through {held} wait for approval first. Through {free} it may publish directly again, up to {shown} posts a day. Requests already waiting stay waiting.}}"
 
 #. js-lingui-explicit-id
 msgid "composer.issue.unsupported"
@@ -297,6 +305,10 @@ msgid "media.bulk.tagged"
 msgstr "{count, plural, one {Tag added to {shown} file} other {Tag added to {shown} files}}"
 
 #. js-lingui-explicit-id
+msgid "oauth.consent.existing_limit"
+msgstr "{count, plural, one {This app already has a limit here: {shown} post a day.} other {This app already has a limit here: {shown} posts a day.}}"
+
+#. js-lingui-explicit-id
 msgid "device.daily_limit"
 msgstr "{count, plural, one {Up to {shown} post a day.} other {Up to {shown} posts a day.}}"
 
@@ -359,6 +371,10 @@ msgstr "{kills, plural, one {Killed for memory {shown} time in 24 hours} other {
 #. js-lingui-explicit-id
 msgid "admin.monitoring.storage_of"
 msgstr "{left} of {whole}"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.meter.used"
+msgstr "{used} of {limit, plural, one {1 post} other {{cap} posts}} used today"
 
 #. js-lingui-explicit-id
 msgid "rss.counts"
@@ -492,10 +508,6 @@ msgstr "{time} does not exist on {day}; that post goes out at {sent} instead"
 #. js-lingui-explicit-id
 msgid "queues.slot.swap"
 msgstr "{time}, swap with {text}"
-
-#. js-lingui-explicit-id
-msgid "agents.policy.meter.used"
-msgstr "{used} of {cap} posts used today"
 
 #. js-lingui-explicit-id
 msgid "admin.monitoring.memory_of"
@@ -667,10 +679,6 @@ msgstr "<0>{name}</0> leaves the library and is deleted. This cannot be undone."
 #. js-lingui-explicit-id
 msgid "connected_apps.revoke_app_impact"
 msgstr "<0>{name}</0> loses access to {workspaces} and stops working at once. It needs your approval again before it can connect."
-
-#. js-lingui-explicit-id
-msgid "agents.policy.impact.widen"
-msgstr "<0>{name}</0> may publish directly again, up to {shown} posts a day. Requests already waiting stay waiting."
 
 #. js-lingui-explicit-id
 msgid "danger.banner"
@@ -1969,6 +1977,10 @@ msgstr "Amber"
 #. js-lingui-explicit-id
 msgid "notices.agent_budget_request"
 msgstr "An agent has a post over its daily limit. Open the request to allow or refuse it."
+
+#. js-lingui-explicit-id
+msgid "app_origin.mcp"
+msgstr "an AI assistant"
 
 #. js-lingui-explicit-id
 msgid "agents.policy.empty_body"
@@ -3298,6 +3310,10 @@ msgid "approval.bulk.failed.meaning"
 msgstr "Check the list and try again."
 
 #. js-lingui-explicit-id
+msgid "ideas.save.lost.meaning"
+msgstr "Check the list before you save it again."
+
+#. js-lingui-explicit-id
 msgid "posts.bulk.failed.meaning"
 msgstr "Check the list, then try again."
 
@@ -4340,10 +4356,6 @@ msgid "import.rows.col_when"
 msgstr "Date and time"
 
 #. js-lingui-explicit-id
-msgid "composer.queue.date"
-msgstr "Date and time"
-
-#. js-lingui-explicit-id
 msgid "composer.schedule.label"
 msgstr "Date and time (Time zone: {city})"
 
@@ -4983,7 +4995,7 @@ msgstr "Duplicate to draft"
 
 #. js-lingui-explicit-id
 msgid "agents.policy.intro"
-msgstr "Each API key and connected app that writes for you has a daily limit. Past it, a post waits for an Owner or an Admin. A new key, or an app connected again, starts with the default: it publishes directly, up to 3 posts a day."
+msgstr "Each API key and connected app that writes for you has a daily limit. Past it, a post waits for an Owner or an Admin. A new key, or an app connected again, starts with the default limit of up to 3 posts a day."
 
 #. js-lingui-explicit-id
 msgid "admin.providers.empty_body"
@@ -5831,7 +5843,7 @@ msgstr "Free or add disk space."
 
 #. js-lingui-explicit-id
 msgid "composer.queue.offered"
-msgstr "Free slots"
+msgstr "Free slots ({zone})"
 
 #. js-lingui-explicit-id
 msgid "admin.monitoring.col.storage"
@@ -6250,6 +6262,10 @@ msgid "admin.numbers.origin.imports"
 msgstr "Imports"
 
 #. js-lingui-explicit-id
+msgid "api_keys.create.waits_some"
+msgstr "In {name}, posts this key sends through {held} wait for approval first. Through {free} they do not."
+
+#. js-lingui-explicit-id
 msgid "rss.destination.unnamed"
 msgstr "In a queue, up to {cap} a day"
 
@@ -6496,6 +6512,10 @@ msgstr "Items already in the feed are not posted."
 #. js-lingui-explicit-id
 msgid "settings.notifications.group.needs_check"
 msgstr "Items that need a check"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.lost.meaning"
+msgstr "Its secret cannot be shown again: check the list and revoke it."
 
 #. js-lingui-explicit-id
 msgid "composer.language.impact.text"
@@ -7982,7 +8002,7 @@ msgstr "Next free slot"
 
 #. js-lingui-explicit-id
 msgid "composer.queue.next"
-msgstr "Next free slot: <0>{when}</0>"
+msgstr "Next free slot: <0>{when}</0>, {zone}"
 
 #. js-lingui-explicit-id
 msgid "all_clients.col.next_post"
@@ -8527,6 +8547,10 @@ msgstr "None of the chosen posts has a coming time to move."
 #. js-lingui-explicit-id
 msgid "restore.start"
 msgstr "None of these has gone out. Start posting"
+
+#. js-lingui-explicit-id
+msgid "evergreen.posts_none_here"
+msgstr "None of these posts can be added. Show more to see others."
 
 #. js-lingui-explicit-id
 msgid "admin.releases.behind"
@@ -9939,6 +9963,10 @@ msgid "approval.empty.title"
 msgstr "Posts do not need approval yet"
 
 #. js-lingui-explicit-id
+msgid "agents.policy.impact.widen_waits"
+msgstr "Posts from {agent} go back to waiting for approval, as this workspace requires. Requests already waiting stay waiting."
+
+#. js-lingui-explicit-id
 msgid "approval.origin.csv"
 msgstr "Posts from a CSV import"
 
@@ -9947,8 +9975,16 @@ msgid "approval.origin.rss"
 msgstr "Posts from a feed"
 
 #. js-lingui-explicit-id
+msgid "agents.policy.waits.title"
+msgstr "Posts from this agent wait for approval first."
+
+#. js-lingui-explicit-id
 msgid "oauth.consent.needs_approval"
 msgstr "Posts from this app wait for approval first, because your account in this workspace needs it."
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.waits"
+msgstr "Posts from this key wait for approval first in {names}."
 
 #. js-lingui-explicit-id
 msgid "settings.notifications.group.post_held"
@@ -10003,6 +10039,10 @@ msgid "all_clients.calendar.empty.body"
 msgstr "Posts scheduled in your clients for this week show here."
 
 #. js-lingui-explicit-id
+msgid "device.waits"
+msgstr "Posts sent from this command line wait for approval first."
+
+#. js-lingui-explicit-id
 msgid "queues.resume.miss"
 msgstr "Posts that become Missed ({shown}):"
 
@@ -10025,6 +10065,10 @@ msgstr "Posts that went out"
 #. js-lingui-explicit-id
 msgid "settings.notifications.group.post_missed"
 msgstr "Posts that were missed"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.waits_some.title"
+msgstr "Posts this agent sends through {held} wait for approval first. Through {free} they do not."
 
 #. js-lingui-explicit-id
 msgid "connect.result.wrong_account.meaning_no_handle"
@@ -10638,6 +10682,10 @@ msgid "activity.decision.reject"
 msgstr "Rejected the post"
 
 #. js-lingui-explicit-id
+msgid "approval.done.rejected_budget"
+msgstr "Rejected."
+
+#. js-lingui-explicit-id
 msgid "approval.done.rejected"
 msgstr "Rejected. The author can read your note."
 
@@ -10668,6 +10716,10 @@ msgstr "Reload"
 #. js-lingui-explicit-id
 msgid "composer.edit.reload"
 msgstr "Reload"
+
+#. js-lingui-explicit-id
+msgid "shared.unconfirmed.meaning"
+msgstr "Reload and check before you try again."
 
 #. js-lingui-explicit-id
 msgid "system.maintenance.action"
@@ -12020,6 +12072,10 @@ msgid "admin.system.domain"
 msgstr "Sending domain"
 
 #. js-lingui-explicit-id
+msgid "shared.comment_unconfirmed.meaning"
+msgstr "Sending it again can post it twice."
+
+#. js-lingui-explicit-id
 msgid "posts.resolve.done.again"
 msgstr "Sending it again. The channel shows its state as it changes."
 
@@ -12312,6 +12368,10 @@ msgid "media.more"
 msgstr "Show more"
 
 #. js-lingui-explicit-id
+msgid "evergreen.posts_more"
+msgstr "Show more"
+
+#. js-lingui-explicit-id
 msgid "webhooks.log.more"
 msgstr "Show more"
 
@@ -12397,7 +12457,7 @@ msgstr "Showing it as of <0/>."
 
 #. js-lingui-explicit-id
 msgid "shell.attention.cut"
-msgstr "Showing the first {MAX_ITEMS}."
+msgstr "Showing the first {max}."
 
 #. js-lingui-explicit-id
 msgid "admin.notice.ends"
@@ -12565,7 +12625,7 @@ msgstr "Skip to main content"
 
 #. js-lingui-explicit-id
 msgid "queues.slot.label"
-msgstr "Slot"
+msgstr "Slot ({place})"
 
 #. js-lingui-explicit-id
 msgid "channels.hub.health.degraded"
@@ -13275,6 +13335,10 @@ msgid "webhooks.test.too_large"
 msgstr "The answer was too large"
 
 #. js-lingui-explicit-id
+msgid "app_origin.api"
+msgstr "the API"
+
+#. js-lingui-explicit-id
 msgid "start.openapi"
 msgstr "The API description (OpenAPI)"
 
@@ -13447,6 +13511,10 @@ msgid "settings.brand.intro"
 msgstr "The colours and logo your clients see in the portal and in mail sent to them. The name they see is the workspace's."
 
 #. js-lingui-explicit-id
+msgid "app_origin.cli"
+msgstr "the command line"
+
+#. js-lingui-explicit-id
 msgid "start.cli"
 msgstr "The command line"
 
@@ -13607,6 +13675,10 @@ msgid "start.first.workspace"
 msgstr "The id of this workspace:"
 
 #. js-lingui-explicit-id
+msgid "ideas.save.lost.what"
+msgstr "The idea may have been saved"
+
+#. js-lingui-explicit-id
 msgid "import.review.failed.what"
 msgstr "The import did not finish"
 
@@ -13629,6 +13701,10 @@ msgstr "The key is on the screen."
 #. js-lingui-explicit-id
 msgid "links.shortener.key.new"
 msgstr "The key is stored sealed and is never shown again."
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.lost.what"
+msgstr "The key may have been made"
 
 #. js-lingui-explicit-id
 msgid "audit.verify.key_unknown"
@@ -13969,6 +14045,10 @@ msgstr "The request closes and what was waiting is not published. It goes back t
 #. js-lingui-explicit-id
 msgid "approval.reject.impact"
 msgstr "The request closes as rejected and the author can read your note. The post does not publish."
+
+#. js-lingui-explicit-id
+msgid "approval.reject.impact_budget"
+msgstr "The request closes as rejected. The channels it names are not published."
 
 #. js-lingui-explicit-id
 msgid "board.withdraw.done"
@@ -14518,6 +14598,10 @@ msgstr "This channel is being posted right now"
 #. js-lingui-explicit-id
 msgid "channels.hub.check.not_connected"
 msgstr "This channel is no longer connected. Its card now shows its current state."
+
+#. js-lingui-explicit-id
+msgid "composer.picker.scheduled"
+msgstr "This channel is scheduled or waiting for approval. Unschedule it first, then remove it."
 
 #. js-lingui-explicit-id
 msgid "channels.disconnect.queues"
@@ -15547,6 +15631,10 @@ msgid "campaigns.search.empty_meaning"
 msgstr "Try other words, or fewer of them."
 
 #. js-lingui-explicit-id
+msgid "auth.copy.unconfirmed_link.meaning"
+msgstr "Try signing in before you use the link again."
+
+#. js-lingui-explicit-id
 msgid "approval.off"
 msgstr "Turn approval off"
 
@@ -15733,6 +15821,10 @@ msgstr "Unsaved changes"
 #. js-lingui-explicit-id
 msgid "posts.action.unschedule"
 msgstr "Unschedule"
+
+#. js-lingui-explicit-id
+msgid "composer.language.remove_scheduled"
+msgstr "Unschedule this channel first, then remove the language."
 
 #. js-lingui-explicit-id
 msgid "posts.result.unscheduled"
@@ -16395,6 +16487,10 @@ msgid "posts.resolve.intro.change"
 msgstr "We could not confirm whether the change was made on {place}. Open {place} and look before you choose."
 
 #. js-lingui-explicit-id
+msgid "shared.unconfirmed.what"
+msgstr "We could not confirm whether this was done"
+
+#. js-lingui-explicit-id
 msgid "posts.resolve.title_unclear"
 msgstr "We could not confirm whether this was posted"
 
@@ -16577,6 +16673,10 @@ msgstr "We could not load the labels and campaign"
 #. js-lingui-explicit-id
 msgid "today.recent.failed"
 msgstr "We could not load the last results"
+
+#. js-lingui-explicit-id
+msgid "settings.notes.latest_failed"
+msgstr "We could not load the latest text"
 
 #. js-lingui-explicit-id
 msgid "approval.members_failed"
@@ -16817,6 +16917,10 @@ msgstr "We could not read the link"
 #. js-lingui-explicit-id
 msgid "import.errors.failed"
 msgstr "We could not read the rows, so no file was made. Try again."
+
+#. js-lingui-explicit-id
+msgid "posts.resolve.zone_failed"
+msgstr "We could not read the time zone of this workspace"
 
 #. js-lingui-explicit-id
 msgid "composer.helpers.use_failed.what"
@@ -18024,6 +18128,10 @@ msgstr "Your comment"
 #. js-lingui-explicit-id
 msgid "comments.edit.label"
 msgstr "Your comment"
+
+#. js-lingui-explicit-id
+msgid "shared.comment_unconfirmed.what"
+msgstr "Your comment may have been sent"
 
 #. js-lingui-explicit-id
 msgid "share.comment.sent"

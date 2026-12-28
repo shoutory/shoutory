@@ -4,6 +4,7 @@ import { FileTrigger } from "react-aria-components";
 import { request } from "../../http/client";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
+import { keepPlace } from "../../ui/keep-place";
 import { TextField } from "../../ui/text-field";
 import { asApiError, fitWords, hasThumb, kindOf, mediaSchema, rejectWords } from "../media/media";
 import { type Doc, type MediaRef, mediaOf, variantKey, withMedia, withVariant } from "./composer-data";
@@ -43,7 +44,11 @@ function Item({
   const row = facts.get(medium.media_id);
   const rejected = row?.state === "rejected";
   return (
-    <li data-testid="media-item" className="flex flex-col gap-2 rounded-md border border-border p-3">
+    <li
+      ref={keepPlace}
+      data-testid="media-item"
+      className="flex flex-col gap-2 rounded-md border border-border p-3"
+    >
       <div className="flex flex-wrap items-center gap-3">
         {row && hasThumb(row) ? (
           <img

@@ -745,7 +745,7 @@ const disksWithout = (disks, holds) =>
 
 // Both volumes filled to the last byte and freed again, while a refused write stayed a 503.
 const disksFull = (result) => {
-  const { disks, answered500, databaseBack, checkpoints, oldestSeconds } = result;
+  const { disks, stored = [], answered500, databaseBack, checkpoints, oldestSeconds } = result;
   const writes = disks.flatMap((one) => one.writes);
   return [
     // A full disk loses the records it cannot write, so its trace may be in the database's output alone.
@@ -778,6 +778,10 @@ const disksFull = (result) => {
       writes.filter((status) => status >= 400 && status < 500).map((status) => `a write answered ${status}`),
     ),
     rule("the database is running again", when(!databaseBack, "it is not")),
+    rule("every stored file reads back as it was sent", [
+      ...when(stored.length === 0, "no stored file was read back"),
+      ...stored.filter((one) => one.read !== "as sent").map((one) => one.read ?? "a file was not read"),
+    ]),
     ...disks.map((one) =>
       figure(
         `writes refused while the ${one.disk} disk was full`,

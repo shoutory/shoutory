@@ -38,7 +38,8 @@ export const median = (values) => {
 
 // Each metric is stored as the browser reports it; INP and CLS are final only when the page is hidden. The attribution of the
 // LCP (its element, its picture without the query, and the four parts of its time) and of the CLS (the element that moved in
-// the largest shift, when and by how much) says what to fix; it carries selectors, addresses without a query and numbers only.
+// the largest shift, when, by how much and from where to where) says what to fix; it carries selectors, addresses without a
+// query and numbers only.
 // https://web.dev/articles/optimize-lcp for the parts, https://github.com/GoogleChrome/web-vitals for the fields (read 2026-12-09).
 const ATTRIBUTED = {
   lcp: [
@@ -51,16 +52,40 @@ const ATTRIBUTED = {
   ],
   cls: ["largestShiftTarget", "largestShiftValue", "largestShiftTime", "loadState"],
 };
+/**
+ * Runs in the measured page, which gets only this function's text: everything it uses is inside it or an argument, apart
+ * from the page's `window`. `vitals` is what the `web-vitals` build defines.
+ */
+export function collect(attributed, vitals) {
+  const keep = (name, from) =>
+    Object.fromEntries(
+      attributed[name].map((key) => [
+        key,
+        key === "url" ? String(from[key] ?? "").split(/[?#]/)[0] : (from[key] ?? null),
+      ]),
+    );
+  // A rectangle leaves the page as an empty object unless its numbers are read here.
+  const box = (rect) => (rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null);
+  const moved = (from) => ({
+    largestShiftFrom: box(from.largestShiftSource?.previousRect),
+    largestShiftTo: box(from.largestShiftSource?.currentRect),
+  });
+  window.__vitals = {};
+  window.__attribution = {};
+  const listeners = { lcp: vitals.onLCP, inp: vitals.onINP, cls: vitals.onCLS };
+  for (const [name, listen] of Object.entries(listeners))
+    listen(
+      (metric) => {
+        window.__vitals[name] = metric.value;
+        if (attributed[name]) window.__attribution[name] = keep(name, metric.attribution);
+        if (name === "cls") Object.assign(window.__attribution.cls, moved(metric.attribution));
+      },
+      { reportAllChanges: true },
+    );
+}
+// One script, because the order of several init scripts is not defined and `collect` needs the library first.
 const COLLECT = `${WEB_VITALS}
-window.__vitals = {};
-window.__attribution = {};
-const attributed = ${JSON.stringify(ATTRIBUTED)};
-const keep = (name, from) => Object.fromEntries(attributed[name].map((key) => [key, key === "url" ? String(from[key] ?? "").split(/[?#]/)[0] : from[key] ?? null]));
-for (const [name, listen] of [["lcp", webVitals.onLCP], ["inp", webVitals.onINP], ["cls", webVitals.onCLS]])
-  listen((metric) => {
-    window.__vitals[name] = metric.value;
-    if (attributed[name]) window.__attribution[name] = keep(name, metric.attribution);
-  }, { reportAllChanges: true });`;
+(${collect.toString()})(${JSON.stringify(ATTRIBUTED)}, webVitals);`;
 
 async function throttle(page, profile) {
   if (!profile) return;

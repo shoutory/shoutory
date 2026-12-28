@@ -281,6 +281,27 @@ describe("deleting a label", () => {
     expect(rows()).toHaveLength(0);
   });
 
+  it("leaves the keyboard on the row before the one that went", async () => {
+    let listed = [label({ id: "label-0", name: "Kept" }), label()];
+    await open({
+      labels: () => json({ data: listed }),
+      answer: (call) => {
+        if (call.method !== "DELETE") return undefined;
+        listed = listed.slice(0, 1);
+        return json({ data: { posts: 2 } });
+      },
+    });
+    const trigger = rows()[1]?.querySelector<HTMLElement>('[data-testid="label-delete"]');
+    trigger?.focus();
+    await click(trigger as HTMLElement);
+    await settle();
+    await press("label-delete-confirm");
+    await vi.waitFor(() => {
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0]?.contains(document.activeElement)).toBe(true);
+    });
+  });
+
   it("names the label in the title in its own direction run", async () => {
     await open();
     await press("label-delete");

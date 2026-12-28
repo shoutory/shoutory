@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { DESKTOP_PROFILE, MOBILE_PROFILE, VIEWPORTS, webRows } from "./web.mjs";
+import { collect, DESKTOP_PROFILE, MOBILE_PROFILE, VIEWPORTS, webRows } from "./web.mjs";
 
 // The e2e helpers import TypeScript without an extension, which the baseline helpers' loader hook resolves.
 await import("../baseline/api-latency.mjs");
@@ -16,6 +16,39 @@ test("every account the measurement signs up through the screens has an address 
   for (const label of labels) {
     assert.match(newAccount(label).email, /^[\w.+-]+@[\w-]+\.[a-z]+$/, `the address made from "${label}"`);
   }
+});
+
+// The page's function, run with a stand-in for the page's window and for a library that reports one layout shift.
+const shiftKept = (context, largestShiftSource) => {
+  const attribution = { largestShiftTarget: "#content", largestShiftSource };
+  const vitals = {
+    onLCP: () => undefined,
+    onINP: () => undefined,
+    onCLS: (report) => report({ value: 0.2, attribution }),
+  };
+  const window = {};
+  // Node has no `window` of its own, so the stand-in is removed after the test.
+  globalThis.window = window;
+  context.after(() => delete globalThis.window);
+  collect({ cls: ["largestShiftTarget"] }, vitals);
+  return window.__attribution.cls;
+};
+
+test("web attribution: the largest shift keeps where its element stood before and after, in numbers only", (context) => {
+  const before = { x: 16, y: 120, width: 358, height: 40 };
+  const after = { x: 16, y: 480, width: 358, height: 44 };
+  const kept = shiftKept(context, {
+    node: { textContent: "a customer's words" },
+    previousRect: { ...before, top: 120 },
+    currentRect: { ...after, top: 480 },
+  });
+  assert.deepEqual([kept.largestShiftFrom, kept.largestShiftTo], [before, after]);
+  assert.doesNotMatch(JSON.stringify(kept), /customer/);
+});
+
+test("web attribution: a shift with no source element has no position", (context) => {
+  const kept = shiftKept(context, undefined);
+  assert.deepEqual([kept.largestShiftFrom, kept.largestShiftTo], [null, null]);
 });
 
 const measured = (screen, lcp, inp = 10, cls = 0) => ({

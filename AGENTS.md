@@ -8,7 +8,13 @@ Working rules for anyone, human or tool, who changes this repository. Read `CONT
 - `apps/web`: the single-page web app.
 - `packages/core`: contracts and domain rules. No I/O.
 - `packages/db`: Drizzle schema, hand-written SQL migrations, row security and tenant context.
+- `packages/provider-sdk`: the contract a network adapter is written against.
+- `packages/providers`: one adapter for each network.
+- `packages/provider-registry`: the list of adapters the server loads.
+- `packages/cli`: the `shoutory-cli` command line client.
 - `packages/testkit`: repository-wide contract tests (`test/contract/`) and invariants (`test/invariants/`).
+- `scripts`: the check command and its helpers.
+- `docs/self-host` and `docs/providers`: the pages for operators and for adapter authors.
 - `e2e`: Playwright specs in `specs/`, helpers in `support/`, data in `fixtures/`.
 - `perf`: the load and speed scripts the measure workflow runs; `docs/perf/baseline.md` holds the numbers they last produced.
 - `docker`: the production image, the compose file and the database role setup.
@@ -21,8 +27,10 @@ code never lands in this repository, and this repository never branches on a clo
 
 ## Commands
 
-- `pnpm verify`: the one check command. Run it before every commit. It needs Python 3.11 or later; `SHOUTORY_PYTHON`
-  names it when `python` on the path is not it.
+- `pnpm verify`: the whole check, which CI runs on every change. It takes long, so it is not run whole while working. It
+  needs Python 3.11 or later; `SHOUTORY_PYTHON` names it when `python` on the path is not it.
+- Before every commit, run the steps your change can break with `pnpm verify --only <step>`, and the test files you
+  changed or reach, by name: `pnpm exec vitest run --project <unit|web|integration> <file> ...`.
 - `pnpm verify --quick`: the fast checks and the database catalogue tests, for use while working; it does not replace
   `pnpm verify`. It needs the local database variables of the README exported and Docker running (the contract tests
   call it).

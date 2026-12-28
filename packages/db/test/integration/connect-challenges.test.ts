@@ -193,6 +193,27 @@ describe("the claim of a bot that has a channel (floor)", () => {
     expect(await rows("SELECT 1 FROM app.bot_claims WHERE bot_digest = $1", [mine])).toEqual([]);
     expect(await putError(U.bOwner, WB, `rival-${randomUUID()}`, mine)).toBeUndefined();
   });
+
+  it("is released when the credential of that bot is destroyed", async () => {
+    const mine = bot("destroyed");
+    await put(U.admin, WA, `destroyed-${randomUUID()}`, mine);
+    const [channel] = await rows(
+      `INSERT INTO app.channels (workspace_id, provider_id, account_kind, provider_account_id, display_name)
+       VALUES ($1, $3, 'bot', $2, 'Bot') RETURNING id`,
+      [WA, `bot-${randomUUID()}`, PROVIDER],
+    );
+    await rows(
+      `INSERT INTO app.channel_credentials (workspace_id, channel_id, generation, kind, format_version, key_id, iv,
+         ciphertext, auth_tag, wrap_iv, wrap_tag, wrapped_dek, bot_digest, state)
+       VALUES ($1, $2, 1, 'bot_token', 1, 'k1', $3, $4, $5, $6, $7, $8, $9, 'destroyed')`,
+      [WA, channel?.id, ...sealedColumns().slice(2), mine],
+    );
+    await rows(
+      "UPDATE app.connect_challenges SET expires_at = now() - interval '1 second' WHERE bot_digest = $1",
+      [mine],
+    );
+    expect(await putError(U.bOwner, WB, `rival-${randomUUID()}`, mine)).toBeUndefined();
+  });
 });
 
 describe("a claim taken while another session releases it (floor)", () => {

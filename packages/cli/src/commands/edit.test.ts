@@ -119,6 +119,47 @@ describe("posts edit of a post nobody has seen yet", () => {
   });
 });
 
+const card = { uri: "https://example.test/a", title: "A page", description: "About a page" };
+const carded = (channel_id: string) => ({
+  ...variant(channel_id, "One"),
+  post_type: "text",
+  media: [],
+  card,
+});
+
+describe("posts edit of a post with a link card", () => {
+  const routes = (targets: object[]) => ({
+    [`GET ${base}`]: () => {
+      const data = { id: post, state: "draft", targets, variants: [carded(first), carded(second)] };
+      return json({ data }, 200, { etag: `"${version}"` });
+    },
+    [`PATCH ${base}`]: patched([]),
+    [`POST ${base}/edit`]: edited("ok"),
+  });
+  const cards = (variants: { card?: unknown }[]) => variants.map((one) => one.card);
+
+  it.each([
+    ["a draft", draftTargets],
+    ["a partly published post", partlyPublished],
+  ])("keeps the card of %s when only the text changes", async (_name, targets) => {
+    const run = await edit(["--text", "New words"], routes(targets));
+    expect(cards(run.variants)).toEqual([card, card]);
+  });
+
+  it("keeps the card a file holds", async () => {
+    const path = await draftFile([carded(first)]);
+    const run = await edit(["--file", path, "--if-version", older], routes(draftTargets));
+    expect(cards(run.variants)).toEqual([card]);
+  });
+
+  it("drops the card when files are added", async () => {
+    const got = () => json({ data: { id: older, mime: "image/png" } });
+    const media = { [`GET /api/v1/workspaces/${workspace}/media/${older}`]: got };
+    const run = await edit(["--media", older], { ...routes(draftTargets), ...media });
+    expect([run.exit, cards(run.variants)]).toEqual([0, [undefined, undefined]]);
+  });
+});
+
 describe("posts edit of a post that is partly published", () => {
   const routes = (outcome: string) => ({
     ...reading(partlyPublished),

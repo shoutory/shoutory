@@ -101,6 +101,14 @@ describe("add to queue in the composer", () => {
     expect(callsOf(stub, "POST", "/queue")[0]?.body).toEqual({ queue_id: "queue-1", slot_at: SLOTS[1] });
   });
 
+  it("names the zone of the slots it offers", async () => {
+    await open();
+    await chooseQueue();
+    expect(byId("queue-next-slot")?.textContent).toContain(", Berlin");
+    await press("queue-mode-pick");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Free slots (Berlin)");
+  });
+
   it("a time of the member's own says it is not a slot", async () => {
     const stub = await open({
       add: () =>
@@ -126,6 +134,18 @@ describe("add to queue in the composer", () => {
     });
     expect(byId("queue-added")?.textContent).toContain("not a slot");
     expect(byId("queue-added")?.getAttribute("data-slot")).toBe("none");
+  });
+});
+
+// The workspace is in Africa/Cairo and the queue in Europe/Berlin.
+describe("the zone of a time of the member's own", () => {
+  it("names the workspace's zone on a time of the member's own, never the queue's", async () => {
+    await open();
+    await chooseQueue();
+    await press("queue-mode-date");
+    const label = (byId("queue-date") as HTMLInputElement).labels?.[0]?.textContent;
+    expect(label).toContain("Cairo");
+    expect(label).not.toContain("Berlin");
   });
 });
 

@@ -74,6 +74,21 @@ describe("erasing a member deletes their identity and nothing a decision or the 
     expect(await t.admin((client) => brokenAuditRows(client, s.ws))).toEqual([]);
   });
 
+  it("removes the records that name them as the person behind an agent, and no other", async () => {
+    const s = await t.admin((client) => plantScene(client, "erase-agent-person"));
+    for (const person of [s.admin, s.editor])
+      await t.rows("INSERT INTO app.agent_people (workspace_id, agent_id, user_id) VALUES ($1, $2, $3)", [
+        s.ws,
+        randomUUID(),
+        person,
+      ]);
+    const asked = await ask(s, s.admin, "user", s.admin);
+    expect((await apply(asked.rows[0]?.id)).error).toBeUndefined();
+    expect(await t.rows("SELECT user_id FROM app.agent_people WHERE workspace_id = $1", [s.ws])).toEqual([
+      { user_id: s.editor },
+    ]);
+  });
+
   it("only the person asks for their own erasure, and nobody else's", async () => {
     const s = await t.admin((client) => plantScene(client, "erase-asker"));
     expect((await ask(s, s.editor, "user", s.member)).error?.code).toBe("42501");

@@ -531,8 +531,11 @@ async function plantOccurrences(rule: string, count: number, dueSeconds?: number
       ).rows[0].id;
       await client.query("UPDATE app.posts SET current_version_id = $2 WHERE id = $1", [post, version]);
       await client.query(
+        // Still at the time its rule gave it, as expansion leaves it.
         `INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state, frozen_version_id, due_at, local_due, due_tz)
-         VALUES ($1, $2, $3, 'scheduled', $4, now() + make_interval(secs => $5::float8), now(), 'UTC')`,
+         SELECT $1, p.id, $3, 'scheduled', $4, now() + make_interval(secs => $5::float8),
+           (p.occurrence_local AT TIME ZONE r.tz) AT TIME ZONE r.tz, r.tz
+         FROM app.posts p JOIN app.recurrence_rules r ON r.id = p.recurrence_rule_id WHERE p.id = $2`,
         [ws, post, channel, version, dueSeconds ?? at * 86_400],
       );
       await client.query("UPDATE app.post_variants SET updated_at = created_at WHERE post_id = $1", [post]);

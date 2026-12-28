@@ -257,6 +257,31 @@ describe("a comment that cannot be sent", () => {
     expect(field("comment-body").value).toBe("Keep this text");
   });
 
+  it.each([
+    ["a lost answer", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["a server failure", () => refusal("internal_error", 500)],
+  ])("after %s says the comment may have been sent", async (_name, lost) => {
+    await visit((call) => (call.method === "POST" ? lost() : list([])));
+    await openBox();
+    typeInto(field("comment-body"), "Keep this text");
+    await click(byTestId("comment-send") as HTMLElement);
+    await settle();
+    expect(document.body.textContent).toContain("Your comment may have been sent");
+    expect(document.body.textContent).not.toContain("We could not send this comment");
+  });
+
+  it("does not say a change to a comment failed when its answer is lost", async () => {
+    await visit((call) =>
+      call.method === "POST"
+        ? Promise.reject(new TypeError("Failed to fetch"))
+        : list([row(1, { suggestion: { replacement: "out of" } })]),
+    );
+    await click(byTestId("comment-apply") as HTMLElement);
+    await settle();
+    expect(document.body.textContent).toContain("We could not confirm whether this was done");
+    expect(document.body.textContent).not.toContain("We could not do that");
+  });
+
   it("says the version has the most comments it can hold when the server refuses at the cap", async () => {
     await visit((call) =>
       call.method === "POST" ? refusal("limit_reached", 409, { reason: "comment_cap" }) : list([]),

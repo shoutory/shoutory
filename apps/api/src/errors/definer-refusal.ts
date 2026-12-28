@@ -57,6 +57,7 @@ const NEXT_ACTIONS: Partial<Record<ReasonCode, readonly string[]>> = {
   variant_has_history: ["duplicate"],
   post_archived: ["duplicate"],
   not_editable_after_publish: ["duplicate"],
+  channel_still_scheduled: ["unschedule", "duplicate"],
 };
 
 // `post_edit` puts the names of what the edit would not send in DETAIL, as a JSON list.

@@ -8,6 +8,7 @@ import { Button } from "../../ui/button";
 import { useChange } from "../../ui/change-actions";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
 import { TextField } from "../../ui/text-field";
 import { RowReason } from "./import-copy";
@@ -328,7 +329,7 @@ export function RowsTable({ workspace, base, job, onlyInvalid, editable, onEdite
       />
       <Shown count={pages.items.length} />
       {pages.next === null ? null : (
-        <div>
+        <div ref={keepPlace}>
           <Button data-testid="import-more" onPress={showMore}>
             <Trans id="import.rows.more">Show more rows</Trans>
           </Button>

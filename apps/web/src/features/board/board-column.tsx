@@ -5,6 +5,7 @@ import { GridList } from "react-aria-components";
 import type { ApiError } from "../../http/client";
 import { Button } from "../../ui/button";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
 import { BoardCard } from "./board-card";
 import { useColumnNames } from "./board-words";
@@ -103,7 +104,7 @@ export function BoardColumnView(props: Props) {
         </GridList>
       ) : null}
       {state.status === "ready" && state.next !== null ? (
-        <div className="flex flex-col items-start gap-3">
+        <div ref={keepPlace} className="flex flex-col items-start gap-3">
           {state.more === "failed" ? (
             <p role="alert" data-testid={`board-more-error-${name}`}>
               <Trans id="board.more_failed">

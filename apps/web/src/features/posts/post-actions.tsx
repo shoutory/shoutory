@@ -2,6 +2,7 @@ import { Trans } from "@lingui/react/macro";
 import { type ReactNode, useState } from "react";
 import { Link } from "react-router";
 import { useCan } from "../../shell/shell-data";
+import { keepPlace } from "../../ui/keep-place";
 import { DeleteButton } from "./delete-dialog";
 import { accepted, EffectButton, LINK, type Place, Refusal, useEffectCall } from "./post-effects";
 import type { Target } from "./post-facts";
@@ -192,7 +193,9 @@ export function TargetActions({ place, target, named, parts, unapprovable = fals
       {listed("unschedule") ? <UnscheduleButton place={place} target={target} /> : null}
       {listed("cancel") && target.operation !== null ? <CancelButton place={place} target={target} /> : null}
       {listed("resolve") || resolved !== null ? (
-        <ResolveButton place={place} target={target} named={named} done={resolved} onDone={setResolved} />
+        <div ref={keepPlace} className="contents">
+          <ResolveButton place={place} target={target} named={named} done={resolved} onDone={setResolved} />
+        </div>
       ) : null}
       {listed("delete") || deleting ? (
         <DeleteButton

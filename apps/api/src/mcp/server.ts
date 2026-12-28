@@ -1,11 +1,11 @@
 import { createMcpHandler, McpServer, type StandardSchemaWithJSON } from "@modelcontextprotocol/server";
 import { KEY_ONLY_SCOPES } from "@shoutory/core/authz/scopes";
-import { TEXTS } from "@shoutory/core/reasons/en";
 import type { Context, MiddlewareHandler } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import type { StatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { challengesOf } from "../auth/oauth-provider/verify.js";
-import { Refusal, toRefusal } from "../errors/refusal.js";
+import { errorResponse, Refusal, toRefusal } from "../errors/refusal.js";
 import { type App, type AppEnv, defineEndpoint, type Endpoint } from "../http/define-route.js";
 import { originAllowed } from "../security/origin-policy.js";
 import { Call, failureOfRefusal, type McpDeps } from "./call.js";
@@ -125,12 +125,6 @@ function buildServer(call: Call, endpoint: Endpoint): McpServer {
   return server;
 }
 
-// Answered before the server reads the call, so there is no page to point at.
-const body = (code: "forbidden" | "service_unavailable", message: string) => ({
-  error: { code, message, next_step: TEXTS[code].next_step, fix_url: null },
-});
-const refused = (message: string): Response => Response.json(body("forbidden", message), { status: 403 });
-
 // The exact origin of a Host header, with the scheme this server is served under; any other spelling is not an origin.
 function hostOrigin(host: string, publicOrigin: string): string | undefined {
   try {
@@ -151,10 +145,11 @@ const isOrigin = (value: string): boolean => {
 
 // A Host or an Origin the policy does not allow is a browser page or a rebinding attack: both are asked, scheme and
 // port included, and `null` or an unparseable Origin is never asked. A policy that fails answers 503.
-async function guarded(request: Request, endpoint: Endpoint): Promise<Response | undefined> {
-  const named = request.headers.get("host") ?? new URL(endpoint.publicOrigin).host;
+async function guarded(c: Context<AppEnv>, endpoint: Endpoint): Promise<Response | undefined> {
+  const named = c.req.raw.headers.get("host") ?? new URL(endpoint.publicOrigin).host;
   const host = hostOrigin(named, endpoint.publicOrigin);
-  const origin = request.headers.get("origin");
+  const origin = c.req.raw.headers.get("origin");
+  const refused = (what: string) => errorResponse(c, new Refusal("forbidden", what));
   if (origin !== null && !isOrigin(origin)) return refused("unknown origin");
   try {
     if (host === undefined || !(await originAllowed(endpoint.originPolicy, host, "app")))
@@ -163,7 +158,10 @@ async function guarded(request: Request, endpoint: Endpoint): Promise<Response |
       return refused("unknown origin");
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
-    return Response.json(body("service_unavailable", TEXTS.service_unavailable.message), { status: 503 });
+    return errorResponse(
+      c,
+      new Refusal("service_unavailable", "origin policy unavailable", { cause: error }),
+    );
   }
   return undefined;
 }
@@ -193,24 +191,47 @@ const insufficient = (origin: string, scope: string): string =>
 
 export const registerMcp = (app: App, deps: McpDeps): void => defineEndpoint(app, MCP_PATH, mcpServe(deps));
 
+// Counts the body as it arrives and stops at the limit; a body within it is kept whole for what reads it next.
+const oversized = async (c: Context<AppEnv>): Promise<boolean> => {
+  const limit = bodyLimit({ maxSize: MAX_BODY, onError: () => new Response(null, { status: 413 }) });
+  return (await limit(c, () => Promise.resolve())) !== undefined;
+};
+
+const rpcRefusal = (c: Context<AppEnv>, status: 400 | 413, code: number, message: string) =>
+  c.json({ jsonrpc: "2.0", id: null, error: { code, message } }, status);
+
+const notAllowed = (c: Context<AppEnv>) =>
+  c.json(
+    {
+      error: {
+        code: "method_not_allowed",
+        message: "Use POST.",
+        next_step: "Send the call with POST.",
+        fix_url: null,
+        requestId: c.get("requestId"),
+      },
+    },
+    405,
+    { Allow: "POST" },
+  );
+
 // The answer of a request this server does not serve, or nothing. It is built when called, after the request has been
 // charged, so it carries the limits.
 async function unservedShape(c: Context<AppEnv>): Promise<(() => Response) | undefined> {
-  if (c.req.method !== "POST")
-    return () =>
-      c.json({ error: { code: "method_not_allowed", message: "Use POST." } }, 405, { Allow: "POST" });
+  if (c.req.method !== "POST") return () => notAllowed(c);
+  if (await oversized(c)) {
+    // The transport's own words for it: it would answer this itself, after the batch check had read the body.
+    const message = `Payload Too Large: Request body must not exceed ${MAX_BODY} bytes`;
+    return () => rpcRefusal(c, 413, -32000, message);
+  }
   if (!(await isBatch(c.req.raw))) return undefined;
-  return () =>
-    c.json(
-      { jsonrpc: "2.0", id: null, error: { code: -32600, message: "A batch of requests is not supported." } },
-      400,
-    );
+  return () => rpcRefusal(c, 400, -32600, "A batch of requests is not supported.");
 }
 
 // Streamable HTTP, stateless, a fresh server for each request.
 function mcpServe(deps: McpDeps): (endpoint: Endpoint) => MiddlewareHandler<AppEnv> {
   return (endpoint) => async (c) => {
-    const rejected = await guarded(c.req.raw, endpoint);
+    const rejected = await guarded(c, endpoint);
     if (rejected) return rejected;
     const door = await endpoint.door(c.req.raw.headers);
     c.set("identified", true);

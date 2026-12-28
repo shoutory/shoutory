@@ -250,7 +250,7 @@ function TargetDialog({
         <GroupChoices value={form.groups} onChange={(groups) => set({ groups })} />
         {failure === null ? null : <SaveFailure error={failure} kind={form.kind} />}
         <div className="flex flex-wrap justify-end gap-3">
-          <Button onPress={onClose}>
+          <Button onPress={onClose} aria-disabled={busy}>
             <Trans id="settings.notifications.target.cancel">Cancel</Trans>
           </Button>
           <Button

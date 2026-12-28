@@ -107,6 +107,11 @@ export type Target = z.infer<typeof target>;
 /** Whether the server holds a posting record for the target: a sending was made, or the post went out. */
 export const hasRecord = (one: Target): boolean => one.operation !== null || one.published_at !== null;
 
+const TO_BE_SENT: ReadonlySet<string> = new Set(["scheduled", "needs_approval", "approved"]);
+
+/** Still due to be sent: the server keeps its channel and its language until it is unscheduled. */
+export const isToBeSent = (one: Target): boolean => TO_BE_SENT.has(one.schedule_state);
+
 const isOut = (one: Target): boolean => one.published_at !== null;
 
 /** Some of the post went out: its channels and languages are fixed. */

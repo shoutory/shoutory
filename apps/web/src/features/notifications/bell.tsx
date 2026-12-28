@@ -6,6 +6,7 @@ import { readZone } from "../../account/prefs";
 import { formatNumber } from "../../i18n/i18n";
 import { useLiveStream } from "../../live/live-stream";
 import { Button } from "../../ui/button";
+import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
@@ -15,16 +16,20 @@ import { shownOf, useMarkRead, useNotices, useRefreshOnNotice, useUnreadCount } 
 const PANEL = 10;
 const ANNOUNCED_MS = 3_000;
 
-// The count of unread items, from the server. The slot is there before the answer, so the bar does not move when it comes.
-function Count({ unread }: { unread: number | null }) {
-  const prefs = useFormatPrefs();
+const LARGEST_SHOWN = 99;
+const countText = (unread: number, prefs: ReturnType<typeof useFormatPrefs>) =>
+  unread > LARGEST_SHOWN ? `${formatNumber(LARGEST_SHOWN, prefs)}+` : formatNumber(unread, prefs);
+
+// The slot keeps one width whatever it holds: a wider button would wrap the top bar on a phone and move the page. The
+// number lies over the slot and the button's end padding, which "99+" fits only with this little padding of its own.
+function Count({ text }: { text: string }) {
   return (
-    <span
-      data-testid="bell-count"
-      aria-hidden="true"
-      className="inline-block min-w-[2ch] rounded-full bg-surface px-2 text-center text-sm text-text"
-    >
-      {unread !== null && unread > 0 ? formatNumber(unread, prefs) : ""}
+    <span data-testid="bell-count" aria-hidden="true" className="relative h-[1lh] min-w-[2ch] px-2 text-sm">
+      {text === "" ? null : (
+        <span className="absolute inset-y-0 start-0 flex w-max min-w-full items-center justify-center rounded-full bg-surface px-1 text-text">
+          <DirText dir="ltr">{text}</DirText>
+        </span>
+      )}
     </span>
   );
 }
@@ -198,7 +203,7 @@ export function NotificationBell({ ws }: { ws: string }) {
   });
   const announcement = useAnnouncement(unread);
   const prefs = useFormatPrefs();
-  const shown = formatNumber(unread ?? 0, prefs);
+  const shown = countText(unread ?? 0, prefs);
   const label =
     unread === null || unread === 0
       ? t({ id: "notices.bell.none", message: "Notifications" })
@@ -214,7 +219,7 @@ export function NotificationBell({ ws }: { ws: string }) {
         }}
       >
         <Button data-testid="bell" aria-label={label}>
-          <Trans id="notices.title">Notifications</Trans> <Count unread={unread} />
+          <Trans id="notices.title">Notifications</Trans> <Count text={unread ? shown : ""} />
         </Button>
         <Popover className="max-w-[min(32rem,calc(100vw-2rem))] rounded-md border border-border bg-surface p-5 shadow-lg">
           <Dialog

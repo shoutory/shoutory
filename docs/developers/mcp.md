@@ -12,6 +12,9 @@ is `https://social.example.com/mcp`; use yours.
   or a role that may manage developer settings, creates keys in the workspace settings. A key has the shape
   `shy_[A-Z2-7]{16}_[A-Za-z0-9_-]{49}`, which a secret scanner can look for.
 
+The tokens of an app that signed in with OAuth have the shapes `shyo_[A-Za-z0-9_-]{49}` (access) and
+`shyr_[A-Za-z0-9_-]{49}` (refresh), for the same scanner.
+
 The app can never do more than you can. A permission you change holds from the app's next call, with no reconnect.
 
 The four webhook tools (`list_webhooks`, `save_webhook`, `delete_webhook`, `test_webhook`) work with an API key that

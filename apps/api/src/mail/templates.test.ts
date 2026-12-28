@@ -10,6 +10,16 @@ const PDI = String.fromCodePoint(0x2069);
 const varsOf = (name: string) =>
   name === "invitation" ? { workspaceName: "Copy Room 1", role: "editor" } : {};
 
+describe("the account security mail", () => {
+  it.each([
+    ["en", "API keys and connected apps"],
+    ["ar", "أي مفتاح API أو تطبيق متصل"],
+  ] as const)("in %s names what keeps working after a password change", (locale, words) => {
+    const { text } = TEMPLATES.account_security.render(locale, "", { event: "factor_added" });
+    expect(text).toContain(words);
+  });
+});
+
 describe("verify_email copy", () => {
   it("says an account was created with this address and not to open the link otherwise", () => {
     const { text } = TEMPLATES.verify_email.render("en", LINK, {});

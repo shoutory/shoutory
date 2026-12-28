@@ -3,17 +3,18 @@ import { CLIENT_IP_HEADER } from "../auth.js";
 import type { Ctx, Handler } from "../forward.js";
 import { AUTH_BASE } from "../paths.js";
 import { CLI_CLIENT_ID } from "./cli-client.js";
+import { carriesForbidden } from "./client-metadata.js";
 import { fromRequester } from "./device-code-store.js";
 import { deviceApi } from "./device-plugin.js";
 import { audiencesOf } from "./provider.js";
 import { REFRESH_PREFIX, storedHashOf } from "./tokens.js";
 
-// `user_id` is accepted and dropped: the library would bind the code to that person before anyone had seen it.
-const codeRequest = z.strictObject({
+// A parameter we do not know is dropped (RFC 8628 section 3.1). `user_id` is one of them: the library would bind the
+// code to that person before anyone had seen it.
+const codeRequest = z.object({
   client_id: z.string().max(128),
   scope: z.string().max(1024).optional(),
   resource: z.string().max(2048).optional(),
-  user_id: z.string().max(128).optional(),
 });
 
 const codeAnswer = z.object({
@@ -31,17 +32,20 @@ const answerOf = (status: number, body: unknown) =>
 const refused = (error: string, description: string) =>
   answerOf(400, { error, error_description: description });
 
-// RFC 6749 3.2: no parameter may be sent twice.
+const BAD_FIELDS = "the request has a wrong, forbidden or repeated field";
+
+// RFC 6749 3.2: no parameter may be sent twice. These two clients are public, so a secret is refused, not ignored.
 function formOf(text: string): Record<string, string> | undefined {
   const params = new URLSearchParams(text);
   const names = [...params.keys()];
-  return new Set(names).size === names.length ? Object.fromEntries(params) : undefined;
+  if (new Set(names).size !== names.length) return undefined;
+  const form = Object.fromEntries(params);
+  return carriesForbidden(form) ? undefined : form;
 }
 
 function checked(ctx: Ctx, text: string): { scope: string; resource: string } | Response {
   const parsed = codeRequest.safeParse(formOf(text));
-  if (!parsed.success)
-    return refused("invalid_request", "the request has a wrong, unknown or repeated field");
+  if (!parsed.success) return refused("invalid_request", BAD_FIELDS);
   const { client_id: clientId, scope, resource } = parsed.data;
   if (clientId !== CLI_CLIENT_ID)
     return refused("invalid_client", "this flow serves the command line client only");
@@ -69,7 +73,7 @@ const code: Handler = async (ctx) => {
     : answerOf(answer.status, errorAnswer.parse(body));
 };
 
-const revocation = z.strictObject({
+const revocation = z.object({
   client_id: z.string().max(128),
   token: z.string().min(1).max(512),
   token_type_hint: z.string().max(32).optional(),
@@ -102,8 +106,7 @@ async function endRefreshToken(ctx: Ctx, token: string): Promise<void> {
 const revoke: Handler = async (ctx) => {
   await ctx.auth.throttle.spendIp("oauth_revoke_ip", ctx.ip);
   const parsed = revocation.safeParse(formOf(await ctx.c.req.text()));
-  if (!parsed.success)
-    return refused("invalid_request", "the request has a wrong, unknown or repeated field");
+  if (!parsed.success) return refused("invalid_request", BAD_FIELDS);
   if (parsed.data.client_id !== CLI_CLIENT_ID)
     return refused("invalid_client", "this route serves the command line client only");
   await endRefreshToken(ctx, parsed.data.token);

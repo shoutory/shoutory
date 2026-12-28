@@ -104,6 +104,27 @@ describe("what the client approved that has not gone out", () => {
     expect(group.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
   });
 
+  it("reloads both lists after a bulk approval", async () => {
+    let done = false;
+    stubPortal({
+      unsent: () => json({ data: done ? [approved(false)] : [], meta: { next_cursor: null } }),
+      bulk: () => {
+        done = true;
+        return json({ data: { results: [{ request_id: REQUEST_ID, outcome: "approved" }] } });
+      },
+    });
+    const { host } = await openApp("/portal");
+    expect(host.querySelector('[data-testid="portal-unsent"]')).toBeNull();
+    click(host.querySelector('input[type="checkbox"]') as HTMLElement);
+    click(byText(host, "button", "Approve selected (1)"));
+    await settle();
+    type(dialog().querySelector('input[name="email"]') as HTMLInputElement, "client@example.test");
+    click(dialog().querySelector('[data-testid="identity-confirm"]') as HTMLElement);
+    await settle();
+    await settle();
+    expect(cards(host.querySelector('[data-testid="portal-unsent"]') as HTMLElement)).toHaveLength(1);
+  });
+
   it("is not there when nothing was approved and is still to go out", async () => {
     stubPortal();
     const { host } = await openApp("/portal");

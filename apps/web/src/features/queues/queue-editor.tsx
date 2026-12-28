@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import { Checkbox } from "react-aria-components";
-import { ApiError, keyedPost, request } from "../../http/client";
+import { ApiError, keyedPost, outcomeUnknown, request } from "../../http/client";
 import { formatDate } from "../../i18n/i18n";
 import { useOnline } from "../../shell/offline-banner";
 import { Box } from "../../ui/box";
@@ -9,9 +9,11 @@ import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { useFormatPrefs } from "../../ui/localized";
 import { Select } from "../../ui/select";
 import { TextField } from "../../ui/text-field";
+import { UNCONFIRMED } from "../../ui/unconfirmed";
 import { browserKnowsZone } from "../../zones/known-zone";
 import { UnknownZoneNote } from "../../zones/unknown-zone";
 import { ZonePicker } from "../../zones/zone-picker";
@@ -45,7 +47,7 @@ function SlotRows({ slots, onChange }: { slots: Slots; onChange: (slots: Slots) 
       {slots.map((slot, at) => (
         // The row is its place in the list: a slot has no id before it is saved.
         // biome-ignore lint/suspicious/noArrayIndexKey: see above
-        <div key={at} className="flex flex-wrap items-end gap-3" data-testid="queue-slot-row">
+        <div ref={keepPlace} key={at} className="flex flex-wrap items-end gap-3" data-testid="queue-slot-row">
           <Select
             label={t({ id: "queues.editor.weekday", message: "Day" })}
             value={String(slot.weekday)}
@@ -106,6 +108,7 @@ function ChannelBoxes({
 }
 
 function SaveFailure({ error }: { error: ApiError }) {
+  if (outcomeUnknown(error)) return <ErrorPanel focusOnMount error={error} {...UNCONFIRMED} />;
   return (
     <ErrorPanel
       focusOnMount
@@ -201,7 +204,7 @@ export function QueueEditor({
         />
         {failure === null ? null : <SaveFailure error={failure} />}
         <div className="flex flex-wrap justify-end gap-3">
-          <Button onPress={onClose}>
+          <Button onPress={onClose} aria-disabled={busy}>
             <Trans id="queues.editor.cancel">Cancel</Trans>
           </Button>
           <Button

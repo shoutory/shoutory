@@ -133,6 +133,14 @@ describe("who sees the members' grants", () => {
     await settle();
     expect(dialog()?.textContent).toContain("This removes the connection of Dana Member");
   });
+
+  it("the revoke names a member who has left as such", async () => {
+    stub({ members: () => [app("a2", [grant("g9", { user_name: null })])] });
+    await open();
+    click(byId("grant-revoke-g9"));
+    await settle();
+    expect(dialog()?.textContent).toContain("the connection of A member who has left to");
+  });
 });
 
 describe("revoking", () => {

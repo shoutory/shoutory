@@ -1,6 +1,7 @@
 import type { Client } from "pg";
 import { describe, expect, it } from "vitest";
 import { approvalDb, IP, requestId } from "../support/approval-db.js";
+import { plantPost } from "../support/approval-seed.js";
 import { plantClient } from "../support/clients-seed.js";
 import {
   brokenAuditRows,
@@ -111,6 +112,131 @@ describe("a purge removes the workspace's own rows and salt and nothing of anoth
     ).toHaveLength(1);
     expect(await t.admin((client) => ledgerRowsOf(client, b.ws))).toEqual(auditB);
     expect((await t.admin((client) => ledgerRowsOf(client, a.ws))).audit.startsWith(auditA.audit)).toBe(true);
+  });
+});
+
+const registerApp = async (ws: string, app: string) => {
+  await t.rows(
+    `INSERT INTO auth.oauth_client (client_id, redirect_uris, registration_kind, reference_id)
+     VALUES ($1, '{https://client.example.test/callback}', 'k08', $2)`,
+    [app, ws],
+  );
+};
+
+// A grant of the app to a member of the workspace, with a request its agent waits on.
+function grantWithRequest(s: Scene, app: string) {
+  return t.admin(async (client) => {
+    const grant = (
+      await client.query(
+        `INSERT INTO app.oauth_workspace_grants (client_id, user_id, workspace_id, scopes)
+         VALUES ($1, $2, $3, '{posts:read}') RETURNING id`,
+        [app, s.owner, s.ws],
+      )
+    ).rows[0].id as string;
+    const policy = (
+      await client.query(
+        `INSERT INTO app.agent_policies (workspace_id, oauth_grant_id, mode, daily_post_cap, allowed_kinds)
+         VALUES ($1, $2, 'bounded', 3, '{schedule}') RETURNING id`,
+        [s.ws, grant],
+      )
+    ).rows[0].id as string;
+    const { post, version, variants } = await plantPost(client, s.ws, { author: s.owner });
+    await client.query("UPDATE app.post_variants SET sent_by_agent = $2 WHERE id = $1", [variants[0], grant]);
+    const request = (
+      await client.query(
+        `INSERT INTO app.approval_requests (workspace_id, post_id, version_id, kind, policy_id, agent_policy_id,
+           policy_version, step_plan, variant_fingerprints, requested_by)
+         VALUES ($1, $2, $3, 'budget', NULL, $4, 1, '[{"step_no":1,"kind":"owner_or_admin","min_approvals":1}]'::jsonb,
+           jsonb_build_object($6::text, 'f'), $5) RETURNING id`,
+        [s.ws, post, version, policy, grant, variants[0]],
+      )
+    ).rows[0].id as string;
+    return { grant, request };
+  });
+}
+
+const purgeApps = (ws: string, now: Date, job = "purge") =>
+  t.exec(jobAs(job), "SELECT app.purge_workspace_apps($1, $2)", [ws, now], "worker");
+const appExists = async (app: string) =>
+  (await t.rows("SELECT 1 FROM auth.oauth_client WHERE client_id = $1", [app])).length === 1;
+const requestState = async (id: string) =>
+  (await t.rows("SELECT state, closed_reason FROM app.approval_requests WHERE id = $1", [id]))[0];
+const revokedAudits = (ws: string) =>
+  t.rows(
+    "SELECT resource_id FROM app.audit_logs WHERE workspace_id = $1 AND action = 'oauth.grant_revoked'",
+    [ws],
+  );
+
+describe("a purge removes the apps the workspace registered", () => {
+  it("ends what they hold elsewhere in a step of its own, and leaves the other workspace's own", async () => {
+    const a = await t.admin((client) => plantScene(client, "purge-app-a"));
+    const b = await t.admin((client) => plantScene(client, "purge-app-b"));
+    const [app, ended, theirs] = [`purge-app-${a.ws}`, `purge-gone-${a.ws}`, `purge-app-${b.ws}`];
+    await registerApp(a.ws, app);
+    await registerApp(a.ws, ended);
+    await registerApp(b.ws, theirs);
+    const live = await grantWithRequest(b, app);
+    const before = await grantWithRequest(b, ended);
+    await t.rows("UPDATE app.oauth_workspace_grants SET revoked_at = now() WHERE id = $1", [before.grant]);
+    const own = await grantWithRequest(b, theirs);
+    await requestDeletion(a, a.owner);
+
+    expect((await purgeApps(a.ws, afterGrace())).error).toBeUndefined();
+    expect([await appExists(app), await appExists(ended), await appExists(theirs)]).toEqual([
+      false,
+      false,
+      true,
+    ]);
+    expect(await requestState(live.request)).toEqual({ state: "withdrawn", closed_reason: "agent_revoked" });
+    expect((await requestState(own.request))?.state).toBe("open");
+    const kept = await t.rows("SELECT revoked_at FROM app.oauth_workspace_grants WHERE id = $1", [own.grant]);
+    expect(kept).toEqual([{ revoked_at: null }]);
+    expect(await revokedAudits(b.ws)).toEqual([{ resource_id: live.grant }]);
+
+    // A run that stopped here is finished by the next one.
+    expect((await purgeApps(a.ws, afterGrace())).error).toBeUndefined();
+    expect((await purge(a.ws, afterGrace())).rows[0]?.outcome).toBe("purged");
+    expect(await revokedAudits(b.ws)).toEqual([{ resource_id: live.grant }]);
+  });
+
+  it.each([
+    ["before the grace ends", later(GRACE_DAYS - 1), "purge"],
+    ["for another job", later(GRACE_DAYS + 1), "restore"],
+  ])("is refused %s", async (_when, now, job) => {
+    const a = await t.admin((client) => plantScene(client, "purge-app-early"));
+    await registerApp(a.ws, `purge-early-${a.ws}`);
+    await requestDeletion(a, a.owner);
+    expect((await purgeApps(a.ws, now, job)).error?.code).toBe("42501");
+    expect(await appExists(`purge-early-${a.ws}`)).toBe(true);
+  });
+
+  it.each([
+    ["registers", "SELECT app.oauth_app_reserve($1)", []],
+    ["claims", "SELECT app.oauth_app_claim($1, $2, 'purge-claim', NULL)", ["purge-claimed"]],
+  ])("lets nobody who %s an app do so for a workspace asked to be deleted", async (_what, sql, extra) => {
+    const a = await t.admin((client) => plantScene(client, "purge-app-late"));
+    await requestDeletion(a, a.owner);
+    const answer = await t.exec(seatIn(a, a.owner), sql, [a.ws, ...extra]);
+    expect(answer.error?.message).toContain("workspace_deletion_pending");
+  });
+});
+
+describe("a purge removes the records of the people behind agents", () => {
+  it("leaves none of the purged workspace and those of another", async () => {
+    const a = await t.admin((client) => plantScene(client, "purge-person-a"));
+    const b = await t.admin((client) => plantScene(client, "purge-person-b"));
+    for (const s of [a, b])
+      await t.rows(
+        "INSERT INTO app.agent_people (workspace_id, agent_id, user_id) VALUES ($1, uuidv7(), $2)",
+        [s.ws, s.editor],
+      );
+    await requestDeletion(a, a.owner);
+    expect((await purge(a.ws, afterGrace())).rows[0]?.outcome).toBe("purged");
+    const left = await t.rows(
+      "SELECT workspace_id FROM app.agent_people WHERE workspace_id = ANY ($1::uuid[])",
+      [[a.ws, b.ws]],
+    );
+    expect(left).toEqual([{ workspace_id: b.ws }]);
   });
 });
 

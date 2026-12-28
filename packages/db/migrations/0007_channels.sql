@@ -41,7 +41,8 @@ CREATE FUNCTION app.bot_claim_live(p_bot_digest bytea) RETURNS boolean
     LANGUAGE sql
     SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
-  SELECT EXISTS (SELECT 1 FROM app.channel_credentials AS k WHERE k.bot_digest = p_bot_digest)
+  SELECT EXISTS (SELECT 1 FROM app.channel_credentials AS k
+      WHERE k.bot_digest = p_bot_digest AND k.state <> 'destroyed')
     OR EXISTS (
       SELECT 1 FROM app.connect_challenges AS c
       WHERE c.bot_digest = p_bot_digest AND c.ciphertext IS NOT NULL

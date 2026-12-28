@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { auditRows, clientRow, clientRows, type Peer, peerOf } from "../../support/cimd-world.js";
+import { VSCODE_ALL_GRANTS, VSCODE_REGISTRATION } from "../../support/client-documents.js";
 import { authorize, type OAuthWorld, raw, startOAuthWorld } from "../../support/oauth-world.js";
 
 const CANARY = "canary-dcr-body-text-1";
@@ -80,6 +81,28 @@ describe("registering a client without a session", () => {
   });
 });
 
+describe("a registration that says more than we read", () => {
+  it("ignores a field it does not know", async () => {
+    const answer = await register({ ...NATIVE, made_up_key: CANARY });
+    expect(answer.status).toBe(201);
+    expect(await answer.clone().text()).not.toContain(CANARY);
+    const row = await clientRow(w, (await clientIdOf(answer)) as string);
+    expect(JSON.stringify(row)).not.toContain(CANARY);
+  });
+
+  it.each([
+    ["the grants VS Code names for this server", ["authorization_code", "refresh_token"]],
+    ["all the grants VS Code knows", VSCODE_ALL_GRANTS],
+  ])("registers VS Code with %s and answers what it registered", async (_name, grant_types) => {
+    const answer = await register({ ...VSCODE_REGISTRATION, grant_types });
+    expect(answer.status).toBe(201);
+    const body = (await answer.json()) as { client_id: string; grant_types: string[] };
+    const registered = ["authorization_code", "refresh_token"];
+    expect(body.grant_types).toEqual(registered);
+    expect((await clientRow(w, body.client_id))?.grant_types).toEqual(registered);
+  });
+});
+
 describe("a registration that is refused", () => {
   it.each([
     ["client_secret_basic", { token_endpoint_auth_method: "client_secret_basic" }],
@@ -90,9 +113,12 @@ describe("a registration that is refused", () => {
     ["a jwks_uri", { jwks_uri: "https://claude.ai/keys" }],
     ["an inline jwks", { jwks: { keys: [] } }],
     ["a client_secret", { client_secret: CANARY }],
+    ["a client_secret_expires_at", { client_secret_expires_at: 0 }],
+    ["a registration access token", { registration_access_token: CANARY }],
+    ["a registration client address", { registration_client_uri: "https://claude.ai/registration" }],
     ["a scope outside the catalog", { scope: "admin:everything" }],
     ["the client_credentials grant", { grant_types: ["client_credentials"] }],
-    ["an unknown key", { made_up_key: CANARY }],
+    ["the refresh grant alone", { grant_types: ["refresh_token"] }],
     [
       "a redirect on an unlisted host",
       { application_type: "web", redirect_uris: ["https://evil.example.test/cb"] },
@@ -210,7 +236,7 @@ describe("the audit of a registration", () => {
     const registered = (await auditRows(w, "oauth.client_registered")).find((row) => row.actor_ref === id);
     expect(registered).toMatchObject({ metadata: { kind: "dcr" }, has_ip: true });
     const before = (await auditRows(w, "oauth.client_refused")).length;
-    expect((await register({ ...NATIVE, made_up_key: CANARY })).status).toBe(400);
+    expect((await register({ ...NATIVE, client_secret: CANARY })).status).toBe(400);
     const refused = await auditRows(w, "oauth.client_refused");
     expect(refused).toHaveLength(before + 1);
     expect(refused.at(-1)).toMatchObject({

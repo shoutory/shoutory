@@ -1,13 +1,14 @@
-import type { Scope } from "@shoutory/core/authz/scopes";
+import { expandScopes, type Scope } from "@shoutory/core/authz/scopes";
 import { SealedSecret } from "@shoutory/core/crypto";
 import { pepperDigest } from "@shoutory/core/crypto/digest";
 import { TEXTS } from "@shoutory/core/reasons/en";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ipSubject } from "../../../src/auth/throttle.js";
 import {
   argsFor,
   type Called,
   call,
+  idemKey,
   keyFor,
   type McpWorld,
   type RpcOptions,
@@ -19,6 +20,7 @@ import {
   UNKNOWN_ID,
   WORKSPACELESS,
 } from "../../support/mcp-world.js";
+import { variantOf } from "../../support/public-posts-world.js";
 import { PEPPER } from "../auth/harness.js";
 
 let w: McpWorld;
@@ -38,7 +40,8 @@ describe("a key or token without the tool's scope", () => {
       const missing = SCOPE_OF[tool];
       const key = await keyFor(
         w,
-        BASE.filter((scope) => scope !== missing),
+        // A scope that implies the missing one would give it back.
+        BASE.filter((scope) => !expandScopes([scope]).has(missing)),
       );
       const answer = await call(w, key.key, tool, argsFor(tool, w.ws, w.channel));
       expect(answer.status).toBe(403);
@@ -406,6 +409,55 @@ describe("the shared limiter across REST and MCP", () => {
     });
     const mcp = await call(w, key.key, "list_channels", { workspace_id: w.ws });
     expect([rest.status, mcp.error?.code]).toEqual([429, "rate_limited"]);
+  });
+});
+
+describe("a scope that implies another, at both doors", () => {
+  // The organization holds at most 50 active keys and the other tests come close: each one here is revoked again.
+  const made: string[] = [];
+  const ownKey = async (scopes: Scope[]) => {
+    const key = await keyFor(w, scopes);
+    made.push(key.id);
+    return key;
+  };
+  afterEach(() =>
+    w.fx.admin((client) =>
+      client.query("UPDATE app.api_keys SET revoked_at = now() WHERE id = ANY($1)", [made]),
+    ),
+  );
+  const rest = (auth: string, tool: "list_channels" | "create_draft") => {
+    const authorization = `Bearer ${auth}`;
+    if (tool === "list_channels")
+      return w.fx.request(`/api/v1/workspaces/${w.ws}/channels`, {
+        headers: { authorization },
+        keyless: true,
+      });
+    return w.fx.request(`/api/v1/workspaces/${w.ws}/posts`, {
+      method: "POST",
+      headers: { authorization, "idempotency-key": idemKey("rest") },
+      body: { draft: { variants: [variantOf(w.channel)] } },
+      keyless: true,
+    });
+  };
+
+  it.each<[Scope, "list_channels" | "create_draft", boolean]>([
+    ["posts:create", "list_channels", true],
+    ["posts:create", "create_draft", true],
+    ["posts:schedule", "list_channels", true],
+    ["posts:read", "list_channels", false],
+  ])("a key with %s alone reaches %s the same over REST and MCP", async (held, tool, allowed) => {
+    const key = await ownKey([held]);
+    const answers = [
+      (await rest(key.key, tool)).status < 300,
+      !refused(await call(w, key.key, tool, argsFor(tool, w.ws, w.channel))),
+    ];
+    expect(answers).toEqual([allowed, allowed]);
+  });
+
+  it("gives the workspace context its channels to a key whose scope implies channels:read", async () => {
+    const key = await ownKey(["posts:read", "posts:schedule"]);
+    const answer = await call(w, key.key, "get_workspace_context", { workspace_id: w.ws });
+    expect(answer.data?.channels?.map((channel) => channel.id)).toEqual([w.channel]);
   });
 });
 

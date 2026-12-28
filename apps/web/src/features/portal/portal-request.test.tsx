@@ -120,6 +120,31 @@ describe("a post in the client's review: what goes with it", () => {
     expect(byId("copy-note")?.textContent).toContain("smaller copy");
     expect(byId("copy-note")?.querySelector("a")?.getAttribute("href")).toBe(href);
   });
+});
+
+describe("a post in the client's review: its published settings and links", () => {
+  it("shows every published setting, an unknown one too, and a link whole", async () => {
+    const base = requestView().variants[0] as Record<string, unknown>;
+    const link = "https://example.test/a/very/long/path?campaign=autumn";
+    const settings = [
+      { key: "embed_title", value: "Launch page" },
+      { key: "embed_link", value: link },
+      { key: "headline", value: "Extra words" },
+      { key: "site", value: "javascript:alert(1)" },
+    ];
+    stubPortal({ view: () => json({ data: requestView({ variants: [{ ...base, settings }] }) }) });
+    await openApp(PATH);
+    await settle();
+    const shown = byId("shown-settings") as HTMLElement;
+    const names = [...shown.querySelectorAll("dt")].map((one) => one.textContent);
+    expect(names).toEqual(["Embed title", "Embed link", "Headline", "Site"]);
+    for (const words of ["Launch page", link, "Extra words", "javascript:alert(1)"])
+      expect(shown.textContent).toContain(words);
+    const links = [...shown.querySelectorAll("a")];
+    expect(links.map((one) => [one.getAttribute("href"), one.getAttribute("rel")])).toEqual([
+      [link, "noopener noreferrer"],
+    ]);
+  });
 
   it("says a link opens a new tab", async () => {
     stubPortal();
@@ -161,6 +186,25 @@ describe("a post in the client's review: deciding", () => {
     expect(host.textContent).toContain("has been told.");
     expect(host.textContent).toContain("You can take this approval back until");
     expect(byId("portal-approve")).toBeNull();
+  });
+});
+
+describe("a decision that gets no clear answer", () => {
+  const UNSURE = "We could not confirm whether this was done";
+  it.each([
+    ["a lost answer", () => Promise.reject(new TypeError("Failed to fetch")), UNSURE],
+    ["a server failure", () => refusal("internal_error", 500), UNSURE],
+    ["a refusal", () => refusal("forbidden", 403), "Nothing was recorded"],
+  ])("says what is known after %s", async (_name, decide, words) => {
+    stubPortal({ decide });
+    await openApp(PATH);
+    click(byId("portal-approve") as HTMLElement);
+    await settle();
+    fill("email", "client@example.test");
+    click(byId("identity-confirm") as HTMLElement);
+    await settle();
+    expect(dialog()?.textContent).toContain(words);
+    if (words === UNSURE) expect(dialog()?.textContent).not.toContain("Nothing was");
   });
 });
 

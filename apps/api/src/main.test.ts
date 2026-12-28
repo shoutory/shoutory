@@ -178,6 +178,8 @@ describe("a failure after the key load", () => {
       keys: loading(ring()),
     });
     expect(started).toEqual({ exitCode: 1 });
-    expect(sink.err.join("\n")).toContain(variable);
+    expect(sink.err.join("\n")).toContain(
+      `${variable} connects with a database role that cannot read the schema; check the role it names`,
+    );
   });
 });

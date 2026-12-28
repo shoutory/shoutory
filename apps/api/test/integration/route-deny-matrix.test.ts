@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { tmpdir } from "node:os";
 import { WORKSPACE_ROLES } from "@shoutory/core/authz";
-import { expandScopes, SCOPES, type Scope } from "@shoutory/core/authz/scopes";
+import { APP_SCOPES, expandScopes, SCOPES, type Scope } from "@shoutory/core/authz/scopes";
 import { SealedSecret } from "@shoutory/core/crypto";
 import { manifestSchema } from "@shoutory/provider-sdk/manifest";
 import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
@@ -11,6 +11,7 @@ import { AUTH_PATHS } from "../../src/auth/paths.js";
 import { defineRoute, type RegisteredRoute, registeredRoutes } from "../../src/http/define-route.js";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
 import { type HeadStore, headStore } from "../support/audit-seed.js";
+import { API, issue, seedClient } from "../support/oauth-world.js";
 import { bearer, mintKey } from "../support/public-posts-world.js";
 import { type Declared, type Probe, probeOf } from "../support/route-probe.js";
 import {
@@ -807,12 +808,12 @@ const workspaceOf = (route: RegisteredRoute) =>
   typeof route.access === "object" && "workspace" in route.access ? route.access : undefined;
 
 let probes = 0;
-async function answerOf(probe: Probe, headers: Record<string, string>): Promise<[number, string]> {
+function send(probe: Probe, headers: Record<string, string>) {
   const typed =
     probe.body === undefined
       ? {}
       : { "content-type": probe.type ?? "", "content-length": String(Buffer.byteLength(probe.body)) };
-  const answer = await walk.app.request(
+  return walk.app.request(
     probe.path,
     {
       method: probe.method,
@@ -821,6 +822,9 @@ async function answerOf(probe: Probe, headers: Record<string, string>): Promise<
     },
     { incoming: { socket: { remoteAddress: `198.18.${(probes >> 8) % 250}.${probes % 250}` } } },
   );
+}
+async function answerOf(probe: Probe, headers: Record<string, string>): Promise<[number, string]> {
+  const answer = await send(probe, headers);
   const text = await answer.text();
   return [answer.status, /"code":"([a-z_]+)"/.exec(text)?.[1] ?? ""];
 }
@@ -923,5 +927,55 @@ describe("every route refuses what it must", () => {
       answerOf(probe(route, { workspace_id: own }), bearer(await keyWithout(scopeOf(route) as Scope)));
     expect(await wrong(asked, "403 forbidden", ask)).toEqual([]);
     expect(asked.length).toBeGreaterThan(20);
+  });
+});
+
+// The token a connected app holds after the workspace's owner consented. It never asks to delete posts, which needs a
+// second proof from the person.
+const appToken = async (scopes: readonly Scope[]) => {
+  const scope = scopes.filter((one) => one !== "posts:delete").join(" ");
+  const clientId = await seedClient({ fx: walk }, { scopes: [...scope.split(" "), "offline_access"] });
+  const granted = { clientId, workspaceIds: [own], scope, resource: API };
+  return (await issue({ fx: walk }, owner, granted)).access;
+};
+const publicScoped = () => routes().filter((route) => route.publicApi && scopeOf(route) !== undefined);
+// The status and the body, but for the request id that is each call's own.
+async function refusalOf(route: RegisteredRoute, ws: string, token: string): Promise<string> {
+  const answer = await send(probe(route, { workspace_id: ws }), bearer(token));
+  const { error } = (await answer.json()) as { error?: Record<string, unknown> };
+  return `${answer.status} ${JSON.stringify({ ...error, requestId: undefined })}`;
+}
+
+describe("every public route refuses a connected app what it must", () => {
+  it("an app's grant without the route's scope is forbidden", async () => {
+    const tokens = new Map<Scope, string>();
+    const tokenWithout = async (scope: Scope) => {
+      const held = tokens.get(scope);
+      if (held !== undefined) return held;
+      const made = await appToken(APP_SCOPES.filter((one) => !expandScopes([one]).has(scope)));
+      tokens.set(scope, made);
+      return made;
+    };
+    const ask = async (route: RegisteredRoute) =>
+      answerOf(probe(route, { workspace_id: own }), bearer(await tokenWithout(scopeOf(route) as Scope)));
+    expect(await wrong(publicScoped(), "403 forbidden", ask)).toEqual([]);
+    expect(publicScoped().length).toBeGreaterThan(20);
+  });
+
+  it("an app on a workspace it holds no grant for is forbidden, and a missing one answers the same", async () => {
+    const token = await appToken(APP_SCOPES);
+    const asked = publicScoped().filter(workspaceOf);
+    const found: string[] = [];
+    for (const route of asked) {
+      const theirs = await refusalOf(route, foreign.ws, token);
+      const none = await refusalOf(route, crypto.randomUUID(), token);
+      if (!theirs.startsWith('403 {"code":"forbidden"') || none !== theirs)
+        found.push(`${nameOf(route)}: ${theirs} / ${none}`);
+    }
+    expect(found).toEqual([]);
+    expect(asked.length).toBeGreaterThan(20);
+    // The control: the same token is let in where it has its grant.
+    const listed = asked.find((route) => route.method === "GET" && route.path.endsWith("/posts"));
+    expect(await refusalOf(listed as RegisteredRoute, own, token)).toMatch(/^200 /);
   });
 });

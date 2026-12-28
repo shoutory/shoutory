@@ -9,7 +9,7 @@ export type CallbackVerdict = { readonly ok: true } | { readonly ok: false; read
 
 const MAX_URIS = 10;
 const MAX_URI_LENGTH = 2048;
-const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"]);
+export const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const REFUSED_HOST_CHARS = /[*\s]/;
 
 interface Listed {

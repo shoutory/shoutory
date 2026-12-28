@@ -459,7 +459,7 @@ describe("a recurrence replace over a labelled post", () => {
     );
     const [post] = await rows(
       `INSERT INTO app.posts (workspace_id, author_kind, author_id, status, origin, recurrence_rule_id, occurrence_local)
-       VALUES ($1, 'user', $2, 'scheduled', 'recurrence', $3, now() + interval '3 days') RETURNING id`,
+       VALUES ($1, 'user', $2, 'scheduled', 'recurrence', $3, current_date + 3 + time '09:00') RETURNING id`,
       [WA, U.editor, rule?.id],
     );
     const [version] = await rows(
@@ -470,7 +470,8 @@ describe("a recurrence replace over a labelled post", () => {
     await rows("UPDATE app.posts SET current_version_id = $2 WHERE id = $1", [post?.id, version?.id]);
     const [variant] = await rows(
       `INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state, frozen_version_id, due_at, local_due, due_tz)
-       VALUES ($1, $2, $3, 'scheduled', $4, now() + interval '3 days', now(), 'UTC') RETURNING id`,
+       VALUES ($1, $2, $3, 'scheduled', $4, (current_date + 3 + time '09:00') AT TIME ZONE 'UTC',
+         current_date + 3 + time '09:00', 'UTC') RETURNING id`,
       [WA, post?.id, channel, version?.id],
     );
     await rows("UPDATE app.post_variants SET updated_at = created_at WHERE id = $1", [variant?.id]);

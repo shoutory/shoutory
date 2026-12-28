@@ -6,6 +6,7 @@ import { useOnline } from "../../shell/offline-banner";
 import { Button } from "../../ui/button";
 import { isolate } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { Select } from "../../ui/select";
 import { TextField } from "../../ui/text-field";
 import { type Shortener, shortenerPath, shortenerSchema, verdictSchema } from "./links-data";
@@ -268,7 +269,7 @@ function Buttons({
         <Trans id="links.shortener.save">Save</Trans>
       </Button>
       {configured ? (
-        <>
+        <div ref={keepPlace} className="contents">
           <Button
             data-testid="shortener-test"
             busy={test.busy}
@@ -281,7 +282,7 @@ function Buttons({
           <Button data-testid="shortener-delete" onPress={onDelete}>
             <Trans id="links.shortener.delete">Remove shortener</Trans>
           </Button>
-        </>
+        </div>
       ) : null}
     </div>
   );

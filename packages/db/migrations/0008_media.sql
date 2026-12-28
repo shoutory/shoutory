@@ -534,7 +534,7 @@ $$;
 
 ALTER FUNCTION app.media_upload_link_set(workspace_id uuid, asset_id uuid, link_hmac bytea) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.media_upload_link_take(link_hmac bytea) RETURNS TABLE(workspace_id uuid, media_id uuid, caller_kind text, caller_id uuid, mime text, declared_size bigint)
+CREATE FUNCTION app.media_upload_link_take(link_hmac bytea) RETURNS TABLE(workspace_id uuid, media_id uuid, caller_kind text, caller_id uuid, mime text, declared_size bigint, scopes text[])
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -548,7 +548,12 @@ BEGIN
       WHERE l.token_hmac = media_upload_link_take.link_hmac AND l.consumed_at IS NULL
         AND l.expires_at > clock_timestamp() AND a.workspace_id = l.workspace_id AND a.id = l.media_id
         AND a.state = 'pending_upload' AND u.workspace_id = l.workspace_id AND u.media_id = l.media_id
-      RETURNING l.workspace_id, l.media_id, l.caller_kind, l.caller_id, a.mime, u.declared_size;
+      -- What the key or the grant holds now, which may be less than when the link was made.
+      RETURNING l.workspace_id, l.media_id, l.caller_kind, l.caller_id, a.mime, u.declared_size,
+        CASE l.caller_kind
+          WHEN 'api_key' THEN (SELECT k.scopes FROM app.api_keys AS k WHERE k.id = l.caller_id)
+          ELSE (SELECT g.scopes || g.added_scopes FROM app.oauth_workspace_grants AS g WHERE g.id = l.caller_id)
+        END;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;

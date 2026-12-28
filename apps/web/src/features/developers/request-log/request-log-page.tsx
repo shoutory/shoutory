@@ -4,6 +4,7 @@ import { Button } from "../../../ui/button";
 import { isolate } from "../../../ui/dir-text";
 import { EmptyState } from "../../../ui/empty-state";
 import { ErrorPanel } from "../../../ui/error-panel";
+import { keepPlace } from "../../../ui/keep-place";
 import { LoadingStatus } from "../../../ui/loading-status";
 import { Select } from "../../../ui/select";
 import { DeveloperGate } from "../developer-gate";
@@ -164,9 +165,11 @@ function More({
         />
       ) : null}
       {state.next === null ? null : (
-        <Button data-testid="request-more" busy={state.more === "busy"} onPress={() => void onMore()}>
-          <Trans id="request_log.more">Show more</Trans>
-        </Button>
+        <div ref={keepPlace} className="contents">
+          <Button data-testid="request-more" busy={state.more === "busy"} onPress={() => void onMore()}>
+            <Trans id="request_log.more">Show more</Trans>
+          </Button>
+        </div>
       )}
     </>
   );

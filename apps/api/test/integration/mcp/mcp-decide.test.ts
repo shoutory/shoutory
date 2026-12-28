@@ -43,7 +43,7 @@ const draft = async (key: string) => {
 const unitsHeld = async (policy: string) =>
   (
     await w.fx.admin((c) =>
-      c.query("SELECT count(*)::int AS n FROM app.posts WHERE budget_policy_id = $1", [policy]),
+      c.query("SELECT count(*)::int AS n FROM app.agent_post_units WHERE policy_id = $1", [policy]),
     )
   ).rows[0].n as number;
 

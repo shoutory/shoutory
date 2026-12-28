@@ -103,8 +103,9 @@ describe("purge limits", () => {
   // session and mailed link, restore_access_account, restore_access_handover and restore_access_suspend end what a
   // changed account could sign in with, and restore_access_key removes an app's registration again. account_handover ends
   // every way in of an account nobody had confirmed, and choose_password_confirm spends the link that asked for it.
-  // session_end and sessions_end_user end sessions for the worker, which has no right on that schema. No other
-  // definer-owned function may delete from an auth table.
+  // session_end and sessions_end_user end sessions for the worker, which has no right on that schema.
+  // purge_workspace_apps removes the apps a workspace registered once its 30 days after a deletion request are over.
+  // No other definer-owned function may delete from an auth table.
   it("only the named definer-owned functions delete from an auth table", async () => {
     const found = await rows(
       `SELECT proname FROM pg_proc WHERE pronamespace = 'app'::regnamespace
@@ -121,6 +122,7 @@ describe("purge limits", () => {
       { proname: "oauth_app_delete" },
       { proname: "oauth_tokens_end" },
       { proname: "purge_expired" },
+      { proname: "purge_workspace_apps" },
       { proname: "restore_access_account" },
       { proname: "restore_access_handover" },
       { proname: "restore_access_key" },

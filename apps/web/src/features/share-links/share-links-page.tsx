@@ -23,6 +23,7 @@ import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus, useFirstSettled } from "../../ui/loading-status";
 import { LocalizedDateTime } from "../../ui/localized";
 import { Select } from "../../ui/select";
@@ -478,7 +479,7 @@ function GrantTable({
 function LoadMore({ path, onRead }: { path: string; onRead: (page: GrantPage) => void }) {
   const more = useChange(async () => onRead(await readPage(grantPage, path)));
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={keepPlace} className="flex flex-col gap-3">
       {more.failure ? <ErrorPanel focusOnMount error={more.failure} {...changeCopy(more.failure)} /> : null}
       <div>
         <Button

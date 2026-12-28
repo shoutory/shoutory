@@ -703,14 +703,15 @@ async function raised(w: World, key: string, state: string): Promise<string> {
         w.wsA,
       ])
     ).rows[0].id as string;
-    const { post, version } = await plantPost(client, w.wsA, { author: w.admin });
+    const { post, version, variants } = await plantPost(client, w.wsA, { author: w.admin });
+    await client.query("UPDATE app.post_variants SET sent_by_agent = $2 WHERE id = $1", [variants[0], key]);
     const request = (
       await client.query(
         `INSERT INTO app.approval_requests (workspace_id, post_id, version_id, kind, policy_id, agent_policy_id,
            policy_version, step_plan, variant_fingerprints, requested_by, state)
-         VALUES ($1, $2, $3, 'budget', NULL, $4, 1,
-           '[{"step_no":1,"kind":"owner_or_admin","min_approvals":1}]'::jsonb, '{}'::jsonb, $5, $6) RETURNING id`,
-        [w.wsA, post, version, policy, key, state],
+         VALUES ($1, $2, $3, 'budget', NULL, $4, 1, '[{"step_no":1,"kind":"owner_or_admin","min_approvals":1}]'::jsonb,
+           jsonb_build_object($7::text, 'f'), $5, $6) RETURNING id`,
+        [w.wsA, post, version, policy, key, state, variants[0]],
       )
     ).rows[0].id as string;
     await client.query(
@@ -740,7 +741,31 @@ describe("what a key leaves behind in the approval history", () => {
       (await t.rows("SELECT 1 FROM app.approval_decisions WHERE request_id = $1", [request])).length,
     ).toBe(1);
   });
+});
 
+describe("the person behind a key that is gone", () => {
+  it.each([
+    ["its creator", false],
+    ["the person it was reassigned to", true],
+  ])("is still known once the key is purged: %s", async (_who, reassigned) => {
+    const w = await world();
+    const { id } = await mint(w, { workspaces: [w.wsA] });
+    if (reassigned) {
+      const moved = await t.exec(asUser(w.ownerA), REASSIGN, [id, w.editor, requestId(), IP]);
+      expect(moved.error).toBeUndefined();
+    }
+    await t.rows("UPDATE app.api_keys SET revoked_at = now() - interval '91 days' WHERE id = $1", [id]);
+    const [{ class: klass } = {}] = await t.rows(
+      "SELECT class FROM app.retention_classes WHERE table_name = 'app.api_keys'",
+    );
+    await t.pool("worker").query("SELECT * FROM app.purge_expired($1)", [klass]);
+    expect(await t.rows("SELECT id FROM app.api_keys WHERE id = $1", [id])).toEqual([]);
+    const [behind] = await t.rows("SELECT app.acting_user($1) AS person", [id]);
+    expect(behind?.person).toBe(reassigned ? w.editor : w.admin);
+  });
+});
+
+describe("what a revoked key leaves open", () => {
   it("closes the open requests of a key when it is revoked", async () => {
     const w = await world();
     const { id } = await mint(w);

@@ -54,6 +54,16 @@ describe("the authorization server document", () => {
       expect(metadata.device_authorization_endpoint).toBe(`${ISSUER}/device/code`);
     },
   );
+
+  it("advertises none alone for a token and a revocation, and no introspection", async () => {
+    const answer = await raw(w, "/.well-known/oauth-authorization-server/api/auth");
+    const metadata = (await answer.json()) as Record<string, unknown>;
+    expect([
+      metadata.token_endpoint_auth_methods_supported,
+      metadata.revocation_endpoint_auth_methods_supported,
+      Object.keys(metadata).filter((key) => key.startsWith("introspection")),
+    ]).toEqual([["none"], ["none"], []]);
+  });
 });
 
 describe("the authorization request and its answer", () => {

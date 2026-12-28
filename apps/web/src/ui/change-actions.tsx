@@ -10,6 +10,7 @@ import { Button } from "./button";
 import { Dialog } from "./dialog";
 import { ErrorPanel } from "./error-panel";
 import { type LoadingShape, LoadingStatus } from "./loading-status";
+import { hasNoPassword } from "./no-password";
 
 export function useChange(run: () => Promise<void>, onFailure?: (error: ApiError) => void) {
   const navigate = useNavigate();
@@ -122,7 +123,8 @@ export function ConfirmChange({
     },
     (error) => {
       onFailure?.(error);
-      if (error.code !== "step_up_required") return;
+      // With no password there is nothing to try again with, so the dialog stays to say how to get one.
+      if (error.code !== "step_up_required" || hasNoPassword(error)) return;
       onClose();
       onDeclined?.(error);
     },

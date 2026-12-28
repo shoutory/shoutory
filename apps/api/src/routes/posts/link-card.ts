@@ -86,6 +86,8 @@ async function smaller(bytes: Uint8Array, signal: AbortSignal): Promise<Uint8Arr
   }
 }
 
+const NO_ROOM: ReadonlySet<unknown> = new Set(["storage_full", "pending_uploads_full"]);
+
 // The file the picture goes into; none where the workspace has no room for it.
 async function registered(deps: Deps, { scoped, workspaceId }: Request, mime: string, size: number) {
   try {
@@ -98,7 +100,7 @@ async function registered(deps: Deps, { scoped, workspaceId }: Request, mime: st
     );
     return made.id;
   } catch (error) {
-    if (error instanceof Refusal && error.details?.reason === "storage_full") return undefined;
+    if (error instanceof Refusal && NO_ROOM.has(error.details?.reason)) return undefined;
     throw error;
   }
 }

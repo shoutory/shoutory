@@ -80,8 +80,9 @@ async function sent(o: Sent) {
     if (o.kind === "publish") {
       await plantCounter(client, ws, policy as string, "2099-08-01", 1);
       await client.query(
-        "UPDATE app.posts SET budget_policy_id = $2, budget_day = '2099-08-01' WHERE id = $1",
-        [planted.post, policy],
+        `INSERT INTO app.agent_post_units (workspace_id, post_id, policy_id, day)
+         VALUES ($1, $2, $3, '2099-08-01')`,
+        [ws, planted.post, policy],
       );
     }
     const request = await plantRequest(client, ws, {
@@ -108,7 +109,8 @@ const heldOf = async (w: { post: string; variant: string }) => [
 const slotOf = async (post: string) =>
   (
     await t.rows(
-      `SELECT p.queue_slot_at IS NULL AS free, p.budget_policy_id AS unit,
+      `SELECT p.queue_slot_at IS NULL AS free,
+         (SELECT u.policy_id FROM app.agent_post_units u WHERE u.post_id = p.id) AS unit,
          (SELECT count(*)::int FROM app.queue_slot_claims c WHERE c.post_id = p.id) AS claims
        FROM app.posts p WHERE p.id = $1`,
       [post],
@@ -130,7 +132,8 @@ describe("withdrawing a publish or budget request", () => {
     expect([variant[0]?.schedule_state, operations.length, await slotOf(w.post)]).toEqual([
       "draft",
       0,
-      { free: true, unit: null, claims: 0 },
+      // A post that has begun to go out has spent its unit.
+      { free: true, unit: o.partly && o.kind === "publish" ? w.policy : null, claims: 0 },
     ]);
   });
 });

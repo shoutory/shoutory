@@ -48,7 +48,7 @@ const SCHEDULED = {
 };
 
 interface Setup {
-  detail?: () => Response;
+  detail?: () => Response | Promise<Response>;
   schedule?: (call: Call) => Response | Promise<Response>;
   publish?: (call: Call) => Response | Promise<Response>;
   unschedule?: (call: Call) => Response | Promise<Response>;
@@ -803,6 +803,48 @@ describe("an edited scheduled post after a reload", () => {
   });
 });
 
+describe("a channel that is still to be sent", () => {
+  const LOCKED = "This channel is scheduled or waiting for approval. Unschedule it first, then remove it.";
+  const box = (channel: string) =>
+    allById("picker-channel")
+      .map((row) => row.querySelector("input") as HTMLInputElement)
+      .find((input) => input.value === channel) as HTMLInputElement;
+  const describedWords = (input: HTMLElement) =>
+    document.getElementById(input.getAttribute("aria-describedby") ?? "")?.textContent;
+
+  it.each(["scheduled", "needs_approval", "approved"])(
+    "locks a channel that is %s and says why",
+    async (schedule_state) => {
+      await open({
+        detail: () =>
+          detailOf([variantRow(CH.short, "Short words")], ["schedule", "unschedule"], {
+            schedule_state,
+            due_at: "2026-12-01T09:00:00.000Z",
+            due_tz: "UTC",
+          }),
+      });
+      const input = box(CH.short);
+      expect([input.checked, input.disabled, input.getAttribute("aria-disabled")]).toEqual([
+        true,
+        false,
+        "true",
+      ]);
+      expect(describedWords(input)).toBe(LOCKED);
+      await click(input);
+      await settle();
+      expect(box(CH.short).checked).toBe(true);
+      const all = byId("picker-all")?.querySelector("input") as HTMLInputElement;
+      // Every channel first, then none: the locked one stays.
+      await click(all);
+      await settle();
+      expect([box(CH.short).checked, box(CH.bytes).checked]).toEqual([true, true]);
+      await click(all);
+      await settle();
+      expect([box(CH.short).checked, box(CH.bytes).checked]).toEqual([true, false]);
+    },
+  );
+});
+
 describe("a change to a scheduled post", () => {
   it("is saved first and then offered as Update schedule for just that variant, keeping the time", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
@@ -841,5 +883,54 @@ describe("a change to a scheduled post", () => {
       variant_ids: [VARIANT],
     });
     expect(byId("unscheduled-changes")).toBeNull();
+  });
+});
+
+// Reading the post again adds a line to the channel list above the answer. An "Open post" button drawn before that line
+// moves between the press and the release, and the press is lost.
+describe("the answer to scheduling and the post read again", () => {
+  const draft = () => detailOf([variantRow(CH.short, "Short words")]);
+  const LINE = "This channel is scheduled or waiting for approval";
+  const ANSWERS = {
+    "a time": ["scheduled", SCHEDULED, "schedule-done"],
+    "a request for approval": [
+      "needs_approval",
+      { ...SCHEDULED, outcome: "needs_approval" },
+      "approval-submitted",
+    ],
+  } as const;
+
+  it.each(Object.keys(ANSWERS) as (keyof typeof ANSWERS)[])(
+    "offers to open the post only once nothing above can change, after %s",
+    async (how) => {
+      const [state, answer, shownAs] = ANSWERS[how];
+      let release: () => void = () => undefined;
+      let reads = 0;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const again = () =>
+        detailOf([variantRow(CH.short, "Short words")], ["duplicate"], { schedule_state: state });
+      const detail = () => (reads++ === 0 ? draft() : held.then(again));
+      const { router } = await open({ detail, schedule: () => json({ data: answer }) });
+      await when("2026-12-01T11:00");
+      await press("schedule-submit");
+      expect(byId("schedule-open")).toBeNull();
+      release();
+      await settle();
+      expect(byId(shownAs)).not.toBeNull();
+      expect(document.body.textContent).toContain(LINE);
+      await press("schedule-open");
+      expect(router.state.location.pathname).toBe(`/w/w1/posts/${POST}`);
+    },
+  );
+
+  it("still says what was answered when the post cannot be read again", async () => {
+    let reads = 0;
+    const detail = () => (reads++ === 0 ? draft() : refusal("internal_error", 500));
+    await open({ detail });
+    await when("2026-12-01T11:00");
+    await press("schedule-submit");
+    expect(byId("schedule-done")).not.toBeNull();
   });
 });

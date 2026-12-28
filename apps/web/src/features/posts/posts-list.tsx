@@ -14,6 +14,7 @@ import { Button } from "../../ui/button";
 import { DirText, isolate } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime, LocalizedNumber } from "../../ui/localized";
 import { SearchBox } from "../../ui/search-box";
@@ -415,7 +416,7 @@ function Rows({ state, ws, loadMore, bulk }: RowsProps) {
         ))}
       </ul>
       {state.next === null ? null : (
-        <div className="flex flex-col items-start gap-3">
+        <div ref={keepPlace} className="flex flex-col items-start gap-3">
           {state.more === "failed" ? (
             <p data-testid="posts-more-error" role="alert">
               <Trans id="posts.more_failed">

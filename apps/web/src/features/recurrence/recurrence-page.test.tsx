@@ -243,6 +243,42 @@ describe("pausing and resuming", () => {
   });
 });
 
+describe("a second change on the same rule", () => {
+  it("resume works again after a pause, without a reload", async () => {
+    const stub = await open({
+      rules: () => json({ data: [rule({ active: false, pause_reason: "user" })] }),
+      answer: (call) => {
+        if (call.path === "recurrence-rules/rule-1/resume") return json({ data: rule({ version: 3 }) });
+        if (call.path !== "recurrence-rules/rule-1/pause") return undefined;
+        return json({
+          data: { ...rule({ active: false, pause_reason: "user", version: 4 }), removed: 0 },
+        });
+      },
+    });
+    await press("recurring-resume");
+    await press("recurring-pause");
+    await press("recurring-pause-confirm");
+    await press("recurring-resume");
+    expect(callsOf(stub, "POST", "/resume")).toHaveLength(2);
+    expect(byId("recurring-paused")).toBeNull();
+  });
+
+  it("holds Cancel while the delete is on its way", async () => {
+    await open({
+      answer: (call) =>
+        call.path === "recurrence-rules/rule-1" && call.method === "DELETE"
+          ? new Promise<Response>(() => undefined)
+          : undefined,
+    });
+    await press("recurring-delete");
+    await press("recurring-delete-confirm");
+    const cancel = [...(byId("recurring-delete-dialog")?.querySelectorAll("button") ?? [])].find(
+      (button) => button.textContent === "Cancel",
+    );
+    expect(cancel?.getAttribute("aria-disabled")).toBe("true");
+  });
+});
+
 const removing = (remove: () => Response) => (call: Call) =>
   call.method === "DELETE" && call.path === "recurrence-rules/rule-1" ? remove() : undefined;
 

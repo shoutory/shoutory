@@ -210,6 +210,29 @@ it(
   ROW_MS,
 );
 
+it(
+  "a post of a workspace whose deletion is asked waits after a restore: cancelling the deletion sends nothing",
+  async () => {
+    const { workspace, made } = await restoredCopy(
+      async (workspace) => {
+        const due = await world.seed.post(workspace, -1);
+        await world.rows("UPDATE app.workspaces SET deletion_requested_at = now() WHERE id = $1", [
+          workspace,
+        ]);
+        return due;
+      },
+      { sends: 0 },
+    );
+    await restored();
+    expect(await workspaceHeld(workspace)).not.toBeNull();
+    expect(await heldSince(made)).not.toBeNull();
+    await world.rows("UPDATE app.workspaces SET deletion_requested_at = NULL WHERE id = $1", [workspace]);
+    await world.publishPass();
+    expect(world.sends()).toBe(0);
+  },
+  ROW_MS,
+);
+
 const duePost = async (workspace: string) => world.seed.post(workspace, -1);
 
 // Starts a worker on the instance as it now is and expects it to send nothing, to say why and to stay waiting.
@@ -1295,7 +1318,7 @@ async function queueFillers(workspace: string): Promise<void> {
   );
   await world.rows(
     `INSERT INTO app.rss_feeds (workspace_id, url, queue_id, created_by)
-     VALUES ($1, 'https://a.example.test/queued', $2, ${member}),
+     VALUES ($1, 'https://a.example.test/queued?token=planted-feed-token', $2, ${member}),
        ($1, 'https://a.example.test/drafts', NULL, ${member})`,
     [workspace, queue?.id],
   );

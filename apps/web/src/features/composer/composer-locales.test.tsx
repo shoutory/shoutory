@@ -215,6 +215,26 @@ describe("removing one language variant", () => {
   });
 });
 
+describe("removing a language that is still to be sent", () => {
+  it("is unavailable until the channel is unscheduled, and says why", async () => {
+    await open(
+      "en",
+      apart({ schedule_state: "needs_approval", due_at: "2026-12-01T09:00:00.000Z", due_tz: "UTC" }),
+      undefined,
+      APART,
+    );
+    await tab(0);
+    const remove = byId("variant-remove") as HTMLElement;
+    expect(remove.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(remove.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+      "Unschedule this channel first, then remove the language.",
+    );
+    await click(remove);
+    await settle();
+    expect(byId("variant-remove-impact")).toBeNull();
+  });
+});
+
 describe("the languages of a live post", () => {
   const live = () =>
     apart({

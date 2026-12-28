@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { clientRow } from "../../support/cimd-world.js";
 import { type OAuthWorld, startOAuthWorld, type User } from "../../support/oauth-world.js";
 
@@ -73,6 +73,29 @@ describe("registering a third-party app", () => {
     expect([refused.status, await codeOf(refused)]).toEqual([409, "limit_reached"]);
     expect(await countIn(w.wsB)).toBe(20);
     expect((await create(w.owner, w.wsA)).status).toBe(201);
+  });
+});
+
+describe("registering an app for a workspace that is going away", () => {
+  const asked = (value: string) =>
+    w.fx.admin((a) =>
+      a.query(`UPDATE app.workspaces SET deletion_requested_at = ${value} WHERE id = $1`, [w.wsA]),
+    );
+  afterEach(() => asked("NULL"));
+
+  it("answers 409 with the pending deletion and what to do next, and writes nothing", async () => {
+    await asked("now()");
+    const before = await countIn(w.wsA);
+    const answer = await create(w.owner, w.wsA);
+    expect(answer.status).toBe(409);
+    expect(await answer.json()).toMatchObject({
+      error: {
+        code: "conflict",
+        next_step: "Ask an Owner to restore it.",
+        details: { reason: "workspace_deletion_pending" },
+      },
+    });
+    expect(await countIn(w.wsA)).toBe(before);
   });
 });
 

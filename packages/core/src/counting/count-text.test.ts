@@ -198,4 +198,12 @@ describe("findUrls", () => {
   ])("%s", (_what, text, found) => {
     expect(findUrls(text).map((one) => one.url)).toEqual(found);
   });
+
+  // Trimming that looks back over the text once for every character it drops does not end in the test's time.
+  it.each([
+    ["100,000 closing brackets", `https://a.test/x${")".repeat(100_000)}`, 16],
+    ["99,990 dots before a letter", `https://a.test/${".".repeat(99_990)}x`, 100_006],
+  ])("trims a link with %s in one pass", (_what, text, kept) => {
+    expect(findUrls(text).map((one) => one.url.length)).toEqual([kept]);
+  });
 });

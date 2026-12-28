@@ -150,7 +150,7 @@ export function TurnOffDialog({
         ) : null}
         {counts === null ? null : <Impact {...counts} />}
         <div className="flex flex-wrap justify-end gap-3">
-          <Button onPress={onClose}>
+          <Button onPress={onClose} aria-disabled={busy}>
             <Trans id="approval.cancel">Cancel</Trans>
           </Button>
           <Button

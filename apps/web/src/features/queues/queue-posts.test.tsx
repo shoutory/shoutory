@@ -144,7 +144,9 @@ describe("moving a post of a queue by keyboard", () => {
     }
     expect(sent(stub)).toEqual([]);
   });
+});
 
+describe("a move of a queued post under way or to a chosen slot", () => {
   it("shows that a move is under way and takes no second one meanwhile", async () => {
     const stub = await open({ arrange: () => new Promise<Response>(() => undefined) as unknown as Response });
     await choose("p2", "up");
@@ -155,6 +157,12 @@ describe("moving a post of a queue by keyboard", () => {
     await settle();
     expect(byId("queue-move-down")).toBeNull();
     expect(sent(stub)).toHaveLength(1);
+  });
+
+  it("names the zone of the slots it offers", async () => {
+    await open();
+    await choose("p1", "slot");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Slot (UTC)");
   });
 
   it("moves to a chosen free slot", async () => {

@@ -1,3 +1,4 @@
+import { expandScopes, type Scope as KeyScope } from "@shoutory/core/authz/scopes";
 import { claimedType, MAX_UPLOAD_BYTES } from "@shoutory/core/media";
 import type { StorageDriver } from "@shoutory/core/storage";
 import { withKeyScope } from "@shoutory/db/context/scope";
@@ -33,6 +34,8 @@ interface Taken {
   caller_id: string;
   mime: string | null;
   declared_size: string;
+  /** What the key or the grant holds now. */
+  scopes: KeyScope[] | null;
 }
 
 // Every way a link can be unusable answers the one not-found, so a sender learns nothing about a token.
@@ -48,8 +51,10 @@ async function take(endpoint: Endpoint, token: string): Promise<Taken> {
   return row;
 }
 
-// The caller's live access is read again now: a link made by a member who has since lost the workspace opens nothing.
+// The caller's live access is read again now: a link made by a member who has since lost the workspace, or by a key
+// or an app that has since lost the scope, opens nothing.
 async function stillMayUpload(endpoint: Endpoint, link: Taken) {
+  if (!expandScopes(link.scopes ?? []).has("drafts:create")) throw gone();
   const scoped = await withKeyScope(
     endpoint.pool,
     { kind: link.caller_kind, keyId: link.caller_id, scopes: ["drafts:create"] },

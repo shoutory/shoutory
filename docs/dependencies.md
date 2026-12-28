@@ -325,19 +325,29 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
   `shoutory migrate` goes on only when no queue is partitioned or names a table other than the shared one.
 - Rejected: a hand-written queue engine (infrastructure we do not reinvent).
 
-## nodemailer 10.6.6
+## nodemailer 10.6.11
 
 - Used for: the SMTP transport of the mail sender in `apps/api/src/jobs/mail-sender.ts`. SMTP is the only built-in
   transport; the operator brings any SMTP server through `SHOUTORY_SMTP_URL`.
 - Licence: MIT-0 (`package.json` of the tarball says `MIT-0`; its `LICENSE` file is the MIT grant without the attribution
-  clause). Published 2026-12-09, more than 14 days before adoption. It has no runtime dependencies and ships its own type
-  declarations, so no `@types` package is added.
+  clause). It has no runtime dependencies and ships its own type declarations, so no `@types` package is added.
+- Published 2026-12-22 and taken on 2026-12-28, under 14 days, for its address-parsing fixes; the exclude line ends
+  2027-01-05. Examined: the provenance attestation npm serves for it names `github.com/nodemailer/nodemailer`, the
+  workflow `.github/workflows/release.yaml` and commit `3b92d1d60f42ae90170d3fa8e93b182e07e921e4`, which is the commit of
+  the tag `v10.6.11`, and its digest is the locked integrity. Same publisher and provenance as 10.6.6, no install script,
+  no dependency. The packed files of both releases were compared: no new child process, evaluated code, file or network
+  call; one new host, the `Sequenzy` service preset, which we do not use. The changelog entries 10.6.7 to 10.6.11 were
+  read; the address parser now names no mailbox for an ambiguous address. The forms of the operator's sender address
+  send the same envelope and `From` line as under 10.6.6 (`mail-sender.test.ts`).
 - Egress: the SMTP connection is an operator-configured outbound call that does not go through `egressFetch`; it is an
   operator egress exception that the egress policy lists.
-- Advisories (read 2026-12-26): address-parsing reports fixed in 10.6.7, 10.6.9 and 10.6.11 name this release. Every
-  address we mail, a sign-in provider's included, is checked first (`emailAddress`), which admits no space, quote,
-  comment or angle bracket, the forms those reports need. The connection-URL report fixed in 11.3.1 needs a hostile
-  URL, and ours is the operator's own. Take 10.6.11 once it is 14 days old.
+- Advisories (read 2026-12-28): six still name 10.6.11, each fixed only in a later major, and none is reached.
+  GHSA-7pv9-32cg-2c45 needs a hostile connection URL, and ours is the operator's own. GHSA-66j7-cqp9-q65m needs a
+  `service` preset, and we pass a URL. GHSA-hx48-g5f7-gf47 and GHSA-cmwp-c7pw-77gh need a prototype pollution elsewhere
+  in the application, and the second also the file and URL restriction flags, which we do not set because every
+  attachment is bytes. GHSA-3p5m-c923-8vwg needs attachments fetched from an `href` with TLS options. GHSA-6jq5-7362-344c
+  needs a hostile SMTP server's challenge: ours is the operator's, over TLS unless the URL says `requireTLS=false`.
+  Move to 11.x as its own change.
 - Rejected: a hand-written SMTP client and MIME composer (infrastructure we do not reinvent).
 
 ## @aws-sdk/client-s3 3.1189.0
@@ -612,7 +622,11 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Install scripts: none.
 - Advisories: `pnpm audit --audit-level=high` reported none at adoption. Two transitive packages are held at fixed versions
   by overrides in `pnpm-workspace.yaml` (`qs` 6.17.2 under `typed-rest-client`, published 2026-12-10, and `minimatch`
-  11.0.10); each is removed when Stryker ships the fixed version.
+  11.0.13, published 2026-12-12); each is removed when Stryker ships the fixed version. Three reports still name
+  `minimatch` 11.0.13 (read 2026-12-28), fixed in releases under 14 days old then: GHSA-x3pc-7mcg-p4r2 (11.0.14),
+  GHSA-69rp-mmxg-f33g (11.0.23, and it names the locked `@isaacs/nonrecursive-glob-match` 1.1.0 too) and
+  GHSA-p9q2-3w37-w9wr (11.0.25). Each needs a hostile pattern or hostile file names; here Stryker reads only the
+  patterns and files of this repository, and nothing of it ships.
 - Rejected: running the suite once per mutant through a command (it cannot map tests to mutants, so a run takes hours); a
   hosted mutation service (it would receive the source).
 

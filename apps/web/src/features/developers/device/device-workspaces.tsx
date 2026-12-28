@@ -13,12 +13,15 @@ function PolicyLine({
   policy,
   schedules,
   replaces = false,
+  held,
 }: {
   id: string;
   name: string;
   policy: Policy;
   /** The login asks to schedule, which a first policy allows; it does not allow sending at once. */
   schedules: boolean;
+  /** Posts sent from the command line there wait for approval. */
+  held: boolean;
   /** The app was approved here before, and this choice writes over what it may do. */
   replaces?: boolean;
 }) {
@@ -37,6 +40,10 @@ function PolicyLine({
         <span className="block">
           <Trans id="device.supervised_title">A person approves before this app publishes anything</Trans>
         </span>
+      ) : held && schedules ? (
+        <span className="block">
+          <Trans id="device.waits">Posts sent from this command line wait for approval first.</Trans>
+        </span>
       ) : schedules ? (
         <span className="block">
           <Trans id="device.bounded_title">This app publishes directly, within its daily limit</Trans>
@@ -54,7 +61,18 @@ function PolicyLine({
   );
 }
 
-function Reached({ rows, schedules }: { rows: LoginRequest["reached"]; schedules: boolean }) {
+const commandLineWaits = (workspaces: readonly Workspace[], id: string) =>
+  workspaces.some((one) => one.id === id && one.app_approval_origins.includes("cli"));
+
+function Reached({
+  rows,
+  schedules,
+  workspaces,
+}: {
+  rows: LoginRequest["reached"];
+  schedules: boolean;
+  workspaces: readonly Workspace[];
+}) {
   if (rows.length === 0) return null;
   return (
     <section className="flex flex-col gap-2" data-testid="device-reached">
@@ -69,6 +87,7 @@ function Reached({ rows, schedules }: { rows: LoginRequest["reached"]; schedules
             name={row.name}
             policy={row}
             schedules={schedules}
+            held={commandLineWaits(workspaces, row.workspace_id)}
           />
         ))}
       </ul>
@@ -117,6 +136,7 @@ export function Workspaces({
                 policy={before(workspace.id) ?? DEFAULT_POLICY}
                 schedules={schedules}
                 replaces={before(workspace.id) !== undefined}
+                held={commandLineWaits(workspaces, workspace.id)}
               />
             ))}
           </ul>
@@ -131,7 +151,11 @@ export function Workspaces({
           </p>
         </section>
       ) : null}
-      <Reached rows={reached.filter((row) => !chosen.includes(row.workspace_id))} schedules={schedules} />
+      <Reached
+        rows={reached.filter((row) => !chosen.includes(row.workspace_id))}
+        schedules={schedules}
+        workspaces={workspaces}
+      />
     </>
   );
 }

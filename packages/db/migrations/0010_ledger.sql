@@ -2583,12 +2583,10 @@ BEGIN
   PERFORM set_config('app.job_purpose', 'operation_rollup', true);
   SELECT v.post_id INTO pid FROM app.post_variants AS v WHERE v.workspace_id = NEW.workspace_id AND v.id = NEW.variant_id;
   IF pid IS NOT NULL AND NEW.state = 'published' THEN
-    PERFORM app.agent_budget_take(NEW.workspace_id, pid);
-  ELSIF pid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM app.post_variants AS v
-      WHERE v.workspace_id = NEW.workspace_id AND v.post_id = pid
-        AND (v.schedule_state IN ('held', 'scheduled', 'in_progress', 'approved', 'needs_approval')
-          OR (v.schedule_state = 'settled' AND v.published_at IS NOT NULL))) THEN
-    PERFORM app.agent_budget_sync(NEW.workspace_id, pid);
+    PERFORM app.agent_unit_late(NEW.workspace_id, pid, NEW.variant_id);
+  ELSIF pid IS NOT NULL THEN
+    -- A send that will not go out gives back units only: nobody is asked from here, so no unit may move.
+    PERFORM app.agent_units_sync(NEW.workspace_id, pid, p_return => true);
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN NULL;
@@ -2965,7 +2963,6 @@ CREATE FUNCTION app.restore_hold(p_ws uuid) RETURNS void
 DECLARE
   r record;
   org uuid;
-  going boolean;
   at_time timestamp with time zone;
   held uuid[] := '{}';
   touched uuid[];
@@ -2978,24 +2975,22 @@ BEGIN
     RAISE EXCEPTION 'restore: refused' USING ERRCODE = '42501';
   END IF;
   PERFORM set_config('app.job_purpose', 'restore_hold', true);
-  SELECT w.organization_id, w.deletion_requested_at IS NOT NULL INTO org, going FROM app.workspaces AS w
-    WHERE w.id = p_ws FOR NO KEY UPDATE;
+  SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = p_ws FOR NO KEY UPDATE;
   IF NOT FOUND THEN
     PERFORM set_config('app.job_purpose', 'restore', true);
     RETURN;
   END IF;
   at_time := clock_timestamp();
-  IF NOT going THEN
-    UPDATE app.workspaces AS w SET restore_hold_at = at_time WHERE w.id = p_ws AND w.restore_hold_at IS NULL;
-    -- What would still be sent, now or after an approval, with a time that has come; and every begun thread.
-    SELECT coalesce(array_agg(v.id), '{}') INTO held FROM app.post_variants AS v
-      JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
-      WHERE v.workspace_id = p_ws AND v.restore_held_at IS NULL AND p.deleted_at IS NULL
-        AND v.schedule_state IN ('needs_approval', 'approved', 'scheduled', 'held', 'in_progress')
-        AND (v.due_at <= at_time OR (v.publish_now AND v.schedule_state IN ('needs_approval', 'approved'))
-          OR EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id
-            AND o.kind = 'publish' AND o.state = 'published'));
-  END IF;
+  -- A workspace asked to be deleted is held too: the request can still be cancelled.
+  UPDATE app.workspaces AS w SET restore_hold_at = at_time WHERE w.id = p_ws AND w.restore_hold_at IS NULL;
+  -- What would still be sent, now or after an approval, with a time that has come; and every begun thread.
+  SELECT coalesce(array_agg(v.id), '{}') INTO held FROM app.post_variants AS v
+    JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
+    WHERE v.workspace_id = p_ws AND v.restore_held_at IS NULL AND p.deleted_at IS NULL
+      AND v.schedule_state IN ('needs_approval', 'approved', 'scheduled', 'held', 'in_progress')
+      AND (v.due_at <= at_time OR (v.publish_now AND v.schedule_state IN ('needs_approval', 'approved'))
+        OR EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id
+          AND o.kind = 'publish' AND o.state = 'published'));
   SELECT held || coalesce(array_agg(o.variant_id), '{}') INTO touched FROM app.operations AS o
     WHERE o.workspace_id = p_ws AND (o.state = ANY (asked) OR (o.state = 'needs_human' AND o.effect = 'none'));
   PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id IN (SELECT v.post_id FROM app.post_variants AS v
@@ -3467,6 +3462,9 @@ BEGIN
       IF NOT outside THEN
         UPDATE app.api_keys AS a SET created_by_actor_ref = p_user
           WHERE a.id = p_target::uuid AND a.revoked_at IS NULL;
+        IF FOUND THEN
+          UPDATE app.agent_people AS h SET user_id = p_user WHERE h.agent_id = p_target::uuid;
+        END IF;
         RETURN NULL;
       END IF;
     END IF;
@@ -3740,6 +3738,7 @@ BEGIN
   IF app.principal_kind() IS DISTINCT FROM 'user' OR NOT app.has_permission(p_ws, who, 'publish.resolve') THEN
     RAISE EXCEPTION 'restore_went_out: refused' USING ERRCODE = '42501';
   END IF;
+  PERFORM app.approval_lock_open(p_ws, p_post);
   PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = p_post AND p.deleted_at IS NULL
     FOR NO KEY UPDATE;
   IF NOT FOUND THEN
@@ -3754,6 +3753,12 @@ BEGIN
   IF seen.restore_held_at IS NULL THEN
     RAISE EXCEPTION 'post: restore_not_held' USING ERRCODE = 'SH409';
   END IF;
+  -- A slot claim and the grants rank before the operations, and leaving the open request below writes both.
+  PERFORM set_config('app.job_purpose', 'approval_core', true);
+  PERFORM 1 FROM app.queue_slot_claims AS c WHERE c.workspace_id = p_ws AND c.post_id = p_post FOR UPDATE;
+  PERFORM 1 FROM app.approval_grants AS g WHERE g.workspace_id = p_ws AND g.variant_id = p_variant ORDER BY g.id
+    FOR UPDATE;
+  PERFORM set_config('app.job_purpose', 'restore_went_out', true);
   PERFORM 1 FROM app.operations AS o WHERE o.workspace_id = p_ws AND o.variant_id = p_variant
     ORDER BY o.id FOR NO KEY UPDATE;
   SELECT pv.snapshot_hash INTO digest FROM app.post_versions AS pv
@@ -3783,6 +3788,7 @@ BEGIN
   UPDATE app.post_variants AS v SET restore_held_at = NULL, updated_at = clock_timestamp()
     WHERE v.workspace_id = p_ws AND v.id = p_variant;
   PERFORM app.ledger_rollup(p_ws, p_variant, 'published');
+  PERFORM app.approval_withdraw_variant(p_ws, p_post, p_variant);
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
@@ -3812,6 +3818,7 @@ DECLARE
 BEGIN
   PERFORM set_config('app.job_purpose', 'resume_target_parts', true);
   PERFORM app.media_caller(p_ws, 3, false);
+  PERFORM app.agent_policy_hold(p_ws);
   SELECT p.status INTO pstatus FROM app.posts AS p
     WHERE p.workspace_id = p_ws AND p.id = p_post AND p.deleted_at IS NULL FOR NO KEY UPDATE;
   IF NOT FOUND THEN
@@ -4638,7 +4645,7 @@ CREATE TRIGGER operations_c_rollup_update AFTER UPDATE ON app.operations FOR EAC
 
 CREATE TRIGGER operations_d_usage AFTER UPDATE ON app.operations FOR EACH ROW WHEN (((old.state IS DISTINCT FROM new.state) AND ((new.state = ANY (ARRAY['provider_accepted'::text, 'published'::text, 'failed'::text, 'cancelled'::text, 'missed'::text, 'superseded_after_unknown_outcome'::text])) OR ((old.effect <> 'none'::text) AND (new.effect = 'none'::text))))) EXECUTE FUNCTION app.operations_usage();
 
-CREATE TRIGGER operations_e_budget_insert AFTER INSERT ON app.operations FOR EACH ROW WHEN ((new.state = 'missed'::text)) EXECUTE FUNCTION app.operations_budget();
+CREATE TRIGGER operations_e_budget_insert AFTER INSERT ON app.operations FOR EACH ROW WHEN ((new.state = ANY (ARRAY['published'::text, 'missed'::text]))) EXECUTE FUNCTION app.operations_budget();
 
 CREATE TRIGGER operations_e_budget_update AFTER UPDATE ON app.operations FOR EACH ROW WHEN (((old.state IS DISTINCT FROM new.state) AND ((new.state = ANY (ARRAY['published'::text, 'cancelled'::text, 'missed'::text])) OR ((new.state = 'failed'::text) AND (new.effect = 'none'::text))))) EXECUTE FUNCTION app.operations_budget();
 

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { FileTrigger } from "react-aria-components";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
+import { keepPlace } from "../../ui/keep-place";
 import { LibraryDialog } from "../composer/library-dialog";
 import { useMediaFacts, useUploader } from "../composer/media-state";
 import { Uploads } from "../composer/uploads";
@@ -36,7 +37,7 @@ export function RowFiles({
         {ids.map((id) => {
           const name = facts.get(id)?.file_name ?? id;
           return (
-            <li key={id} className="flex flex-wrap items-center gap-3">
+            <li ref={keepPlace} key={id} className="flex flex-wrap items-center gap-3">
               <DirText>{name}</DirText>
               <Button
                 data-testid="import-edit-media-remove"

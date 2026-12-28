@@ -16,6 +16,7 @@ const DISPLAY = {
   redirect_local: false,
   verified: false,
   scopes: ["posts:read", "posts:create"],
+  reached: [],
 };
 
 async function stubConsent(page: Page, display: Record<string, unknown> = DISPLAY): Promise<Request[]> {

@@ -228,7 +228,7 @@ function SaveRow({ busy, blocked, onClose }: { busy: boolean; blocked: boolean; 
   const online = useOnline();
   return (
     <div className="flex flex-wrap justify-end gap-3">
-      <Button onPress={onClose}>
+      <Button onPress={onClose} aria-disabled={busy}>
         <Trans id="rss.confirm.cancel">Cancel</Trans>
       </Button>
       <Button

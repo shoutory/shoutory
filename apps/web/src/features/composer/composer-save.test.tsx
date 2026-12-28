@@ -314,10 +314,13 @@ describe("offline", () => {
     localStorage.setItem(BUFFER, JSON.stringify({ at: "2026-11-28T10:00:00.000Z", doc }));
     await open(() => undefined);
     expect(byId("restore-offer")?.textContent).toContain("We found unsaved changes");
+    byId("restore-yes")?.focus();
     await click(byId("restore-yes") as HTMLElement);
     await settle();
     expect(field("composer-base").value).toBe("Buffered words");
     expect(byId("restore-offer")).toBeNull();
+    // The banner closed with the keyboard in it.
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it("a storage that refuses is not a failure", async () => {

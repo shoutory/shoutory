@@ -10,6 +10,7 @@ import {
 } from "../../src/testing/template.js";
 import { plantPolicy, plantRequest } from "../support/approval-seed.js";
 import { asUser, attempt, seedMembers, U, WA, WB } from "../support/members-seed.js";
+import { plantContact } from "../support/portal-seed.js";
 import { holdThenRace, openTx, waitsForLock } from "../support/race.js";
 
 const env = readTestEnv();
@@ -655,6 +656,40 @@ describe("the state guard is per variant", () => {
       expect((await variantsOf(one.post)).map((v) => v.id)).toEqual([ids[CH1]]);
     },
   );
+});
+
+describe("a channel on its way out is not dropped by an edit", () => {
+  // A channel on its way out, and a save that no longer names it.
+  async function droppingWaiting(state: string, label: string) {
+    const one = await createPost([variant(CH1), variant(CH2)], label);
+    const ids = Object.fromEntries((await variantsOf(one.post)).map((v) => [v.channel_id, v.id as string]));
+    const waiting = ids[CH1] as string;
+    await rows(
+      "UPDATE app.post_variants SET schedule_state = $2, due_at = $3, frozen_version_id = $4 WHERE id = $1",
+      [waiting, state, DUE, one.version],
+    );
+    const drop = write("post_save", one.post, one.version, [variant(CH2)], `${label} dropped`);
+    return { post: one.post, waiting, drop };
+  }
+
+  it.each(["scheduled", "needs_approval", "approved"])(
+    "dropping a channel that is %s answers channel_still_scheduled and keeps it",
+    async (state) => {
+      const { post, drop } = await droppingWaiting(state, `drop ${state}`);
+      expect((await run(EDITOR, drop)).error).toMatchObject(refusal("channel_still_scheduled"));
+      expect(await variantsOf(post)).toHaveLength(2);
+    },
+  );
+
+  it.each([
+    ["held_by_client", "held_at = now(), held_by_contact = $2"],
+    ["held_by_restore", "restore_held_at = now(), held_by_contact = nullif($2::uuid, $2::uuid)"],
+  ])("a held channel that is also scheduled keeps answering %s when dropped", async (reason, set) => {
+    const contact = await admin((client) => plantContact(client, WA));
+    const { waiting, drop } = await droppingWaiting("scheduled", `drop ${reason}`);
+    await rows(`UPDATE app.post_variants SET ${set} WHERE id = $1`, [waiting, contact]);
+    expect((await run(EDITOR, drop)).error).toMatchObject(refusal(reason));
+  });
 });
 
 describe("the state guard sees every bound field", () => {

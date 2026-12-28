@@ -446,9 +446,11 @@ describe("the channel picker of a live post", () => {
     expect(boxes().map((box) => box.checked)).toEqual(before);
   });
 
-  it("is not locked while nothing went out", async () => {
+  it("is not locked as live while nothing went out, only the channel that waits", async () => {
     await open({ waiting: true });
-    for (const box of boxes()) expect(box.getAttribute("aria-disabled")).toBeNull();
+    expect(byId("picker-locked")).toBeNull();
+    const held = boxes().filter((box) => box.getAttribute("aria-disabled") === "true");
+    expect(held.map((box) => box.value)).toEqual([CH.short]);
   });
 });
 
