@@ -56,7 +56,8 @@ interface CausesBlock {
 
 // The causes and when they were worked out; the list is null where they could not be read at all.
 export async function causesBlock(deps: MonitoringDeps): Promise<CausesBlock> {
-  const report = await figure(deps, "causes", () => statusReport(deps));
+  const manifests = Object.values(deps.providers).map(({ manifest }) => manifest);
+  const report = await figure(deps, "causes", () => statusReport({ ...deps, manifests }));
   return {
     ...stamp(deps.now, report?.evaluated_at),
     list: report?.causes ?? null,

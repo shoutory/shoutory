@@ -845,6 +845,88 @@ describe("a channel that is still to be sent", () => {
   );
 });
 
+describe("what the edit page says of a stored schedule", () => {
+  const DUE = { due_at: "2026-12-01T09:00:00.000Z", due_tz: "Africa/Cairo" };
+  const UNSCHEDULE = "Open the post to unschedule it";
+  const loaded = (change: Record<string, unknown>) =>
+    open({
+      detail: () =>
+        detailOf([variantRow(CH.short, "Short words")], ["schedule", "unschedule"], { ...DUE, ...change }),
+    });
+  const said = () => byId("stored-schedule")?.textContent?.replace(/[⁦-⁩]/g, "") ?? null;
+
+  it.each([
+    ["scheduled", /^Scheduled for .+ \(Cairo\)\./],
+    ["needs_approval", /^Waiting for approval, for .+ \(Cairo\)\./],
+    ["approved", /^Waiting for approval, for .+ \(Cairo\)\./],
+  ])("says of a %s post when it goes, and links to where it is unscheduled", async (schedule_state, line) => {
+    await loaded({ schedule_state });
+    expect(said()).toMatch(line);
+    const link = byId("stored-schedule")?.querySelector("a");
+    expect([link?.textContent, link?.getAttribute("href")]).toEqual([UNSCHEDULE, `/w/w1/posts/${POST}`]);
+  });
+
+  it("says nothing of a time for a draft", async () => {
+    await loaded({ schedule_state: "draft", due_at: null, due_tz: null });
+    expect(said()).toBeNull();
+  });
+
+  it.each([
+    ["held_restore", "This post is held after a restore."],
+    ["held_client", "A client put this post on hold."],
+    ["held_media", "A file of this post is still being prepared or was not accepted, so the post waits."],
+    ["held_queue_paused", "The queue is paused, so this post is held."],
+    ["over_budget", "This is over the agent's daily limit, so it waits for a person."],
+  ])("never reads scheduled for a post with %s", async (hold_reason, words) => {
+    await loaded({ schedule_state: "scheduled", hold_reason });
+    expect(said()).toContain(words);
+    expect(said()).not.toContain("Scheduled for");
+  });
+
+  it("names the held channel where another is not held", async () => {
+    const rows = [variantRow(CH.short, "Short words"), variantRow(CH.bytes, "Byte words")];
+    const targets = rows.map((row, at) => ({
+      variant_id: `0190a000-0000-7000-8000-00000000e00${at + 1}`,
+      channel_id: row.channel_id,
+      schedule_state: "scheduled",
+      published_at: null,
+      hold_reason: at === 0 ? "held_client" : null,
+      actions: ["unschedule"],
+      ...DUE,
+    }));
+    const data = { id: POST, status: "scheduled", current_version_id: VERSION_2, variants: rows, targets };
+    await open({ detail: () => json({ data }) });
+    const name = CHANNELS.find((one) => one.id === CH.short)?.display_name;
+    expect(said()).toContain(`${name}: A client put this post on hold.`);
+    expect(said()).toContain("Scheduled for");
+  });
+});
+
+describe("a stored schedule with more than one time", () => {
+  const DUE = { due_at: "2026-12-01T09:00:00.000Z", due_tz: "Africa/Cairo" };
+  const said = () => byId("stored-schedule")?.textContent?.replace(/[⁦-⁩]/g, "") ?? null;
+
+  it("names the channels of each time", async () => {
+    const rows = [variantRow(CH.short, "Short words"), variantRow(CH.bytes, "Byte words")];
+    const targets = rows.map((row, at) => ({
+      variant_id: `0190a000-0000-7000-8000-00000000e00${at + 1}`,
+      channel_id: row.channel_id,
+      schedule_state: "scheduled",
+      published_at: null,
+      hold_reason: null,
+      actions: ["unschedule"],
+      ...DUE,
+      due_at: `2026-12-0${at + 1}T09:00:00.000Z`,
+    }));
+    const data = { id: POST, status: "scheduled", current_version_id: VERSION_2, variants: rows, targets };
+    await open({ detail: () => json({ data }) });
+    for (const id of [CH.short, CH.bytes]) {
+      const name = CHANNELS.find((one) => one.id === id)?.display_name;
+      expect(said()).toContain(`${name}: Scheduled for`);
+    }
+  });
+});
+
 describe("a change to a scheduled post", () => {
   it("is saved first and then offered as Update schedule for just that variant, keeping the time", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });

@@ -176,6 +176,32 @@ describe("utmLinkCount", () => {
   });
 });
 
+describe("insertAt beside words", () => {
+  // What stands before the caret, what is inserted, what follows it, and the text that results.
+  it.each([
+    ["word", "{name}", "", "word {name}"],
+    ["end.", "#news", "", "end. #news"],
+    ["نعم،", "@x", "", "نعم، @x"],
+    ["(", "news", "", "(news"],
+    ['say "', "news", "", 'say "news'],
+    ['"quoted"', "news", "", '"quoted" news'],
+    ["#", "tag", "", "#tag"],
+    ["a.test/", "path", "", "a.test/path"],
+    ["utm_", "x", "", "utm_x"],
+    ["line\n", "#news", "", "line\n#news"],
+    ["", "#news", "word", "#news word"],
+    ["ab", "{name}", "cd", "ab {name} cd"],
+    ["Hi ", "{name}", ", welcome", "Hi {name}, welcome"],
+    ["word", ".", "", "word."],
+    ["word", "🎉", "", "word🎉"],
+  ])("keeps %j apart from %j before %j", (before, text, after, result) => {
+    const at = before.length;
+    const done = insertAt(docOf(`${before}${after}`), { field: "text:all", start: at, end: at }, "all", text);
+    expect(done.doc.base).toBe(result);
+    expect(done.caret).toBe(result.length - after.length);
+  });
+});
+
 describe("insertAt without a field to write into", () => {
   it("falls back to the text of the tab when the remembered channel is not there any more", () => {
     const done = insertAt(docOf("Hello"), { field: "text:gone", start: 0, end: 0 }, "all", "[X]");

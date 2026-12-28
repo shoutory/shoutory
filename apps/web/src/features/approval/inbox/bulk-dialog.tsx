@@ -47,8 +47,9 @@ function Summary({ items }: { items: BulkItem[] }) {
       </ul>
       <p className="text-sm text-text-muted">
         <Trans id="approval.bulk.note">
-          Approving does not publish now. Each post goes out at its own time, and each request is checked
-          again first: one that changed or was decided meanwhile is skipped and listed afterwards.
+          Approving does not publish now. Each post goes out at its own time, unless it is held, and each
+          request is checked again first: one that changed or was decided meanwhile is skipped and listed
+          afterwards.
         </Trans>
       </p>
     </div>

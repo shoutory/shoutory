@@ -49,7 +49,8 @@ describe("media import", () => {
   it("exits 6 with the reason when the file is rejected", async () => {
     const routes = { ...ready, [`GET ${base}/${id}`]: state("rejected", "unsupported_type") };
     const done = await run(link, routes);
-    expect([done.exit, done.written.stderr]).toEqual([6, expect.stringContaining("unsupported_type")]);
+    const why = "the file was rejected: this file type is not supported";
+    expect([done.exit, done.written.stderr]).toEqual([6, expect.stringContaining(why)]);
     expect(done.written.stdout).not.toContain("Imported");
   });
 

@@ -169,10 +169,15 @@ const verifyEmail: Handler = async (ctx) => {
 const getSession: Handler = async (ctx) => {
   const { id, userId, name, email, emailVerified, expiresAt } = ctx.c.get("session");
   if (!ctx.inUserTx) throw new Error("get-session runs with a session");
-  const avatarAt = await ctx.inUserTx((tx) => avatarAtOf(tx, userId));
+  const own = await ctx.inUserTx(async (tx) => ({
+    avatarAt: await avatarAtOf(tx, userId),
+    // Null until the person chooses one: the web then keeps the language of the browser.
+    locale: (await tx.query<{ locale: string | null }>("SELECT app.chosen_locale_of() AS locale")).rows[0]
+      ?.locale,
+  }));
   return respond(
     ctx.c,
-    { data: { session: { id, expiresAt }, user: { id: userId, name, email, emailVerified, avatarAt } } },
+    { data: { session: { id, expiresAt }, user: { id: userId, name, email, emailVerified, ...own } } },
     [],
   );
 };

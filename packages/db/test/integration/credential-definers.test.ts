@@ -166,7 +166,7 @@ const DEFINER_CALLS: [string, Build][] = [
   ],
   [
     "credential_refresh_fail",
-    (ws, ch) => call("credential_refresh_fail", [ws, ch, "digest-1", 0, "failed", null]),
+    (ws, ch) => call("credential_refresh_fail", [ws, ch, "digest-1", 0, "failed", null, false]),
   ],
   [
     "channel_health_record",
@@ -243,7 +243,7 @@ describe("who may call a credential definer", () => {
       asB("credential_open", [WA, ch]),
       asB("credential_refresh_begin", [WA, ch, "w", 60]),
       asB("credential_refresh_commit", [WA, ch, "digest-1", 1, 0, ...sealed(), in1h(), null, "digest-2"]),
-      asB("credential_refresh_fail", [WA, ch, "digest-1", 0, "failed", null]),
+      asB("credential_refresh_fail", [WA, ch, "digest-1", 0, "failed", null, false]),
       asB("credential_open", [WB, ch]),
     ]);
     expect(refused.map((r) => (r.error as { code?: string } | undefined)?.code ?? "no error")).toEqual([
@@ -391,8 +391,9 @@ describe("the workspace salt", () => {
 });
 
 describe("crypto-shred", () => {
-  // The salt row is the shred. With it gone nothing opens; a new salt cannot open the old row.
-  it("crypto-shred: with the salt row deleted the credential cannot be opened, now or under a new salt", async () => {
+  // Nothing opens without the salt row, and a new salt cannot open the old row. A copy of the database made before
+  // the row was deleted still holds it, so this says nothing about such a copy.
+  it("with the salt row gone from this database, its credential cannot be opened, under a new salt either", async () => {
     const keys = new EnvKeyProvider({
       SHOUTORY_ACTIVE_KEY_ID: "k1",
       SHOUTORY_KEK_K1: Buffer.alloc(32, 1).toString("base64"),
@@ -550,7 +551,7 @@ describe("credential_refresh_fail", () => {
   const fail = (channel: string, digest: string, outcome: string, reason: string | null, fencing = 0) =>
     run(
       job([WA]),
-      call("credential_refresh_fail", [WA, channel, digest, fencing, outcome, reason]),
+      call("credential_refresh_fail", [WA, channel, digest, fencing, outcome, reason, false]),
       "worker",
     ).then((r) => r[0]?.credential_refresh_fail);
   const channelIn = async (state: string) => {
@@ -810,6 +811,54 @@ describe("due_token_refreshes across workspaces", () => {
     expect(first.map((r) => r.channel_id)).not.toContain(healthy);
     const second = await run(SWEEP, call("due_token_refreshes", [500, 300]), "worker");
     expect(second.map((r) => r.channel_id)).toContain(healthy);
+  });
+});
+
+const markRow = (channel: string) =>
+  rows("UPDATE app.channel_credentials SET refresh_config_since = now() WHERE channel_id = $1", [channel]);
+
+describe("due_token_refreshes of a marked channel", () => {
+  // The operator has to put it right, so it is tried whatever its token's time says.
+  it.each([
+    ["a token that expires in a week", "7 days"],
+    ["a token with no expiry", null],
+  ])("lists %s once, and not again within 15 minutes", async (_name, accessExpiresIn) => {
+    const channel = await plantChannel(WA);
+    await plantCredential(WA, channel, { accessExpiresIn });
+    await markRow(channel);
+    const listed = async () =>
+      (await run(SWEEP, call("due_token_refreshes", [500, 300]), "worker")).map((row) => row.channel_id);
+    expect(await listed()).toContain(channel);
+    expect(await listed()).not.toContain(channel);
+  });
+});
+
+interface Held {
+  ws: string;
+  marked: boolean;
+  state?: string;
+}
+const marked = (ws: string): Held => ({ ws, marked: true });
+const well = (ws: string, state = "connected"): Held => ({ ws, marked: false, state });
+
+describe("refresh_config_networks", () => {
+  // On a network whose accounts live on any host, one workspace's own server must not speak for the network.
+  it.each<[string, Held[], number | null]>([
+    ["one workspace of several is marked", [marked(WA), marked(WA), well(WB)], null],
+    ["two workspaces are marked", [marked(WA), marked(WA), marked(WB)], 3],
+    ["the only workspace on it is marked", [marked(WA), well(WA)], 1],
+    ["the only workspace still connected is marked", [marked(WA), well(WB, "disabled")], 1],
+  ])("when %s", async (_name, held, count) => {
+    const network = `net-${randomUUID().slice(0, 8)}`;
+    for (const one of held) {
+      const channel = await plantChannel(one.ws, one.state);
+      await rows("UPDATE app.channels SET provider_id = $2 WHERE id = $1", [channel, network]);
+      await plantCredential(one.ws, channel);
+      if (one.marked) await markRow(channel);
+    }
+    const named = await run(AS_ADMIN, call("refresh_config_networks", []));
+    const mine = named.filter((row) => row.provider_id === network).map((row) => Number(row.channels));
+    expect(mine).toEqual(count === null ? [] : [count]);
   });
 });
 

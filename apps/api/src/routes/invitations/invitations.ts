@@ -5,9 +5,10 @@ import type { AuthService } from "../../auth/auth.js";
 import { callDefiner } from "../../errors/definer-refusal.js";
 import { type App, defineRoute } from "../../http/define-route.js";
 import { pageAnswer, pageQuery } from "../../http/input.js";
+import { mailLanguage } from "../../mail/chosen-language.js";
 import { requireMail } from "../../mail/configured.js";
 import { enqueueMail } from "../../mail/enqueue.js";
-import { inviterVars, type MailLocale, requestLocale } from "../../mail/templates.js";
+import { inviterVars } from "../../mail/templates.js";
 import { registerOwnInvitations } from "./mine.js";
 
 const workspaceId = z.uuid().transform((id) => id.toLowerCase());
@@ -55,8 +56,8 @@ interface Created {
   readonly requestId: string;
   readonly ipHmac: Buffer;
   readonly inviter: string;
-  // The inviter's language: the invited person has no account, or one whose language this instance cannot know.
-  readonly locale: MailLocale;
+  // The inviter's request: its language is used for a person who never chose one.
+  readonly headers: Headers;
 }
 
 // The invitation row and its mail are one transaction: a rollback sends nothing and a commit loses nothing. A link
@@ -96,7 +97,8 @@ async function createInvitation(
 }
 
 async function mailInvitation(auth: AuthService, tx: TenantTx, input: Created, link: string): Promise<void> {
-  const { workspace, body, locale } = input;
+  const { workspace, body } = input;
+  const locale = await mailLanguage(tx, body.email, input.headers);
   const customName = await customRoleName(tx, workspace, body.role_key);
   const vars = {
     ...inviterVars(input.inviter),
@@ -138,7 +140,7 @@ function registerCreate(app: App, auth: AuthService): void {
         requestId: c.get("requestId"),
         ipHmac: auth.ipHmac(clientAddress),
         inviter: c.get("session").name,
-        locale: requestLocale(c.req.raw.headers),
+        headers: c.req.raw.headers,
       });
     },
   });
@@ -173,7 +175,7 @@ function registerNewLink(app: App, auth: AuthService): void {
         requestId: c.get("requestId"),
         ipHmac,
         inviter: c.get("session").name,
-        locale: requestLocale(c.req.raw.headers),
+        headers: c.req.raw.headers,
       });
     },
   });

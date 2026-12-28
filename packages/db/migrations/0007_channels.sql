@@ -1153,7 +1153,7 @@ BEGIN
       wrap_iv = EXCLUDED.wrap_iv, wrap_tag = EXCLUDED.wrap_tag, wrapped_dek = EXCLUDED.wrapped_dek,
       access_expires_at = EXCLUDED.access_expires_at, refresh_expires_at = EXCLUDED.refresh_expires_at,
       refresh_token_digest = EXCLUDED.refresh_token_digest, refreshing_until = NULL, refresh_owner = NULL,
-      refresh_attempt_digest = NULL, refresh_attempt_outcome = NULL;
+      refresh_attempt_digest = NULL, refresh_attempt_outcome = NULL, refresh_config_since = NULL;
   UPDATE app.channels AS c SET token_expires_at = p_access_expires_at,
       connection_state = CASE WHEN c.connection_state = 'pending_confirmation' THEN c.connection_state
         ELSE 'connected' END,
@@ -1377,7 +1377,7 @@ BEGIN
       wrap_iv = EXCLUDED.wrap_iv, wrap_tag = EXCLUDED.wrap_tag, wrapped_dek = EXCLUDED.wrapped_dek,
       access_expires_at = EXCLUDED.access_expires_at, refresh_expires_at = EXCLUDED.refresh_expires_at,
       refresh_token_digest = EXCLUDED.refresh_token_digest, bot_digest = EXCLUDED.bot_digest, refreshing_until = NULL,
-      refresh_owner = NULL, refresh_attempt_digest = NULL, refresh_attempt_outcome = NULL;
+      refresh_owner = NULL, refresh_attempt_digest = NULL, refresh_attempt_outcome = NULL, refresh_config_since = NULL;
   IF credential_put.taken_challenge_id IS NOT NULL THEN
     UPDATE app.connect_challenges AS c SET format_version = NULL, key_id = NULL, iv = NULL, ciphertext = NULL,
         auth_tag = NULL, wrap_iv = NULL, wrap_tag = NULL, wrapped_dek = NULL
@@ -1474,7 +1474,8 @@ BEGIN
       refresh_owner = CASE WHEN k.refresh_fencing = credential_refresh_commit.expected_fencing THEN NULL
         ELSE k.refresh_owner END,
       refresh_attempt_outcome = CASE WHEN k.refresh_fencing = credential_refresh_commit.expected_fencing THEN 'ok'
-        ELSE k.refresh_attempt_outcome END
+        ELSE k.refresh_attempt_outcome END,
+      refresh_config_since = NULL
     WHERE k.workspace_id = credential_refresh_commit.workspace_id AND k.channel_id = credential_refresh_commit.channel_id
       AND k.kind = 'channel_token' AND k.state = 'active'
       AND k.refresh_token_digest = credential_refresh_commit.expected_digest
@@ -1496,13 +1497,14 @@ $$;
 
 ALTER FUNCTION app.credential_refresh_commit(workspace_id uuid, channel_id uuid, expected_digest text, expected_generation integer, expected_fencing integer, format_version integer, key_id text, iv bytea, ciphertext bytea, auth_tag bytea, wrap_iv bytea, wrap_tag bytea, wrapped_dek bytea, access_expires_at timestamp with time zone, refresh_expires_at timestamp with time zone, refresh_token_digest text) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.credential_refresh_fail(workspace_id uuid, channel_id uuid, expected_digest text, expected_fencing integer, outcome text, state_reason text) RETURNS text
+CREATE FUNCTION app.credential_refresh_fail(workspace_id uuid, channel_id uuid, expected_digest text, expected_fencing integer, outcome text, state_reason text, operator_fault boolean) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
 DECLARE
   prior text := current_setting('app.job_purpose', true);
   org uuid;
+  newly_marked boolean := false;
 BEGIN
   PERFORM set_config('app.job_purpose', 'credential_refresh_fail', true);
   PERFORM app.credential_caller(credential_refresh_fail.workspace_id);
@@ -1526,6 +1528,12 @@ BEGIN
     PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
     RETURN 'changed';
   END IF;
+  IF credential_refresh_fail.operator_fault THEN
+    UPDATE app.channel_credentials AS k SET refresh_config_since = clock_timestamp()
+      WHERE k.workspace_id = credential_refresh_fail.workspace_id AND k.channel_id = credential_refresh_fail.channel_id
+        AND k.kind = 'channel_token' AND k.state = 'active' AND k.refresh_config_since IS NULL;
+    newly_marked := FOUND;
+  END IF;
   IF credential_refresh_fail.state_reason IS NOT NULL THEN
     UPDATE app.channels AS c SET connection_state = 'needs_reconnect',
         state_reason = credential_refresh_fail.state_reason,
@@ -1544,11 +1552,11 @@ BEGIN
     END IF;
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
-  RETURN 'applied';
+  RETURN CASE WHEN newly_marked THEN 'marked' ELSE 'applied' END;
 END
 $$;
 
-ALTER FUNCTION app.credential_refresh_fail(workspace_id uuid, channel_id uuid, expected_digest text, expected_fencing integer, outcome text, state_reason text) OWNER TO shoutory_definer;
+ALTER FUNCTION app.credential_refresh_fail(workspace_id uuid, channel_id uuid, expected_digest text, expected_fencing integer, outcome text, state_reason text, operator_fault boolean) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.credential_revoke_claim(p_workspace uuid, p_channel uuid, p_seen text) RETURNS boolean
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1622,8 +1630,13 @@ BEGIN
         JOIN app.channels AS c ON c.workspace_id = k.workspace_id AND c.id = k.channel_id
         WHERE k.kind = 'channel_token' AND k.state = 'active' AND c.connection_state = 'connected'
           AND k.refresh_token_digest IS NOT NULL
-          AND k.access_expires_at <= clock_timestamp() + make_interval(secs => due_token_refreshes.margin_seconds)
+          -- One the operator has to put right is due whatever its token's time says.
+          AND (k.access_expires_at <= clock_timestamp() + make_interval(secs => due_token_refreshes.margin_seconds)
+            OR k.refresh_config_since IS NOT NULL)
           AND (k.refreshing_until IS NULL OR k.refreshing_until <= clock_timestamp())
+          -- One the operator has to put right is tried again only every 15 minutes.
+          AND (k.refresh_config_since IS NULL OR k.refresh_swept_at IS NULL
+            OR k.refresh_swept_at <= clock_timestamp() - interval '15 minutes')
         ORDER BY k.refresh_swept_at NULLS FIRST, k.access_expires_at
         LIMIT due_token_refreshes.lim
         FOR UPDATE OF k SKIP LOCKED
@@ -1636,6 +1649,32 @@ END
 $$;
 
 ALTER FUNCTION app.due_token_refreshes(lim integer, margin_seconds integer) OWNER TO shoutory_definer;
+
+-- How many connected channels of each network wait for the operator to put their token renewal right. A network is
+-- named when two workspaces or more have one, or when only one workspace is connected to it: on a network whose
+-- accounts live on any host, one workspace's own server must not speak for the network.
+CREATE FUNCTION app.refresh_config_networks() RETURNS TABLE(provider_id text, channels bigint)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'refresh_config_networks', true);
+  RETURN QUERY
+    SELECT c.provider_id, count(*) FROM app.channel_credentials AS k
+      JOIN app.channels AS c ON c.workspace_id = k.workspace_id AND c.id = k.channel_id
+      WHERE k.kind = 'channel_token' AND k.state = 'active' AND k.refresh_config_since IS NOT NULL
+        AND c.connection_state = 'connected'
+      GROUP BY c.provider_id
+      HAVING count(DISTINCT k.workspace_id) >= 2 OR (SELECT count(DISTINCT o.workspace_id) FROM app.channels AS o
+        WHERE o.provider_id = c.provider_id AND o.connection_state = 'connected') = 1
+      ORDER BY c.provider_id;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.refresh_config_networks() OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.instance_app_get(p_ws uuid, p_provider text, p_host text, p_scopes text) RETURNS TABLE(id uuid, client_id text, format_version integer, key_id text, iv bytea, ciphertext bytea, auth_tag bytea, wrap_iv bytea, wrap_tag bytea, wrapped_dek bytea, generation integer)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -2096,6 +2135,8 @@ CREATE TABLE app.channel_credentials (
     refresh_attempt_digest text,
     refresh_attempt_outcome text,
     refresh_swept_at timestamp with time zone,
+    -- Set while a refresh fails for a fault only the operator can put right.
+    refresh_config_since timestamp with time zone,
     bot_digest bytea,
     revoking_since timestamp with time zone,
     CONSTRAINT channel_credentials_bot_digest_check CHECK ((octet_length(bot_digest) = 32)),
@@ -2310,6 +2351,9 @@ ALTER TABLE ONLY app.sync_cursors
     ADD CONSTRAINT sync_cursors_pkey PRIMARY KEY (workspace_id, channel_id, stream);
 
 CREATE UNIQUE INDEX channel_credentials_current_key ON app.channel_credentials USING btree (workspace_id, channel_id, kind) WHERE (state = ANY (ARRAY['active'::text, 'read_only'::text]));
+
+-- Every evaluation of the status causes reads the marked rows, a handful among all the credentials.
+CREATE INDEX channel_credentials_refresh_config ON app.channel_credentials USING btree (workspace_id, channel_id) WHERE (refresh_config_since IS NOT NULL);
 
 CREATE UNIQUE INDEX connect_challenges_bot_open_key ON app.connect_challenges USING btree (bot_digest) WHERE ((consumed_at IS NULL) AND (bot_digest IS NOT NULL));
 
@@ -2539,9 +2583,13 @@ REVOKE ALL ON FUNCTION app.credential_refresh_commit(workspace_id uuid, channel_
 GRANT ALL ON FUNCTION app.credential_refresh_commit(workspace_id uuid, channel_id uuid, expected_digest text, expected_generation integer, expected_fencing integer, format_version integer, key_id text, iv bytea, ciphertext bytea, auth_tag bytea, wrap_iv bytea, wrap_tag bytea, wrapped_dek bytea, access_expires_at timestamp with time zone, refresh_expires_at timestamp with time zone, refresh_token_digest text) TO shoutory_app;
 GRANT ALL ON FUNCTION app.credential_refresh_commit(workspace_id uuid, channel_id uuid, expected_digest text, expected_generation integer, expected_fencing integer, format_version integer, key_id text, iv bytea, ciphertext bytea, auth_tag bytea, wrap_iv bytea, wrap_tag bytea, wrapped_dek bytea, access_expires_at timestamp with time zone, refresh_expires_at timestamp with time zone, refresh_token_digest text) TO shoutory_worker;
 
-REVOKE ALL ON FUNCTION app.credential_refresh_fail(workspace_id uuid, channel_id uuid, expected_digest text, expected_fencing integer, outcome text, state_reason text) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.credential_refresh_fail(workspace_id uuid, channel_id uuid, expected_digest text, expected_fencing integer, outcome text, state_reason text) TO shoutory_app;
-GRANT ALL ON FUNCTION app.credential_refresh_fail(workspace_id uuid, channel_id uuid, expected_digest text, expected_fencing integer, outcome text, state_reason text) TO shoutory_worker;
+REVOKE ALL ON FUNCTION app.credential_refresh_fail(workspace_id uuid, channel_id uuid, expected_digest text, expected_fencing integer, outcome text, state_reason text, operator_fault boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.credential_refresh_fail(workspace_id uuid, channel_id uuid, expected_digest text, expected_fencing integer, outcome text, state_reason text, operator_fault boolean) TO shoutory_app;
+GRANT ALL ON FUNCTION app.credential_refresh_fail(workspace_id uuid, channel_id uuid, expected_digest text, expected_fencing integer, outcome text, state_reason text, operator_fault boolean) TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.refresh_config_networks() FROM PUBLIC;
+GRANT ALL ON FUNCTION app.refresh_config_networks() TO shoutory_app;
+GRANT ALL ON FUNCTION app.refresh_config_networks() TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.credential_revoke_claim(p_workspace uuid, p_channel uuid, p_seen text) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.credential_revoke_claim(p_workspace uuid, p_channel uuid, p_seen text) TO shoutory_worker;

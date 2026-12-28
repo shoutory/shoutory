@@ -687,7 +687,8 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
   key the site names, not that the key is the maintainers'. The `.pq.asc` post-quantum signatures the page also
   lists were not checked. The build verifies only the sha256.
 - Licence: LGPL-2.1-or-later, as built: no `--enable-gpl`, no `--enable-nonfree`, no external libraries. The
-  image test reads `-buildconf` of both binaries and fails on either option.
+  image test reads `-buildconf` of both binaries and fails on either option. The source the image was built from is
+  attached to each release, before any image is tagged.
 - Configure line: `--disable-everything --disable-autodetect --disable-network --disable-doc --disable-ffplay
   --disable-x86asm --enable-protocol=file --enable-demuxer=mov,matroska --enable-muxer=mp4,mov,webm`. No encoders,
   decoders or parsers: width, height, duration and codec name were present for h264, hevc and vp9 fixtures without them

@@ -977,6 +977,9 @@ const AGENT_POLICIES = [
     version: 1,
     posts_used_today: 1,
     approval_origins: [],
+    public_id: "ABCDEFGHIJKLMNOP",
+    holder_name: null,
+    granted_at: null,
   },
   {
     id: "0190a000-0000-7000-8000-0000000000e2",
@@ -988,6 +991,9 @@ const AGENT_POLICIES = [
     version: 2,
     posts_used_today: 3,
     approval_origins: [],
+    public_id: null,
+    holder_name: "Sara Haddad",
+    granted_at: "2026-03-05T10:00:00.000Z",
   },
 ] satisfies Sent<typeof policyList>;
 const API_KEYS = [
@@ -1834,6 +1840,7 @@ const HANDED_DECISION = {
   decided_at: "2026-12-01T10:00:00.000Z",
   name: "Client One",
   former_member: false,
+  via: null,
   client: true,
   handed_by: { name: "Rana Haddad", former_member: false },
 };

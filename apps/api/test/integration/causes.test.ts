@@ -1,6 +1,8 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { createAppPool } from "@shoutory/db/pool";
 import { cloneTemplate, readTestEnv, type TestDatabase, withAdminClient } from "@shoutory/db/testing";
+import { manifestSchema } from "@shoutory/provider-sdk/manifest";
+import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
 import { describe, expect, inject, it, vi } from "vitest";
 import {
   plantChannel,
@@ -299,7 +301,7 @@ describe("what is named as wrong", () => {
   it.each(CAUSES)("when %s", async (_title, plant, causes, unavailable = []) => {
     await withWorld(async (world) => {
       await plant(world);
-      const report = await workOutCauses({ pool: world.pool, now: new Date() });
+      const report = await workOutCauses({ pool: world.pool, manifests: [], now: new Date() });
       expect(report).toEqual({ causes, unavailable });
     });
   });
@@ -310,7 +312,12 @@ describe("what is named as wrong", () => {
         client.query("REVOKE EXECUTE ON FUNCTION app.database_figures() FROM shoutory_app"),
       );
       await world.copy("causes-gone", 5 * MINUTE);
-      const report = await workOutCauses({ pool: world.pool, logger: world.logger, now: new Date() });
+      const report = await workOutCauses({
+        pool: world.pool,
+        logger: world.logger,
+        manifests: [],
+        now: new Date(),
+      });
       expect(report).toEqual({
         causes: [{ cause: "copy_vanished", count: 1 }],
         unavailable: ["connections_high"],
@@ -331,6 +338,7 @@ const apiCopy = (world: World) =>
   createCopyReporter({
     pool: world.pool,
     logger: world.logger,
+    manifests: [],
     id: "causes-api",
     name: "api",
     version: null,
@@ -368,7 +376,7 @@ describe("the causes every copy shares", () => {
           ),
         );
         // Still the stored answer, which an hour-ahead reader would have thrown away.
-        expect((await statusReport({ pool: world.pool })).causes).toEqual([]);
+        expect((await statusReport({ pool: world.pool, manifests: [] })).causes).toEqual([]);
       } finally {
         copy.pause();
         vi.useRealTimers();
@@ -392,13 +400,53 @@ describe("the causes every copy shares", () => {
   });
 });
 
+describe("a network's API version that ends soon", () => {
+  const base = manifestSchema.parse(fixtureOAuthManifest);
+  const sunset = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
+  const ending = { ...base, apiVersions: base.apiVersions.slice(0, 1).map((v) => ({ ...v, sunset })) };
+
+  it("is raised by a copy and is still there after its second evaluation", async () => {
+    await withWorld(async (world) => {
+      const copy = createCopyReporter({
+        pool: world.pool,
+        logger: world.logger,
+        manifests: [ending],
+        id: "causes-api",
+        name: "api",
+        version: null,
+        intervalMs: 20,
+      });
+      const causes = async () =>
+        ((await stored(world))?.found as { cause: string }[] | undefined)?.map((one) => one.cause);
+      try {
+        await copy.report("api");
+        await expect.poll(causes, { timeout: 3_000 }).toContain("api_version_ending");
+        // A minute on, by the database's clock: the next report's evaluation is due.
+        await world.admin((client) =>
+          client.query(
+            `UPDATE app.status_causes SET claimed_at = claimed_at - interval '2 minutes',
+               evaluated_at = evaluated_at - interval '2 minutes'`,
+          ),
+        );
+        await expect.poll(async () => (await stored(world))?.evaluated_now, { timeout: 3_000 }).toBe(true);
+        expect(await causes()).toContain("api_version_ending");
+        expect(alerts(world.lines).filter((line) => line.startsWith("api_version_ending"))).toEqual([
+          "api_version_ending raised",
+        ]);
+      } finally {
+        copy.pause();
+      }
+    });
+  });
+});
+
 describe("how one copy's answer serves them all", () => {
   it("is read on a worker's connections too", async () => {
     await withWorld(async (world) => {
       const pool = createAppPool(world.db.url("worker"), () => undefined);
       try {
         await world.copy("causes-gone", 5 * MINUTE);
-        expect(await workOutCauses({ pool, now: new Date() })).toEqual({
+        expect(await workOutCauses({ pool, manifests: [], now: new Date() })).toEqual({
           causes: [{ cause: "copy_vanished", count: 1 }],
           unavailable: [],
         });
@@ -414,7 +462,7 @@ describe("how one copy's answer serves them all", () => {
       await world.admin((client) =>
         client.query("UPDATE app.status_causes SET evaluated_at = now() + interval '1 hour'"),
       );
-      await evaluateCauses({ pool: world.pool, logger: world.logger, now: new Date() });
+      await evaluateCauses({ pool: world.pool, logger: world.logger, manifests: [], now: new Date() });
       expect(alerts(world.lines)).toEqual([]);
     });
   });
@@ -458,7 +506,7 @@ describe("an evaluation that is slow or overtaken by a stop", () => {
       const start = Date.now();
       const { gate, pool } = storedInTurn(world.pool);
       const evaluate = (seconds: number) =>
-        evaluateCauses({ pool, logger: world.logger, now: new Date(start + seconds * 1000) });
+        evaluateCauses({ pool, logger: world.logger, manifests: [], now: new Date(start + seconds * 1000) });
       gate.first = evaluate(0);
       await gate.reached;
       await evaluate(61);
@@ -480,6 +528,7 @@ describe("an evaluation that is slow or overtaken by a stop", () => {
       const copy = createCopyReporter({
         pool: gated,
         logger: world.logger,
+        manifests: [],
         id: "causes-stopping",
         name: "stopping",
         version: null,
@@ -512,7 +561,7 @@ describe("the stored answer", () => {
             [now],
           ),
         );
-        await evaluateCauses({ pool: world.pool, logger, now });
+        await evaluateCauses({ pool: world.pool, logger, manifests: [], now });
       };
       await world.copy("causes-gone", 5 * MINUTE);
       await evaluate(0);
@@ -536,14 +585,19 @@ describe("the stored answer when a read fails or it grows old", () => {
     await withWorld(async (world) => {
       const at = Date.now();
       const evaluate = (seconds: number) =>
-        evaluateCauses({ pool: world.pool, logger: world.logger, now: new Date(at + seconds * 1000) });
+        evaluateCauses({
+          pool: world.pool,
+          logger: world.logger,
+          manifests: [],
+          now: new Date(at + seconds * 1000),
+        });
       await world.copy("causes-gone", 5 * MINUTE);
       await evaluate(0);
       await world.admin((client) =>
         client.query("REVOKE EXECUTE ON FUNCTION app.copy_status() FROM shoutory_app"),
       );
       await evaluate(61);
-      const report = await statusReport({ pool: world.pool, now: new Date(at + 62_000) });
+      const report = await statusReport({ pool: world.pool, manifests: [], now: new Date(at + 62_000) });
       expect(report.causes).toContainEqual({ cause: "copy_vanished", count: 1 });
       expect(report.unavailable).toContain("copy_vanished");
       expect(alerts(world.lines)).toEqual(["copy_vanished raised"]);
@@ -553,10 +607,10 @@ describe("the stored answer when a read fails or it grows old", () => {
   it("is read for two minutes, then the reader works the causes out itself", async () => {
     await withWorld(async (world) => {
       const at = Date.now();
-      await evaluateCauses({ pool: world.pool, logger: world.logger, now: new Date(at) });
+      await evaluateCauses({ pool: world.pool, logger: world.logger, manifests: [], now: new Date(at) });
       await world.copy("causes-gone", 5 * MINUTE);
       const read = async (seconds: number) =>
-        (await statusReport({ pool: world.pool, now: new Date(at + seconds * 1000) })).causes;
+        (await statusReport({ pool: world.pool, manifests: [], now: new Date(at + seconds * 1000) })).causes;
       expect(await read(119)).toEqual([]);
       // By then the world's own worker is silent too.
       expect(await read(121)).toEqual([{ cause: "copy_vanished", count: 2 }]);

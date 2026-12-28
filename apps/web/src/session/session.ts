@@ -1,6 +1,7 @@
 import { type LoaderFunctionArgs, replace, type ShouldRevalidateFunctionArgs } from "react-router";
 import { z } from "zod";
 import { ApiError, request } from "../http/client";
+import { activateLocale, detectLocale, storedLocale } from "../i18n/i18n";
 import { forgetWorkspace } from "../shell/last-workspace";
 import { signInPath } from "./return-to";
 
@@ -12,6 +13,8 @@ const sessionSchema = z.object({
     email: z.string(),
     emailVerified: z.boolean(),
     avatarAt: z.string().nullable(),
+    /** The language the person chose; null while they never chose one. */
+    locale: z.enum(["en", "ar"]).nullish(),
   }),
 });
 
@@ -35,9 +38,44 @@ export function rereadLayout(change: ShouldRevalidateFunctionArgs): boolean {
   return change.defaultShouldRevalidate;
 }
 
+// The session and the language last taken from it: applied again only when either differs, so that a choice made
+// here that could not be saved is not undone by the next read of the same session.
+let applied = "";
+
+// Before the page is drawn, so that a person who signs in never sees the other language first.
+async function applyChosen({ session, user }: Session) {
+  if (!user.locale) return leaveAccountLanguage();
+  const key = `${session.id}:${user.locale}`;
+  if (key === applied) return;
+  applied = key;
+  // Where its messages cannot be fetched the page keeps its language, and the next read tries again.
+  await activateLocale(user.locale).catch(() => {
+    applied = "";
+  });
+}
+
+// The next person on this browser must not inherit the language of the last one's account.
+async function leaveAccountLanguage() {
+  const left = applied;
+  if (!left) return;
+  applied = "";
+  // Where its messages cannot be fetched the page keeps its language, and the next call tries again.
+  await activateLocale(detectLocale(storedLocale(), navigator.languages)).catch(() => {
+    applied = left;
+  });
+}
+
+/** For the pages a person lands on once signed out: they speak the browser's own language. */
+export async function signedOutLoader() {
+  await leaveAccountLanguage();
+  return null;
+}
+
 export async function sessionGuard({ request: navigation }: LoaderFunctionArgs) {
   try {
-    return await readSession();
+    const session = await readSession();
+    await applyChosen(session);
+    return session;
   } catch (error) {
     if (error instanceof ApiError && error.state === "session_expired") {
       // The next person on this browser must not inherit the last workspace.

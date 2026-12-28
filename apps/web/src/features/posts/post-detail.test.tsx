@@ -64,6 +64,81 @@ const sending = (n: number) => target(n, inState("dispatching"));
 const check = (n: number) => target(n, inState("needs_human", {}, "possible"));
 const failed = (n: number) => target(n, inState("failed"));
 
+describe("a post's files", () => {
+  const MEDIUM = "0190a000-0000-7000-8000-000000000901";
+  const FILES = "Files from the current draft";
+  const withFile = (alt_text: string | null, change: Record<string, unknown> = {}): PostApi => ({
+    postDetail: () =>
+      detailAnswer([target(1, change)], {
+        variants: [
+          {
+            id: variantId(1),
+            channel_id: CHANNEL_ONE,
+            locale: "en",
+            post_type: "image",
+            text: "Hello from the post",
+            parts: [],
+            settings: {},
+            media: [{ position: 0, media_id: MEDIUM, alt_text, crop: null }],
+          },
+        ],
+      }),
+  });
+  const picture = (host: ParentNode) => byId(host, "post-target")?.querySelector("img");
+
+  it("shows each channel's pictures under its text, with their alt text", async () => {
+    const { host } = await visit(withFile("a chart"));
+    expect(picture(host)?.getAttribute("alt")).toBe("a chart");
+    expect(picture(host)?.getAttribute("src")).toContain(`/media/${MEDIUM}/derivatives/thumb`);
+    expect(host.textContent).not.toContain(FILES);
+  });
+
+  it.each([
+    ["the alt text", "a chart", "a chart"],
+    ["that it is gone, with no alt text", null, "A picture or video of a post is no longer available."],
+  ])("says %s where the picture does not load", async (_what, alt, words) => {
+    const { host } = await visit(withFile(alt));
+    await act(() => picture(host)?.dispatchEvent(new Event("error")));
+    expect(picture(host)).toBeNull();
+    expect(byId(host, "post-target")?.textContent?.replace(/[⁦-⁩]/g, "")).toContain(words);
+  });
+
+  it("says the files are those of the draft where the post changed after it was sent", async () => {
+    const { host } = await visit(withFile("a chart", { sent: { text: "Older words", settings: {} } }));
+    expect(byId(host, "post-target")?.textContent).toContain(FILES);
+  });
+});
+
+describe("a refused send", () => {
+  const attempt = (http_status: number | null) => ({
+    attempt_no: 1,
+    step: "commit",
+    effect: "none",
+    http_status,
+    error_class: "permanent",
+    started_at: "2026-11-27T10:00:00.000Z",
+    finished_at: "2026-11-27T10:00:01.000Z",
+  });
+  const refused = (reason_code: string, status: number | null = 422) =>
+    showing(target(1, { ...inState("failed", { reason_code }), attempts: [attempt(status)] }));
+  const row = (host: ParentNode) => byId(host, "post-target")?.textContent?.replace(/[⁦-⁩]/g, "") ?? "";
+
+  it.each([
+    ["media_rejected", "Open the post to see what was posted, then change the file."],
+    ["send_refused", "Open the post and change it for this channel."],
+    ["worker_stopped", "Duplicate it, and change its files if it has any."],
+  ])("gives the next step of %s once, and what the network answered", async (reason, step) => {
+    const { host } = await visit(refused(reason));
+    expect(row(host).split(step)).toHaveLength(2);
+    expect(text(host, "target-answered")).toMatch(/answered .*422.*\./);
+  });
+
+  it("names no answer where the last attempt holds no status", async () => {
+    const { host } = await visit(refused("send_refused", null));
+    expect(byId(host, "target-answered")).toBeNull();
+  });
+});
+
 describe("a thread with only its first part out", () => {
   it("says how many parts went and never reads Published", async () => {
     const parts = [
@@ -189,6 +264,7 @@ const note = (name: string | null, former_member = false) => ({
   comment: "Please shorten it",
   name,
   former_member,
+  via: null,
 });
 
 describe("a post sent back by a reviewer", () => {
@@ -203,6 +279,13 @@ describe("a post sent back by a reviewer", () => {
       /former member asked/,
     ],
     ["by an unnamed client", "rejected", note(null), "Rejected", /Client rejected it/],
+    [
+      "through an app",
+      "rejected",
+      { ...note("Sara"), via: "Claude" },
+      "Rejected",
+      /Sara.* \(through .*Claude.*\) rejected it/,
+    ],
   ])("%s", async (_title, kind, said, word, sentence) => {
     const { host } = await visit(noticed("changes_requested", kind, said));
     expect(text(host, "post-headline")).toBe(word);

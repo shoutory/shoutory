@@ -2,7 +2,16 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type HeadStore, headStore } from "../../support/audit-seed.js";
 import { addWorkspaceMember, seedOrganization, seedWorkspace, userIdOf } from "../../support/tenancy.js";
-import { cookieOf, type Fixture, Jar, ORIGIN, PASSWORD, startFixture, tokenOf } from "./harness.js";
+import {
+  chooseArabic,
+  cookieOf,
+  type Fixture,
+  Jar,
+  ORIGIN,
+  PASSWORD,
+  startFixture,
+  tokenOf,
+} from "./harness.js";
 import { configure, login, sessionCookieOf } from "./social-fake.js";
 import { company } from "./sso-support.js";
 
@@ -83,6 +92,20 @@ async function resetPassword(email: string): Promise<void> {
     200,
   );
 }
+
+describe("the language of an email change", () => {
+  it("is the one the person chose, in both mails, for a request in English", async () => {
+    const who = await member("arabic");
+    expect((await chooseArabic(fx, who.email)).rowCount).toBe(1);
+    await sql("DELETE FROM app.email_outbox WHERE recipient = $1", [who.email]);
+    const { next } = await request(who);
+    const written = await sql<{ locale: string }>(
+      "SELECT locale FROM app.email_outbox WHERE recipient = ANY($1)",
+      [[who.email, next]],
+    );
+    expect(written.map((row) => row.locale)).toEqual(["ar", "ar"]);
+  });
+});
 
 const enforce = (domain: string) =>
   sql("UPDATE app.organization_sso_domains SET enforced = true WHERE domain = $1", [domain]);

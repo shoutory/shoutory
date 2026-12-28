@@ -170,7 +170,7 @@ else ([Running the API](#running-the-api)).
 The image carries `ffprobe` and `ffmpeg` (LGPL-2.1-or-later, no GPL or nonfree options) in `/usr/local/bin`. They are
 built from the unmodified FFmpeg 9.0.3 source in the `ffmpeg` stage of [`docker/Dockerfile`](docker/Dockerfile), which
 holds the tarball URL, its sha256 and the configure line; the build has no encoder or decoder, reads and writes local
-files only and has no network protocol. The image sets `SHOUTORY_FFPROBE_PATH` and `SHOUTORY_FFMPEG_PATH` to them, and
+files only and has no network protocol. The same source is attached to each release. The image sets `SHOUTORY_FFPROBE_PATH` and `SHOUTORY_FFMPEG_PATH` to them, and
 the compose file leaves both as the image set them, so videos are accepted on a compose install too; to turn video off
 there, set both to an empty value in a compose override file. An
 uploaded mp4, QuickTime or webm video is probed for its size, duration and codec (15 seconds at most), then copied
@@ -474,7 +474,7 @@ Three addresses say how an installation is, each for its own reader:
 - `/statusz`: for your monitoring, with `SHOUTORY_STATUS_TOKEN`. It lists every cause there is now, such as
   `no_worker` or `storage_low`, and names no workspace or person. It answers 503 when there is a cause, or when one could
   not be checked and is listed under `unavailable`, and 200 otherwise, with the same body, so a monitor may read the
-  status code alone. [The causes, their limits and the first step for each](docs/self-host/scaling.md#causes-what-needs-you).
+  status code alone. An `api_version_ending` warning alone is listed with a 200. [The causes, their limits and the first step for each](docs/self-host/scaling.md#causes-what-needs-you).
 
 A process with the role `worker` alone answers the first two on `SHOUTORY_WORKER_HEALTH_PORT`; the API answers all three.
 

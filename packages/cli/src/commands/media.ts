@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { Command, Context, Input } from "../command.js";
 import { CliError, EXIT, exitForStatus } from "../errors.js";
 import { type Api, ApiError, type ApiRequest, answerOf, IN_MEDIA, send, sendWrite } from "../http.js";
+import { REJECT_WORDS, wordsOf } from "../words.js";
 import { read, signedInApi, workspaceOf } from "./signed-in.js";
 
 // A part of 16 MiB on a slow line takes minutes.
@@ -209,7 +210,8 @@ async function settle(context: Context, path: string, id: string): Promise<void>
     const { data } = await read(await signedInApi(context), path, medium);
     if (data.state === "ready") return;
     if (data.state === "rejected") {
-      throw new CliError(EXIT.invalid, `the file was rejected: ${data.reject_reason ?? "no reason given"}`);
+      const why = data.reject_reason ? wordsOf(REJECT_WORDS, data.reject_reason) : "no reason given";
+      throw new CliError(EXIT.invalid, `the file was rejected: ${why}`);
     }
     state = data.state;
     await context.sleep(POLL_MS);

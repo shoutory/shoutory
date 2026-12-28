@@ -544,8 +544,10 @@ const spiked = (result) => {
 const slowClients = ({ sockets, memoryMiB }) => {
   // The samples stay in the evidence; a miss says the three counts.
   const counts = JSON.stringify({ ...sockets, samples: undefined });
+  // A socket counted at the start may have closed since, so what stood open beside the slow clients is the fewer.
+  const base = Math.min(sockets.start, sockets.after ?? sockets.start);
   return [
-    rule("a thousand sockets were seen open", when(!(sockets.seen - sockets.start >= SLOW_CLIENTS), counts)),
+    rule("a thousand sockets were seen open", when(!(sockets.seen - base >= SLOW_CLIENTS), counts)),
     rule(
       "the server closed the slow clients by 360 s",
       when(sockets.after === null || sockets.after > sockets.start + SOCKETS_LEFT_OVER, counts),
@@ -743,6 +745,9 @@ const DISKS = ["database", "media"];
 const disksWithout = (disks, holds) =>
   DISKS.filter((name) => !disks.some((one) => one.disk === name && holds(one)));
 
+// The writes refused while a disk was full: its own, and those the running load met in the same window.
+const refusedOn = (disk) => disk.writes.filter((status) => status === 503).length + (disk.loadRefused ?? 0);
+
 // Both volumes filled to the last byte and freed again, while a refused write stayed a 503.
 const disksFull = (result) => {
   const { disks, stored = [], answered500, databaseBack, checkpoints, oldestSeconds } = result;
@@ -762,7 +767,7 @@ const disksFull = (result) => {
     ),
     rule(
       "each disk refused a write as unavailable",
-      disksWithout(disks, (one) => one.writes.includes(503)).map((name) => `the ${name} disk did not`),
+      disksWithout(disks, (one) => refusedOn(one) > 0).map((name) => `the ${name} disk did not`),
     ),
     rule(
       "each disk's own service said no space was left",
@@ -783,11 +788,7 @@ const disksFull = (result) => {
       ...stored.filter((one) => one.read !== "as sent").map((one) => one.read ?? "a file was not read"),
     ]),
     ...disks.map((one) =>
-      figure(
-        `writes refused while the ${one.disk} disk was full`,
-        one.writes.filter((status) => status === 503).length,
-        "writes",
-      ),
+      figure(`writes refused while the ${one.disk} disk was full`, refusedOn(one), "writes"),
     ),
     figure("checkpoints asked for", checkpoints?.asked, "checkpoints"),
     figure("checkpoints on time", checkpoints?.timed, "checkpoints"),

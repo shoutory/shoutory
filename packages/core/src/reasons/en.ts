@@ -357,6 +357,10 @@ export const TEXTS: EnglishTexts = {
     message: "The most emergency Owners are already named.",
     next_step: "Remove one before you name another.",
   },
+  budget_needs_admin: {
+    message: "This request is over an agent's daily limit and cannot be decided this way.",
+    next_step: "An Owner or Admin decides it on the Approvals page.",
+  },
   busy: {
     message: "Something else is changing this right now.",
     next_step: "Wait a moment, then try again.",

@@ -51,6 +51,12 @@ function Impact({ waiting, drafted }: Counts) {
           })}
         </p>
       ) : null}
+      <p data-testid="approval-direct">
+        <Trans id="approval.off.direct">
+          Members whose posts need approval, and their apps, will publish without it. Agents that need a
+          person's approval still wait for an Owner or Admin.
+        </Trans>
+      </p>
       <p>
         <Trans id="approval.off.final">
           This cannot be undone. To use approval again you set up its steps again.

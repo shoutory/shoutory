@@ -759,7 +759,7 @@ $$;
 
 ALTER FUNCTION app.save_agent_policy(p_ws uuid, p_policy uuid, p_mode text, p_cap integer, p_kinds text[], p_request_id text, p_ip bytea, p_expected integer) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.agent_policy_list(p_ws uuid, p_limit integer, p_after uuid, p_now timestamp with time zone) RETURNS TABLE(id uuid, kind text, name text, mode text, daily_post_cap integer, allowed_kinds text[], version integer, posts_used_today integer, approval_origins text[])
+CREATE FUNCTION app.agent_policy_list(p_ws uuid, p_limit integer, p_after uuid, p_now timestamp with time zone) RETURNS TABLE(id uuid, kind text, name text, mode text, daily_post_cap integer, allowed_kinds text[], version integer, posts_used_today integer, approval_origins text[], public_id text, holder_name text, granted_at timestamp with time zone)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -785,12 +785,15 @@ BEGIN
         ARRAY(SELECT o.origin FROM unnest(ARRAY['api', 'mcp', 'cli']) WITH ORDINALITY AS o (origin, n)
           WHERE h.marked AND EXISTS (SELECT 1 FROM app.approval_policies AS x WHERE x.workspace_id = a.workspace_id
             AND x.active AND (x.covered_origins IS NULL OR o.origin = ANY (x.covered_origins)))
-          ORDER BY o.n)
+          ORDER BY o.n),
+        -- What tells two agents of one name apart: a key's public part, or who connected an app and when.
+        k.public_id, holder.name, g.granted_at
       FROM app.agent_policies AS a
       JOIN app.workspaces AS w ON w.id = a.workspace_id
       LEFT JOIN app.api_keys AS k ON k.id = a.api_key_id
       LEFT JOIN app.oauth_workspace_grants AS g ON g.workspace_id = a.workspace_id AND g.id = a.oauth_grant_id
       LEFT JOIN auth.oauth_client AS c ON c.client_id = g.client_id
+      LEFT JOIN auth."user" AS holder ON holder.id = g.user_id
       CROSS JOIN LATERAL (SELECT app.approval_marked(a.workspace_id,
         app.acting_user(coalesce(a.api_key_id, a.oauth_grant_id))) AS marked) AS h
       WHERE a.workspace_id = p_ws AND (p_after IS NULL OR a.id > p_after)

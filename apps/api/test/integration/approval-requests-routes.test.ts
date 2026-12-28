@@ -665,6 +665,7 @@ describe("why the posts list and the post page say a request ended", () => {
   const note = (comment: string) => ({
     comment,
     name: "Member approver",
+    via: null,
     former_member: false,
   });
   it.each([
@@ -1079,8 +1080,9 @@ describe("approving several requests of which one is already the person's", () =
            VALUES ($1, $2, decode(repeat('01', 32), 'hex'), 'their app', ARRAY['approvals:decide'],
              'a key planted for a test', $3)
            RETURNING id)
-         INSERT INTO app.approval_decisions (workspace_id, request_id, step_no, decider_kind, decider_id, decision, cycle)
-         SELECT $4, $5, 1, 'agent', id, 'approve', 0 FROM k`,
+         INSERT INTO app.approval_decisions (workspace_id, request_id, step_no, decider_kind, decider_id, decision, cycle,
+           acted_for)
+         SELECT $4, $5, 1, 'agent', id, 'approve', 0, $3 FROM k`,
         [
           orgId,
           randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase(),

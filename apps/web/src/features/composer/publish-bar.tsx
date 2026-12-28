@@ -35,6 +35,7 @@ import { HoldPrompt, ResetPrompt } from "./reset-prompt";
 import { RestoreLeftOut } from "./restore-left-out";
 import { INLINE, problemOf, ScheduleField } from "./schedule-field";
 import { AskBox, Reviewers } from "./send-for-approval";
+import { StoredSchedule } from "./stored-schedule";
 
 const issueSchema = z.array(
   z.object({
@@ -748,6 +749,7 @@ export function PublishBar(props: PublishProps) {
       </div>
       {!awaiting && scheduled === null && sent === null ? (
         <>
+          <StoredSchedule targets={props.targets} nameOf={props.nameOf} postPath={detail} />
           <ScheduleField
             zone={actions.when.zone}
             onZone={actions.when.changeZone}

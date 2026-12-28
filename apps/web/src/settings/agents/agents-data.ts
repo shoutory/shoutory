@@ -17,6 +17,10 @@ export const policySchema = z.object({
   posts_used_today: z.number(),
   // Where posts of this agent wait for approval.
   approval_origins: appOrigins,
+  // What tells two agents of one name apart: a key's public part, or who connected an app and when.
+  public_id: z.string().nullable(),
+  holder_name: z.string().nullable(),
+  granted_at: z.string().nullable(),
 });
 export type Policy = z.infer<typeof policySchema>;
 export const savedSchema = z.object({ version: z.number() });

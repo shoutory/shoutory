@@ -11,7 +11,14 @@ import {
   signedUser,
   unique,
 } from "../support/tenancy.js";
-import { type Fixture, PEPPER, startFixture } from "./auth/harness.js";
+import {
+  cookieOf,
+  type Fixture,
+  tokenOf as linkToken,
+  PASSWORD,
+  PEPPER,
+  startFixture,
+} from "./auth/harness.js";
 
 type User = { id: string; cookie: string };
 let fx: Fixture;
@@ -134,6 +141,50 @@ describe("what the invitation mail and accept take", () => {
     ["a role_key in the body", ACCEPT, { token: "abc", role_key: "admin" }],
   ])("accept refuses %s with 400", async (_label, path, body) => {
     expect((await send(admin, "POST", path, body)).status).toBe(400);
+  });
+});
+
+describe("an invitation to a person who chose a language", () => {
+  const asked = async (email: string) => {
+    const answer = await fx.request(`${base(ws)}/invitations`, {
+      method: "POST",
+      headers: { cookie: admin.cookie, "accept-language": "en" },
+      body: { email, role_key: "editor" },
+    });
+    const { data } = (await answer.json()) as { data: Record<string, unknown> };
+    const shape = Object.entries(data).map(([key, value]) =>
+      ["id", "email", "created_at", "expires_at"].includes(key) ? [key] : [key, value],
+    );
+    return { status: answer.status, shape };
+  };
+  const account = async (email: string, locale?: string) => {
+    await fx.request("/api/auth/sign-up/email", {
+      body: { name: "Test", email, password: PASSWORD },
+      headers: { "accept-language": "ar" },
+    });
+    const [mail] = await fx.mails(email);
+    await fx.request("/api/auth/verify-email", { body: { token: linkToken(mail) } });
+    const signed = await fx.request("/api/auth/sign-in/email", { body: { email, password: PASSWORD } });
+    if (locale === undefined) return;
+    const chose = await fx.request("/api/v1/me/locale", {
+      method: "PUT",
+      headers: { cookie: cookieOf(signed) },
+      body: { locale },
+    });
+    expect(chose.status).toBe(200);
+  };
+
+  it.each([
+    ["a chosen language", "ar", (email: string) => account(email, "ar")],
+    ["none chosen", "en", (email: string) => account(email)],
+    ["no account", "en", async () => undefined],
+  ])("the invitation answer is the same, and the mail follows: %s", async (_label, mailed, setUp) => {
+    const email = newEmail();
+    await setUp(email);
+    const reference = await asked(newEmail());
+    expect(await asked(email)).toEqual(reference);
+    const [mail] = await fx.mails(email);
+    expect([mail?.template, mail?.locale]).toEqual(["invitation", mailed]);
   });
 });
 

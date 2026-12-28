@@ -1,9 +1,9 @@
 import type { AuthService } from "../../auth/auth.js";
 import { type App, defineRoute } from "../../http/define-route.js";
+import { mailLanguage } from "../../mail/chosen-language.js";
 import { requireMail } from "../../mail/configured.js";
 import { checkMailDns } from "../../mail/dns-check.js";
 import { enqueueMail } from "../../mail/enqueue.js";
-import { requestLocale } from "../../mail/templates.js";
 import { asAdmin, asAdminWrite } from "./admin.js";
 
 export interface MailSettings {
@@ -37,14 +37,14 @@ export function registerMailChecks(app: App, auth: AuthService, settings: MailSe
       requireMail(auth);
       const { email } = c.get("session");
       await auth.throttle.spend("verification_resend", email);
-      await inUserTx((tx) =>
+      await inUserTx(async (tx) =>
         enqueueMail(
           tx,
           {
             workspaceId: null,
             recipient: email,
             template: "mail_test",
-            locale: requestLocale(c.req.raw.headers),
+            locale: await mailLanguage(tx, email, c.req.raw.headers),
             vars: {},
             link: `${auth.publicOrigin}/admin/system`,
           },

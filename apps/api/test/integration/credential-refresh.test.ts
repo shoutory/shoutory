@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { inspect } from "node:util";
 import { SealedSecret } from "@shoutory/core/crypto";
 import type { TenantCtx } from "@shoutory/db/context";
+import { withSystem } from "@shoutory/db/context/system";
 import { withAdvisoryLock } from "@shoutory/db/locks";
 import { createAppPool } from "@shoutory/db/pool";
 import type { ProviderAdapter } from "@shoutory/provider-sdk/adapter";
@@ -11,6 +12,7 @@ import { startFixtureOAuthSimulator } from "@shoutory/testkit/fixture-oauth/simu
 import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createCredentialService, sweepCredentials } from "../../src/channels/credentials.js";
+import { statusReport } from "../../src/health/status.js";
 import { createLogger } from "../../src/logging/logger.js";
 import { leaks } from "../support/canary.js";
 import { cuttable } from "../support/cut-link.js";
@@ -294,6 +296,230 @@ describe("what each failure does to the channel", () => {
     });
     expect(await stateOf(channelId)).toEqual({ connection_state: "connected", state_reason: null });
     expect((await markerOf(channelId)).refresh_attempt_outcome).toBe("unknown");
+  });
+});
+
+const alerts = () =>
+  logged.filter((line) => {
+    const entry = JSON.parse(line) as { msg?: string; cause?: string };
+    return entry.msg === "operator_alert" && entry.cause === "token_refresh_config";
+  });
+const markOf = async (channelId: string): Promise<Date | null> =>
+  fx.admin(
+    async (c) =>
+      (
+        await c.query("SELECT refresh_config_since FROM app.channel_credentials WHERE channel_id = $1", [
+          channelId,
+        ])
+      ).rows[0].refresh_config_since as Date | null,
+  );
+const operatorError = (egress: typeof fetch = fetch, into = workspace, channelId: string) => {
+  sim.faults.failNext("POST /token", FAULT(400, "invalid_client"));
+  return service(egress).refresh(into, channelId);
+};
+async function marked(): Promise<string> {
+  const { channelId } = await connected();
+  expect(await operatorError(fetch, workspace, channelId)).toEqual({ kind: "config" });
+  expect(await markOf(channelId)).toBeInstanceOf(Date);
+  return channelId;
+}
+
+describe("an operator error at a token refresh", () => {
+  it("marks once over two attempts, logs one alert with no token, app id or provider text, and stays connected", async () => {
+    const { channelId, minted } = await connected();
+    for (const _attempt of [1, 2])
+      expect(await operatorError(fetch, workspace, channelId)).toEqual({ kind: "config" });
+    expect(alerts()).toHaveLength(1);
+    const [alert] = alerts();
+    expect(alert).toContain(channelId);
+    expect(alert).toContain(workspace);
+    for (const text of [minted.access_token, minted.refresh_token ?? "", CLIENT, "invalid_client"])
+      expect(alert).not.toContain(text);
+    const first = await markOf(channelId);
+    expect(first).toBeInstanceOf(Date);
+    await operatorError(fetch, workspace, channelId);
+    expect(await markOf(channelId)).toEqual(first);
+    expect(await stateOf(channelId)).toEqual({ connection_state: "connected", state_reason: null });
+  });
+
+  it.each([
+    ["a timeout", { kind: "hang" as const }],
+    ["a 503", FAULT(503)],
+    ["a 429", FAULT(429)],
+  ])("%s never marks", async (_name, fault) => {
+    const { channelId } = await connected();
+    sim.faults.failNext("POST /token", fault);
+    expect((await service().refresh(workspace, channelId)).kind).toBe("retry_later");
+    expect(alerts()).toEqual([]);
+    expect(await markOf(channelId)).toBeNull();
+  });
+
+  it("marks nothing when the failure arrives after another attempt took over", async () => {
+    const { channelId } = await connected();
+    const overtaken: typeof fetch = async (input, init) => {
+      if (String(input).endsWith("/token"))
+        await fx.admin((c) =>
+          c.query(
+            "UPDATE app.channel_credentials SET refresh_fencing = refresh_fencing + 1 WHERE channel_id = $1",
+            [channelId],
+          ),
+        );
+      return fetch(input, init);
+    };
+    expect(await operatorError(overtaken, workspace, channelId)).toEqual({ kind: "lost_race" });
+    expect(alerts()).toEqual([]);
+    expect(await markOf(channelId)).toBeNull();
+  });
+});
+
+describe("the mark of an operator error", () => {
+  it("keeps a mark when a channel of another workspace refreshes well", async () => {
+    const other = await seedWorkspace(fx, await seedOrganization(fx, (await signedUser(fx, "cred-mark")).id));
+    const theirs = await connected(undefined, { into: other });
+    const mine = await marked();
+    expect((await service().refresh(other, theirs.channelId)).kind).toBe("refreshed");
+    expect(await markOf(mine)).toBeInstanceOf(Date);
+  });
+
+  it("keeps the mark when a reconnect fails", async () => {
+    const channelId = await marked();
+    const elsewhere = service().connect({
+      principal: principal(),
+      workspaceId: workspace,
+      identity: {
+        providerId: "fixture_oauth",
+        accountKind: "profile",
+        providerAccountId: randomUUID(),
+        displayName: "Another account",
+      },
+      reconnectChannelId: channelId,
+      tokens: { access_token: `reconnect-token-${randomUUID()}` },
+      accessExpiresAt: new Date(Date.now() + 3_600_000),
+      snapshot: {
+        manifestDigest: "digest-a",
+        apiVersion: "v1",
+        sunsetAt: null,
+        capabilities: { text: true },
+        limits: { text: 280 },
+      },
+      audit: { requestId: "req-reconnect", ipHmac: null },
+    });
+    await expect(elsewhere).rejects.toThrow();
+    expect(await markOf(channelId)).toBeInstanceOf(Date);
+  });
+
+  it("is a cause that carries only the network and a count", async () => {
+    const causeOf = async () =>
+      (await statusReport({ pool: fx.db.pool("app"), manifests: [] })).causes.filter(
+        (cause) => cause.cause === ("token_refresh_config" as string),
+      );
+    // Marked in a second workspace too: one workspace's channels alone do not speak for a network others use.
+    const other = await seedWorkspace(fx, await seedOrganization(fx, (await signedUser(fx, "cred-two")).id));
+    const theirs = await connected(undefined, { into: other });
+    await operatorError(fetch, other, theirs.channelId);
+    await marked();
+    const found = await fx.admin((c) =>
+      c.query(
+        "SELECT count(*)::int AS n FROM app.channel_credentials WHERE refresh_config_since IS NOT NULL AND state = 'active'",
+      ),
+    );
+    expect(await causeOf()).toEqual([
+      { cause: "token_refresh_config", provider_id: "fixture_oauth", count: found.rows[0].n },
+    ]);
+  });
+});
+
+describe("the end of an operator error", () => {
+  it("is cleared by a later refresh that succeeds", async () => {
+    const channelId = await marked();
+    expect((await service().refresh(workspace, channelId)).kind).toBe("refreshed");
+    expect(await markOf(channelId)).toBeNull();
+  });
+
+  it("is cleared by a reconnect that works", async () => {
+    const channelId = await marked();
+    const found = await fx.admin((c) =>
+      c.query("SELECT provider_account_id FROM app.channels WHERE id = $1", [channelId]),
+    );
+    await service().connect({
+      principal: principal(),
+      workspaceId: workspace,
+      identity: {
+        providerId: "fixture_oauth",
+        accountKind: "profile",
+        providerAccountId: String(found.rows[0].provider_account_id),
+        displayName: "Fixture account",
+      },
+      reconnectChannelId: channelId,
+      tokens: { access_token: `reconnect-token-${randomUUID()}` },
+      accessExpiresAt: new Date(Date.now() + 3_600_000),
+      snapshot: {
+        manifestDigest: "digest-a",
+        apiVersion: "v1",
+        sunsetAt: null,
+        capabilities: { text: true },
+        limits: { text: 280 },
+      },
+      audit: { requestId: "req-reconnect", ipHmac: null },
+    });
+    expect(await markOf(channelId)).toBeNull();
+  });
+});
+
+describe("a network that can no longer refresh", () => {
+  const without = () =>
+    createCredentialService({
+      pool: fx.db.pool("worker"),
+      keys,
+      pepper: new SealedSecret(PEPPER),
+      fetch,
+      now: () => new Date(),
+      logger: log,
+      providerTimeoutMs: 400,
+      providers: {},
+    });
+
+  it("marks a channel that has a refresh token, once, and answers config", async () => {
+    const { channelId } = await connected();
+    const before = tokenCalls();
+    for (const _attempt of [1, 2])
+      expect(await without().refresh(workspace, channelId)).toEqual({ kind: "config" });
+    expect(await markOf(channelId)).toBeInstanceOf(Date);
+    expect(alerts()).toHaveLength(1);
+    expect(tokenCalls()).toBe(before);
+  });
+
+  it("marks no channel without a refresh token, and still answers config", async () => {
+    const { channelId } = await connected({ access_token: `only-access-${randomUUID()}` });
+    expect(await without().refresh(workspace, channelId)).toEqual({ kind: "config" });
+    expect(await markOf(channelId)).toBeNull();
+    expect(alerts()).toEqual([]);
+  });
+});
+
+describe("the sweep of a marked channel", () => {
+  const dueWith = async (channelId: string, sweptMinutesAgo: number | null): Promise<boolean> => {
+    await fx.admin((c) =>
+      c.query(
+        `UPDATE app.channel_credentials SET refresh_swept_at =
+           CASE WHEN $2::int IS NULL THEN NULL ELSE clock_timestamp() - make_interval(mins => $2) END
+         WHERE channel_id = $1`,
+        [channelId, sweptMinutesAgo],
+      ),
+    );
+    const due = await withSystem(fx.db.pool("worker"), "credential_refresh", (tx) =>
+      tx.query<{ channel_id: string }>("SELECT * FROM app.due_token_refreshes(500, 900)"),
+    );
+    return due.rows.some((row) => row.channel_id === channelId);
+  };
+
+  it.each([
+    ["never swept", null, true],
+    ["swept 14 minutes ago", 14, false],
+    ["swept 16 minutes ago", 16, true],
+  ])("%s", async (_name, minutes, expected) => {
+    const channelId = await marked();
+    expect(await dueWith(channelId, minutes)).toBe(expected);
   });
 });
 

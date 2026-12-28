@@ -646,8 +646,11 @@ BEGIN
   END IF;
   IF req.state IN ('approved', 'changes_requested') THEN
     RAISE EXCEPTION 'approval: already_decided' USING ERRCODE = 'SH409';
-  ELSIF req.state <> 'open' OR req.kind = 'budget' THEN
+  ELSIF req.state <> 'open' THEN
     RAISE EXCEPTION 'approval: request_not_open' USING ERRCODE = 'SH409';
+  ELSIF req.kind = 'budget' THEN
+    -- Only the budget decision takes it, by a person who holds the admin permissions.
+    RAISE EXCEPTION 'approval: budget_needs_admin' USING ERRCODE = 'SH409';
   END IF;
   second := CASE WHEN req.kind IN ('edit', 'delete') THEN req.requested_by
     ELSE (SELECT f.created_by FROM app.post_versions AS f
@@ -667,7 +670,7 @@ BEGIN
       WHERE d.workspace_id = p_ws AND d.request_id = p_request AND d.cycle = req.cycle
         AND d.decision IN ('approve', 'request_changes', 'reject') AND d.decider_kind IN ('member', 'agent')
         AND (d.decider_kind = 'agent' OR p_kind = 'agent')
-        AND CASE d.decider_kind WHEN 'agent' THEN app.acting_user(d.decider_id) ELSE d.decider_id END = eff
+        AND CASE d.decider_kind WHEN 'agent' THEN d.acted_for ELSE d.decider_id END = eff
         AND NOT (d.decider_kind = p_kind AND d.decider_id = p_decider)) THEN
     RAISE EXCEPTION 'approval: one_decider' USING ERRCODE = 'SH403';
   END IF;
@@ -708,9 +711,9 @@ BEGIN
       VALUES (identity, p_ws, p_decider, p_claimed_name, p_claimed_email);
   END IF;
   INSERT INTO app.approval_decisions (id, workspace_id, request_id, step_no, decider_kind, decider_id, decision, cycle,
-      comment, claimed_identity_id, portal_grant_id, handed_by)
+      comment, claimed_identity_id, portal_grant_id, handed_by, acted_for)
     VALUES (made, p_ws, p_request, req.current_step, p_kind, p_decider, p_decision, req.cycle, p_note, identity,
-      p_grant, maker);
+      p_grant, maker, CASE WHEN p_kind = 'agent' THEN eff END);
   IF p_decision <> 'approve' THEN
     closing := CASE p_decision WHEN 'reject' THEN 'rejected' ELSE 'changes_requested' END;
     UPDATE app.approval_requests AS x SET state = 'changes_requested', closed_reason = closing,
@@ -718,7 +721,7 @@ BEGIN
     UPDATE app.posts AS p SET status = 'changes_requested', updated_at = clock_timestamp()
       WHERE p.workspace_id = p_ws AND p.id = req.post_id AND p.status = 'in_review';
     result := closing;
-  ELSIF (SELECT count(DISTINCT CASE d.decider_kind WHEN 'agent' THEN app.acting_user(d.decider_id) ELSE d.decider_id END)
+  ELSIF (SELECT count(DISTINCT CASE d.decider_kind WHEN 'agent' THEN d.acted_for ELSE d.decider_id END)
       FROM app.approval_decisions AS d WHERE d.workspace_id = p_ws AND d.request_id = p_request
       AND d.step_no = req.current_step AND d.cycle = req.cycle AND d.decision = 'approve')
       < (step ->> 'min_approvals')::integer THEN
@@ -1256,8 +1259,7 @@ BEGIN
   barred := app.approval_barred(p_ws, p_post, p_second, false);
   FOR step IN SELECT e FROM jsonb_array_elements(p_plan) AS e LOOP
     -- A step can still finish when what was approved in it, plus the people who have not yet, reach its minimum.
-    given := ARRAY(SELECT DISTINCT CASE d.decider_kind WHEN 'agent' THEN app.acting_user(d.decider_id)
-          ELSE d.decider_id END
+    given := ARRAY(SELECT DISTINCT CASE d.decider_kind WHEN 'agent' THEN d.acted_for ELSE d.decider_id END
         FROM app.approval_requests AS x JOIN app.approval_decisions AS d
           ON d.workspace_id = x.workspace_id AND d.request_id = x.id AND d.cycle = x.cycle
         WHERE x.workspace_id = p_ws AND x.id = p_request AND d.step_no = (step ->> 'step_no')::integer
@@ -1365,6 +1367,7 @@ DECLARE
   may_resolve boolean;
   may_portal boolean;
   late_minutes integer;
+  ws_held boolean;
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
   IF app.principal_kind() IS DISTINCT FROM 'user' OR caller IS NULL OR NOT (p_ws = ANY (app.ws_ids())) THEN
@@ -1380,8 +1383,8 @@ BEGIN
     WHERE wm.workspace_id = p_ws AND wm.user_id = caller AND wm.status = 'active';
   may_resolve := app.has_permission(p_ws, caller, 'publish.resolve');
   may_portal := app.has_permission(p_ws, caller, 'portal.manage');
-  SELECT (extract(epoch FROM w.lateness_tolerance) / 60)::integer INTO late_minutes
-    FROM app.workspaces AS w WHERE w.id = p_ws;
+  SELECT (extract(epoch FROM w.lateness_tolerance) / 60)::integer, w.restore_hold_at IS NOT NULL
+    INTO late_minutes, ws_held FROM app.workspaces AS w WHERE w.id = p_ws;
   is_stale := req.state = 'open'
     AND app.approval_is_stale(p_ws, req.kind, req.version_id, req.variant_fingerprints);
   followed := EXISTS (SELECT 1 FROM app.approval_requests AS n WHERE n.workspace_id = p_ws AND n.post_id = req.post_id
@@ -1406,7 +1409,8 @@ BEGIN
   END;
 
   SELECT d.created_at INTO mine FROM app.approval_decisions AS d WHERE d.workspace_id = p_ws AND d.request_id = req.id
-    AND d.cycle = req.cycle AND d.decider_kind = 'member' AND d.decider_id = caller AND d.decision = 'approve'
+    AND d.cycle = req.cycle AND d.decider_kind IN ('member', 'owner_budget_override') AND d.decider_id = caller
+    AND d.decision = 'approve'
     ORDER BY d.created_at DESC, d.id DESC LIMIT 1;
   IF req.state IN ('open', 'approved') AND mine IS NOT NULL AND NOT followed
      AND clock_timestamp() <= app.approval_undo_until(mine)
@@ -1461,14 +1465,23 @@ BEGIN
       'name', CASE WHEN d.decider_kind = 'portal' THEN nullif(pc.display_name, '')
         WHEN m.status = 'active' THEN u.name END,
       'former_member', d.decider_kind <> 'portal' AND (m.user_id IS NULL OR m.status <> 'active'),
+      -- The key or app an agent decided through; null once it is gone, and for every other decider.
+      'via', coalesce(ak.name, oc.name),
       'client', d.decider_kind = 'portal',
       'handed_by', CASE WHEN d.handed_by IS NOT NULL THEN jsonb_build_object(
         'name', CASE WHEN hm.status = 'active' THEN hu.name END,
         'former_member', hm.user_id IS NULL OR hm.status <> 'active') END)
       ORDER BY d.created_at, d.id), '[]'::jsonb)
     INTO decisions FROM app.approval_decisions AS d
-    LEFT JOIN app.workspace_members AS m ON m.workspace_id = p_ws AND m.user_id = d.decider_id AND d.decider_kind = 'member'
+    -- The person who answers for a decision: an agent's is whoever it acts for.
+    CROSS JOIN LATERAL (SELECT CASE WHEN d.decider_kind = 'agent' THEN d.acted_for
+      WHEN d.decider_kind IN ('member', 'owner_budget_override') THEN d.decider_id END AS person) AS by
+    LEFT JOIN app.workspace_members AS m ON m.workspace_id = p_ws AND m.user_id = by.person
     LEFT JOIN auth."user" AS u ON u.id = m.user_id
+    LEFT JOIN app.api_keys AS ak ON ak.id = d.decider_id AND d.decider_kind = 'agent'
+    LEFT JOIN app.oauth_workspace_grants AS og ON og.workspace_id = p_ws AND og.id = d.decider_id
+      AND d.decider_kind = 'agent'
+    LEFT JOIN auth.oauth_client AS oc ON oc.client_id = og.client_id
     LEFT JOIN app.portal_contacts AS pc ON pc.workspace_id = p_ws AND pc.id = d.decider_id AND d.decider_kind = 'portal'
     LEFT JOIN app.workspace_members AS hm ON hm.workspace_id = p_ws AND hm.user_id = d.handed_by
     LEFT JOIN auth."user" AS hu ON hu.id = hm.user_id
@@ -1476,7 +1489,17 @@ BEGIN
 
   SELECT coalesce(jsonb_agg(jsonb_build_object('variant_id', v.id, 'channel_id', v.channel_id, 'locale', v.locale,
       'post_type', v.post_type, 'local_due', to_char(v.local_due, 'YYYY-MM-DD"T"HH24:MI:SS'), 'due_tz', v.due_tz,
-      'due_at', v.due_at) ORDER BY v.id), '[]'::jsonb)
+      'due_at', v.due_at,
+      -- What would keep the send from starting after an approval, by the conditions admission itself has.
+      -- An approved edit or delete is admitted at once and no claim of it looks at a hold.
+      'held', CASE WHEN req.kind NOT IN ('publish', 'budget') THEN NULL
+        WHEN ws_held OR v.restore_held_at IS NOT NULL THEN 'held_restore'
+        WHEN v.held_at IS NOT NULL THEN 'held_client'
+        WHEN app.variant_held(v.workspace_id, v.id, req.version_id) THEN 'held_media'
+        WHEN EXISTS (SELECT 1 FROM app.posts AS p
+            JOIN app.queues AS q ON q.workspace_id = p.workspace_id AND q.id = p.queue_id
+          WHERE p.workspace_id = v.workspace_id AND p.id = v.post_id AND q.paused_at IS NOT NULL
+            AND p.queue_slot_at = v.due_at) THEN 'held_queue_paused' END) ORDER BY v.id), '[]'::jsonb)
     INTO targets FROM app.post_variants AS v
     WHERE v.workspace_id = p_ws AND v.id IN (SELECT k::uuid FROM jsonb_object_keys(req.variant_fingerprints) AS k);
 
@@ -1915,7 +1938,9 @@ BEGIN
     RAISE EXCEPTION 'approval: refused' USING ERRCODE = '42501';
   END IF;
   SELECT d.step_no, d.created_at, d.claimed_identity_id INTO mine FROM app.approval_decisions AS d
-    WHERE d.workspace_id = p_ws AND d.request_id = p_request AND d.cycle = req.cycle AND d.decider_kind = p_kind
+    WHERE d.workspace_id = p_ws AND d.request_id = p_request AND d.cycle = req.cycle
+      -- A solo Owner's decision over a budget is that member's own.
+      AND (d.decider_kind = p_kind OR (p_kind = 'member' AND d.decider_kind = 'owner_budget_override'))
       AND d.decider_id = p_decider AND d.decision = 'approve' AND (p_grant IS NULL OR d.portal_grant_id = p_grant)
     ORDER BY d.created_at DESC, d.id DESC LIMIT 1;
   IF NOT FOUND THEN
@@ -1944,8 +1969,9 @@ BEGIN
     RAISE EXCEPTION 'approval: grant_consumed' USING ERRCODE = 'SH409';
   END IF;
   INSERT INTO app.approval_decisions (workspace_id, request_id, step_no, decider_kind, decider_id, decision, cycle,
-      claimed_identity_id, portal_grant_id)
-    VALUES (p_ws, p_request, mine.step_no, p_kind, p_decider, 'undone', req.cycle, mine.claimed_identity_id, p_grant);
+      claimed_identity_id, portal_grant_id, acted_for)
+    VALUES (p_ws, p_request, mine.step_no, p_kind, p_decider, 'undone', req.cycle, mine.claimed_identity_id, p_grant,
+      CASE WHEN p_kind = 'agent' THEN app.acting_user(p_decider) END);
   UPDATE app.approval_grants AS g SET revoked_at = clock_timestamp(), revoke_reason = 'decision_undone'
     WHERE g.workspace_id = p_ws AND g.request_id = p_request AND g.consumed_at IS NULL AND g.revoked_at IS NULL;
   -- The units the approval gave go back.
@@ -4407,6 +4433,9 @@ CREATE TABLE app.approval_decisions (
     portal_grant_id uuid,
     -- Who copied the link this decision came through. It outlives the grant and the contact.
     handed_by uuid,
+    -- The person an agent's decision stood for when it was made: a key can be given to another person later.
+    acted_for uuid,
+    CONSTRAINT approval_decisions_acted_for_check CHECK (((decider_kind <> 'agent'::text) OR (acted_for IS NOT NULL))),
     CONSTRAINT approval_decisions_comment_check CHECK ((char_length(comment) <= 2000)),
     CONSTRAINT approval_decisions_cycle_check CHECK ((cycle >= 0)),
     CONSTRAINT approval_decisions_decider_kind_check CHECK ((decider_kind = ANY (ARRAY['member'::text, 'portal'::text, 'agent'::text, 'owner_budget_override'::text]))),

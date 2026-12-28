@@ -6,7 +6,9 @@ import { formatDate } from "../i18n/i18n";
 import { useFormatPrefs } from "../ui/localized";
 import type { ByReason, Monitoring, Outcomes } from "./monitoring-answer";
 import { Count, FigureTable, Missing, Section } from "./monitoring-figures";
+import { useReadAt } from "./page-clock";
 import { ProviderName, useNameOf } from "./provider-names";
+import { VersionEnds } from "./version-ends";
 
 type Publishing = Monitoring["publishing"];
 
@@ -180,6 +182,9 @@ function ApiVersions({ versions }: { versions: Publishing["api_versions"] }) {
   const { i18n } = useLingui();
   const prefs = useFormatPrefs();
   const nameOf = useNameOf();
+  // The server's clock where the page holds it, so a wrong clock on this computer changes no count of days.
+  const readAt = useReadAt();
+  const now = readAt === null ? new Date() : new Date(readAt);
   const dated = versions.filter((one) => one.expires_on !== null);
   const undated = versions.filter((one) => one.expires_on === null).map((one) => nameOf(one.provider_id));
   const networks = new Intl.ListFormat(i18n.locale).format(undated);
@@ -194,6 +199,11 @@ function ApiVersions({ versions }: { versions: Publishing["api_versions"] }) {
           <time dateTime={one.expires_on ?? ""}>
             {formatDate(new Date(`${one.expires_on}T00:00:00Z`), prefs, "UTC")}
           </time>
+          {one.expires_on === null ? null : (
+            <span className="block text-sm">
+              <VersionEnds endsOn={one.expires_on} now={now} />
+            </span>
+          )}
         </p>
       ))}
       {undated.length > 0 ? (

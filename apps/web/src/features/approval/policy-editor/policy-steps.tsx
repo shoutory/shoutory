@@ -88,12 +88,19 @@ interface RowProps {
   at: number;
   count: number;
   sentence: string;
+  unheld: boolean;
   onMove: (to: number) => void;
   onEdit: () => void;
   onRemove: () => void;
 }
 
-function StepRow({ step, at, count, sentence, onMove, onEdit, onRemove }: RowProps) {
+// Only the whole list of members can say that nobody has a role; until it is read, nothing is claimed.
+function nobodyHolds(step: DraftStep, members: MemberRead): boolean {
+  if (step.kind !== "role" || members.state.status !== "done") return false;
+  return !members.state.data.some((one) => one.status === "active" && one.role === step.role_key);
+}
+
+function StepRow({ step, at, count, sentence, unheld, onMove, onEdit, onRemove }: RowProps) {
   const { t } = useLingui();
   const prefs = useFormatPrefs();
   const n = formatNumber(at + 1, prefs);
@@ -118,6 +125,13 @@ function StepRow({ step, at, count, sentence, onMove, onEdit, onRemove }: RowPro
           </strong>
           {": "}
           {sentence}
+          {unheld ? (
+            <span data-testid="approval-step-unheld" className="block text-sm font-medium">
+              <Trans id="approval.step.unheld">
+                Nobody has this role now, so nobody can approve this step.
+              </Trans>
+            </span>
+          ) : null}
         </p>
         <Button
           data-testid="approval-step-up"
@@ -172,6 +186,20 @@ function useReorder(steps: DraftStep[], move: (from: number, to: number) => void
   }).dragAndDropHooks;
 }
 
+// A move of one step, with the words that say where it went.
+function useAnnouncedMove(steps: DraftStep[], onChange: (steps: DraftStep[]) => void) {
+  const { t } = useLingui();
+  const prefs = useFormatPrefs();
+  const [announced, setAnnounced] = useState("");
+  const move = (from: number, to: number) => {
+    if (to < 0 || to >= steps.length || from === to) return;
+    onChange(moveStep(steps, from, to));
+    const [a, b, c] = [from + 1, to + 1, steps.length].map((value) => formatNumber(value, prefs));
+    setAnnounced(t({ id: "approval.step.moved", message: `Step ${a} moved to position ${b} of ${c}` }));
+  };
+  return { announced, move };
+}
+
 /** The ordered steps. A step moves by drag or by the Move buttons, and the move is announced either way. */
 export function StepList({
   steps,
@@ -187,21 +215,14 @@ export function StepList({
   onChange: (steps: DraftStep[]) => void;
 }) {
   const { t } = useLingui();
-  const prefs = useFormatPrefs();
   const sentence = useSentence(
     members.state.status === "done" ? members.state.data : [],
     roles.state.status === "done" ? roles.state.data : [],
     contacts,
   );
-  const [announced, setAnnounced] = useState("");
   const [editing, setEditing] = useState<DraftStep | "new" | null>(null);
   const plan = planOf(steps);
-  const move = (from: number, to: number) => {
-    if (to < 0 || to >= steps.length || from === to) return;
-    onChange(moveStep(steps, from, to));
-    const [a, b, c] = [from + 1, to + 1, steps.length].map((value) => formatNumber(value, prefs));
-    setAnnounced(t({ id: "approval.step.moved", message: `Step ${a} moved to position ${b} of ${c}` }));
-  };
+  const { announced, move } = useAnnouncedMove(steps, onChange);
   const hooks = useReorder(steps, move);
   return (
     <div className="flex flex-col gap-3">
@@ -209,7 +230,7 @@ export function StepList({
         aria-label={t({ id: "approval.steps.label", message: "Approval steps, in order" })}
         items={steps}
         dragAndDropHooks={hooks}
-        dependencies={[steps, sentence]}
+        dependencies={[steps, sentence, members.state]}
         className="flex flex-col gap-2"
       >
         {(step) => {
@@ -220,6 +241,7 @@ export function StepList({
               at={at}
               count={steps.length}
               sentence={plan[at] ? sentence(plan[at]) : ""}
+              unheld={nobodyHolds(step, members)}
               onMove={(to) => move(at, to)}
               onEdit={() => setEditing(step)}
               onRemove={() => onChange(steps.filter((one) => one !== step))}

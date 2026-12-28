@@ -436,6 +436,49 @@ describe("what turning approval off does to the waiting posts", () => {
     expect([AT_TIME.test(said), TO_DRAFT.test(said)]).toEqual([waiting > 0, drafted > 0]);
     for (const count of [waiting, drafted].filter((n) => n > 0))
       expect(said).toContain(`${count} post${count === 1 ? "" : "s"}`);
+    expect(said).toContain(
+      "Members whose posts need approval, and their apps, will publish without it. Agents that need a person's approval still wait for an Owner or Admin.",
+    );
+  });
+});
+
+describe("a step whose role nobody holds", () => {
+  const NOBODY = "Nobody has this role now, so nobody can approve this step.";
+  const stepOf = (role_key: string) =>
+    policy({
+      steps: [{ step_no: 1, kind: "role", role_key, min_approvals: 1, approver_ids: [], contact_ids: [] }],
+    });
+  const holder = (role: string, status: string) => ({
+    user_id: "u9",
+    name: "Holder",
+    role,
+    role_name: role,
+    permissions: ["approval.decide"],
+    status,
+    needs_approval: false,
+    switchable: true,
+  });
+
+  it.each([
+    ["held by an active member", [holder("approver", "active")], false],
+    ["held by nobody", [holder("editor", "active")], true],
+    ["held by a suspended member alone", [holder("approver", "suspended")], true],
+  ])("is marked only when it is %s", async (_who, members, marked) => {
+    const { stub } = await open({
+      held: stepOf("approver"),
+      answer: (c) => {
+        if (c.method === "PUT") return saved();
+        return c.method === "GET" && c.path === "members"
+          ? json({ data: members, meta: { next_cursor: null } })
+          : undefined;
+      },
+    });
+    expect(byId("approval-step")?.textContent?.includes(NOBODY)).toBe(marked);
+    await press("approval-step-add");
+    await press("approval-kind-role");
+    await press("approval-step-save");
+    await press("approval-save");
+    expect(saves(stub)).toHaveLength(1);
   });
 });
 

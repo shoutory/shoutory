@@ -2,9 +2,10 @@ import { randomBytes } from "node:crypto";
 import { pepperDigest } from "@shoutory/core/crypto/digest";
 import { z } from "zod";
 import { Refusal } from "../errors/refusal.js";
+import { mailLanguage } from "../mail/chosen-language.js";
 import { requireMail } from "../mail/configured.js";
 import { enqueueMail, type MailInput } from "../mail/enqueue.js";
-import { mailLocale, requestLocale } from "../mail/templates.js";
+import { mailLocale } from "../mail/templates.js";
 import { type Ctx, type Handler, respond, text } from "./forward.js";
 import { AUTH_BASE } from "./paths.js";
 import { foldedAddress } from "./sso/domains.js";
@@ -97,7 +98,8 @@ const requestChange: Handler = async (ctx) => {
   await refuseHeld(ctx, email);
   await refuseHeld(ctx, to);
   const token = `${userId}.${randomBytes(TOKEN_BYTES).toString("base64url")}`;
-  const locale = requestLocale(ctx.c.req.raw.headers);
+  // Both mails are to this account: the new address is not looked up, so it says nothing about who holds it.
+  const locale = await mailLanguage(ctx.auth.sso.pool, email, ctx.c.req.raw.headers);
   const page = (path: string) => `${ctx.auth.publicOrigin}${path}`;
   await inTransaction(ctx, async (client) => {
     await keepPending(ctx, client, { userId, sessionId, from: email, to }, token);

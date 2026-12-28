@@ -56,6 +56,7 @@ const decision = (over: Record<string, unknown>) => ({
   former_member: false,
   client: false,
   handed_by: null,
+  via: null,
   ...over,
 });
 
@@ -85,6 +86,15 @@ describe("a decision already made", () => {
   it("an approval reads as approved, with the approver's name", async () => {
     await open(requestView({ decisions: [decision({})] }));
     expect(byId("approval-decision")?.textContent).toContain("approved");
+  });
+
+  it.each([
+    ["en", "Mona (through Claude) approved"],
+    ["ar", "Mona (عبر Claude) وافق"],
+  ] as const)("names the person and the app they decided through, in %s", async (locale, words) => {
+    await open(requestView({ decisions: [decision({ via: "Claude" })] }), () => undefined, { locale });
+    const shown = byId("approval-decision")?.textContent?.replace(/[⁦-⁩]/g, "") ?? "";
+    expect(shown.startsWith(words)).toBe(true);
   });
 });
 
@@ -218,6 +228,56 @@ describe("approving after the post's time", () => {
     const late = { lateness_tolerance_minutes: 120, variants: [{ ...variant, schedule }] };
     await open(requestView({ ...late, ...over } as Parameters<typeof requestView>[0]));
     expect(byId("approval-late")?.textContent).toContain(words);
+  });
+});
+
+describe("approving a held post", () => {
+  const [variant] = requestView().variants;
+  const past = { ...variant?.schedule, due_at: "2020-01-01T09:00:00.000Z" };
+  const post = () => `/w/w1/posts/${requestView().post_id}`;
+  const NOT_SENT = "Approving does not send it.";
+  const HOLDS = [
+    ["held_restore", "This post is held after a restore."],
+    ["held_client", "A client put this post on hold."],
+    ["held_media", "A file of this post is still being prepared or was not accepted, so the post waits."],
+    ["held_queue_paused", "The queue is paused, so this post is held."],
+  ] as const;
+
+  it.each(HOLDS)("says for %s that approving does not send it, whatever its time", async (held, words) => {
+    for (const schedule of [past, variant?.schedule]) {
+      await open(requestView({ variants: [{ ...variant, held, schedule }] }));
+      const note = byId("approval-held");
+      expect(note?.textContent).toContain(words);
+      expect(note?.textContent).toContain(NOT_SENT);
+      expect(note?.querySelector("a")?.getAttribute("href")).toBe(post());
+      expect(byId("approval-late")).toBeNull();
+      closeApp();
+    }
+  });
+
+  it.each(["edit", "delete"] as const)("says nothing of a hold on a request to %s", async (kind) => {
+    await open(requestView({ kind, variants: [{ ...variant, held: "held_client", schedule: past }] }));
+    expect(byId("approval-held")).toBeNull();
+  });
+
+  it("says nothing of a hold where no target is held", async () => {
+    await open(requestView({ variants: [{ ...variant, held: null, schedule: past }] }));
+    expect(byId("approval-held")).toBeNull();
+    expect(byId("approval-late")).not.toBeNull();
+  });
+
+  it("names the held channel, and still says what happens to the one not held", async () => {
+    const other = {
+      ...variant,
+      variant_id: "0190a000-0000-7000-8000-00000000e002",
+      channel: { ...variant?.channel, display_name: "Shop" },
+      schedule: past,
+    };
+    await open(requestView({ variants: [{ ...variant, held: "held_client", schedule: past }, other] }));
+    const shown = byId("approval-held")?.textContent?.replace(/[⁦-⁩]/g, "");
+    expect(shown).toContain("Approving does not send it on Studio.");
+    const late = byId("approval-late")?.textContent?.replace(/[⁦-⁩]/g, "");
+    expect(late).toMatch(/^Shop: A time here|^Shop: The time has passed/);
   });
 });
 

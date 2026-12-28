@@ -67,6 +67,7 @@ import { registerShortenerConfig } from "./routes/links/shortener-config.js";
 import { registerUtmPresets } from "./routes/links/utm-presets.js";
 import { registerUserAvatar } from "./routes/me/avatar.js";
 import { registerMeData } from "./routes/me/data.js";
+import { registerUserLocale } from "./routes/me/locale.js";
 import { registerPrincipal } from "./routes/me/principal.js";
 import { registerMedia, sandboxDownloads } from "./routes/media/media.js";
 import { registerUploadLinkRead } from "./routes/media/upload-link.js";
@@ -320,8 +321,12 @@ function registerProbes(app: App, options: AppOptions, restore: RestoreCheck | u
   const { pool, keys, ledger, auth, logger, statusToken: token } = options;
   const jobsInstalled = options.runsWorker ? () => appSeesJobTables(pool) : undefined;
   registerHealth(app, { pool, keys, ledger, restore, jobsInstalled });
-  registerStatus(app, { pool, ledger, restore, auth, logger, token, now: options.now });
+  const manifests = manifestsOf(options);
+  registerStatus(app, { pool, manifests, ledger, restore, auth, logger, token, now: options.now });
 }
+
+const manifestsOf = ({ channels }: AppOptions) =>
+  Object.values(channels?.providers ?? {}).map(({ manifest }) => manifest);
 
 function registerAdminRoutes(
   app: App,
@@ -335,7 +340,7 @@ function registerAdminRoutes(
   const { storage, compose = false } = options;
   const mailSetUp = options.auth.mailConfigured;
   registerMonitoring(app, { pool, ledger, logger, clock, providers, storage, compose, mailSetUp });
-  registerCopies(app, options.auth, { pool, logger });
+  registerCopies(app, options.auth, { pool, logger, manifests: manifestsOf(options) });
   registerPlatformNumbers(app);
   registerSystem(app, options.pool, options.releaseChannel ?? "stable");
   registerMailChecks(app, options.auth, options.mail ?? { from: undefined, dkimSelector: undefined });
@@ -443,6 +448,7 @@ function registerLifecycleRoutes(app: App, options: AppOptions): void {
 
 function registerAccessRoutes(app: App, auth: AppOptions["auth"]): void {
   registerPrincipal(app, auth);
+  registerUserLocale(app);
   registerMembers(app, auth.ipHmac);
   registerRoles(app, auth);
   registerApiKeys(app, auth);

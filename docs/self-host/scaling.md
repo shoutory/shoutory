@@ -212,25 +212,39 @@ the storage.
 
 A late, missed or waiting post, a post a person has to look at and a post waiting for approval are figures, not causes.
 
-| Cause | Named when | First step |
-|---|---|---|
-| `restored_copy` | The database is older than what the storage records. | [Finish the restore](backup-restore.md). |
-| `ledger_unreadable` | The storage that holds the restore records cannot be read. | Run `shoutory storage check`. |
-| `no_worker` | No worker was heard for 90 seconds. | Start the worker, or read its log. |
-| `copy_vanished` | A copy did not stop and was not heard for 90 seconds; named for a day, or until dismissed. | Read its log and whether it was killed for memory, then dismiss it. |
-| `figures_old` | A running copy's figures are more than two minutes old, or it has stored none three minutes after its start. | Read that copy's log for a failed report. |
-| `storage_low` | Under 2 GiB free, or under 20 GiB and under a tenth. | Free or add disk space. |
-| `memory_high` | Over 90 % of the memory limit (the machine's memory where there is none) in the last 3 minutes, or a process killed for memory in the last 24 hours. | Give the container more memory. |
-| `outbox_lag` | Events have waited over 60 seconds. | See that a worker runs, and read its log. |
-| `jobs_not_installed` | The job queue's tables are missing. | Run `shoutory migrate`. |
-| `job_lag` | A job, other than daily upkeep or a purge, has been due for 120 seconds. | See that a worker runs, and read its log. |
-| `partitions_short` | A table split by time has too few parts for the time ahead. An hourly job makes them. | Read the worker's log for `ensure_partitions`. |
-| `purge_overdue` | A deletion is more than a day past its date. | Read the worker's log for the purge. A post that may have gone out holds its purge until a person settles it. |
-| `post_overdue` | A due post has waited over 5 minutes with nothing taking it. | See that a worker runs, and read its log. |
-| `stuck_operation` | A publish's claim ran out 2 minutes ago and nothing took it over. | Read the worker's log. |
-| `reconcile_overdue` | The check of an unknown outcome is 10 minutes past its time. | Read the worker's log, and see whether the network answers. |
-| `connections_high` | 80 % of the usable connections are in use. | [Allow more connections](#more-database-connections), or see [what holds them](../../README.md#database-connections). |
-| `network_failing` | Over half of a network's last 10 endings of the past week failed, of at least 5, on two channels where it has two. A post missed because the network did not accept it in time counts as failed here. | Read the reasons under Publishing and the network's status page. |
+**Who is reached:** whoever watches. Nothing is mailed or pushed. A cause shows as `operator_alert` in the log, on
+`/statusz`, which your monitor can turn into a message ([how to set it up](runbooks.md)), and on the **Monitoring**
+page. Decide who watches, and point a monitor at `/statusz`.
+
+**Try that it reaches you**, on an install of one machine, at a quiet time: `SHOUTORY_ROLE=api SHOUTORY_WORKERS=0
+docker compose up -d` starts the app with nothing that sends (a value set on the command line wins over `.env`,
+[Compose](https://docs.docker.com/compose/how-tos/environment-variables/envvars-precedence/), read 2026-12-28). Within a
+few minutes `/statusz` names `no_worker`, the log says `operator_alert` and your monitor should tell you. Then run
+`docker compose up -d` to put it back. A post that comes due meanwhile is not sent until then.
+
+The last column is the date on which someone saw the cause named on a real install.
+
+| Cause | Named when | First step | Seen to ring |
+|---|---|---|---|
+| `restored_copy` | The database is older than what the storage records. | [Finish the restore](backup-restore.md). | not tried yet |
+| `ledger_unreadable` | The storage that holds the restore records cannot be read. | Run `shoutory storage check`. | not tried yet |
+| `no_worker` | No worker was heard for 90 seconds. | Start the worker, or read its log. | not tried yet |
+| `copy_vanished` | A copy did not stop and was not heard for 90 seconds; named for a day, or until dismissed. | Read its log and whether it was killed for memory, then dismiss it. | not tried yet |
+| `figures_old` | A running copy's figures are more than two minutes old, or it has stored none three minutes after its start. | Read that copy's log for a failed report. | not tried yet |
+| `storage_low` | Under 2 GiB free, or under 20 GiB and under a tenth. | Free or add disk space. | not tried yet |
+| `memory_high` | Over 90 % of the memory limit (the machine's memory where there is none) in the last 3 minutes, or a process killed for memory in the last 24 hours. | Give the container more memory. | not tried yet |
+| `outbox_lag` | Events have waited over 60 seconds. | See that a worker runs, and read its log. | not tried yet |
+| `jobs_not_installed` | The job queue's tables are missing. | Run `shoutory migrate`. | not tried yet |
+| `job_lag` | A job, other than daily upkeep or a purge, has been due for 120 seconds. | See that a worker runs, and read its log. | not tried yet |
+| `partitions_short` | A table split by time has too few parts for the time ahead. An hourly job makes them. | Read the worker's log for `ensure_partitions`. | not tried yet |
+| `purge_overdue` | A deletion is more than a day past its date. | Read the worker's log for the purge. A post that may have gone out holds its purge until a person settles it. | not tried yet |
+| `post_overdue` | A due post has waited over 5 minutes with nothing taking it. | See that a worker runs, and read its log. | not tried yet |
+| `stuck_operation` | A publish's claim ran out 2 minutes ago and nothing took it over. | Read the worker's log. | not tried yet |
+| `reconcile_overdue` | The check of an unknown outcome is 10 minutes past its time. | Read the worker's log, and see whether the network answers. | not tried yet |
+| `connections_high` | 80 % of the usable connections are in use. | [Allow more connections](#more-database-connections), or see [what holds them](../../README.md#database-connections). | not tried yet |
+| `network_failing` | Over half of a network's last 10 endings of the past week failed, of at least 5, on two channels where it has two. A post missed because the network did not accept it in time counts as failed here. | Read the reasons under Publishing and the network's status page. | not tried yet |
+| `token_refresh_config` | The access of a connected channel could not be renewed for a reason only the operator can put right, such as a wrong app secret. A network is named when the channels of two workspaces or more are in this state, or when only one workspace is connected to it; one workspace among several is not named, as its own account server may be at fault. One entry for each network, with the number of channels. It clears after a renewal or a reconnect that works. | Check the network's app credentials. | not tried yet |
+| `api_version_ending` | The API version Shoutory uses for a network ends within 60 days. One entry for each network, with the days left, 0 once it has ended. Alone it leaves `/statusz` at 200. | Update Shoutory. | not tried yet |
 
 ## Growing
 
@@ -311,8 +325,8 @@ Make the roles of `docker/postgres/init.sql` on the new server, and move the dat
 ### Files on S3
 
 Shoutory has no command that moves stored files, so you copy them with your storage's own tool. The order is the same
-whether files are stored already or not yet, and the page gives no line to paste: the lines before the copy would leave
-files and records behind.
+whether files are stored already or not yet. Do every step, in order: switching to the bucket without the copy would
+leave files and records behind.
 
 1. Make the bucket and give it its two rules. These lines use the AWS command line, which also speaks to other
    S3-compatible servers: add `--endpoint-url <endpoint>` to each for those. On AWS outside `us-east-1`, add
@@ -342,7 +356,8 @@ files and records behind.
    Then set the lifecycle rule under [Storage](../../README.md#storage) that drops unfinished uploads. A server without
    lifecycle rules refuses that line, and `storage check` warns `abort_rule_unreadable`.
 2. Stop what writes: `docker compose stop shoutory worker`.
-3. Copy both volumes out (`<project>` as in the [backup guide](backup-restore.md)):
+3. Copy both volumes out (`<project>` as in the [backup guide](backup-restore.md); in Git Bash on Windows, put
+   `MSYS_NO_PATHCONV=1` before each line, as that guide says):
 
    ```
    docker run --rm -v <project>_shoutory-ledger:/from:ro -v "${PWD}/ledger-copy:/to" --entrypoint cp postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5 -a /from/. /to/
@@ -353,7 +368,14 @@ files and records behind.
    `erasure-ledger/`) and everything in `data-copy`. You can leave out the `ws/<workspace>/<media>/parts/` folders,
    which hold unfinished uploads. **Do this before the next step.** Without `marks/` the app takes the live database for a restored copy: it does not become ready on the
    bucket, refuses requests and the worker starts no work. Without the other two folders a later restore does not
-   repeat what was erased or taken away.
+   repeat what was erased or taken away. From the folder of step 3, with `--endpoint-url <endpoint>` added as in step 1
+   ([cp](https://docs.aws.amazon.com/cli/latest/reference/s3/cp.html), read 2026-12-28):
+
+   ```
+   aws s3 cp ledger-copy s3://<bucket>/ --recursive
+   aws s3 cp data-copy s3://<bucket>/ --recursive --exclude "*/parts/*"
+   ```
+
 5. Put `SHOUTORY_STORAGE_DRIVER=s3` and the `SHOUTORY_S3_*` lines ([Configuration](../../README.md#configuration)) in
    `docker/.env` and run `docker compose up -d`.
 6. Check it: `docker compose run --rm shoutory storage check`.
@@ -450,7 +472,8 @@ machine's own included.
    DATABASE_LISTEN_ADDRESS=<the first machine's private address>
    ```
 
-5. Put the certificate where PostgreSQL may read it, and start:
+5. Put the certificate where PostgreSQL may read it, and start (in Git Bash on Windows, put `MSYS_NO_PATHCONV=1`
+   before the command with the container paths):
 
    ```
    docker compose run --rm --no-deps -v "${PWD}/tls:/from:ro" --user root --entrypoint sh postgres -c 'cp /from/server.crt /from/server.key /from/pg_hba.conf /tls/ && chown postgres /tls/* && chmod 600 /tls/server.key'

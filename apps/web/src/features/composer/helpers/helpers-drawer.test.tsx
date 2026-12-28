@@ -144,9 +144,9 @@ describe("an insert at the caret", () => {
     await openDrawer();
     await click(byId("helper-insert") as HTMLElement);
     await settle();
-    expect(field("composer-base").value).toBe("HelloThanks for reading, from all of us world");
+    expect(field("composer-base").value).toBe("Hello Thanks for reading, from all of us world");
     expect(document.activeElement).toBe(field("composer-base"));
-    expect(field("composer-base").selectionStart).toBe("HelloThanks for reading, from all of us".length);
+    expect(field("composer-base").selectionStart).toBe("Hello Thanks for reading, from all of us".length);
   });
 
   it("goes to the end of the text when the person never put the caret anywhere", async () => {
@@ -156,7 +156,7 @@ describe("an insert at the caret", () => {
     await openDrawer();
     await click(byId("helper-insert") as HTMLElement);
     await settle();
-    expect(field("composer-base").value).toBe("HelloThanks for reading, from all of us");
+    expect(field("composer-base").value).toBe("Hello Thanks for reading, from all of us");
   });
 
   it("writes a variable as its token, and a hashtag group as its tags", async () => {
@@ -169,7 +169,7 @@ describe("an insert at the caret", () => {
     await openDrawer("group");
     await click(byId("helper-insert") as HTMLElement);
     await settle();
-    expect(field("composer-base").value).toBe("{{shop}}#launch #news");
+    expect(field("composer-base").value).toBe("{{shop}} #launch #news");
   });
 });
 

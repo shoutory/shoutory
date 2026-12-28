@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -51,6 +52,117 @@ describe("the account menu", () => {
     click(link);
     await settle();
     expect(router.state.location.pathname).toBe("/account/profile");
+  });
+});
+
+const sessionWith = (id: string, locale: string | null) => () => {
+  const { session, user } = SESSION.data;
+  return json({ data: { session: { ...session, id }, user: { ...user, locale } } });
+};
+
+describe("the language of the account", () => {
+  const NOT_SAVED = "لم تُحفظ لغتك. حاول مرة أخرى.";
+
+  it("keeps a chosen language with the account", async () => {
+    const stub = stubApi();
+    const { host } = await openApp("/account/profile");
+    choose(host, "العربية");
+    await settle();
+    const [, init] = callsTo(stub, "/api/v1/me/locale")[0] ?? [];
+    expect([init?.method, JSON.parse(String(init?.body))]).toEqual(["PUT", { locale: "ar" }]);
+    expect(host.textContent).not.toContain(NOT_SAVED);
+  });
+
+  it.each([
+    ["a refusal", () => refusal("forbidden", 403), true],
+    ["a lost answer", () => Promise.reject(new TypeError("offline")), false],
+  ])("says after %s what became of the choice", async (_what, saveLocale, notSaved) => {
+    stubApi({ saveLocale });
+    const { host } = await openApp("/account/profile");
+    choose(host, "العربية");
+    await settle();
+    expect(host.textContent?.includes(NOT_SAVED)).toBe(notSaved);
+    expect(host.textContent?.includes(i18n._("shared.unconfirmed.what"))).toBe(!notSaved);
+    expect(host.querySelector('[role="alert"]')).not.toBeNull();
+    expect(document.documentElement.lang).toBe("ar");
+  });
+
+  it.each([
+    ["wins over the one this browser holds", "chosen", "ar", "ar"],
+    ["changes nothing where the person never chose", "never", null, "en"],
+  ])("%s", async (_what, id, locale, shown) => {
+    localStorage.setItem("shoutory.locale", "en");
+    stubApi({ session: sessionWith(id, locale) });
+    await openApp("/w/w1");
+    await settle();
+    await vi.waitFor(() => expect(document.documentElement.lang || "en").toBe(shown));
+    // The account's language is applied, never kept by the browser: only a choice made here is.
+    expect(storedLocale()).toBe("en");
+  });
+});
+
+describe("whose language the page shows", () => {
+  const signOut = async (host: HTMLElement) => {
+    click(byText(host, "button", i18n._("shell.account")));
+    click(byText(document.body, "button", i18n._("shell.sign_out")));
+    await settle();
+  };
+
+  it.each(["signs out", "is found to have an ended session"])(
+    "gives the page back the browser's own language when a person %s, for the next one too",
+    async (how) => {
+      let answer = sessionWith("first", "ar");
+      stubApi({ session: () => answer() });
+      const { host, router } = await openApp("/w/w1");
+      await vi.waitFor(() => expect(document.documentElement.lang).toBe("ar"));
+      if (how === "signs out") await signOut(host);
+      else {
+        answer = () => refusal("unauthenticated", 401);
+        await act(() => router.revalidate());
+      }
+      await vi.waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"));
+      await vi.waitFor(() => expect(document.documentElement.lang).toBe("en"));
+      expect([document.documentElement.dir, storedLocale()]).toEqual(["ltr", null]);
+      answer = sessionWith("second", null);
+      await act(() => router.navigate("/account/profile"));
+      await vi.waitFor(() => expect(host.querySelector("h1")?.textContent).toBe("Profile"));
+      expect(document.documentElement.lang).toBe("en");
+    },
+  );
+
+  it("never draws the page in the browser's language before the account's, on a reload", async () => {
+    stubApi({ session: sessionWith("reloaded", "ar") });
+    const headings = new Set<string>();
+    const seen = new MutationObserver(() => {
+      for (const heading of document.querySelectorAll("h1")) headings.add(heading.textContent ?? "");
+    });
+    seen.observe(document.body, { subtree: true, childList: true, characterData: true });
+    const { host } = await openApp("/account/profile");
+    await vi.waitFor(() => expect(host.querySelector("h1")?.textContent).toBe("الملف الشخصي"));
+    seen.disconnect();
+    expect([...headings]).toEqual(["الملف الشخصي"]);
+  });
+});
+
+describe("two language choices made quickly", () => {
+  it("are saved one at a time, the last one last", async () => {
+    const answers: (() => void)[] = [];
+    const stub = stubApi({
+      saveLocale: () =>
+        new Promise<Response>((done) => answers.push(() => done(json({ data: { locale: "en" } })))),
+    });
+    const { host } = await openApp("/account/profile");
+    const sent = () =>
+      callsTo(stub, "/api/v1/me/locale").map(([, init]) => JSON.parse(String(init?.body)).locale);
+    choose(host, "العربية");
+    await vi.waitFor(() => expect(sent()).toEqual(["ar"]));
+    await vi.waitFor(() => expect(document.documentElement.lang).toBe("ar"));
+    choose(host, "English");
+    await settle();
+    expect(sent()).toEqual(["ar"]);
+    await act(async () => answers[0]?.());
+    await vi.waitFor(() => expect(sent()).toEqual(["ar", "en"]));
+    await act(async () => answers[1]?.());
   });
 });
 

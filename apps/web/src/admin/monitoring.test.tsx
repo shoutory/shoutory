@@ -169,6 +169,24 @@ const CAUSES: [string, object, RegExp, RegExp][] = [
   ["reconcile_overdue", { count: 4 }, /4 unclear publishes are late/i, /network answers/i],
   ["connections_high", {}, /80% or more of the database connections/i, /max_connections/],
   ["network_failing", { provider_id: "fixture_oauth" }, /Fixture Network failed/, /status page/i],
+  [
+    "api_version_ending",
+    { provider_id: "fixture_oauth", count: 5 },
+    /Fixture Network.*: the API version Shoutory uses ends in 5 days\./,
+    /Update Shoutory\./,
+  ],
+  [
+    "api_version_ending",
+    { provider_id: "fixture_oauth", count: 0 },
+    /Fixture Network.*: the API version Shoutory uses has reached its end date\./,
+    /Update Shoutory\./,
+  ],
+  [
+    "token_refresh_config",
+    { provider_id: "fixture_oauth", count: 1 },
+    /Fixture Network.*: Shoutory cannot renew access for 1 channel\./,
+    /Check this network's app credentials\./,
+  ],
   ["something_new", {}, /something_new/, /server's log/i],
 ];
 
@@ -567,6 +585,20 @@ describe("publishing", () => {
     expect(text).toMatch(/counts again when it ends/i);
     expect(text).toMatch(/March 1, 2027/);
     expect(text).toMatch(/no date announced.*Instance Network/i);
+  });
+
+  it("counts a version's days from the server's day, whatever this computer's clock says", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2031-07-04T12:00:00Z") });
+    try {
+      const publishing = {
+        ...MONITORING.publishing,
+        api_versions: [{ provider_id: "fixture_oauth", expires_on: "2027-03-01" }],
+      };
+      const { host } = await open({ publishing, now: "2027-02-19T23:30:00.000Z" });
+      expect(part(host, "publishing").replace(/[⁦-⁩]/g, "")).toContain("Version expires in 10 days");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("says that nothing has finished instead of showing a table of nothing", async () => {

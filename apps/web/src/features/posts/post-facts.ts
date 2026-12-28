@@ -28,6 +28,7 @@ const noticeSchema = z.object({
       comment: z.string().nullable(),
       name: z.string().nullable(),
       former_member: z.boolean(),
+      via: z.string().nullable(),
     })
     .nullish(),
 });
@@ -172,6 +173,7 @@ export const detailSchema = z.object({
       text: z.string(),
       parts: z.array(z.looseObject({ kind: z.string() })),
       settings: z.record(z.string(), z.unknown()),
+      media: z.array(z.object({ media_id: z.string(), alt_text: z.string().nullable(), crop: z.unknown() })),
     }),
   ),
   targets: z.array(targetSchema),

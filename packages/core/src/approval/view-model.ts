@@ -65,6 +65,7 @@ export interface ViewTarget {
   local_due: string;
   due_tz: string;
   due_at: string;
+  held?: VariantView["held"];
 }
 export interface ChannelFacts {
   display_name: string;
@@ -91,6 +92,9 @@ export const variantView = z.object({
   ),
   card: cardSchema.optional(),
   schedule: z.object({ local_due: z.string(), due_tz: z.string(), due_at: z.string() }),
+  // What would keep this target from being sent even once approved.
+  // Said to the people who approve only; the portal and share views carry no such field.
+  held: z.enum(["held_restore", "held_client", "held_queue_paused", "held_media"]).nullable().optional(),
 });
 export type VariantView = z.infer<typeof variantView>;
 
@@ -156,6 +160,7 @@ export function buildVariantViews(
       }),
       ...(draft.card ? { card: draft.card } : {}),
       schedule: { local_due: target.local_due, due_tz: target.due_tz, due_at: target.due_at },
+      ...(target.held === undefined ? {} : { held: target.held }),
     };
   });
 }
@@ -181,6 +186,7 @@ const decisionRow = z.object({
   decided_at: z.string(),
   name: z.string().nullable(),
   former_member: z.boolean(),
+  via: z.string().nullable(),
   client: z.boolean(),
   // The member who copied the link a client decided through.
   handed_by: z.object({ name: z.string().nullable(), former_member: z.boolean() }).nullable(),

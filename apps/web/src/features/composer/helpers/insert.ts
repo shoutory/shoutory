@@ -76,6 +76,20 @@ export function utmLinkCount(doc: Doc, tab: string, utm: UtmValues): number {
   );
 }
 
+// After one of these the inserted text joins: nothing, white space, an opening bracket or quote, or a sign that
+// begins a tag, a variable or a part of an address. A straight quote opens only where no word stands before it.
+const JOINS_AFTER = /(?:^|[\s\p{Ps}\p{Pi}])["']*$|[\s\p{Ps}\p{Pi}/=#@_-]$/u;
+const WORD_START = /^[\p{L}\p{N}#@{]/u;
+const WORD_END = /[\p{L}\p{M}\p{N}}]$/u;
+const WORD_NEXT = /^[\p{L}\p{N}]/u;
+
+// The text with the spaces that keep it from running into the words beside it.
+function spaced(before: string, text: string, after: string): string {
+  const lead = WORD_START.test(text) && !JOINS_AFTER.test(before) ? " " : "";
+  const trail = WORD_END.test(text) && WORD_NEXT.test(after) ? " " : "";
+  return `${lead}${text}${trail}`;
+}
+
 /**
  * `text` written into the field the caret was last in, over the selection; when that field is gone or none was
  * remembered, at the end of the text of the tab being edited.
@@ -86,6 +100,7 @@ export function insertAt(doc: Doc, cursor: Cursor | null, tab: string, text: str
   const current = valueIn(doc, field) ?? "";
   const start = Math.min(remembered?.start ?? current.length, current.length);
   const end = Math.min(Math.max(remembered?.end ?? start, start), current.length);
-  const next = `${current.slice(0, start)}${text}${current.slice(end)}`;
-  return { doc: withValue(doc, field, next), field, caret: start + text.length };
+  const [before, after] = [current.slice(0, start), current.slice(end)];
+  const added = spaced(before, text, after);
+  return { doc: withValue(doc, field, `${before}${added}${after}`), field, caret: start + added.length };
 }

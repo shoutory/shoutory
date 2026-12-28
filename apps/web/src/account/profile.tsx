@@ -5,7 +5,7 @@ import { useNavigate, useRevalidator, useRouteLoaderData } from "react-router";
 import { z } from "zod";
 import { type ShellWords, shellCopy, type Words } from "../auth/auth-copy";
 import { SubmitButton, useAction } from "../auth/auth-frame";
-import { type ApiError, request } from "../http/client";
+import { ApiError, outcomeUnknown, request } from "../http/client";
 import { activateLocale, applyLocale, type Digits, type Locale, storeLocale } from "../i18n/i18n";
 import { signInPath } from "../session/return-to";
 import { SESSION_ROUTE_ID, type Session } from "../session/session";
@@ -82,26 +82,80 @@ function NameForm({ current }: { current: string }) {
   );
 }
 
+const chosenLocale = z.object({ locale: z.enum(["en", "ar"]) });
+
+// Choices are saved one at a time, so that the account ends on the last one whatever order answers arrive in.
+let saving: Promise<void> = Promise.resolve();
+let newest: Locale | undefined;
+
+// The account keeps the choice, so that mail and another browser use it; this browser shows it either way.
+function useKeptLocale() {
+  const navigate = useNavigate();
+  const [unsaved, setUnsaved] = useState<ApiError | null>(null);
+  async function send(locale: Locale) {
+    // A choice made since is the one to send.
+    if (locale !== newest) return;
+    setUnsaved(null);
+    try {
+      await request(chosenLocale, "/api/v1/me/locale", { method: "PUT", body: { locale } });
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      if (error.state === "session_expired") void navigate(signInPath("/account/profile"));
+      setUnsaved(error);
+    }
+  }
+  function keep(locale: Locale) {
+    newest = locale;
+    // An earlier save that failed has told its own caller; this one goes out all the same.
+    saving = saving.catch(() => undefined).then(() => send(locale));
+    return saving;
+  }
+  return { unsaved, keep };
+}
+
 function useLanguage() {
   const { i18n } = useLingui();
   const [failed, setFailed] = useState(false);
+  const { unsaved, keep } = useKeptLocale();
   const locale: Locale = i18n.locale === "ar" ? "ar" : "en";
+  const loading = useRef<AbortController | null>(null);
   function choose(next: string) {
     const chosen: Locale = next === "ar" ? "ar" : "en";
+    // An earlier choice whose messages are still on their way must not take the page back.
+    loading.current?.abort();
+    const mine = new AbortController();
+    loading.current = mine;
     setFailed(false);
-    storeLocale(chosen);
     applyLocale(chosen);
-    activateLocale(chosen).catch(() => {
-      storeLocale(locale);
-      applyLocale(locale);
-      setFailed(true);
-    });
+    activateLocale(chosen, mine.signal).then(
+      () => {
+        if (mine.signal.aborted) return;
+        storeLocale(chosen);
+        return keep(chosen);
+      },
+      () => {
+        if (mine.signal.aborted) return;
+        applyLocale(locale);
+        setFailed(true);
+      },
+    );
   }
-  return { locale, failed, choose };
+  return { locale, failed, unsaved, choose };
+}
+
+// A lost answer leaves it unknown whether the choice was kept, and is said in the product's words for that.
+function LocaleUnsaved({ error }: { error: ApiError | null }) {
+  if (error === null) return null;
+  if (outcomeUnknown(error)) return <ErrorPanel error={error} {...shellCopy("link", error)} />;
+  return (
+    <p role="alert">
+      <Trans id="account.profile.language_unsaved">Your language was not saved. Try again.</Trans>
+    </p>
+  );
 }
 
 function Settings() {
-  const { locale, failed, choose } = useLanguage();
+  const { locale, failed, unsaved, choose } = useLanguage();
   const [theme, setThemeState] = useState<Theme>(readTheme);
   const [digits, setDigitsState] = useState<Digits>(readDigits);
   return (
@@ -117,6 +171,7 @@ function Settings() {
           </Trans>
         </p>
       ) : null}
+      <LocaleUnsaved error={unsaved} />
       <Choices
         label={<Trans id="account.profile.theme">Theme</Trans>}
         value={theme}

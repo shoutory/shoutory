@@ -325,6 +325,16 @@ async function verifiedSession(
   return cookieOf(answer);
 }
 
+/** The state a person leaves by choosing a language on the profile page; with `false` they never chose. */
+export const chooseArabic = (fx: Pick<Fixture, "admin">, email: string, chosen = true) =>
+  fx.admin((client) =>
+    client.query(
+      `UPDATE app.user_profiles AS p SET locale = 'ar', locale_chosen = $2
+         FROM auth."user" AS u WHERE u.id = p.user_id AND u.email = $1`,
+      [email, chosen],
+    ),
+  );
+
 /** A signed-in account on an instance whose sign-up is closed: the switch is on for this one sign-up only. */
 export async function signedInWhileOpen(fx: Fixture, email: string): Promise<string> {
   const opened = await fx.admin((client) =>

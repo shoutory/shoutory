@@ -12,6 +12,9 @@ import {
   type TestDatabase,
   withAdminClient,
 } from "@shoutory/db/testing";
+import type { Manifest } from "@shoutory/provider-sdk/manifest";
+import { manifestSchema } from "@shoutory/provider-sdk/manifest";
+import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
 import { describe, expect, inject, it, vi } from "vitest";
 import { createApp } from "../../src/app.js";
 import { evaluateCauses } from "../../src/health/status.js";
@@ -32,7 +35,16 @@ interface Options {
   readonly token?: string | undefined;
   readonly runsWorker?: boolean;
   readonly ledger?: StorageDriver;
+  /** Networks of a made-up build; their adapters are never asked anything here. */
+  readonly manifests?: readonly Manifest[];
 }
+
+const channelsOf = (manifests: readonly Manifest[]) =>
+  ({
+    providers: Object.fromEntries(manifests.map((manifest) => [manifest.id, { manifest, adapter: {} }])),
+    fetch,
+    pepper: new SealedSecret("status-pepper-for-tests-000000000"),
+  }) as unknown as NonNullable<Parameters<typeof createApp>[0]["channels"]>;
 
 type Admin = Parameters<Parameters<typeof withAdminClient>[2]>[0];
 
@@ -54,6 +66,7 @@ async function instance(options: Options) {
     ...(token === undefined ? {} : { statusToken: new SealedSecret(token) }),
     ...(options.runsWorker === undefined ? {} : { runsWorker: options.runsWorker }),
     ...(options.ledger === undefined ? {} : { ledger: options.ledger }),
+    ...(options.manifests === undefined ? {} : { channels: channelsOf(options.manifests) }),
   });
   const get = (path: string, bearer?: string) => {
     const headers: Record<string, string> = bearer ? { authorization: `Bearer ${bearer}` } : {};
@@ -135,7 +148,7 @@ describe("the clock of /statusz", () => {
       await withInstance({}, async (one) => {
         await one.beat();
         expect(await one.report()).toEqual([200, []]);
-        await evaluateCauses({ pool: one.pool, logger: one.logger });
+        await evaluateCauses({ pool: one.pool, logger: one.logger, manifests: [] });
         await one.admin((a) =>
           a.query(
             `INSERT INTO app.worker_heartbeats (worker_id, role, seen_at)
@@ -282,6 +295,53 @@ describe("a purge that does not finish", () => {
       const body = await (await one.get("/statusz", TOKEN)).text();
       for (const id of ids) expect(body).not.toContain(id);
       expect(body).not.toContain("status-");
+    });
+  });
+});
+
+const BASE = manifestSchema.parse(fixtureOAuthManifest);
+const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+// The fixture network with one API version that ends in so many days, or with the whole network retiring then.
+const ending = (days: number, what: "version" | "network"): Manifest => ({
+  ...BASE,
+  apiVersions: BASE.apiVersions.slice(0, 1).map(({ sunset: _, ...version }) => ({
+    ...version,
+    ...(what === "version" ? { sunset: inDays(days) } : {}),
+  })),
+  ...(what === "network" ? { sunset: inDays(days) } : {}),
+});
+const versionCause = (count: number) => ({ cause: "api_version_ending", provider_id: BASE.id, count });
+
+describe("an API version that ends", () => {
+  it.each([
+    ["in 61 days", ending(61, "version"), []],
+    ["in 60 days", ending(60, "version"), [versionCause(60)]],
+    ["today", ending(0, "version"), [versionCause(0)]],
+    ["a month ago", ending(-30, "version"), [versionCause(0)]],
+    ["only with the whole network", ending(10, "network"), []],
+  ])("%s is listed as it should be and alone rings nothing", async (_name, manifest, causes) => {
+    await withInstance({ manifests: [manifest] }, async (one) => {
+      await one.beat();
+      expect(await one.report()).toEqual([200, causes]);
+    });
+  });
+
+  it("is kept by a later evaluation of a copy, and another fault beside it rings", async () => {
+    const manifests = [ending(30, "version")];
+    await withInstance({ manifests }, async (one) => {
+      await one.beat();
+      await evaluateCauses({ pool: one.pool, logger: one.logger, manifests });
+      await evaluateCauses({
+        pool: one.pool,
+        logger: one.logger,
+        manifests,
+        now: new Date(Date.now() + 61_000),
+      });
+      const alerted = one.lines.filter((line) => line.includes("operator_alert"));
+      expect(alerted).toHaveLength(1);
+      await lateEvent(one, 90);
+      await one.admin((a) => a.query("UPDATE app.status_causes SET evaluated_at = NULL, claimed_at = NULL"));
+      expect(await one.report()).toEqual([503, [{ cause: "outbox_lag" }, versionCause(30)]]);
     });
   });
 });

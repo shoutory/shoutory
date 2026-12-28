@@ -240,6 +240,10 @@ export const TEXTS: Texts = {
     next_step: "اختر مدة أطول.",
   },
   break_glass_limit: { message: "عُيّن العدد الأقصى من ملّاك الطوارئ.", next_step: "أزل أحدهم قبل تعيين آخر." },
+  budget_needs_admin: {
+    message: "هذا الطلب لوكيل تجاوز حده اليومي، ولا يُبتّ فيه من هنا.",
+    next_step: "يبتّ فيه مالك أو مدير من صفحة «الموافقات».",
+  },
   busy: { message: "يجري تغيير هذا الآن من جهة أخرى.", next_step: "انتظر لحظة ثم حاول مرة أخرى." },
   campaign_archived: { message: "هذه الحملة مؤرشفة.", next_step: "اختر حملة أخرى." },
   campaign_cap: {

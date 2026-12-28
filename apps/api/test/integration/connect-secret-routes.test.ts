@@ -194,28 +194,31 @@ describe("what the paste step refuses of a webhook address", () => {
   });
 });
 
-describe("a challenge an Admin renews and completes", () => {
-  async function pasted(token: string) {
-    const answer = await call("admin", workspace, "POST", `${BOT}/secret`, { secret: token });
-    const { data } = (await answer.json()) as { data: { challenge_id: string; word: string } };
-    return data;
-  }
-  // The chat answering is what the poll records; here the same call the poll makes.
-  async function answered(id: string, word: string) {
-    const [{ bot_digest: digest }] = (
-      await fx.admin((c) => c.query("SELECT bot_digest FROM app.connect_challenges WHERE id = $1", [id]))
-    ).rows as [{ bot_digest: Buffer }];
-    await withSystem(fx.db.pool("worker"), "connect_challenge_poll", (tx) =>
-      tx.query("SELECT app.connect_challenge_match($1, $2, $3, $4, $5)", [
-        digest,
-        wordDigest(word),
-        "-1007",
-        "Route chat",
-        1,
-      ]),
-    );
-  }
+async function pasted(token: string, channel?: string) {
+  const answer = await call("admin", workspace, "POST", `${BOT}/secret`, {
+    secret: token,
+    ...(channel === undefined ? {} : { channel_id: channel }),
+  });
+  const { data } = (await answer.json()) as { data: { challenge_id: string; word: string } };
+  return data;
+}
+// The chat answering is what the poll records; here the same call the poll makes.
+async function answered(id: string, word: string) {
+  const [{ bot_digest: digest }] = (
+    await fx.admin((c) => c.query("SELECT bot_digest FROM app.connect_challenges WHERE id = $1", [id]))
+  ).rows as [{ bot_digest: Buffer }];
+  await withSystem(fx.db.pool("worker"), "connect_challenge_poll", (tx) =>
+    tx.query("SELECT app.connect_challenge_match($1, $2, $3, $4, $5)", [
+      digest,
+      wordDigest(word),
+      "-1007",
+      "Route chat",
+      1,
+    ]),
+  );
+}
 
+describe("a challenge an Admin renews and completes", () => {
   it("renews to a new word on the same challenge", async () => {
     const { challenge_id: id, word } = await pasted("route-bot-3:secret");
     const answer = await call("admin", workspace, "POST", `${BOT}/challenge/${id}/renew`);
@@ -236,5 +239,37 @@ describe("a challenge an Admin renews and completes", () => {
     const { data } = (await right.json()) as { data: { channel_id: string } };
     expect(right.status).toBe(200);
     expect(data.channel_id).toEqual(expect.any(String));
+  });
+});
+
+describe("a bot that reconnects its channel", () => {
+  it("clears the operator fault mark", async () => {
+    const connect = async (channel?: string) => {
+      const data = await pasted("route-bot-5:secret", channel);
+      await answered(data.challenge_id, data.word);
+      const done = await call("admin", workspace, "POST", `${BOT}/challenge/${data.challenge_id}/complete`, {
+        word: data.word,
+      });
+      expect(done.status).toBe(200);
+      return ((await done.json()) as { data: { channel_id: string } }).data.channel_id;
+    };
+    const mark = async (channel: string) =>
+      (
+        await fx.admin((c) =>
+          c.query(
+            `SELECT refresh_config_since AS since FROM app.channel_credentials
+               WHERE channel_id = $1 AND state = 'active'`,
+            [channel],
+          ),
+        )
+      ).rows.map((row) => row.since as Date | null);
+    const channel = await connect();
+    await fx.admin((c) =>
+      c.query("UPDATE app.channel_credentials SET refresh_config_since = now() WHERE channel_id = $1", [
+        channel,
+      ]),
+    );
+    expect(await connect(channel)).toBe(channel);
+    expect(await mark(channel)).toEqual([null]);
   });
 });

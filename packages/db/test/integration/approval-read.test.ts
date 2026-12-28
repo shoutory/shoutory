@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
+import type { Client } from "pg";
 import { describe, expect, it } from "vitest";
 import { approvalDb, FACTS, IP, LEDGER, requestId } from "../support/approval-db.js";
 import {
   freshWorkspace,
   markNeedsApproval,
+  plantChannel,
   plantGrant,
   plantPolicy,
   plantPost,
@@ -11,6 +13,7 @@ import {
   type Step,
   seat,
 } from "../support/approval-seed.js";
+import { plantKey } from "../support/key-seed.js";
 import { asUser, U, WB } from "../support/members-seed.js";
 import { plantContact } from "../support/portal-seed.js";
 
@@ -28,6 +31,7 @@ interface Home {
   request: string;
   post: string;
   variant: string;
+  second?: string | undefined;
 }
 interface Options {
   plan?: Step[];
@@ -36,6 +40,8 @@ interface Options {
   state?: string;
   requestedBy?: string;
   marked?: true | undefined;
+  /** The post goes to a second channel too. */
+  twoTargets?: true;
 }
 // A workspace of its own with one request on a post written by `author`.
 async function home(o: Options = {}): Promise<Home> {
@@ -48,6 +54,7 @@ async function home(o: Options = {}): Promise<Home> {
     const planted = await plantPost(client, ws, {
       author: o.author,
       state: kind === "publish" || kind === "budget" ? "needs_approval" : "scheduled",
+      ...(o.twoTargets ? { channels: [await plantChannel(client, ws), await plantChannel(client, ws)] } : {}),
     });
     const request = await plantRequest(client, ws, {
       planted,
@@ -58,7 +65,8 @@ async function home(o: Options = {}): Promise<Home> {
       ...(o.requestedBy === undefined ? {} : { requestedBy: o.requestedBy }),
     });
     if (o.marked) await markNeedsApproval(client, ws, o.author ?? U.editor);
-    return { ws, request, post: planted.post, variant: planted.variants[0] as string };
+    const [variant, second] = planted.variants as [string, string?];
+    return { ws, request, post: planted.post, variant, second };
   });
 }
 
@@ -290,6 +298,169 @@ describe("the view reads a client's decision by the name the contact holds, neve
     const view = await viewOf(U.viewer, h);
     expect(view.decisions[0]).toMatchObject({ client: true, name, former_member: false, handed_by: null });
     expect(JSON.stringify(view)).not.toContain("never-shown");
+  });
+});
+
+const APP_NAME = "definer test key";
+
+// A decision as the ledger holds it, by a decider that is not a member seat. An agent's keeps whom it stood for.
+const decidedBy = (client: Client, h: Home, kind: string, decider: string, actedFor?: string) =>
+  client.query(
+    `INSERT INTO app.approval_decisions (workspace_id, request_id, step_no, decider_kind, decider_id, decision, cycle,
+       acted_for)
+     SELECT $1, r.id, 1, $3, $4, 'approve', r.cycle, $5 FROM app.approval_requests AS r WHERE r.id = $2`,
+    [h.ws, h.request, kind, decider, actedFor ?? null],
+  );
+// The name the app's client goes by, which a decision through it is shown with.
+const CONNECTED = "Planner App";
+const connectedApp = async (client: Client, ws: string, person: string) => {
+  const id = `read-app-${randomUUID()}`;
+  await client.query(
+    `INSERT INTO auth.oauth_client (client_id, name, redirect_uris)
+     VALUES ($1, $2, '{https://client.example.test/cb}')`,
+    [id, CONNECTED],
+  );
+  const grant = await client.query(
+    `INSERT INTO app.oauth_workspace_grants (client_id, user_id, workspace_id, scopes)
+     VALUES ($1, $2, $3, '{approvals:decide}') RETURNING id`,
+    [id, person, ws],
+  );
+  return grant.rows[0].id as string;
+};
+const agentOf = async (client: Client, ws: string, person: string) =>
+  plantKey(client, { createdBy: person, workspaces: [ws], noPolicy: true, scopes: ["approvals:decide"] });
+const leaves = (client: Client, ws: string, person: string) =>
+  client.query("DELETE FROM app.workspace_members WHERE workspace_id = $1 AND user_id = $2", [ws, person]);
+
+interface Decided {
+  title: string;
+  plant: (client: Client, h: Home) => Promise<unknown>;
+  shown: { name: string | null; via: string | null; former_member: boolean };
+}
+const DECIDED: Decided[] = [
+  {
+    title: "an Owner over the budget",
+    plant: (client, h) => decidedBy(client, h, "owner_budget_override", U.owner),
+    shown: { name: "m06a-owner", via: null, former_member: false },
+  },
+  {
+    title: "an agent, by its person and the key's name",
+    plant: async (client, h) =>
+      decidedBy(client, h, "agent", await agentOf(client, h.ws, U.approver), U.approver),
+    shown: { name: "m06a-approver", via: APP_NAME, former_member: false },
+  },
+  {
+    title: "a connected app, by its person and the app's name",
+    plant: async (client, h) =>
+      decidedBy(client, h, "agent", await connectedApp(client, h.ws, U.approver), U.approver),
+    shown: { name: "m06a-approver", via: CONNECTED, former_member: false },
+  },
+  {
+    title: "an agent whose key is gone, by its person alone",
+    plant: async (client, h) => {
+      const agent = randomUUID();
+      await client.query(
+        "INSERT INTO app.agent_people (workspace_id, agent_id, user_id) VALUES ($1, $2, $3)",
+        [h.ws, agent, U.approver],
+      );
+      await decidedBy(client, h, "agent", agent, U.approver);
+    },
+    shown: { name: "m06a-approver", via: null, former_member: false },
+  },
+  {
+    title: "a member who has left",
+    plant: async (client, h) => {
+      await decidedBy(client, h, "member", U.approver);
+      await leaves(client, h.ws, U.approver);
+    },
+    shown: { name: null, via: null, former_member: true },
+  },
+  {
+    title: "an agent whose person has left",
+    plant: async (client, h) => {
+      await decidedBy(client, h, "agent", await agentOf(client, h.ws, U.approver), U.approver);
+      await leaves(client, h.ws, U.approver);
+    },
+    shown: { name: null, via: APP_NAME, former_member: true },
+  },
+];
+
+const restoreHeld = "UPDATE app.post_variants SET restore_held_at = clock_timestamp() WHERE id = $1";
+const clientHeld = "UPDATE app.post_variants SET held_at = clock_timestamp() WHERE id = $1";
+
+// The version names a file the workspace has not got ready.
+const fileNotReady = (client: Client, h: Home) =>
+  client.query(
+    `UPDATE app.post_versions SET snapshot = jsonb_set(snapshot, '{resolved,media}', jsonb_build_object($3::text, 1))
+     WHERE workspace_id = $1 AND id = (SELECT version_id FROM app.approval_requests WHERE id = $2)`,
+    [h.ws, h.request, randomUUID()],
+  );
+// A queue paused over the post: its slot is the target's time, or another one.
+const queuePaused = async (client: Client, h: Home, atSlot: boolean) => {
+  const queue = await client.query(
+    `INSERT INTO app.queues (workspace_id, name, tz, paused_at) VALUES ($1, 'held-queue', 'UTC', clock_timestamp())
+     RETURNING id`,
+    [h.ws],
+  );
+  await client.query(
+    `UPDATE app.posts AS p SET queue_id = $2, queue_slot_at = v.due_at + make_interval(hours => $3)
+     FROM app.post_variants AS v WHERE v.id = $1 AND p.id = v.post_id`,
+    [h.variant, queue.rows[0].id, atSlot ? 0 : 1],
+  );
+};
+const HELD: [string, (client: Client, h: Home) => Promise<unknown>, string | null][] = [
+  ["nothing", async () => undefined, null],
+  ["a restore hold", (c, h) => c.query(restoreHeld, [h.variant]), "held_restore"],
+  ["a client's hold", (c, h) => c.query(clientHeld, [h.variant]), "held_client"],
+  [
+    "a restore hold of the whole workspace",
+    (c, h) => c.query("UPDATE app.workspaces SET restore_hold_at = clock_timestamp() WHERE id = $1", [h.ws]),
+    "held_restore",
+  ],
+  ["a file not ready", fileNotReady, "held_media"],
+  ["a paused queue, at its slot", (c, h) => queuePaused(c, h, true), "held_queue_paused"],
+  ["a paused queue, at another time", (c, h) => queuePaused(c, h, false), null],
+];
+
+const heldOf = async (h: Home) => {
+  const view = (await viewOf(U.viewer, h)) as unknown as { targets: { variant_id: string; held: unknown }[] };
+  return Object.fromEntries(view.targets.map((target) => [target.variant_id, target.held]));
+};
+
+describe("the view says what would hold each target", () => {
+  it.each(HELD)("reads %s", async (_title, plant, held) => {
+    const h = await home();
+    await t.admin((client) => plant(client, h));
+    expect(await heldOf(h)).toEqual({ [h.variant]: held });
+  });
+
+  // An edit or a delete goes out as soon as it is approved, so no hold stands in its way.
+  it.each([
+    ["publish", "held_client"],
+    ["budget", "held_client"],
+    ["edit", null],
+    ["delete", null],
+  ])("reads a client's hold on a %s request", async (kind, held) => {
+    const h = await home({ kind });
+    await t.admin((client) => client.query(clientHeld, [h.variant]));
+    expect(await heldOf(h)).toEqual({ [h.variant]: held });
+  });
+
+  it("reads one target held beside one that is not", async () => {
+    const h = await home({ twoTargets: true });
+    await t.admin((client) => client.query(clientHeld, [h.variant]));
+    expect(await heldOf(h)).toEqual({ [h.variant]: "held_client", [h.second as string]: null });
+  });
+});
+
+describe("the view names who decided", () => {
+  it.each(DECIDED)("reads a decision of $title", async ({ plant, shown }) => {
+    const h = await home();
+    await t.admin((client) => plant(client, h));
+    const view = await viewOf(U.viewer, h);
+    expect(view.decisions[0]).toMatchObject({ ...shown, client: false });
+    const text = JSON.stringify(view.decisions);
+    for (const id of Object.values(U)) expect(text).not.toContain(id);
   });
 });
 

@@ -209,7 +209,7 @@ const linkedSchema = z.object({
 });
 const saltSchema = z.object({ salt: bytes });
 const landedSchema = z.object({ landed: z.boolean() });
-const failedSchema = z.object({ credential_refresh_fail: z.enum(["applied", "changed"]) });
+const failedSchema = z.object({ credential_refresh_fail: z.enum(["applied", "changed", "marked"]) });
 
 const aadOf = (
   workspaceId: string,
@@ -739,16 +739,19 @@ export class CredentialService {
       lease.prior_attempt_outcome === "unknown" && lease.prior_attempt_digest === lease.refresh_token_digest;
     const outcome = refreshFailureOutcome(klass, earlier);
     const ended = await this.#asJob(workspaceId, (tx) =>
-      tx.query("SELECT app.credential_refresh_fail($1, $2, $3, $4, $5, $6)", [
+      tx.query("SELECT app.credential_refresh_fail($1, $2, $3, $4, $5, $6, $7)", [
         workspaceId,
         channelId,
         row.refresh_token_digest,
         lease.fencing,
         outcome.marker,
         outcome.stateReason,
+        klass === "config",
       ]),
     );
-    if (failedSchema.parse(ended.rows[0]).credential_refresh_fail === "changed") return { kind: "lost_race" };
+    const applied = failedSchema.parse(ended.rows[0]).credential_refresh_fail;
+    if (applied === "changed") return { kind: "lost_race" };
+    if (applied === "marked") this.#alertOperator(workspaceId, channelId);
     if (klass === "config") {
       // The provider's code is never echoed: the alert names the channel only.
       this.#deps.logger.warn(
@@ -771,9 +774,41 @@ export class CredentialService {
           lease.fencing,
           "failed",
           null,
+          false,
         ]),
       ),
     );
+  }
+
+  // Once for each fault: the database answers `marked` only when the channel was not marked yet.
+  #alertOperator(workspaceId: string, channelId: string): void {
+    this.#deps.logger.warn(
+      { cause: "token_refresh_config", change: "raised", workspaceId, channelId },
+      "operator_alert",
+    );
+  }
+
+  // The network's adapter is gone or cannot refresh: nothing is asked, and the channel is marked for the operator.
+  async #markNoRefresher(workspaceId: string, channelId: string): Promise<void> {
+    const lease = await this.#beginLease(workspaceId, channelId);
+    if (!lease.won) return;
+    // An earlier attempt that may have spent this token stays unknown.
+    const unknown =
+      lease.prior_attempt_outcome === "unknown" && lease.prior_attempt_digest === lease.refresh_token_digest;
+    const ended = await this.#asJob(workspaceId, (tx) =>
+      tx.query("SELECT app.credential_refresh_fail($1, $2, $3, $4, $5, $6, $7)", [
+        workspaceId,
+        channelId,
+        lease.refresh_token_digest,
+        lease.fencing,
+        unknown ? "unknown" : "failed",
+        null,
+        true,
+      ]),
+    );
+    if (failedSchema.parse(ended.rows[0]).credential_refresh_fail === "marked") {
+      this.#alertOperator(workspaceId, channelId);
+    }
   }
 
   // A provider that signs for the whole instance needs its app to refresh a token.
@@ -786,10 +821,12 @@ export class CredentialService {
     const first = await this.#openRow(workspaceId, channelId);
     const provider = this.#deps.providers[first.provider_id];
     const refreshCall = provider?.adapter.refresh;
-    if (!provider || !refreshCall) return { kind: "config" };
-    if (this.#tokenOf(first, workspaceId, channelId).refresh_token === undefined) {
-      return { kind: "no_refresh_token" };
+    const renewable = this.#tokenOf(first, workspaceId, channelId).refresh_token !== undefined;
+    if (!provider || !refreshCall) {
+      if (renewable) await this.#markNoRefresher(workspaceId, channelId);
+      return { kind: "config" };
     }
+    if (!renewable) return { kind: "no_refresh_token" };
     // Resolved before the lease, so a failure here leaves no attempt marker behind.
     const egress = await this.egressFor(workspaceId, channelId, provider);
     const lease = await this.#beginLease(workspaceId, channelId);

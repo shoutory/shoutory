@@ -171,6 +171,10 @@ msgid "admin.monitoring.cores_of"
 msgstr "{cores} of {limit}"
 
 #. js-lingui-explicit-id
+msgid "admin.monitoring.cause.api_version_ending"
+msgstr "{count, plural, =0 {{name}: the API version Shoutory uses has reached its end date.} one {{name}: the API version Shoutory uses ends in {shown} day.} other {{name}: the API version Shoutory uses ends in {shown} days.}}"
+
+#. js-lingui-explicit-id
 #. placeholder {0}: formatNumber(count, prefs)
 msgid "approval.inbox.bulk"
 msgstr "{count, plural, =0 {Approve selected} one {Approve 1 selected} other {Approve {0} selected}}"
@@ -210,6 +214,10 @@ msgstr "{count, plural, =0 {Saved. No scheduled posts were replaced. New posts a
 #. js-lingui-explicit-id
 msgid "import.cancelled"
 msgstr "{count, plural, =0 {The import was cancelled.} one {The import was cancelled. 1 file it fetched stays in your library.} other {The import was cancelled. {shown} files it fetched stay in your library.}}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.token_refresh_config"
+msgstr "{count, plural, one {{name}: Shoutory cannot renew access for {shown} channel.} other {{name}: Shoutory cannot renew access for {shown} channels.}}"
 
 #. js-lingui-explicit-id
 msgid "admin.monitoring.cause.purge_overdue"
@@ -317,6 +325,10 @@ msgid "share_links.contact.needed_steps"
 msgstr "{count, plural, one {Without them, approval step {list} has too few people. Posts sent for approval will be refused until the policy has somebody else.} other {Without them, approval steps {list} have too few people. Posts sent for approval will be refused until the policy has somebody else.}}"
 
 #. js-lingui-explicit-id
+msgid "admin.api_version.days"
+msgstr "{days, plural, =0 {Version expires today} one {Version expires in {shown} day} other {Version expires in {shown} days}}"
+
+#. js-lingui-explicit-id
 msgid "audit.verify.count"
 msgstr "{days, plural, one {{daysShown} day checked} other {{daysShown} days checked}}, {broken, plural, one {{brokenShown} broken} other {{brokenShown} broken}}"
 
@@ -422,8 +434,16 @@ msgid "settings.notifications.target.remove.impact"
 msgstr "{name} will no longer receive these events. Deliveries already sent stay sent."
 
 #. js-lingui-explicit-id
+msgid "posts.detail.answered"
+msgstr "{network} answered {status}."
+
+#. js-lingui-explicit-id
 msgid "posts.delete.parts"
 msgstr "{parts, plural, one {1 thread part.} other {{shown} thread parts.}}"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.connected"
+msgstr "{person}, connected {date}"
 
 #. js-lingui-explicit-id
 msgid "posts.meaning.send_refused"
@@ -572,6 +592,10 @@ msgstr "{went} went into the queue, {kept} stayed drafts"
 #. js-lingui-explicit-id
 msgid "calendar.move.step"
 msgstr "{when}. Enter saves, Escape cancels."
+
+#. js-lingui-explicit-id
+msgid "approval.through_app"
+msgstr "{who} (through {app})"
 
 #. js-lingui-explicit-id
 msgid "posts.note.changes"
@@ -1479,6 +1503,10 @@ msgid "connect.result.state.revoked_by_provider"
 msgstr "Access removed"
 
 #. js-lingui-explicit-id
+msgid "admin.monitoring.name.token_refresh_config"
+msgstr "access renewal"
+
+#. js-lingui-explicit-id
 msgid "posts.attempt.error.auth_revoked"
 msgstr "access was withdrawn"
 
@@ -2143,6 +2171,10 @@ msgid "admin.providers.col_api"
 msgstr "API version"
 
 #. js-lingui-explicit-id
+msgid "admin.monitoring.name.api_version_ending"
+msgstr "API version ending"
+
+#. js-lingui-explicit-id
 msgid "admin.numbers.origin.app"
 msgstr "App"
 
@@ -2340,7 +2372,15 @@ msgstr "Approver"
 
 #. js-lingui-explicit-id
 msgid "approval.bulk.note"
-msgstr "Approving does not publish now. Each post goes out at its own time, and each request is checked again first: one that changed or was decided meanwhile is skipped and listed afterwards."
+msgstr "Approving does not publish now. Each post goes out at its own time, unless it is held, and each request is checked again first: one that changed or was decided meanwhile is skipped and listed afterwards."
+
+#. js-lingui-explicit-id
+msgid "approval.held.not_sent_on"
+msgstr "Approving does not send it on {channels}."
+
+#. js-lingui-explicit-id
+msgid "approval.held.not_sent"
+msgstr "Approving does not send it."
 
 #. js-lingui-explicit-id
 msgid "composer.preview.label"
@@ -3316,6 +3356,10 @@ msgstr "Check the list before you save it again."
 #. js-lingui-explicit-id
 msgid "posts.bulk.failed.meaning"
 msgstr "Check the list, then try again."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.token_refresh_config"
+msgstr "Check this network's app credentials."
 
 #. js-lingui-explicit-id
 msgid "restore.intro"
@@ -5712,6 +5756,10 @@ msgid "composer.language.impact.files"
 msgstr "Files attached: <0/>"
 
 #. js-lingui-explicit-id
+msgid "posts.detail.draft_files"
+msgstr "Files from the current draft"
+
+#. js-lingui-explicit-id
 msgid "composer.preview.sensitive"
 msgstr "Files marked as sensitive"
 
@@ -7418,6 +7466,10 @@ msgid "approval.step.members"
 msgstr "Members who decide"
 
 #. js-lingui-explicit-id
+msgid "approval.off.direct"
+msgstr "Members whose posts need approval, and their apps, will publish without it. Agents that need a person's approval still wait for an Owner or Admin."
+
+#. js-lingui-explicit-id
 msgid "admin.monitoring.name.memory_high"
 msgstr "memory"
 
@@ -8517,6 +8569,10 @@ msgid "composer.reviewers.nobody_else"
 msgstr "Nobody else is named on this step."
 
 #. js-lingui-explicit-id
+msgid "approval.step.unheld"
+msgstr "Nobody has this role now, so nobody can approve this step."
+
+#. js-lingui-explicit-id
 msgid "channels.defaults.none"
 msgstr "None"
 
@@ -9375,6 +9431,10 @@ msgstr "Open the post"
 #. js-lingui-explicit-id
 msgid "posts.link.open"
 msgstr "Open the post on <0>{provider}</0> (opens in a new tab)"
+
+#. js-lingui-explicit-id
+msgid "composer.stored.unschedule"
+msgstr "Open the post to unschedule it"
 
 #. js-lingui-explicit-id
 msgid "notices.open_request"
@@ -11749,6 +11809,10 @@ msgstr "Scheduled"
 #. js-lingui-explicit-id
 msgid "admin.numbers.scheduled"
 msgstr "Scheduled ahead"
+
+#. js-lingui-explicit-id
+msgid "composer.stored.scheduled"
+msgstr "Scheduled for {when} ({city})."
 
 #. js-lingui-explicit-id
 #. placeholder {0}: cityOf(scheduled.zone, i18n.locale === "ar" ? "ar" : "en")
@@ -15851,6 +15915,10 @@ msgid "composer.publish.update"
 msgstr "Update schedule"
 
 #. js-lingui-explicit-id
+msgid "admin.monitoring.step.api_version_ending"
+msgstr "Update Shoutory."
+
+#. js-lingui-explicit-id
 msgid "posts.row.updated"
 msgstr "Updated <0/>"
 
@@ -16147,6 +16215,10 @@ msgid "composer.versions.row"
 msgstr "Version {0}, {1}"
 
 #. js-lingui-explicit-id
+msgid "admin.api_version.expired"
+msgstr "Version expired on {date}"
+
+#. js-lingui-explicit-id
 msgid "composer.versions.title"
 msgstr "Version history"
 
@@ -16289,6 +16361,10 @@ msgstr "Waiting for approval"
 #. js-lingui-explicit-id
 msgid "approval.state.open"
 msgstr "Waiting for approval"
+
+#. js-lingui-explicit-id
+msgid "composer.stored.waiting"
+msgstr "Waiting for approval, for {when} ({city})."
 
 #. js-lingui-explicit-id
 msgid "composer.edit.waiting"
@@ -18192,6 +18268,10 @@ msgstr "Your identity was not confirmed"
 #. js-lingui-explicit-id
 msgid "api_keys.shown.intro"
 msgstr "Your key is ready. It is shown only now. Copy it and keep it somewhere safe; we cannot show it again."
+
+#. js-lingui-explicit-id
+msgid "account.profile.language_unsaved"
+msgstr "Your language was not saved. Try again."
 
 #. js-lingui-explicit-id
 msgid "composer.save.unsaved_changes"

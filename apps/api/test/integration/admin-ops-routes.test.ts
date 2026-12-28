@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { planting, plantSpace, plantTarget } from "../../../../packages/db/test/support/outcome-seed.js";
 import { makeInstanceAdmin } from "../support/instance-admin.js";
 import { signedUser } from "../support/tenancy.js";
-import { cookieOf, type Fixture, PASSWORD, startFixture } from "./auth/harness.js";
+import { chooseArabic, cookieOf, type Fixture, PASSWORD, startFixture } from "./auth/harness.js";
 
 const MONITORING = "/api/v1/admin/monitoring";
 const SYSTEM = "/api/v1/admin/system";
@@ -206,5 +206,27 @@ describe("POST /api/v1/admin/mail/test", () => {
       statuses.push((await send("POST", TEST_MAIL, cookie)).status);
     expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
     expect((await queued(adminEmail)) - before).toBe(5);
+  });
+});
+
+describe("the test mail of an admin who chose a language", () => {
+  it("is written in it, for a request in English", async () => {
+    expect((await chooseArabic(fx, adminEmail)).rowCount).toBe(1);
+    try {
+      await fx.admin(async (client) => {
+        await client.query("DELETE FROM app.email_outbox WHERE recipient = $1", [adminEmail]);
+        await client.query("DELETE FROM app.rate_buckets WHERE scope = 'verification_resend'");
+      });
+      const answer = await fx.request(TEST_MAIL, {
+        method: "POST",
+        headers: { cookie: await login(), "accept-language": "en" },
+      });
+      expect(answer.status).toBe(200);
+      expect((await fx.mails(adminEmail)).map((mail) => [mail.template, mail.locale])).toEqual([
+        ["mail_test", "ar"],
+      ]);
+    } finally {
+      await chooseArabic(fx, adminEmail, false);
+    }
   });
 });

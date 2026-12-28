@@ -135,7 +135,7 @@ test("only the image job holds id-token: it needs build, runs in release and has
   }
   const image = jobs.image;
   assert.equal(image.environment, "release");
-  assert.deepEqual(list(image.needs), ["build"]);
+  assert.deepEqual(list(image.needs), ["build", "source"]);
   assert.deepEqual(image.permissions, {
     contents: "read",
     packages: "write",
@@ -235,6 +235,24 @@ test("every action in release.yml and nightly.yml is the pinned commit; cosign a
   for (const unpinned of ["attest-sbom", "metadata-action", "setup-qemu"]) {
     assert.ok(!text.includes(unpinned), unpinned);
   }
+});
+
+test("the FFmpeg source is attached after a green commit, by a job that may only write the release", () => {
+  const job = workflow("release.yml").jobs.source;
+  assert.ok(job, "no source job");
+  assert.deepEqual(list(job.needs), ["green"]);
+  assert.deepEqual(job.permissions, { contents: "write" });
+  assert.ok(job["timeout-minutes"] >= 20, "no room for three downloads");
+  assert.equal(usesOf(job, "actions/checkout").with["persist-credentials"], false);
+  const step = steps(job).find((one) => /release-ffmpeg\.mjs/.test(one.run ?? ""));
+  assert.doesNotMatch(step.run, /\$\{\{/, "a value is in the script text");
+  assert.equal(step.env.TAG, "${{ github.ref_name }}");
+  assert.match(step.run, /^set -euo pipefail$/m);
+  const at = (text) => step.run.indexOf(text);
+  assert.ok(at("release-ffmpeg.mjs assets") >= 0, "nothing is fetched");
+  assert.ok(at("release-ffmpeg.mjs assets") < at('gh release upload "$TAG"'), "uploaded unchecked");
+  assert.match(step.run, /gh release upload "\$TAG" .*--clobber/);
+  assert.ok(at("release-ffmpeg.mjs notes") < at('gh release edit "$TAG" --notes-file'));
 });
 
 test("the upgrade-note script runs before any build step and gets the tag through env, never inline", () => {
@@ -363,7 +381,7 @@ test("the restore-drill job only reads, runs weekly and on dispatch from any ref
 
 test("the build job runs only on a refs/tags/v ref, so a push to main or beta pushes no image", () => {
   const { jobs } = workflow("release.yml");
-  for (const id of ["green", "build", "image"]) {
+  for (const id of ["green", "source", "build", "image"]) {
     const condition = jobs[id].if ?? "";
     assert.match(condition, /startsWith\(github\.ref, 'refs\/tags\/v'\)/, `${id}: not gated on a tag`);
     assert.doesNotMatch(condition, /\|\||always\(|cancelled\(|failure\(/, `${id}: the gate can be bypassed`);

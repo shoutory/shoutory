@@ -44,7 +44,7 @@ const q = <T>(sql: string, params: unknown[] = []) =>
 beforeEach(() => q("DELETE FROM app.copy_minutes"));
 
 const reporterOf = (id: string, requests: RequestMinutes) =>
-  createCopyReporter({ pool, logger, id, name: id, version: null, requests });
+  createCopyReporter({ pool, logger, manifests: [], id, name: id, version: null, requests });
 // One report and no more: the timer would report again while a test reads.
 const report = async (reporter: ReturnType<typeof reporterOf>) => {
   await reporter.report("api").finally(reporter.pause);

@@ -100,7 +100,7 @@ export function assertKeyIdsLoaded(inUse: readonly string[], keys: KeyProvider):
   }
 }
 
-// Deleting a salt shreds what its subkey wrapped.
+// Without its salt nothing this subkey wrapped opens; a database copy made before the salt was deleted still holds it.
 export function deriveKey(
   kek: Buffer,
   salt: Uint8Array,

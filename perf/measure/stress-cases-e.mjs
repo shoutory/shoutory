@@ -143,10 +143,11 @@ export function noSpaceSaid(world, disk) {
   return said.flatMap((text) => text.split("\n")).filter((line) => NO_SPACE.test(line)).length;
 }
 
-async function fillAndFree(world, evidence, disk) {
+async function fillAndFree(world, seen, evidence, disk) {
   const found = { disk, filled: false, freed: false, writes: [] };
   evidence.disks.push(found);
   const saidBefore = noSpaceSaid(world, disk);
+  const from = seen.requests.length;
   try {
     for (let round = 0; round < HOLD_SECONDS / HOLD_ROUND_SECONDS; round += 1) {
       fill(world, disk, round);
@@ -157,6 +158,7 @@ async function fillAndFree(world, evidence, disk) {
   } finally {
     inside(world, "keeper", `rm -f /disks/${disk}/fill-*`);
     found.freed = usedPercent(world, disk) < 100;
+    found.loadRefused = seen.requests.slice(from).filter((one) => one.status === 503).length;
     if (disk === "database") evidence.databaseBack = await databaseBack(world);
     found.noSpace = noSpaceSaid(world, disk) - saidBefore;
   }
@@ -214,7 +216,7 @@ export async function disksFullPhase(run, world) {
         publishing(world, seen, async () => {
           // One file stored while there is room, so there is something to lose.
           await writeMedia(world, evidence);
-          for (const disk of DISKS) await fillAndFree(world, evidence, disk);
+          for (const disk of DISKS) await fillAndFree(world, seen, evidence, disk);
         }),
       );
     } finally {

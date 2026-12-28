@@ -5,11 +5,13 @@ import { type ReactNode, useRef, useState } from "react";
 import { Checkbox, CheckboxGroup, Label } from "react-aria-components";
 import { useParams } from "react-router";
 import { z } from "zod";
+import { readZone } from "../../account/prefs";
 import { useLoad } from "../../account/use-load";
 import { useStepUp } from "../../auth/step-up";
+import { prefixOf } from "../../features/developers/api-keys/api-keys-data";
 import { useOriginSplit } from "../../features/developers/app-origins";
 import { request, requestPages } from "../../http/client";
-import { formatNumber } from "../../i18n/i18n";
+import { formatDate, formatNumber } from "../../i18n/i18n";
 import { NotFoundPage } from "../../pages/system-pages";
 import { useShellData, type Workspace } from "../../shell/shell-data";
 import { Box } from "../../ui/box";
@@ -220,6 +222,32 @@ const differs = (draft: Draft, policy: Policy, cap: number | null) =>
   cap !== policy.daily_post_cap ||
   !sameKinds(draft.kinds, policy.allowed_kinds);
 
+const APART = "block font-body font-normal text-sm text-text-muted";
+
+// Two agents may carry one name: a key shows the start of the key, an app who connected it and when.
+function TellApart({ policy }: { policy: Policy }) {
+  const prefs = useFormatPrefs();
+  if (policy.public_id !== null) {
+    const prefix = prefixOf({ public_id: policy.public_id });
+    return (
+      <span className={APART}>
+        <code dir="ltr">{prefix}</code>
+      </span>
+    );
+  }
+  if (policy.holder_name === null || policy.granted_at === null) return null;
+  const person = <DirText>{policy.holder_name}</DirText>;
+  const day = formatDate(new Date(policy.granted_at), prefs, readZone(), { dateStyle: "medium" });
+  const date = <DirText>{day}</DirText>;
+  return (
+    <span className={APART}>
+      <Trans id="agents.policy.connected">
+        {person}, connected {date}
+      </Trans>
+    </span>
+  );
+}
+
 function CardTitle({ policy }: { policy: Policy }) {
   return (
     <h2 className="font-heading text-lg">
@@ -231,6 +259,7 @@ function CardTitle({ policy }: { policy: Policy }) {
           <Trans id="agents.policy.kind_app">Connected app</Trans>
         )}
       </span>
+      <TellApart policy={policy} />
     </h2>
   );
 }

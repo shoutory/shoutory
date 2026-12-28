@@ -260,6 +260,7 @@ interface Decided {
   readonly comment: string | null;
   readonly name: string | null;
   readonly former_member: boolean;
+  readonly via: string | null;
 }
 
 // The note is read from the request the way the request's own page reads it, so the same people see it.
@@ -273,7 +274,12 @@ async function noticeWithNote(tx: TenantTx, workspace: string, found: unknown) {
   );
   const said = view.decisions.filter((one) => sentBack.has(one.decision)).at(-1);
   // The request holds more about a decision than the post's page shows.
-  const note = said && { comment: said.comment, name: said.name, former_member: said.former_member };
+  const note = said && {
+    comment: said.comment,
+    name: said.name,
+    former_member: said.former_member,
+    via: said.via,
+  };
   return { ...notice, note: note ?? null };
 }
 
@@ -427,6 +433,7 @@ const signedInPost = postOutput.extend({
           comment: nullableText,
           name: nullableText,
           former_member: z.boolean(),
+          via: nullableText,
         })
         .nullable(),
     })

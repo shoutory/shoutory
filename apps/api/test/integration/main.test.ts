@@ -299,7 +299,7 @@ describe("a start that fails after the copy's first report", () => {
 });
 
 describe("process entry and held key ids", () => {
-  it("main refuses a sealed row whose key id has no loaded key before listening, and names the key id", async () => {
+  it.each(["api", "worker"])("%s refuses a start with a key missing", async (role) => {
     const held = await cloneTemplate(testEnv, inject("shoutoryTemplate"));
     try {
       await withAdminClient(testEnv, held.name, (admin) =>
@@ -313,10 +313,24 @@ describe("process entry and held key ids", () => {
       );
       const sink = io();
       const port = await freePort();
-      const started = await main([], envFor(held, { SHOUTORY_PORT: String(port) }), sink.io);
-      expect(refusal(started)).toBeGreaterThan(0);
-      expect(sink.err.join("\n")).toContain("held");
-      await expect(fetch(`http://127.0.0.1:${port}/healthz`)).rejects.toThrow();
+      const env = envFor(held, {
+        SHOUTORY_ROLE: role,
+        SHOUTORY_PORT: String(port),
+        SHOUTORY_WORKER_HEALTH_PORT: String(port),
+      });
+      const started = await main([], env, sink.io);
+      try {
+        expect(refusal(started)).toBeGreaterThan(0);
+        expect(sink.err.join("\n")).toContain("held");
+        await expect(fetch(`http://127.0.0.1:${port}/healthz`)).rejects.toThrow();
+        const beats = await withAdminClient(testEnv, held.name, (admin) =>
+          admin.query("SELECT 1 FROM app.worker_heartbeats"),
+        );
+        expect(beats.rows).toEqual([]);
+      } finally {
+        await ("worker" in started ? started.worker.close() : undefined);
+        await ("server" in started ? started.server.close() : undefined);
+      }
     } finally {
       await held.drop();
     }

@@ -5,6 +5,7 @@ import type { ServerRole } from "@shoutory/core/config";
 import type { StorageDriver } from "@shoutory/core/storage";
 import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
+import type { Manifest } from "@shoutory/provider-sdk/manifest";
 import { evaluateCauses } from "../health/status.js";
 import type { Logger } from "../logging/logger.js";
 import { createContainerSampler } from "./container.js";
@@ -43,6 +44,8 @@ export const copyIdentity = (configured: string | undefined): CopyIdentity => ({
 export interface CopyReporterOptions extends CopyIdentity {
   readonly pool: AppPool;
   readonly logger: Logger;
+  /** The networks' manifests, which the causes this copy works out are read against. */
+  readonly manifests: readonly Manifest[];
   readonly intervalMs?: number;
   /** The requests this process answered; a process that serves none still reports its minutes. */
   readonly requests?: RequestMinutes;
@@ -140,14 +143,14 @@ function createMeasure(logger: Logger) {
 }
 
 // The shared causes are worked out after a report and apart from it, so that they can neither delay nor fail one.
-function createEvaluation(pool: AppPool, logger: Logger) {
+function createEvaluation({ pool, logger, manifests }: CopyReporterOptions) {
   let running = false;
   const stopping = new AbortController();
   return {
     run() {
       if (running || stopping.signal.aborted) return;
       running = true;
-      evaluateCauses({ pool, logger, signal: stopping.signal })
+      evaluateCauses({ pool, logger, manifests, signal: stopping.signal })
         .catch((error: unknown) => logger.error({ err: error }, "the causes could not be worked out"))
         .finally(() => {
           running = false;
@@ -218,7 +221,7 @@ export function createCopyReporter(options: CopyReporterOptions): CopyReporter {
   const row: Row = (stopped, minute, figures) =>
     writeRow(pool, [id, role, name, version, stopped, minute, figures]);
   const { send, busy } = oneAtATime(createWrite(requests, measure, row));
-  const causes = createEvaluation(pool, logger);
+  const causes = createEvaluation(options);
   const tick = () => {
     if (busy()) return;
     send(false)

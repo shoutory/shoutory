@@ -16,6 +16,7 @@ import { LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
 import { CommentsPanel } from "../../comments/comments-panel";
 import { useNames } from "../../posts/post-names";
 import { useKindWord, useStateWord } from "../approval-words";
+import { ThroughApp } from "../through-app";
 import { ActionBar } from "./request-actions";
 import { VariantCard } from "./variant-card";
 
@@ -143,7 +144,8 @@ function Member({ name, former }: { name: string | null; former: boolean }) {
 
 // A client reads by the name their contact holds; one with no name is just "Client".
 function Decider({ row }: { row: DecisionRow }) {
-  if (!row.client) return <Member name={row.name} former={row.former_member} />;
+  if (!row.client)
+    return <ThroughApp who={<Member name={row.name} former={row.former_member} />} via={row.via} />;
   return row.name === null ? <Trans id="activity.actor.client">Client</Trans> : <DirText>{row.name}</DirText>;
 }
 

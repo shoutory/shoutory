@@ -120,7 +120,7 @@ describe("the copies heard of", () => {
   it("is one line a copy: a clean stop signs off, a killed copy falls silent, a new one is just listed", async () => {
     const pool = createAppPool(fx.db.url("app"), () => undefined);
     const copy = (id: string) =>
-      createCopyReporter({ pool, logger, id, name: "one name for all", version: "1.2.3" });
+      createCopyReporter({ pool, logger, manifests: [], id, name: "one name for all", version: "1.2.3" });
     try {
       const [clean, killed] = [copy("copy-a"), copy("copy-b")];
       await clean.report("api");
@@ -166,7 +166,14 @@ describe("a copy whose figures cannot be read or kept", () => {
       "ALTER TABLE app.copy_minutes ADD CONSTRAINT refused_minute CHECK (copy_id <> 'copy-refused') NOT VALID",
     );
     try {
-      const copy = createCopyReporter({ pool, logger, id: "copy-refused", name: "refused", version: null });
+      const copy = createCopyReporter({
+        pool,
+        logger,
+        manifests: [],
+        id: "copy-refused",
+        name: "refused",
+        version: null,
+      });
       await expect(copy.report("api")).rejects.toMatchObject({ code: "23514" });
       await copy.signOff();
       const rows = await q("SELECT stopped_at IS NOT NULL AS stopped FROM app.worker_heartbeats");
@@ -180,7 +187,14 @@ describe("a copy whose figures cannot be read or kept", () => {
   it("reports on where the storage does not answer, without its figure and without asking again", async () => {
     const pool = createAppPool(fx.db.url("app"), () => undefined);
     let asked = 0;
-    const copy = createCopyReporter({ pool, logger, id: "copy-hung", name: "hung", version: null });
+    const copy = createCopyReporter({
+      pool,
+      logger,
+      manifests: [],
+      id: "copy-hung",
+      name: "hung",
+      version: null,
+    });
     copy.measures({
       storage: {
         check: () => {
@@ -221,7 +235,7 @@ describe("a report and the causes worked out after it", () => {
     };
     try {
       await q("UPDATE app.status_causes SET claimed_at = NULL, evaluated_at = NULL");
-      await evaluateCauses({ pool, logger });
+      await evaluateCauses({ pool, logger, manifests: [] });
       expect(await causes()).toContain("copy_vanished");
       expect((await dismiss(admin, "copy-dismissed-cause")).status).toBe(200);
       expect(await causes()).not.toContain("copy_vanished");
@@ -241,6 +255,7 @@ describe("a report and the causes worked out after it", () => {
     const copy = createCopyReporter({
       pool,
       logger: said,
+      manifests: [],
       id: "copy-causes",
       name: "causes",
       version: null,
@@ -291,7 +306,7 @@ describe("what counts as a worker", () => {
     await q(sql);
     const pool = createAppPool(fx.db.url("app"), () => undefined);
     try {
-      const { causes } = await statusReport({ pool, now: new Date() });
+      const { causes } = await statusReport({ pool, manifests: [], now: new Date() });
       expect(causes.map((found) => found.cause)).toContain("no_worker");
     } finally {
       await pool.end();

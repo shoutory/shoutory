@@ -232,6 +232,18 @@ describe("waiting for an uploaded file", () => {
     expect(run.written.stderr).toContain("not_an_image");
   });
 
+  it.each([
+    ["type_mismatch", "the file is not what its name says"],
+    ["infected", "the file failed the virus check"],
+  ])("says in words why %s was refused", async (reason, words) => {
+    const run = await runSignedIn(home, ["media", "upload", await file("a.png")], {
+      ...single,
+      [`GET ${base}/${id}`]: state("rejected", reason),
+    });
+    expect(run.written.stderr).toContain(`the file was rejected: ${words}`);
+    expect(run.written.stderr).not.toContain(reason);
+  });
+
   it("gives up after ten minutes of processing, naming the id", async () => {
     const run = await runSignedIn(home, ["media", "upload", await file("a.png")], {
       ...single,

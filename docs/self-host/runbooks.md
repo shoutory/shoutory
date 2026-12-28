@@ -15,7 +15,8 @@ To be told before people notice, set `SHOUTORY_STATUS_TOKEN` (32 characters or m
 curl -i -H "Authorization: Bearer <token>" http://127.0.0.1:3000/statusz
 ```
 
-It answers 200 with an empty list when all is well, and 503 naming each cause when not. What each cause means is in
+It answers 200 with an empty list when all is well, and 503 naming each cause when not. The one exception is
+`api_version_ending`, which alone is listed with a 200. What each cause means is in
 [the causes table](scaling.md#causes-what-needs-you). The **Monitoring** page of the admin screens shows the same.
 
 ## Publishing stands still

@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { VariantView } from "@shoutory/core/approval/view-model";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { CopyNote } from "../../../ui/copy-note";
 import { DirText } from "../../../ui/dir-text";
 import { LinkCard } from "../../../ui/link-card";
@@ -76,14 +76,50 @@ export function NoAltText() {
   );
 }
 
-function Media({ ws, media }: { ws: string; media: VariantView["media"] }) {
+interface Medium {
+  readonly media_id: string;
+  readonly alt_text: string | null;
+  readonly crop?: unknown;
+  readonly profile?: string | undefined;
+}
+
+// A picture that does not load keeps its box, which then says what the picture was, or that it is gone.
+function Picture({ src, alt }: { src: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  if (!failed) {
+    return (
+      <img
+        src={src}
+        alt={alt}
+        loading="lazy"
+        decoding="async"
+        onError={() => setFailed(true)}
+        className="aspect-square w-full rounded-sm object-cover"
+      />
+    );
+  }
+  return (
+    <div className="flex aspect-square w-full items-center overflow-hidden rounded-sm border border-border p-2 text-sm">
+      {alt === "" ? (
+        <Trans id="evergreen.status.media_unavailable">
+          A picture or video of a post is no longer available.
+        </Trans>
+      ) : (
+        <DirText>{alt}</DirText>
+      )}
+    </div>
+  );
+}
+
+/** The files of one channel's post, each with its alt text. */
+export function Media({ ws, media }: { ws: string; media: readonly Medium[] }) {
   const { t } = useLingui();
   const fitted = media.filter((medium) => medium.profile !== undefined);
   const { facts } = useMediaFacts(
     ws,
     fitted.map((medium) => medium.media_id),
   );
-  const copyOf = ({ media_id, profile }: VariantView["media"][number]) =>
+  const copyOf = ({ media_id, profile }: Medium) =>
     profile !== undefined && facts.get(media_id)?.derivatives[profile] === "ready"
       ? `/api/v1/workspaces/${ws}/media/${media_id}/derivatives/${profile}`
       : undefined;
@@ -92,12 +128,9 @@ function Media({ ws, media }: { ws: string; media: VariantView["media"] }) {
     <ul className="flex flex-wrap gap-3" data-testid="approval-media">
       {media.map((medium) => (
         <li key={medium.media_id} className="flex w-40 flex-col gap-1" data-testid="approval-medium">
-          <img
+          <Picture
             src={`/api/v1/workspaces/${ws}/media/${medium.media_id}/derivatives/thumb`}
             alt={medium.alt_text ?? ""}
-            loading="lazy"
-            decoding="async"
-            className="aspect-square w-full rounded-sm object-cover"
           />
           <span className="text-sm" data-testid="approval-alt">
             {medium.alt_text === null || medium.alt_text === "" ? (
@@ -107,7 +140,7 @@ function Media({ ws, media }: { ws: string; media: VariantView["media"] }) {
             )}
           </span>
           {medium.profile === undefined ? null : <CopyNote href={copyOf(medium)} />}
-          {medium.crop === null ? null : (
+          {medium.crop == null ? null : (
             <span className="text-sm text-text-muted">
               {t({ id: "approval.media.cropped", message: "Cropped" })}
             </span>

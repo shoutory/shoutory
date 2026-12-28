@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { SealedSecret } from "@shoutory/core/crypto";
 import type { StorageDriver } from "@shoutory/core/storage";
 import type { AppPool } from "@shoutory/db/pool";
+import type { Manifest } from "@shoutory/provider-sdk/manifest";
 import type { AuthService } from "../auth/auth.js";
 import { Refusal } from "../errors/refusal.js";
 import { type App, defineRoute } from "../http/define-route.js";
@@ -11,6 +12,7 @@ import { statusReport } from "./status.js";
 
 export interface StatusRouteDeps {
   readonly pool: AppPool;
+  readonly manifests: readonly Manifest[];
   readonly ledger?: StorageDriver | undefined;
   readonly restore?: RestoreCheck | undefined;
   readonly auth: AuthService;
@@ -42,11 +44,14 @@ export function registerStatus(app: App, deps: StatusRouteDeps): void {
       assertToken(c.req.header("authorization"), deps.token);
       const { pool, ledger, restore, logger } = deps;
       const now = deps.now && new Date(deps.now());
-      const { causes, unavailable } = await statusReport({ pool, ledger, restore, logger, now });
+      const { manifests } = deps;
+      const { causes, unavailable } = await statusReport({ pool, manifests, ledger, restore, logger, now });
       // One body either way: a monitor that reads the status code alone still rings, and a cause that could not be
       // read is never reported as all being well.
       const unread = unavailable.length === 0 ? {} : { unavailable };
-      return c.json({ data: { causes, ...unread } }, causes.length + unavailable.length === 0 ? 200 : 503);
+      // A version that ends later is listed but is no fault today, so alone it does not ring.
+      const faults = causes.filter(({ cause }) => cause !== "api_version_ending");
+      return c.json({ data: { causes, ...unread } }, faults.length + unavailable.length === 0 ? 200 : 503);
     },
   });
 }

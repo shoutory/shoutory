@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ADMIN_PROVIDERS,
   byText,
@@ -106,6 +106,26 @@ describe("the provider apps screen: each network's API", () => {
     expect(ending).toContain("v2");
     expect(ending).toContain("2099-03-01");
     expect(rowOf(host, "Instance Network").textContent).toContain("No end date announced");
+  });
+
+  it.each([
+    ["30 days ahead", "2099-03-31", "Version expires in 30 days"],
+    ["one day ahead", "2099-03-02", "Version expires in 1 day"],
+    ["today", "2099-03-01", "Version expires today"],
+    ["yesterday", "2099-02-28", "Version expired on"],
+    ["no date", null, "No end date announced"],
+  ])("says how long the version has, %s", async (_when, endsOn, words) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2099-03-01T23:30:00Z"));
+    try {
+      const row = { ...ADMIN_PROVIDERS[0], api_ends_on: endsOn };
+      const { host } = await openAdmin("/admin/providers", { adminProviders: () => json({ data: [row] }) });
+      const shown = rowOf(host, "Fixture Network").textContent?.replace(/[⁦-⁩]/g, "");
+      expect(shown).toContain(words);
+      if (endsOn !== null) expect(shown).toContain(endsOn);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

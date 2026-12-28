@@ -5,6 +5,7 @@ import { Listed } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { SocialCredentials } from "./social-credentials";
+import { VersionEnds } from "./version-ends";
 
 const providerSchema = z.object({
   id: z.string(),
@@ -47,6 +48,7 @@ function RedirectUri({ provider }: { provider: Provider }) {
 
 function ProviderTable({ providers }: { providers: Provider[] }) {
   const { t } = useLingui();
+  const now = new Date();
   return (
     // The scrolling wrapper is a named region that takes focus, so a keyboard can scroll a table wider than the screen.
     // biome-ignore lint/a11y/useSemanticElements: a region with a tab stop, not a section the rule expects
@@ -105,6 +107,9 @@ function ProviderTable({ providers }: { providers: Provider[] }) {
                 ) : (
                   <>
                     <DirText dir="ltr">{provider.api_ends_on}</DirText> (UTC)
+                    <span className="block text-sm">
+                      <VersionEnds endsOn={provider.api_ends_on} now={now} />
+                    </span>
                   </>
                 )}
               </td>

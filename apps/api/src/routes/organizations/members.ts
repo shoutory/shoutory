@@ -6,9 +6,10 @@ import { revokeAllSessions } from "../../auth/sessions.js";
 import { type App, defineRoute } from "../../http/define-route.js";
 import { pageAnswer, pageQuery } from "../../http/input.js";
 import type { Logger } from "../../logging/logger.js";
+import { mailLanguage } from "../../mail/chosen-language.js";
 import { requireMail } from "../../mail/configured.js";
 import { enqueueMail } from "../../mail/enqueue.js";
-import { inviterVars, requestLocale } from "../../mail/templates.js";
+import { inviterVars } from "../../mail/templates.js";
 
 const uuid = z.uuid().transform((id) => id.toLowerCase());
 const organizationParams = z.strictObject({ organization_id: uuid });
@@ -159,7 +160,7 @@ function registerInvitationCreate(app: App, auth: AuthService): void {
             workspaceId: null,
             recipient: body.email,
             template: "invitation",
-            locale: requestLocale(c.req.raw.headers),
+            locale: await mailLanguage(tx, body.email, c.req.raw.headers),
             vars: {
               ...inviterVars(c.get("session").name),
               workspaceName: await organizationName(tx, params.organization_id),

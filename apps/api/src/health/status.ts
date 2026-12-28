@@ -1,9 +1,11 @@
 import { type StorageDriver, StorageError } from "@shoutory/core/storage";
 import type { AppPool } from "@shoutory/db/pool";
+import type { Manifest } from "@shoutory/provider-sdk/manifest";
 import { HOUSEKEEPING_QUEUES } from "../jobs/registry.js";
 import type { Logger } from "../logging/logger.js";
 import type { RestoreCheck } from "../restore/guard.js";
 import { isRestoredCopy } from "../restore/mark.js";
+import { versionCauses } from "./version-causes.js";
 
 // What is wrong with the installation as a whole, as data. No entry names a workspace, a person, a copy or any other
 // subject: a network or a count at most. A late, missed or waiting post is a figure, never a cause.
@@ -24,7 +26,9 @@ type CauseCode =
   | "stuck_operation"
   | "reconcile_overdue"
   | "connections_high"
-  | "network_failing";
+  | "network_failing"
+  | "token_refresh_config"
+  | "api_version_ending";
 
 interface Cause {
   readonly cause: CauseCode;
@@ -43,6 +47,8 @@ export interface CauseReport {
 
 export interface StatusDeps {
   readonly pool: AppPool;
+  /** Required of every evaluator: one without them would clear a cause the next one raises again. */
+  readonly manifests: readonly Manifest[];
   /** Where the restore records are kept; absent, only a running restore is seen. */
   readonly ledger?: StorageDriver | undefined;
   /** The app's own look at them, shared with its requests, so the status address never waits long for the storage. */
@@ -275,6 +281,18 @@ async function networkCauses({ pool, now }: Timed): Promise<Cause[]> {
   return failing.map(({ provider_id }) => ({ cause: "network_failing", provider_id }));
 }
 
+async function refreshCauses({ pool }: StatusDeps): Promise<Cause[]> {
+  const waiting = await rows<{ provider_id: string; channels: string }>(
+    pool,
+    "SELECT provider_id, channels FROM app.refresh_config_networks()",
+  );
+  return waiting.map(({ provider_id, channels }) => ({
+    cause: "token_refresh_config",
+    provider_id,
+    count: Number(channels),
+  }));
+}
+
 // Each check with the causes it can name, so that a check that fails says which are not known.
 const CHECKS: ReadonlyArray<readonly [(deps: Timed) => Promise<Found[]>, readonly CauseCode[]]> = [
   [workerCauses, ["no_worker"]],
@@ -288,6 +306,7 @@ const CHECKS: ReadonlyArray<readonly [(deps: Timed) => Promise<Found[]>, readonl
   [operationCauses, ["stuck_operation", "reconcile_overdue"]],
   [connectionCauses, ["connections_high"]],
   [networkCauses, ["network_failing"]],
+  [refreshCauses, ["token_refresh_config"]],
 ];
 
 /** Every shared cause there is now, in a fixed order. When nothing at all can be read, the database is out. */
@@ -307,6 +326,8 @@ export async function workOutCauses(deps: Timed): Promise<CauseReport> {
   if (failures.length === CHECKS.length) throw failures[0];
   if (failures.length > 0)
     deps.logger?.error({ err: failures[0], unavailable }, "some causes could not be read");
+  // Read from the build, not the database, so it is no part of the count of failed reads above.
+  found.push(...versionCauses(deps.manifests, deps.now));
   const causes = found.filter((each) => !each.unread);
   // A cause that is named already is known, whatever else could not be read.
   const unknown = found.filter(({ unread, cause }) => unread && !causes.some((held) => held.cause === cause));

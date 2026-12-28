@@ -385,7 +385,7 @@ INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('digest_runs', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('email_outbox', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('idempotency_keys', 'workspace', false, true, NULL, NULL, 0);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('approval_decisions', 'workspace', true, true, NULL, '{id,workspace_id,request_id,step_no,decider_kind,decider_id,decision,cycle,claimed_identity_id,comment,fingerprint,created_at,portal_grant_id,handed_by}', 1);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('approval_decisions', 'workspace', true, true, NULL, '{id,workspace_id,request_id,step_no,decider_kind,decider_id,decision,cycle,claimed_identity_id,comment,fingerprint,created_at,portal_grant_id,handed_by,acted_for}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('approval_policy_steps', 'workspace', true, true, NULL, '{id,workspace_id,policy_id,step_no,kind,role_key,min_approvals}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('approval_requests', 'workspace', true, true, NULL, '{id,workspace_id,post_id,version_id,kind,policy_id,policy_version,step_plan,state,closed_reason,current_step,cycle,variant_fingerprints,requested_by,created_at,updated_at}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('approval_step_approvers', 'workspace', true, true, NULL, '{workspace_id,step_id,user_id}', 0);
@@ -2736,6 +2736,10 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('user_profiles', 'select', 'user_avatar_set', false),
   ('user_profiles', 'select', 'user_locale_of', false),
   ('user_profiles', 'select', 'user_locale_set', false),
+  ('user_profiles', 'select', 'user_locale_choose', false),
+  ('user_profiles', 'select', 'chosen_locale_of', false),
+  ('user_profiles', 'select', 'chosen_locale_by_email', false),
+  ('user_profiles', 'insert', 'user_locale_choose', false),
   ('user_profiles', 'insert', 'invitation_accept', false),
   ('user_profiles', 'insert', 'organization_invitation_accept', false),
   ('user_profiles', 'insert', 'password_recheck_set', false),
@@ -2746,6 +2750,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('user_profiles', 'update', 'password_recheck_set', true),
   ('user_profiles', 'update', 'user_avatar_set', true),
   ('user_profiles', 'update', 'user_locale_set', true),
+  ('user_profiles', 'update', 'user_locale_choose', true),
   ('user_profiles', 'delete', 'password_recheck_set', false),
   ('utm_presets', 'select', 'export_run', false),
   ('utm_presets', 'select', 'purge_rows', false),
@@ -3550,6 +3555,12 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
       'oauth_workspace_grants', 'agent_budget_counters', 'approval_policies']) AS t (name)
   ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
 
+-- The approval page says what would hold a send: a paused queue, or a file that is not ready.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
+  SELECT t.name, 'select', 'approval_core', false
+    FROM unnest(ARRAY['queues', 'media_assets', 'media_derivatives']) AS t (name)
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
 -- The person behind each agent: written where a key or a grant is made or changes hands, read to name who acts.
 INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
   SELECT 'agent_people', 'select', p.name, false
@@ -3650,6 +3661,8 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('status_causes', 'update', 'causes_store', true),
   ('post_variants', 'select', 'failing_networks', false),
   ('channels', 'select', 'failing_networks', false),
+  ('channel_credentials', 'select', 'refresh_config_networks', false),
+  ('channels', 'select', 'refresh_config_networks', false),
   ('operations', 'select', 'failing_networks', false),
   ('channels', 'select', 'platform_figures', false),
   ('media_assets', 'select', 'platform_figures', false),

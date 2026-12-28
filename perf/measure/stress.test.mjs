@@ -695,6 +695,23 @@ test("case 18: a copy's last life is told by its start, and must have counted so
   assert.ok(missed(judge(result)).includes(LIVING));
 });
 
+const DISK_REFUSED = "case 9: each disk refused a write as unavailable";
+
+test("case 9: a disk where the only 503 was the load's has refused a write", () => {
+  const result = HEALTHY[9]();
+  Object.assign(result.disks[0], { writes: [201], loadRefused: 2 });
+  const rows = judge(result);
+  assert.ok(!missed(rows).includes(DISK_REFUSED));
+  const counted = rows.find((one) => one.name.includes("while the database disk was full"));
+  assert.equal(counted.value, 2);
+});
+
+test("case 8: the sockets open before are the fewer of those counted at the start and at the end", () => {
+  const result = HEALTHY[8]();
+  Object.assign(result.sockets, { start: 100, seen: 1032, after: 30 });
+  assert.ok(!missed(judge(result)).includes("case 8: a thousand sockets were seen open"));
+});
+
 test("case 16: eight searches seen at one moment are enough", () => {
   const result = HEALTHY[16]();
   result.searches.active = 8;

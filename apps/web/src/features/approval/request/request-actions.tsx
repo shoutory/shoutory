@@ -14,10 +14,12 @@ import { formatNumber } from "../../../i18n/i18n";
 import { useNeedsServer } from "../../../shell/offline-banner";
 import { Button } from "../../../ui/button";
 import { Dialog } from "../../../ui/dialog";
+import { nameList } from "../../../ui/dir-text";
 import { ErrorPanel } from "../../../ui/error-panel";
 import { LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
 import { TextArea } from "../../../ui/text-area";
 import { useReasonWord } from "../approval-words";
+import { HeldNote } from "./held-note";
 
 // What a person does to one request. Every action waits for the server's answer before the screen changes; a decision
 // that lost a race (someone decided first, the request closed) is told as such and the screen reads the request again.
@@ -270,18 +272,22 @@ function completes({ can_decide, current_step, steps }: RequestAnswer): boolean 
 }
 
 // What approving does to a time that has already passed: inside the workspace's window the post goes out at once,
-// past it the post is not sent by itself.
+// past it the post is not sent by itself. A held target is promised neither.
 function LateNote({ view }: { view: RequestAnswer }) {
   const [readAt] = useState(() => Date.now());
   if (view.state !== "open" || (view.kind !== "publish" && view.kind !== "budget")) return null;
   const late = view.variants.flatMap((one) => {
-    const by = one.schedule.due_at === null ? -1 : readAt - Date.parse(one.schedule.due_at);
-    return by > 0 ? [by] : [];
+    const by =
+      one.held != null || one.schedule.due_at === null ? -1 : readAt - Date.parse(one.schedule.due_at);
+    return by > 0 ? [{ by, name: one.channel.display_name }] : [];
   });
   if (late.length === 0) return null;
-  const missed = late.some((by) => by > view.lateness_tolerance_minutes * 60_000);
+  const missed = late.some(({ by }) => by > view.lateness_tolerance_minutes * 60_000);
+  // Beside the note on a held channel, this one says which channels it is about.
+  const someHeld = view.variants.some((one) => one.held != null);
   return (
     <p data-testid="approval-late" data-state={missed ? "missed" : "now"}>
+      {someHeld ? `${nameList(late.map((one) => one.name))}: ` : null}
       {missed ? (
         <Trans id="approval.late.missed">
           A time here is too far past, so approving will not send it. Choose a new time on the post.
@@ -325,6 +331,7 @@ export function ActionBar(props: Props) {
   const { gate, id, shared } = useGate(view);
   return (
     <div className="flex flex-col gap-3" data-testid="approval-actions">
+      <HeldNote ws={props.ws} view={view} />
       <LateNote view={view} />
       <div className="flex flex-wrap items-start gap-3">
         <Button

@@ -457,7 +457,31 @@ describe("the decision of a budget request", () => {
       { decider_kind: "owner_budget_override", decider_id: U.owner },
     ]);
   });
+});
 
+describe("the undo of a solo Owner's decision over a budget", () => {
+  it("lets the solo Owner who decided, and nobody else, undo that decision", async () => {
+    const w = await over();
+    await t.rows(
+      `UPDATE app.workspace_members SET status = 'suspended'
+       WHERE workspace_id = $1 AND user_id <> $2`,
+      [w.h.ws, U.owner],
+    );
+    expect((await decide(U.owner, w, "approve")).error).toBeUndefined();
+    await t.rows("UPDATE app.workspace_members SET status = 'active' WHERE workspace_id = $1", [w.h.ws]);
+    const undoAs = (who: string) => t.exec(seat(who, w.h.ws), UNDO, [w.h.ws, w.request, requestId(), IP]);
+    const untilOf = async (who: string) => {
+      const [row] = (await t.exec(seat(who, w.h.ws), VIEW, [w.h.ws, w.request])).rows;
+      return (row as { view: { undo_until: string | null } }).view.undo_until;
+    };
+    expect([(await untilOf(U.owner)) !== null, await untilOf(U.admin)]).toEqual([true, null]);
+    expect((await undoAs(U.admin)).error?.message).toContain("not_decider");
+    expect((await undoAs(U.owner)).error).toBeUndefined();
+    expect(await unitsOf(w.b)).toEqual([]);
+  });
+});
+
+describe("a budget request that is refused or not found", () => {
   it("leaves the post unscheduled with its reason when the request is refused", async () => {
     const w = await over();
     expect((await decide(U.admin, w, "reject")).error).toBeUndefined();
@@ -737,6 +761,7 @@ const wentOut = (variant: string, set: string) =>
   );
 const PUBLISHED = "schedule_state = 'settled', published_at = now(), external_id = 'sent-1'";
 const UNDO = "SELECT app.undo_approval_decision($1, $2, $3, $4)";
+const VIEW = "SELECT app.approval_request_view($1, $2) AS view";
 
 describe("the agent that sends a post out", () => {
   it.each([
@@ -2537,6 +2562,76 @@ async function broken(w: World): Promise<string[]> {
   }
   return facts;
 }
+
+type Waiting = Awaited<ReturnType<typeof over>>;
+
+// A connected app an Admin has granted the right to decide, with a budget of its own as an agent.
+const connectedApp = (ws: string) =>
+  t.admin(async (client) => {
+    const id = `budget-app-${randomUUID()}`;
+    await client.query(
+      `INSERT INTO auth.oauth_client (client_id, redirect_uris)
+       VALUES ($1, '{https://client.example.test/cb}')`,
+      [id],
+    );
+    const grant = (
+      await client.query(
+        `INSERT INTO app.oauth_workspace_grants (client_id, user_id, workspace_id, scopes)
+         VALUES ($1, $2, $3, '{approvals:decide}') RETURNING id`,
+        [id, U.admin, ws],
+      )
+    ).rows[0].id as string;
+    await client.query(
+      `INSERT INTO app.agent_policies (workspace_id, oauth_grant_id, mode, daily_post_cap, allowed_kinds)
+       VALUES ($1, $2, 'bounded', 3, '{schedule}')`,
+      [ws, grant],
+    );
+    return grant;
+  });
+
+interface PlainDecider {
+  title: string;
+  seatFor: (w: Waiting) => Promise<TenantCtx>;
+}
+const PLAIN: PlainDecider[] = [
+  { title: "an Admin's session", seatFor: async (w) => seat(U.admin, w.h.ws) },
+  {
+    title: "a solo Owner",
+    seatFor: async (w) => {
+      await t.rows("DELETE FROM app.workspace_members WHERE workspace_id = $1 AND user_id <> $2", [
+        w.h.ws,
+        U.owner,
+      ]);
+      return seat(U.owner, w.h.ws);
+    },
+  },
+  { title: "the person behind the agent", seatFor: async (w) => seat(U.editor, w.h.ws) },
+  {
+    title: "an API key",
+    seatFor: async (w) => {
+      const { key } = await t.admin((client) =>
+        plantAgent(client, { ws: w.h.ws, createdBy: U.admin, scopes: ["approvals:decide"] }),
+      );
+      return keySeat(key, w.h.ws);
+    },
+  },
+  {
+    title: "a connected app",
+    seatFor: async (w) => keySeat(await connectedApp(w.h.ws), w.h.ws, "oauth_client"),
+  },
+];
+
+describe("a budget request is decided by its own decision only", () => {
+  it.each(PLAIN)("no plain decide of $title moves an over-limit request", async ({ seatFor }) => {
+    const w = await over();
+    const by = await seatFor(w);
+    const answer = await t.exec(by, DECIDE_STEP, [w.h.ws, w.request, "approve", FACTS, requestId(), IP]);
+    expect([answer.error?.code, answer.error?.message]).toEqual(["SH409", "approval: budget_needs_admin"]);
+    expect(await budgetRequests(w.b)).toEqual([{ state: "open" }]);
+    expect(await decisionsOf(w.request)).toEqual([]);
+    expect(await unitsOf(w.b)).toEqual([]);
+  });
+});
 
 // Answers nothing for a sequence that keeps every fact, else its seed, its steps and what broke.
 async function sequence(seed: number, covered: boolean): Promise<string | undefined> {

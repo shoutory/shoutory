@@ -171,6 +171,10 @@ msgid "admin.monitoring.cores_of"
 msgstr "{cores} من {limit}"
 
 #. js-lingui-explicit-id
+msgid "admin.monitoring.cause.api_version_ending"
+msgstr "{count, plural, =0 {{name}: انتهى إصدار واجهة البرمجة الذي يستخدمه Shoutory.} zero {{name}: ينتهي إصدار واجهة البرمجة الذي يستخدمه Shoutory خلال {shown} يوم.} one {{name}: ينتهي إصدار واجهة البرمجة الذي يستخدمه Shoutory خلال يوم واحد.} two {{name}: ينتهي إصدار واجهة البرمجة الذي يستخدمه Shoutory خلال يومين.} few {{name}: ينتهي إصدار واجهة البرمجة الذي يستخدمه Shoutory خلال {shown} أيام.} many {{name}: ينتهي إصدار واجهة البرمجة الذي يستخدمه Shoutory خلال {shown} يومًا.} other {{name}: ينتهي إصدار واجهة البرمجة الذي يستخدمه Shoutory خلال {shown} يوم.}}"
+
+#. js-lingui-explicit-id
 #. placeholder {0}: formatNumber(count, prefs)
 msgid "approval.inbox.bulk"
 msgstr "{count, plural, =0 {الموافقة على المحدّد} zero {الموافقة على المحدّد} one {الموافقة على طلب واحد محدّد} two {الموافقة على طلبين محدّدين} few {الموافقة على {0} طلبات محدّدة} many {الموافقة على {0} طلبًا محدّدًا} other {الموافقة على {0} طلب محدّد}}"
@@ -210,6 +214,10 @@ msgstr "{count, plural, =0 {حُفظ. لم يُستبدل أي منشور مجد
 #. js-lingui-explicit-id
 msgid "import.cancelled"
 msgstr "{count, plural, =0 {أُلغي الاستيراد.} zero {أُلغي الاستيراد. بقي {shown} ملف جلبها في مكتبتك.} one {أُلغي الاستيراد. بقي ملف واحد جلبه في مكتبتك.} two {أُلغي الاستيراد. بقي ملفان جلبهما في مكتبتك.} few {أُلغي الاستيراد. بقيت {shown} ملفات جلبها في مكتبتك.} many {أُلغي الاستيراد. بقي {shown} ملفًا جلبها في مكتبتك.} other {أُلغي الاستيراد. بقي {shown} ملف جلبها في مكتبتك.}}"
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.cause.token_refresh_config"
+msgstr "{count, plural, zero {{name}: يتعذر تجديد الوصول إلى {shown} قناة.} one {{name}: يتعذر تجديد الوصول إلى قناة واحدة.} two {{name}: يتعذر تجديد الوصول إلى قناتين.} few {{name}: يتعذر تجديد الوصول إلى {shown} قنوات.} many {{name}: يتعذر تجديد الوصول إلى {shown} قناة.} other {{name}: يتعذر تجديد الوصول إلى {shown} قناة.}}"
 
 #. js-lingui-explicit-id
 msgid "admin.monitoring.cause.purge_overdue"
@@ -317,6 +325,10 @@ msgid "share_links.contact.needed_steps"
 msgstr "{count, plural, zero {من دونها يقل عدد المعتمِدين عن المطلوب في الخطوات {list}. ستُرفض المنشورات المرسلة للموافقة إلى أن تضم السياسة غيرها.} one {من دونها يقل عدد المعتمِدين عن المطلوب في الخطوة {list}. ستُرفض المنشورات المرسلة للموافقة إلى أن تضم السياسة غيرها.} two {من دونها يقل عدد المعتمِدين عن المطلوب في الخطوتين {list}. ستُرفض المنشورات المرسلة للموافقة إلى أن تضم السياسة غيرها.} few {من دونها يقل عدد المعتمِدين عن المطلوب في الخطوات {list}. ستُرفض المنشورات المرسلة للموافقة إلى أن تضم السياسة غيرها.} many {من دونها يقل عدد المعتمِدين عن المطلوب في الخطوات {list}. ستُرفض المنشورات المرسلة للموافقة إلى أن تضم السياسة غيرها.} other {من دونها يقل عدد المعتمِدين عن المطلوب في الخطوات {list}. ستُرفض المنشورات المرسلة للموافقة إلى أن تضم السياسة غيرها.}}"
 
 #. js-lingui-explicit-id
+msgid "admin.api_version.days"
+msgstr "{days, plural, =0 {ينتهي الإصدار اليوم} zero {ينتهي الإصدار خلال {shown} يوم} one {ينتهي الإصدار خلال يوم واحد} two {ينتهي الإصدار خلال يومين} few {ينتهي الإصدار خلال {shown} أيام} many {ينتهي الإصدار خلال {shown} يومًا} other {ينتهي الإصدار خلال {shown} يوم}}"
+
+#. js-lingui-explicit-id
 msgid "audit.verify.count"
 msgstr "{days, plural, zero {لم يُفحص أي يوم} one {فُحص يوم واحد} two {فُحص يومان} few {فُحصت {daysShown} أيام} many {فُحص {daysShown} يومًا} other {فُحص {daysShown} يوم}}، {broken, plural, zero {ولا يوم مكسور} one {ويوم واحد مكسور} two {ويومان مكسوران} few {و{brokenShown} أيام مكسورة} many {و{brokenShown} يومًا مكسورًا} other {و{brokenShown} يوم مكسور}}"
 
@@ -422,8 +434,16 @@ msgid "settings.notifications.target.remove.impact"
 msgstr "لن تستقبل {name} هذه الأحداث بعد الآن. ما أُرسل سابقًا يبقى مُرسَلًا."
 
 #. js-lingui-explicit-id
+msgid "posts.detail.answered"
+msgstr "كان ردّ {network} بالرمز {status}."
+
+#. js-lingui-explicit-id
 msgid "posts.delete.parts"
 msgstr "{parts, plural, zero {{shown} جزء من السلسلة.} one {جزء واحد من السلسلة.} two {جزءان من السلسلة.} few {{shown} أجزاء من السلسلة.} many {{shown} جزءًا من السلسلة.} other {{shown} جزء من السلسلة.}}"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.connected"
+msgstr "{person}، رُبط في {date}"
 
 #. js-lingui-explicit-id
 msgid "posts.meaning.send_refused"
@@ -572,6 +592,10 @@ msgstr "دخل القائمة: {went}، وبقي مسودات: {kept}"
 #. js-lingui-explicit-id
 msgid "calendar.move.step"
 msgstr "{when}. Enter يحفظ وEscape يلغي."
+
+#. js-lingui-explicit-id
+msgid "approval.through_app"
+msgstr "{who} (عبر {app})"
 
 #. js-lingui-explicit-id
 msgid "posts.note.changes"
@@ -1479,6 +1503,10 @@ msgid "connect.result.state.revoked_by_provider"
 msgstr "سُحب الإذن"
 
 #. js-lingui-explicit-id
+msgid "admin.monitoring.name.token_refresh_config"
+msgstr "تجديد الوصول"
+
+#. js-lingui-explicit-id
 msgid "posts.attempt.error.auth_revoked"
 msgstr "سُحب الإذن"
 
@@ -2143,6 +2171,10 @@ msgid "admin.providers.col_api"
 msgstr "إصدار واجهة البرمجة"
 
 #. js-lingui-explicit-id
+msgid "admin.monitoring.name.api_version_ending"
+msgstr "انتهاء إصدار واجهة البرمجة"
+
+#. js-lingui-explicit-id
 msgid "admin.numbers.origin.app"
 msgstr "التطبيق"
 
@@ -2340,7 +2372,15 @@ msgstr "معتمِد"
 
 #. js-lingui-explicit-id
 msgid "approval.bulk.note"
-msgstr "الموافقة لا تنشر الآن. يخرج كل منشور في موعده، ويُفحص كل طلب مرة أخرى قبل ذلك: الطلب الذي تغيّر أو قُرِّر فيه في الأثناء يُتخطّى ويُذكر بعد ذلك."
+msgstr "الموافقة لا تنشر الآن. يخرج كل منشور في موعده ما لم يكن موقوفًا، ويُفحص كل طلب مرة أخرى قبل ذلك: الطلب الذي تغيّر أو قُرِّر فيه في الأثناء يُتخطّى ويُذكر بعد ذلك."
+
+#. js-lingui-explicit-id
+msgid "approval.held.not_sent_on"
+msgstr "الموافقة لا تنشره على {channels}."
+
+#. js-lingui-explicit-id
+msgid "approval.held.not_sent"
+msgstr "الموافقة لا تنشره."
 
 #. js-lingui-explicit-id
 msgid "composer.preview.label"
@@ -3316,6 +3356,10 @@ msgstr "راجع القائمة قبل حفظها مرة أخرى."
 #. js-lingui-explicit-id
 msgid "posts.bulk.failed.meaning"
 msgstr "تحقّق من القائمة ثم حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "admin.monitoring.step.token_refresh_config"
+msgstr "تحقق من بيانات تطبيق هذه الشبكة."
 
 #. js-lingui-explicit-id
 msgid "restore.intro"
@@ -5712,6 +5756,10 @@ msgid "composer.language.impact.files"
 msgstr "الملفات المرفقة: <0/>"
 
 #. js-lingui-explicit-id
+msgid "posts.detail.draft_files"
+msgstr "الملفات من المسودة الحالية"
+
+#. js-lingui-explicit-id
 msgid "composer.preview.sensitive"
 msgstr "ملفات حساسة"
 
@@ -7418,6 +7466,10 @@ msgid "approval.step.members"
 msgstr "الأعضاء الذين يقررون"
 
 #. js-lingui-explicit-id
+msgid "approval.off.direct"
+msgstr "سينشر الأعضاء الذين تحتاج منشوراتهم إلى موافقة من دونها، وكذلك تطبيقاتهم. أما الوكلاء الذين تلزمهم موافقة شخص فيظلون بانتظار مالك أو مدير."
+
+#. js-lingui-explicit-id
 msgid "admin.monitoring.name.memory_high"
 msgstr "الذاكرة"
 
@@ -8517,6 +8569,10 @@ msgid "composer.reviewers.nobody_else"
 msgstr "لا يوجد شخص آخر محدد في هذه الخطوة."
 
 #. js-lingui-explicit-id
+msgid "approval.step.unheld"
+msgstr "لا أحد يحمل هذا الدور حاليًا، فلن يستطيع أحد الموافقة على هذه الخطوة."
+
+#. js-lingui-explicit-id
 msgid "channels.defaults.none"
 msgstr "بدون"
 
@@ -9375,6 +9431,10 @@ msgstr "فتح المنشور"
 #. js-lingui-explicit-id
 msgid "posts.link.open"
 msgstr "افتح المنشور على <0>{provider}</0> (يفتح في علامة تبويب جديدة)"
+
+#. js-lingui-explicit-id
+msgid "composer.stored.unschedule"
+msgstr "افتح المنشور لإلغاء جدولته"
 
 #. js-lingui-explicit-id
 msgid "notices.open_request"
@@ -11749,6 +11809,10 @@ msgstr "مجدولة"
 #. js-lingui-explicit-id
 msgid "admin.numbers.scheduled"
 msgstr "مجدولة للنشر"
+
+#. js-lingui-explicit-id
+msgid "composer.stored.scheduled"
+msgstr "مجدول: {when} ({city})."
 
 #. js-lingui-explicit-id
 #. placeholder {0}: cityOf(scheduled.zone, i18n.locale === "ar" ? "ar" : "en")
@@ -15851,6 +15915,10 @@ msgid "composer.publish.update"
 msgstr "تحديث الجدولة"
 
 #. js-lingui-explicit-id
+msgid "admin.monitoring.step.api_version_ending"
+msgstr "حدّث Shoutory."
+
+#. js-lingui-explicit-id
 msgid "posts.row.updated"
 msgstr "حُدّث في <0/>"
 
@@ -16147,6 +16215,10 @@ msgid "composer.versions.row"
 msgstr "النسخة {0}، {1}"
 
 #. js-lingui-explicit-id
+msgid "admin.api_version.expired"
+msgstr "انتهى الإصدار في {date}"
+
+#. js-lingui-explicit-id
 msgid "composer.versions.title"
 msgstr "سجل النسخ"
 
@@ -16289,6 +16361,10 @@ msgstr "بانتظار الموافقة"
 #. js-lingui-explicit-id
 msgid "approval.state.open"
 msgstr "بانتظار الموافقة"
+
+#. js-lingui-explicit-id
+msgid "composer.stored.waiting"
+msgstr "بانتظار الموافقة، والموعد {when} ({city})."
 
 #. js-lingui-explicit-id
 msgid "composer.edit.waiting"
@@ -18192,6 +18268,10 @@ msgstr "لم نتأكد من هويتك"
 #. js-lingui-explicit-id
 msgid "api_keys.shown.intro"
 msgstr "مفتاحك جاهز. يظهر الآن فقط. انسخه واحتفظ به في مكان آمن؛ لا يمكننا عرضه مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "account.profile.language_unsaved"
+msgstr "لم تُحفظ لغتك. حاول مرة أخرى."
 
 #. js-lingui-explicit-id
 msgid "composer.save.unsaved_changes"

@@ -34,7 +34,7 @@ export function stateOf(row: ApiKeyRow, now: number): KeyState {
 }
 
 /** What a person sees of a key after it is made: the start of its public id, never anything that could be used. */
-export const prefixOf = (row: ApiKeyRow): string => `shy_${row.public_id.slice(0, 6)}`;
+export const prefixOf = (row: Pick<ApiKeyRow, "public_id">): string => `shy_${row.public_id.slice(0, 6)}`;
 
 // The scopes in plain words, in groups. The catalog itself lives in core; a scope missing here shows its code.
 export const SCOPE_GROUPS: readonly { id: string; title: MessageDescriptor; scopes: readonly Scope[] }[] = [

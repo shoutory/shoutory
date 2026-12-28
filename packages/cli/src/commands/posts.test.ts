@@ -291,7 +291,27 @@ describe("posts list and posts status", () => {
     expect(run.written.stdout).toContain("published  then removed from the network");
     expect(run.written.stdout).toContain("published 2027-01-02T10:00:00Z  removed from the network");
   });
+});
 
+describe("posts status of a held send", () => {
+  it.each([
+    ["held_restore", "held after a restore"],
+    ["held_client", "a client put it on hold"],
+    ["held_media", "a file is not ready or was not accepted"],
+    ["held_queue_paused", "its queue is paused"],
+    ["over_budget", "over the agent's daily limit"],
+    ["held_by_something_newer", "held_by_something_newer"],
+  ])("says in words why a send is held: %s", async (hold_reason, words) => {
+    const targets = [{ channel_id: "c5", schedule_state: "scheduled", hold_reason }];
+    const run = await runSignedIn(home, ["posts", "status", listed], {
+      ...reading,
+      [`GET ${base}/posts/${listed}`]: () => json({ data: { id: listed, state: "scheduled", targets } }),
+    });
+    expect(run.written.stdout).toContain(`held: ${words}\n`);
+  });
+});
+
+describe("what posts list and posts status send", () => {
   it("sends the status, limit and cursor it was given", async () => {
     const flags = ["--status", "draft", "--limit", "5", "--cursor", "p2"];
     const run = await runSignedIn(home, ["posts", "list", ...flags], reading);

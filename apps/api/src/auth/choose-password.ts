@@ -2,8 +2,8 @@ import { randomBytes } from "node:crypto";
 import { pepperDigest } from "@shoutory/core/crypto/digest";
 import { z } from "zod";
 import { Refusal } from "../errors/refusal.js";
+import { mailLanguage } from "../mail/chosen-language.js";
 import { enqueueMail } from "../mail/enqueue.js";
-import { requestLocale } from "../mail/templates.js";
 import { pageLinkOn } from "./auth.js";
 import { type Ctx, type Handler, respond, text } from "./forward.js";
 import { AUTH_BASE } from "./paths.js";
@@ -26,7 +26,7 @@ export async function mailChoosePassword(ctx: Ctx, person: { id: string; email: 
   const token = `${person.id}.${randomBytes(TOKEN_BYTES).toString("base64url")}`;
   const pageLink = pageLinkOn(ctx.auth.publicOrigin);
   const link = pageLink("/auth/choose-password", token);
-  const locale = requestLocale(ctx.c.req.raw.headers);
+  const locale = await mailLanguage(ctx.auth.sso.pool, person.email, ctx.c.req.raw.headers);
   await inTransaction(ctx, async (client) => {
     // The lock on the account makes two requests take turns.
     await client.query('SELECT 1 FROM auth."user" WHERE id = $1 FOR NO KEY UPDATE', [person.id]);

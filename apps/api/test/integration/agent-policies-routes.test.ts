@@ -203,6 +203,63 @@ describe("the origins an agent's posts would wait at", () => {
   });
 });
 
+interface Named {
+  name: string;
+  public_id: string | null;
+  holder_name: string | null;
+  granted_at: string | null;
+}
+const namedIn = async (name: string) =>
+  ((await policies(owner)) as unknown as Named[]).filter((row) => row.name === name);
+
+// One app, connected by one person: the name alone does not tell their two cards apart.
+const connectFor = (clientId: string, person: User) =>
+  fx.admin(async (client) => {
+    const grant = await client.query(
+      `INSERT INTO app.oauth_workspace_grants (client_id, user_id, workspace_id, scopes)
+       VALUES ($1, $2, $3, '{posts:read}') RETURNING id`,
+      [clientId, person.id, ws],
+    );
+    await client.query(
+      `INSERT INTO app.agent_policies (workspace_id, oauth_grant_id, mode, daily_post_cap, allowed_kinds)
+       VALUES ($1, $2, 'bounded', 3, '{schedule}')`,
+      [ws, grant.rows[0].id],
+    );
+  });
+
+describe("agents of one name", () => {
+  it("are told apart for two keys by the public part of each", async () => {
+    await newKeyPolicy();
+    await newKeyPolicy();
+    const rows = await namedIn("agent-policy-route-key");
+    expect(new Set(rows.map((row) => row.public_id)).size).toBe(rows.length);
+    expect(rows.length).toBeGreaterThan(1);
+    expect(rows[0]).toMatchObject({ holder_name: null, granted_at: null });
+  });
+
+  it("are told apart for one app by who connected it and when", async () => {
+    await fx.admin((client) =>
+      client.query(
+        `INSERT INTO auth.oauth_client (client_id, name, redirect_uris)
+         VALUES ('one-name-app', 'One name', '{https://client.example.test/cb}')`,
+      ),
+    );
+    // Accounts made by the helper share one display name.
+    await fx.admin((client) =>
+      client.query(`UPDATE auth."user" SET name = 'Second person' WHERE id = $1`, [admin.id]),
+    );
+    await connectFor("one-name-app", owner);
+    await connectFor("one-name-app", admin);
+    const rows = await namedIn("One name");
+    expect(rows).toHaveLength(2);
+    expect(new Set(rows.map((row) => row.holder_name)).size).toBe(2);
+    for (const row of rows) {
+      expect(row.public_id).toBeNull();
+      expect(Date.parse(row.granted_at ?? "")).toBeGreaterThan(0);
+    }
+  });
+});
+
 describe("an agent policy that allows nothing", () => {
   it("is saved, and saving it again changes nothing", async () => {
     const id = await newKeyPolicy();

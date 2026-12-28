@@ -194,6 +194,8 @@ function domainTxt(config: Config) {
   return (name: string) => egressResolveTxt(name, operator, { absentIsEmpty: true });
 }
 
+const builtInManifestList = () => createRegistry(builtInManifests).manifests;
+
 function builtInProviders(): Record<string, HealthProvider> {
   const adapters = createBuiltInAdapters();
   return Object.fromEntries(
@@ -335,7 +337,7 @@ async function startServer(
 ): Promise<ServerRoleRunning> {
   const { url: appUrl, pool, authPool } = apiPools(config, logger);
   const requests = createRequestMinutes();
-  const copy = createCopyReporter({ ...identity, pool, logger, requests });
+  const copy = createCopyReporter({ ...identity, pool, logger, requests, manifests: builtInManifestList() });
   let opened: StorageDriver | undefined;
   let events: EventHub | undefined;
   try {
@@ -478,13 +480,14 @@ async function startWorkerRole(
 ): Promise<WorkerRoleRunning> {
   const gate = createRestoreGate(logger);
   const { url, pool } = workerPools(config, logger, gate.onConnect);
-  const copy = shared ?? createCopyReporter({ ...identity, pool, logger });
+  const copy = shared ?? createCopyReporter({ ...identity, pool, logger, manifests: builtInManifestList() });
   let stores: ReturnType<typeof openStores> | undefined;
   let health: WorkerPort | undefined;
   try {
     stores = openStores(config.storage, logger);
     const settings = workerSettings(config, env, stores, originPolicy);
     await assertReadable(pool, "SHOUTORY_DATABASE_URL_WORKER");
+    assertKeyIdsLoaded(await sealedKeyIds(pool), config.keys);
     const storage = config.storage.driver === "fs" ? stores.storage : undefined;
     copy.measures({ storage, ffmpeg: await checkVideoTools(config, logger) });
     const start = async () => {

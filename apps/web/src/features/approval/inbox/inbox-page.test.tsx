@@ -221,6 +221,7 @@ describe("approving several at once", () => {
     await settle();
     expect(allById("approval-bulk-item")).toHaveLength(2);
     expect(text()).toContain("You are about to approve 2 requests.");
+    expect(text()).toContain("Each post goes out at its own time, unless it is held,");
     expect(callsOf(stub, "POST", "bulk-approve")).toHaveLength(0);
     await click(byId("approval-bulk-confirm") as HTMLElement);
     await settle();

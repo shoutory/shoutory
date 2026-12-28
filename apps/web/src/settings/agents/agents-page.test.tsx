@@ -28,6 +28,9 @@ const policy = (change: Partial<Policy> = {}): Policy => ({
   version: 1,
   posts_used_today: 1,
   approval_origins: [],
+  public_id: null,
+  holder_name: null,
+  granted_at: null,
   ...change,
 });
 
@@ -144,6 +147,34 @@ describe("the list of agents", () => {
     stubAgents({ rows: () => [policy()] });
     const { host } = await open();
     expect(host.textContent?.toLowerCase()).not.toContain("auto");
+  });
+});
+
+describe("agents of one name", () => {
+  const APP = { kind: "app" } as const;
+  it.each([
+    [
+      "two keys",
+      [policy({ id: "p1", public_id: "abc123xyz" }), policy({ id: "p2", public_id: "def456xyz" })],
+      ["shy_abc123", "shy_def456"],
+    ],
+    [
+      "two grants of one app",
+      [
+        policy({ ...APP, id: "p1", holder_name: "Sara", granted_at: "2026-03-05T10:00:00.000Z" }),
+        policy({ ...APP, id: "p2", holder_name: "Omar", granted_at: "2026-04-07T10:00:00.000Z" }),
+      ],
+      ["Sara, connected Mar 5, 2026", "Omar, connected Apr 7, 2026"],
+    ],
+  ])("are told apart: %s", async (_what, rows, each) => {
+    stubAgents({ rows: () => rows });
+    await open();
+    const cards = [...document.querySelectorAll('[data-testid="agent-policy"]')].map((card) =>
+      // Inside the heading, so that a person who moves by headings hears two different ones.
+      card.querySelector("h2")?.textContent?.replace(/[⁦-⁩]/g, ""),
+    );
+    expect(cards).toHaveLength(2);
+    for (const [at, words] of each.entries()) expect(cards[at]).toContain(words);
   });
 });
 

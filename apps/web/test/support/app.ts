@@ -193,6 +193,7 @@ export interface Api {
   organizations?: Answer;
   workspaces?: Answer;
   signOut?: Answer;
+  saveLocale?: Answer;
   signIn?: Answer;
   verifyTotp?: Answer;
   verifyBackupCode?: Answer;
@@ -1259,6 +1260,7 @@ export function stubApi(api: Api = {}) {
     "/api/v1/organizations": api.organizations ?? (() => page(ORGS)),
     "/api/v1/workspaces": withCodes(api.workspaces ?? (() => page(WORKSPACES))),
     "/api/auth/sign-out": api.signOut ?? (() => json({ success: true })),
+    "/api/v1/me/locale": api.saveLocale ?? (() => json({ data: { locale: "en" } })),
     // The library-forwarded answers are bare: no `{data}` envelope.
     "/api/auth/sign-in/email": api.signIn ?? (() => json({ user: USER })),
     "/api/auth/two-factor/verify-totp": api.verifyTotp ?? (() => json({ user: CHALLENGE_USER })),

@@ -143,6 +143,7 @@ export const REASONS = {
   approver_cap: { kind: "reason", fix: "settings/approval-policy" },
   below_floor: { kind: "reason", fix: "settings/audit" },
   break_glass_limit: { kind: "reason", fix: "o/{org}/sso" },
+  budget_needs_admin: { kind: "reason", fix: "approvals" },
   busy: { kind: "reason", fix: null },
   campaign_archived: { kind: "reason", fix: "campaigns" },
   campaign_cap: { kind: "reason", fix: "campaigns" },

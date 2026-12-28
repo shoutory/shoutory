@@ -2,6 +2,7 @@ import { z } from "zod";
 import { type Command, type Context, type Input, textFlag } from "../command.js";
 import { CliError, EXIT } from "../errors.js";
 import { type Api, ApiError, answerOf, IN_POSTS, send, sendWrite } from "../http.js";
+import { HOLD_WORDS, wordsOf } from "../words.js";
 import { confirmed, mayConfirm } from "./confirm.js";
 import { DRAFT_OPTIONS, DRAFT_USAGE, draftSource } from "./draft-input.js";
 import { idOf, read, signedInApi, workspaceOf } from "./signed-in.js";
@@ -158,7 +159,7 @@ const isRemoved = (one: z.infer<typeof target>): boolean =>
 function targetLine(one: z.infer<typeof target>): string {
   const due = one.local_due ? `due ${one.local_due} ${one.due_tz ?? ""}` : "";
   const published = one.published_at ? `published ${one.published_at}` : "";
-  const held = one.hold_reason ? `held: ${one.hold_reason}` : "";
+  const held = one.hold_reason ? `held: ${wordsOf(HOLD_WORDS, one.hold_reason)}` : "";
   const why = one.operation?.reason_code ? `: ${one.operation.reason_code}` : "";
   // A change or a removal is named, so its failure is not read as a post that never went out.
   const kind = one.operation?.kind;

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type Fixture, PASSWORD, startFixture, tokenOf } from "./harness.js";
+import { chooseArabic, type Fixture, PASSWORD, startFixture, tokenOf } from "./harness.js";
 import { company } from "./sso-support.js";
 
 const CHOSEN = "chosen-password-5678";
@@ -76,6 +76,15 @@ const ASKS: [string, string, Ask][] = [
 ];
 
 describe("the mail an account nobody confirmed gets", () => {
+  it.each(ASKS)("%s is mailed in the language the person chose", async (name, template, ask) => {
+    const email = `choose-ar-${createHash("sha256").update(name).digest("hex").slice(0, 12)}@example.test`;
+    await signUp(email);
+    expect((await chooseArabic(fx, email)).rowCount).toBe(1);
+    await ask(email);
+    const mail = await newest(email);
+    expect([mail?.template, mail?.locale]).toEqual([template, "ar"]);
+  });
+
   it.each(ASKS)("%s sends %s", async (name, template, ask) => {
     const email = `choose-ask-${createHash("sha256").update(name).digest("hex").slice(0, 12)}@example.test`;
     await signUp(email);

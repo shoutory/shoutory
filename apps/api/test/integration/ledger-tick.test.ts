@@ -748,7 +748,7 @@ describe("the outbox after a ledger move", () => {
     });
     const appPool = createAppPool(db.url("app"), () => undefined);
     try {
-      expect(await statusReport({ pool: appPool, now: new Date() })).toMatchObject({
+      expect(await statusReport({ pool: appPool, manifests: [], now: new Date() })).toMatchObject({
         causes: [],
         unavailable: [],
       });

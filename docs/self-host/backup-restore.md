@@ -7,6 +7,12 @@ database dump, a copy of the two volumes and the settings that open them.
 In the volume commands, `<project>` is the name of the compose project: the folder's name (`docker`) unless you set
 another. `docker volume ls` shows the full names.
 
+In Git Bash on Windows, an argument that starts with a slash, such as the paths inside a container below, is rewritten
+into a Windows path. Put `MSYS_NO_PATHCONV=1` before such a command, as in
+`MSYS_NO_PATHCONV=1 docker compose exec -T postgres rm /tmp/shoutory.dump`
+([Git for Windows release notes](https://github.com/git-for-windows/build-extra/blob/main/ReleaseNotes.md),
+"Known issues", read 2026-12-28).
+
 When something is wrong and you do not know yet that you need a restore, start with the [runbooks](runbooks.md).
 
 ## What to keep
@@ -184,6 +190,9 @@ wrong otherwise. A wrong value under the same key id is named as `cannot be open
 many secrets of each kind stay closed, such as `(channel_credentials 3 of 10)`. It opens every one, so after a lost key
 this list says what is still to be entered again. Keep each key value exactly as it was, and never reuse a key id for a
 new value.
+
+Second factors are outside this check. The sign-in library seals them under `SHOUTORY_SESSION_SECRET`, not under a
+key above, so an exit of 0 says nothing about that secret: sign in with a second-factor code to know it.
 
 ## Before you rely on a restore
 

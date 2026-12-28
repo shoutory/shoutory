@@ -29,6 +29,7 @@ import { twoFactor } from "better-auth/plugins/two-factor";
 import { Refusal } from "../errors/refusal.js";
 import type { RouteAuth } from "../http/define-route.js";
 import type { Logger } from "../logging/logger.js";
+import { mailLanguage } from "../mail/chosen-language.js";
 import { enqueueMail, type MailDeps, type MailInput } from "../mail/enqueue.js";
 import { type AccountSecurityEvent, type MailLocale, mailLocale, requestLocale } from "../mail/templates.js";
 import { createRateLimiter } from "../public/v1/rate-limit.js";
@@ -216,6 +217,8 @@ interface Effects {
   queue(mail: QueuedMail): Promise<void>;
   setLocale(userId: string, locale: MailLocale): Promise<void>;
   localeOf(userId: string): Promise<MailLocale>;
+  /** The language of a mail to an account's address. */
+  languageFor(email: string, headers: Headers | undefined): Promise<MailLocale>;
 }
 
 type HookContext = { request?: Request | undefined; headers?: Headers | undefined } | null;
@@ -231,8 +234,16 @@ const writeLocale = (effects: Effects, userId: string, context: HookContext): Pr
  * The mail is queued after the sign-up's transaction commits: the queue then asks the pool for a connection while the
  * transaction no longer holds one. A failing enqueue still fails the sign-up instead of being answered as a success.
  */
-const afterCommit = (queue: Effects["queue"], mail: QueuedMail): Promise<void> =>
-  queueAfterTransactionHook(() => queue(mail).catch(keepMailFailure));
+const afterCommit = (
+  { queue, languageFor }: Effects,
+  mail: Omit<QueuedMail, "locale">,
+  headers: Headers | undefined,
+): Promise<void> =>
+  queueAfterTransactionHook(async () =>
+    languageFor(mail.recipient, headers)
+      .then((locale) => queue({ ...mail, locale }))
+      .catch(keepMailFailure),
+  );
 
 // The token rides in the link's fragment, so it never reaches a server log. The library passes the request
 // when one caused the mail; without one the mail is in English.
@@ -241,7 +252,8 @@ export const pageLinkOn =
   (path: string, token?: string): string =>
     `${publicOrigin}${path}${token ? `#token=${token}` : ""}`;
 
-function mailOptions({ queue }: Effects, { publicOrigin, mailConfigured = true }: AuthOptions) {
+function mailOptions(effects: Effects, { publicOrigin, mailConfigured = true }: AuthOptions) {
+  const { queue, languageFor } = effects;
   const pageLink = pageLinkOn(publicOrigin);
   return {
     emailAndPassword: {
@@ -252,12 +264,11 @@ function mailOptions({ queue }: Effects, { publicOrigin, mailConfigured = true }
       resetPasswordTokenExpiresIn: 60 * 60,
       maxPasswordLength: LIBRARY_MAX_PASSWORD,
       onExistingUserSignUp: async ({ user }: { user: { email: string } }, request?: Request) =>
-        afterCommit(queue, {
-          recipient: user.email,
-          template: "existing_account_notice",
-          locale: requestLocale(request?.headers),
-          link: pageLink("/auth/sign-in"),
-        }),
+        afterCommit(
+          effects,
+          { recipient: user.email, template: "existing_account_notice", link: pageLink("/auth/sign-in") },
+          request?.headers,
+        ),
       // No transaction here: the library swallows a failing callback and answers alike for any email.
       sendResetPassword: async (
         { user, token }: { user: { email: string }; token: string },
@@ -266,7 +277,7 @@ function mailOptions({ queue }: Effects, { publicOrigin, mailConfigured = true }
         queue({
           recipient: user.email,
           template: "reset_password",
-          locale: requestLocale(request?.headers),
+          locale: await languageFor(user.email, request?.headers),
           link: pageLink("/auth/reset", token),
         }),
     },
@@ -275,18 +286,17 @@ function mailOptions({ queue }: Effects, { publicOrigin, mailConfigured = true }
         { user, token }: { user: { email: string }; token: string },
         request?: Request,
       ) =>
-        afterCommit(queue, {
-          recipient: user.email,
-          template: "verify_email",
-          locale: requestLocale(request?.headers),
-          link: pageLink("/auth/verify", token),
-        }),
+        afterCommit(
+          effects,
+          { recipient: user.email, template: "verify_email", link: pageLink("/auth/verify", token) },
+          request?.headers,
+        ),
     },
   };
 }
 
 // No sign-up of its own: a link for an unknown address is never minted, and the plugin creates no user.
-function magicLinkPlugin(options: AuthOptions, { queue }: Effects) {
+function magicLinkPlugin(options: AuthOptions, { queue, languageFor }: Effects) {
   return magicLink({
     expiresIn: MAGIC_LINK_SECONDS,
     disableSignUp: true,
@@ -295,7 +305,7 @@ function magicLinkPlugin(options: AuthOptions, { queue }: Effects) {
       queue({
         recipient: email,
         template: "magic_link",
-        locale: requestLocale(context?.request?.headers ?? context?.headers),
+        locale: await languageFor(email, context?.request?.headers ?? context?.headers),
         link: pageLinkOn(options.publicOrigin)("/auth/link", token),
       }),
   });
@@ -474,6 +484,7 @@ const effectsOf = (options: AuthOptions, deps: MailDeps): Effects => ({
     const answer = await options.pool.query("SELECT app.user_locale_of($1) AS locale", [userId]);
     return mailLocale(String(answer.rows[0]?.locale ?? "en"));
   },
+  languageFor: (email, headers) => mailLanguage(options.pool, email, headers),
 });
 
 // The library with the company sign-in plugin in it, and what the routes need to reach the same provider.

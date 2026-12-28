@@ -90,6 +90,37 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/require-green-ci.mjs --wait
 
+  # The image holds ffmpeg built from source, so that source is attached to the release before any image is tagged.
+  source:
+    name: ffmpeg source
+    needs: green
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20 # three addresses of up to 300 s each
+    permissions:
+      contents: write # attach the source to the release and write it into the notes
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: attach the FFmpeg source to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/ffmpeg-source"
+          node scripts/release-ffmpeg.mjs assets "$out/assets"
+          gh release view "$TAG" --json body > "$out/view.json"
+          node scripts/release-ffmpeg.mjs notes "$out/view.json" "$out/notes.md"
+          gh release upload "$TAG" "$out"/assets/* --clobber
+          gh release edit "$TAG" --notes-file "$out/notes.md"
+
   # The tag run: every architecture and both images are built on their own native runner and pushed by digest only. This
   # job holds no OIDC permission and signs nothing; the image job below does that on the merged digests.
   build:
@@ -157,7 +188,7 @@ jobs:
   # holds the OIDC permission, and it runs only in the protected release environment, on a tag.
   image:
     name: image
-    needs: build
+    needs: [build, source]
     if: ${{ startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30

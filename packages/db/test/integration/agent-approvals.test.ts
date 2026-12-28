@@ -178,6 +178,23 @@ describe("a person deciding", () => {
   });
 });
 
+describe("the person an agent's decision stood for", () => {
+  it("is still the one named after the key is given to another", async () => {
+    const h = await home({});
+    expect((await byKey(h)).error).toBeUndefined();
+    await t.rows("UPDATE app.api_keys SET created_by_actor_ref = $2 WHERE id = $1 RETURNING id", [
+      h.key,
+      U.admin,
+    ]);
+    const answer = await t.exec(seat(U.viewer, h.ws), "SELECT app.approval_request_view($1, $2) AS view", [
+      h.ws,
+      h.request,
+    ]);
+    const view = answer.rows[0]?.view as { decisions: { name: string | null }[] };
+    expect(view.decisions.map((one) => one.name)).toEqual(["m06a-approver"]);
+  });
+});
+
 describe("an agent and its holder are one decider", () => {
   const TWO_STEPS: Step[] = [
     { step_no: 1, kind: "members", min_approvals: 1, approvers: [U.approver] },
@@ -214,6 +231,43 @@ describe("an agent and its holder are one decider", () => {
     expect(await stateOf(h)).toMatchObject({ state: "open" });
     expect((await byUser(U.admin, h)).error).toBeUndefined();
     expect(await stateOf(h)).toMatchObject({ state: "approved" });
+  });
+});
+
+describe("an agent's decision counts for the person it was made for, after its key is given away", () => {
+  const give = async (h: Home, to: string) => {
+    const given = await t.exec(seat(U.owner, h.ws), "SELECT app.reassign_api_key($1, $2, $3, $4)", [
+      h.key,
+      to,
+      requestId(),
+      IP,
+    ]);
+    expect(given.error).toBeUndefined();
+  };
+
+  it("counts it once toward a step that needs two approvals, and the new holder as the second", async () => {
+    const h = await home({
+      steps: [{ step_no: 1, kind: "members", min_approvals: 2, approvers: [U.approver, U.admin] }],
+    });
+    expect((await byKey(h)).error).toBeUndefined();
+    await give(h, U.admin);
+    expect((await byUser(U.approver, h)).error?.code).toBe("SH403");
+    expect(await stateOf(h)).toMatchObject({ state: "open" });
+    expect((await byUser(U.admin, h)).error).toBeUndefined();
+    expect(await stateOf(h)).toMatchObject({ state: "approved" });
+  });
+
+  it("refuses that person the next step", async () => {
+    const h = await home({
+      steps: [
+        { step_no: 1, kind: "members", min_approvals: 1, approvers: [U.approver] },
+        { step_no: 2, kind: "members", min_approvals: 1, approvers: [U.approver, U.admin] },
+      ],
+    });
+    expect((await byKey(h)).error).toBeUndefined();
+    await give(h, U.admin);
+    expect((await byUser(U.approver, h)).error?.code).toBe("SH403");
+    expect(await stateOf(h)).toMatchObject({ state: "open", current_step: 2 });
   });
 });
 

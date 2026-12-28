@@ -23,7 +23,7 @@ import {
   SessionExpiredPage,
   StartupFailurePage,
 } from "./pages/system-pages";
-import { rereadLayout, SESSION_ROUTE_ID, sessionGuard } from "./session/session";
+import { rereadLayout, SESSION_ROUTE_ID, sessionGuard, signedOutLoader } from "./session/session";
 import {
   isUnknownOrganization,
   isUnknownWorkspace,
@@ -259,6 +259,7 @@ export const routes: RouteObject[] = [
       {
         path: "sign-in",
         handle: handle(TITLES.signIn),
+        loader: signedOutLoader,
         lazy: lazyPage(() => import("./auth/sign-in"), "SignInPage"),
       },
       { path: "mfa", handle: handle(TITLES.mfa), lazy: lazyPage(() => import("./auth/mfa"), "MfaPage") },
@@ -388,7 +389,12 @@ export const routes: RouteObject[] = [
         hydrateFallbackElement: <Pending />,
         lazy: lazyPage(() => import("./auth/invite"), "OrganizationInvitePage"),
       },
-      { path: "session-expired", handle: handle(TITLES.sessionExpired), element: <SessionExpiredPage /> },
+      {
+        path: "session-expired",
+        handle: handle(TITLES.sessionExpired),
+        loader: signedOutLoader,
+        element: <SessionExpiredPage />,
+      },
       {
         path: "oauth/error",
         handle: handle(TITLES.appFailed),

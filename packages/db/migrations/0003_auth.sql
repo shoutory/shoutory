@@ -278,12 +278,77 @@ BEGIN
   END IF;
   PERFORM set_config('app.job_purpose', 'user_locale_set', true);
   INSERT INTO app.user_profiles (user_id, locale) VALUES (p_user_id, p_locale)
-    ON CONFLICT ON CONSTRAINT user_profiles_pkey DO UPDATE SET locale = EXCLUDED.locale;
+    ON CONFLICT ON CONSTRAINT user_profiles_pkey DO UPDATE SET locale = EXCLUDED.locale
+      WHERE NOT user_profiles.locale_chosen;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
 
 ALTER FUNCTION app.user_locale_set(p_user_id uuid, p_locale text) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.user_locale_choose(p_locale text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+BEGIN
+  IF app.principal_kind() IS DISTINCT FROM 'user' OR caller IS NULL THEN
+    RAISE EXCEPTION 'user_locale_choose: refused' USING ERRCODE = '42501';
+  END IF;
+  IF p_locale IS NULL OR p_locale NOT IN ('en', 'ar') THEN
+    RAISE EXCEPTION 'user_locale_choose: the language is en or ar' USING ERRCODE = '22023';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'user_locale_choose', true);
+  INSERT INTO app.user_profiles (user_id, locale, locale_chosen) VALUES (caller, p_locale, true)
+    ON CONFLICT ON CONSTRAINT user_profiles_pkey DO UPDATE SET locale = EXCLUDED.locale, locale_chosen = true;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.user_locale_choose(p_locale text) OWNER TO shoutory_definer;
+
+-- The language the signed-in person chose, or null: what the session answer carries.
+CREATE FUNCTION app.chosen_locale_of() RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+  found text;
+BEGIN
+  IF app.principal_kind() IS DISTINCT FROM 'user' OR caller IS NULL THEN
+    RAISE EXCEPTION 'chosen_locale_of: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'chosen_locale_of', true);
+  SELECT p.locale INTO found FROM app.user_profiles AS p WHERE p.user_id = caller AND p.locale_chosen;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN found;
+END
+$$;
+
+ALTER FUNCTION app.chosen_locale_of() OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.chosen_locale_by_email(p_email text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  found text;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'chosen_locale_by_email', true);
+  SELECT p.locale INTO found FROM auth."user" AS u
+    JOIN app.user_profiles AS p ON p.user_id = u.id AND p.locale_chosen
+    WHERE u.email = lower(p_email);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN found;
+END
+$$;
+
+ALTER FUNCTION app.chosen_locale_by_email(p_email text) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.user_sign_in_note(p_user uuid) RETURNS void
     LANGUAGE sql SECURITY DEFINER
@@ -322,6 +387,8 @@ CREATE TABLE app.user_profiles (
     password_recheck_at timestamp with time zone,
     avatar_at timestamp with time zone,
     locale text,
+    -- Set once the person chooses the language; from then on no request's header changes it.
+    locale_chosen boolean DEFAULT false NOT NULL,
     joined_by_link_at timestamp with time zone,
     CONSTRAINT user_profiles_locale_check CHECK ((locale = ANY (ARRAY['en'::text, 'ar'::text])))
 );
@@ -716,6 +783,15 @@ GRANT ALL ON FUNCTION app.account_joined_by_link(p_user_id uuid) TO shoutory_aut
 
 REVOKE ALL ON FUNCTION app.user_locale_set(p_user_id uuid, p_locale text) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.user_locale_set(p_user_id uuid, p_locale text) TO shoutory_auth;
+
+REVOKE ALL ON FUNCTION app.user_locale_choose(p_locale text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.user_locale_choose(p_locale text) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.chosen_locale_of() FROM PUBLIC;
+GRANT ALL ON FUNCTION app.chosen_locale_of() TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.chosen_locale_by_email(p_email text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.chosen_locale_by_email(p_email text) TO shoutory_auth, shoutory_app;
 
 REVOKE ALL ON FUNCTION app.user_sign_in_note(p_user uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.user_sign_in_note(p_user uuid) TO shoutory_auth;

@@ -2,7 +2,7 @@ import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { formatNumber } from "../i18n/i18n";
-import { DirText } from "../ui/dir-text";
+import { DirText, isolate } from "../ui/dir-text";
 import { useFormatPrefs } from "../ui/localized";
 import type { Cause } from "./causes";
 import { useNameOf } from "./provider-names";
@@ -239,34 +239,85 @@ export function useCauseName(): (code: string) => string {
     reconcile_overdue: t({ id: "admin.monitoring.name.reconcile_overdue", message: "late checks" }),
     connections_high: t({ id: "admin.monitoring.name.connections_high", message: "database connections" }),
     network_failing: t({ id: "admin.monitoring.name.network_failing", message: "failing networks" }),
+    api_version_ending: t({
+      id: "admin.monitoring.name.api_version_ending",
+      message: "API version ending",
+    }),
+    token_refresh_config: t({ id: "admin.monitoring.name.token_refresh_config", message: "access renewal" }),
   };
   return (code) => names[code] ?? code;
+}
+
+// The causes that name the network they are about.
+function useNetworkCauses(): (cause: Cause) => CauseWords | undefined {
+  const { t } = useLingui();
+  const prefs = useFormatPrefs();
+  const nameOf = useNameOf();
+  return ({ cause, provider_id: id, count = 0 }) => {
+    if (id === undefined) return undefined;
+    const provider = <DirText>{nameOf(id)}</DirText>;
+    const name = isolate(nameOf(id));
+    const shown = formatNumber(count, prefs);
+    switch (cause) {
+      case "network_failing":
+        return {
+          what: (
+            <Trans id="admin.monitoring.cause.network_failing">
+              Most of the last posts to {provider} failed.
+            </Trans>
+          ),
+          step: (
+            <Trans id="admin.monitoring.step.network_failing">
+              Read the reasons under Publishing, and the status page of {provider}.
+            </Trans>
+          ),
+        };
+      case "api_version_ending":
+        return {
+          what: t({
+            id: "admin.monitoring.cause.api_version_ending",
+            message: plural(count, {
+              0: `${name}: the API version Shoutory uses has reached its end date.`,
+              one: `${name}: the API version Shoutory uses ends in ${shown} day.`,
+              other: `${name}: the API version Shoutory uses ends in ${shown} days.`,
+            }),
+          }),
+          step: <Trans id="admin.monitoring.step.api_version_ending">Update Shoutory.</Trans>,
+        };
+      case "token_refresh_config":
+        return {
+          what: t({
+            id: "admin.monitoring.cause.token_refresh_config",
+            message: plural(count, {
+              one: `${name}: Shoutory cannot renew access for ${shown} channel.`,
+              other: `${name}: Shoutory cannot renew access for ${shown} channels.`,
+            }),
+          }),
+          step: (
+            <Trans id="admin.monitoring.step.token_refresh_config">
+              Check this network's app credentials.
+            </Trans>
+          ),
+        };
+      default:
+        return undefined;
+    }
+  };
 }
 
 /** One cause in words with its first step; a code this page has no words for is shown as it came. */
 export function useCauseWords(compose: boolean): (cause: Cause) => CauseWords {
   const counted = useCounted();
   const publishes = usePublishCounted();
-  const nameOf = useNameOf();
+  const networks = useNetworkCauses();
   return (cause) => {
     const known =
-      counted(cause) ?? publishes(cause) ?? SERVER_CAUSES[cause.cause] ?? WORK_CAUSES[cause.cause];
+      counted(cause) ??
+      publishes(cause) ??
+      networks(cause) ??
+      SERVER_CAUSES[cause.cause] ??
+      WORK_CAUSES[cause.cause];
     if (known) return { what: known.what, step: toolSteps(compose)[cause.cause] ?? known.step };
-    if (cause.cause === "network_failing" && cause.provider_id !== undefined) {
-      const provider = <DirText>{nameOf(cause.provider_id)}</DirText>;
-      return {
-        what: (
-          <Trans id="admin.monitoring.cause.network_failing">
-            Most of the last posts to {provider} failed.
-          </Trans>
-        ),
-        step: (
-          <Trans id="admin.monitoring.step.network_failing">
-            Read the reasons under Publishing, and the status page of {provider}.
-          </Trans>
-        ),
-      };
-    }
     const code = <code dir="ltr">{cause.cause}</code>;
     return {
       what: <Trans id="admin.monitoring.cause.other">A problem this page has no words for: {code}.</Trans>,

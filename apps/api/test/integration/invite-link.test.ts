@@ -8,7 +8,7 @@ import {
   signedUser,
   unique,
 } from "../support/tenancy.js";
-import { type Fixture, ORIGIN, PASSWORD, startFixture, tokenOf } from "./auth/harness.js";
+import { chooseArabic, type Fixture, ORIGIN, PASSWORD, startFixture, tokenOf } from "./auth/harness.js";
 
 type User = { id: string; cookie: string };
 let fx: Fixture;
@@ -253,6 +253,28 @@ describe("an invitation that shows its link", () => {
     ]);
     const [count] = await sql("SELECT count(*)::int AS n FROM app.invitations WHERE email = $1", [email]);
     expect(count?.n).toBe(1);
+  });
+});
+
+describe("an invitation mailed to a person who chose a language", () => {
+  beforeAll(unlimited);
+
+  it.each([
+    ["a workspace", (email: string) => invite(email)],
+    [
+      "an organization",
+      (email: string) => asOrganizationOwner("", { email, org_role: "member", send_mail: true }),
+    ],
+  ])("to %s is in that language, for a request in English", async (_name, send) => {
+    const person = await signedUser(fx, "link-arabic");
+    const [row] = await sql('SELECT email FROM auth."user" WHERE id = $1', [person.id]);
+    const email = String(row?.email);
+    expect((await chooseArabic(fx, email)).rowCount).toBe(1);
+    await sql("DELETE FROM app.email_outbox WHERE recipient = $1", [email]);
+    expect((await send(email)).status).toBe(201);
+    expect((await fx.mails(email)).map((mail) => [mail.template, mail.locale])).toEqual([
+      ["invitation", "ar"],
+    ]);
   });
 });
 

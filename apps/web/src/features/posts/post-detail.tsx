@@ -4,6 +4,7 @@ import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useStat
 import { Link, useParams } from "react-router";
 import { readZone } from "../../account/prefs";
 import { ApiError, request } from "../../http/client";
+import { keyWords } from "../../i18n/reason-words";
 import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
 import { useSignIn } from "../../session/use-sign-in";
 import { isUnknownWorkspace, useCan, useCanEditPosts, useShellData } from "../../shell/shell-data";
@@ -13,6 +14,8 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime, LocalizedNumber } from "../../ui/localized";
 import { useSettingWords } from "../../ui/setting-words";
+import { Media } from "../approval/request/variant-card";
+import { ThroughApp } from "../approval/through-app";
 import { dateOf } from "../channels/channel-facts";
 import { SelectionComment } from "../comments/comment-compose";
 import { CommentsPanel } from "../comments/comments-panel";
@@ -268,6 +271,23 @@ type TextProps = Pick<RowProps, "target" | "variant" | "place" | "onCommentSent"
   readonly words: RefObject<HTMLParagraphElement | null>;
 };
 
+type Files = Detail["variants"][number]["media"];
+
+// Only the present draft's files are answered, so where the post changed after its sending they are named as that.
+function TargetFiles({ ws, media, fromDraft }: { ws: string; media: Files; fromDraft: boolean }) {
+  if (media.length === 0) return null;
+  return (
+    <>
+      {fromDraft ? (
+        <p className="text-sm font-medium">
+          <Trans id="posts.detail.draft_files">Files from the current draft</Trans>
+        </p>
+      ) : null}
+      <Media ws={ws} media={media} />
+    </>
+  );
+}
+
 // The text that goes out, or went out. A newer one not sent yet stands below it, and a comment is made on the post's
 // present text, so only where that text is shown.
 function TargetText({ target, variant, place, words, onCommentSent }: TextProps) {
@@ -287,6 +307,7 @@ function TargetText({ target, variant, place, words, onCommentSent }: TextProps)
           <DirText>{variant.text}</DirText>
         </p>
       ) : null}
+      <TargetFiles ws={place.ws} media={variant?.media ?? []} fromDraft={sent !== null} />
       {commented ? (
         <SelectionComment
           where={{ workspace: place.ws, postId: place.postId, versionId: place.version }}
@@ -410,6 +431,7 @@ function TargetSummary({ target, named, unapprovable, readAt }: SummaryProps) {
           readAt={readAt}
         />
       </p>
+      {word === "failed" ? <RefusalNext target={target} provider={named.provider} /> : null}
       <HoldNote reason={target.hold_reason} channel={named.channel} />
       <ThreadParts parts={target.parts} />
       {target.copy_failed ? <CopyFailedNote channel={named.channel} /> : null}
@@ -422,6 +444,32 @@ function TargetSummary({ target, named, unapprovable, readAt }: SummaryProps) {
         </p>
       )}
       {address === null ? null : <PostLink address={address} provider={named.provider} />}
+    </>
+  );
+}
+
+// What to do about a refused send, and the status the network answered with, never its own words. The next step of a
+// stopped worker is in the meaning already, and is advised nowhere once a part is out.
+function RefusalNext({ target, provider }: { target: Target; provider: string }) {
+  const reason = target.operation?.reason_code;
+  const step = reason && reason !== "worker_stopped" ? keyWords(reason)?.next_step : undefined;
+  const answered = target.attempts?.[0]?.http_status ?? null;
+  const network = <DirText>{provider}</DirText>;
+  const status = <DirText dir="ltr">{String(answered)}</DirText>;
+  return (
+    <>
+      {step === undefined ? null : (
+        <p data-testid="target-next" className="text-sm">
+          {step}
+        </p>
+      )}
+      {answered === null ? null : (
+        <p data-testid="target-answered" className="text-sm">
+          <Trans id="posts.detail.answered">
+            {network} answered {status}.
+          </Trans>
+        </p>
+      )}
     </>
   );
 }
@@ -530,19 +578,26 @@ function StuckNote({ ws, request }: { ws: string; request: string }) {
   );
 }
 
-// Who sent the post back or rejected it, what they wrote, and the request it was written on.
-function ReviewNote({ ws, notice, shown }: ReviewNoteProps) {
-  if (notice?.kind === "no_approver" && shown !== "no_approver")
-    return <StuckNote ws={ws} request={notice.request_id} />;
-  if (!notice || (shown !== "changes_requested" && shown !== "rejected")) return null;
-  const note = notice.note;
-  const who = !note ? null : note.former_member ? (
+type Note = NonNullable<NonNullable<Detail["approval_notice"]>["note"]>;
+
+function Sender({ note }: { note: Note }) {
+  const person = note.former_member ? (
     <Trans id="approval.former_member">former member</Trans>
   ) : note.name === null ? (
     <Trans id="activity.actor.client">Client</Trans>
   ) : (
     <DirText>{note.name}</DirText>
   );
+  return <ThroughApp who={person} via={note.via} />;
+}
+
+// Who sent the post back or rejected it, what they wrote, and the request it was written on.
+function ReviewNote({ ws, notice, shown }: ReviewNoteProps) {
+  if (notice?.kind === "no_approver" && shown !== "no_approver")
+    return <StuckNote ws={ws} request={notice.request_id} />;
+  if (!notice || (shown !== "changes_requested" && shown !== "rejected")) return null;
+  const note = notice.note;
+  const who = !note ? null : <Sender note={note} />;
   return (
     <section data-testid="post-note" className="flex flex-col gap-1">
       {who === null ? null : (
