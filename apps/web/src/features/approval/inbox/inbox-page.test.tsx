@@ -103,6 +103,28 @@ describe("the waiting requests", () => {
   });
 });
 
+describe("a video in the waiting requests", () => {
+  it("shows a still of it, hidden from a screen reader, and nothing when that fails too", async () => {
+    const clip = "0190a000-0000-7000-8000-0000000000e4";
+    await open([inboxRow(1, { thumb_media_id: clip })]);
+    const row = () => rows()[0] as HTMLElement;
+    const fails = (selector: string) =>
+      act(() => {
+        row().querySelector(selector)?.dispatchEvent(new Event("error"));
+      });
+    await fails("img");
+    const video = row().querySelector("video");
+    expect([
+      video?.getAttribute("src"),
+      video?.muted,
+      video?.hasAttribute("controls"),
+      video?.getAttribute("aria-hidden"),
+    ]).toEqual([`/api/v1/workspaces/w1/media/${clip}/derivatives/stripped#t=0.1`, true, false, "true"]);
+    await fails("video");
+    expect(row().querySelector("img, video")).toBeNull();
+  });
+});
+
 describe("who sees the inbox and how it loads", () => {
   it("shows the forbidden page when the server refuses the list", async () => {
     await open([], {

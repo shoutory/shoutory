@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { SealedSecret } from "@shoutory/core/crypto";
 import { pepperDigest } from "@shoutory/core/crypto/digest";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { emitEvent, emitEvents, plantTarget } from "../support/calendar-plant.js";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { emitEvent, emitEvents, plantMany, plantTarget } from "../support/calendar-plant.js";
 import { openStream, type Stream } from "../support/sse.js";
 import {
   addWorkspaceMember,
@@ -14,8 +14,23 @@ import {
 import { type Fixture, PEPPER, startFixture } from "./auth/harness.js";
 
 // The live-update stream of a workspace: only that workspace's events, only for a member, closed within a tick when the
-// member or the session goes, a cursor that cannot be trusted answered with a reset and never a replay from zero, and a
-// bound on streams per person.
+// member or the session goes, nothing written once access has ended, a cursor that cannot be trusted answered with a
+// reset and never a replay from zero, and a bound on streams per person.
+
+// What a stream asks about its caller while it runs goes through here; sign-in and routes are left as they are.
+type Check = (actual: () => Promise<unknown>) => Promise<unknown>;
+const streamChecks = vi.hoisted(() => ({ watch: undefined as Check | undefined }));
+vi.mock("../../src/auth/session-check.js", async (original) => {
+  const actual = await original<typeof import("../../src/auth/session-check.js")>();
+  return {
+    ...actual,
+    readSession: (...args: Parameters<typeof actual.readSession>) => {
+      const run = () => actual.readSession(...args);
+      const fromStream = args[1].get("x-shoutory-session-peek") === "1";
+      return fromStream && streamChecks.watch ? streamChecks.watch(run) : run();
+    },
+  };
+});
 type User = { id: string; cookie: string };
 let fx: Fixture;
 let ws: string;
@@ -83,7 +98,10 @@ describe("the stream of one workspace", () => {
     await emitEvent(fx, other, theirs);
     await emitEvent(fx, ws, mine);
     expect(await stream.waitFor(stateChanged(mine.post), 3_000)).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    // A later event of this workspace: anything of theirs queued for this stream would be written by then.
+    const later = await plantTarget(fx, ws, channel, user("owner").id);
+    await emitEvent(fx, ws, later);
+    expect(await stream.waitFor(stateChanged(later.post), 3_000)).toBe(true);
     expect(stream.text()).not.toContain(theirs.post);
     expect(stream.text()).not.toContain(theirs.variant);
   });
@@ -146,7 +164,10 @@ describe("a cursor that cannot be trusted", () => {
     const stream = await connect(user("viewer"), { "last-event-id": cursor });
     expect(stream.status).toBe(200);
     expect(await stream.waitFor((frame) => frame.event === "reset", 3_000)).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    // The stream goes on live: once a later event has arrived, a replayed one would have too.
+    const later = await plantTarget(fx, ws, channel, user("owner").id);
+    await emitEvent(fx, ws, later);
+    expect(await stream.waitFor(stateChanged(later.post), 3_000)).toBe(true);
     expect(stream.text()).not.toContain(planted.post);
   });
 });
@@ -218,4 +239,252 @@ describe("the bound on streams", () => {
     const held = await Promise.all(Array.from({ length: 5 }, () => connect(person)));
     expect(held.map((stream) => stream.status)).toEqual([200, 200, 200, 200, 200]);
   });
+});
+
+// A second instance whose streams get no tick during a row, so only a check made before a write can stop one.
+let far: Fixture;
+let room: string;
+let line: string;
+let author: User;
+
+beforeAll(async () => {
+  far = await startFixture({ events: { tickMs: 3_600_000, safetyReadMs: 150 } });
+  author = await signedUser(far, "events-far-author");
+  room = await seedWorkspace(far, await seedOrganization(far, author.id));
+  await addWorkspaceMember(far, room, author.id, "editor");
+  line = await seedChannel(far, room, "connected", "events-far", "fixture_oauth");
+});
+afterAll(() => far.close());
+afterEach(() => {
+  streamChecks.watch = undefined;
+});
+
+const reader = async (name: string): Promise<User> => {
+  const person = await signedUser(far, name);
+  await addWorkspaceMember(far, room, person.id, "viewer");
+  return person;
+};
+const watching = async (who: User, headers: Record<string, string> = {}): Promise<Stream> => {
+  const stream = await openStream(far, events(room), { cookie: who.cookie, ...headers });
+  open.push(stream);
+  expect(stream.status).toBe(200);
+  return stream;
+};
+const planted = () => plantTarget(far, room, line, author.id);
+const sent = (stream: Stream) =>
+  stream
+    .frames()
+    .map((frame) => frame.event)
+    .filter((event) => event !== undefined);
+const outcome = async (stream: Stream) => ({ ended: await stream.ended(3_000), sent: sent(stream) });
+const change = (sql: string, params: unknown[]) => far.admin((client) => client.query(sql, params));
+
+const ENDS: [string, (who: User) => Promise<unknown>][] = [
+  [
+    "the account is suspended",
+    (who) => change('UPDATE auth."user" SET suspended_at = now() WHERE id = $1', [who.id]),
+  ],
+  [
+    "the member is removed",
+    (who) =>
+      change("DELETE FROM app.workspace_members WHERE workspace_id = $1 AND user_id = $2", [room, who.id]),
+  ],
+  ["the session is revoked", (who) => change("DELETE FROM auth.session WHERE user_id = $1", [who.id])],
+];
+const EVENTS: [string, (who: User) => Promise<unknown>][] = [
+  ["a state change", async () => emitEvent(far, room, await planted())],
+  [
+    "a notification",
+    (who) =>
+      change(
+        `INSERT INTO app.notifications (workspace_id, user_id, kind, subject_id, level, xid)
+         VALUES ($1, $2, 'held_media', $3, 'held', pg_current_xact_id())`,
+        [room, who.id, randomUUID()],
+      ),
+  ],
+];
+const CUT_ROWS = ENDS.flatMap(([end, cut]) =>
+  EVENTS.map(([what, happen]) => ({ name: `${what} after ${end}`, cut, happen })),
+);
+
+describe("an event for someone whose access has ended", () => {
+  it.each(CUT_ROWS)("sends nothing of $name", async ({ cut, happen }) => {
+    const person = await reader(`events-cut-${randomUUID()}`);
+    const stream = await watching(person);
+    await cut(person);
+    await happen(person);
+    expect(await outcome(stream)).toEqual({ ended: true, sent: [] });
+  });
+
+  it("sends no page of a replay read for a session that was revoked meanwhile", async () => {
+    const person = await reader("events-replayed");
+    const first = await watching(person);
+    const one = await planted();
+    await emitEvent(far, room, one);
+    expect(await first.waitFor(stateChanged(one.post), 3_000)).toBe(true);
+    const cursor = first.frames().find(stateChanged(one.post))?.id as string;
+    first.close();
+    await emitEvent(far, room, await planted());
+    await emitEvent(far, room, await planted());
+    const asking = () =>
+      far.admin(async (client) => {
+        const found = await client.query(
+          `SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'
+             AND query LIKE '%calendar_events_after%'`,
+        );
+        return found.rowCount ?? 0;
+      });
+    // The replay's read waits on the outbox, and the session ends while it waits.
+    const again = await far.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("LOCK TABLE app.outbox IN ACCESS EXCLUSIVE MODE");
+      const stream = await watching(person, { "last-event-id": cursor });
+      await expect.poll(asking, { timeout: 5_000 }).toBeGreaterThan(0);
+      await client.query("DELETE FROM auth.session WHERE user_id = $1", [person.id]);
+      await client.query("COMMIT");
+      return stream;
+    });
+    expect(await outcome(again)).toEqual({ ended: true, sent: [] });
+  });
+});
+
+describe("a long group of events", () => {
+  it("checks again within a long group, and stops it where access ends", async () => {
+    const person = await reader("events-slow");
+    const cut = new AbortController();
+    const answer = await far.request(events(room), {
+      headers: { cookie: person.cookie },
+      signal: cut.signal,
+    });
+    const body = answer.body?.getReader();
+    if (!body) throw new Error("no stream");
+    const decoder = new TextDecoder();
+    const operations = await plantMany(far, room, line, author.id, 20);
+    await emitEvents(far, room, operations);
+    // One frame is read, then the client stops reading while access ends.
+    let text = decoder.decode((await body.read()).value);
+    await change("DELETE FROM auth.session WHERE user_id = $1", [person.id]);
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    let ended = false;
+    const drain = (async () => {
+      for (let next = await body.read(); !next.done; next = await body.read())
+        text += decoder.decode(next.value);
+      ended = true;
+    })().catch(() => undefined);
+    await Promise.race([drain, new Promise((resolve) => setTimeout(resolve, 5_000))]);
+    const over = ended;
+    cut.abort();
+    await body.cancel().catch(() => undefined);
+    const delivered = text.split("event: post.state_changed").length - 1;
+    // What was written before the check, and was waiting to be read, may still arrive.
+    expect({ ended: over, fewOfTwenty: delivered < 5 }, `${delivered} delivered`).toEqual({
+      ended: true,
+      fewOfTwenty: true,
+    });
+  }, 15_000);
+});
+
+describe("how a stream checks before it writes", () => {
+  it("writes nothing when the check itself fails, and ends the stream as a failure does", async () => {
+    const person = await reader("events-unchecked");
+    const stream = await watching(person);
+    streamChecks.watch = () => Promise.reject(new Error("the check cannot be made"));
+    await emitEvent(far, room, await planted());
+    expect(await outcome(stream)).toEqual({ ended: true, sent: ["error"] });
+  });
+
+  it("runs no more than two checks at once for the many streams of one workspace", async () => {
+    const people = [await reader("events-many-a"), await reader("events-many-b")];
+    const streams = await Promise.all(
+      people.flatMap((person) => Array.from({ length: 4 }, () => watching(person))),
+    );
+    const seen = { checks: 0, running: 0, most: 0 };
+    streamChecks.watch = async (actual) => {
+      seen.checks += 1;
+      seen.running += 1;
+      seen.most = Math.max(seen.most, seen.running);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      try {
+        return await actual();
+      } finally {
+        seen.running -= 1;
+      }
+    };
+    const one = await planted();
+    await emitEvent(far, room, one);
+    const got = await Promise.all(streams.map((stream) => stream.waitFor(stateChanged(one.post), 8_000)));
+    expect(got).toEqual(streams.map(() => true));
+    expect({ checkedEach: seen.checks >= streams.length, atOnce: seen.most <= 2 }, `${seen.most}`).toEqual({
+      checkedEach: true,
+      atOnce: true,
+    });
+  });
+
+  it("checks a stream at most once a second while events keep coming", async () => {
+    const person = await reader("events-busy");
+    const stream = await watching(person);
+    let checks = 0;
+    streamChecks.watch = (actual) => {
+      checks += 1;
+      return actual();
+    };
+    const operations = await plantMany(far, room, line, author.id, 20);
+    const began = Date.now();
+    for (const operation of operations) {
+      await emitEvents(far, room, [operation]);
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    }
+    await expect.poll(() => sent(stream).length, { timeout: 5_000 }).toBe(operations.length);
+    const seconds = (Date.now() - began) / 1_000;
+    expect(checks).toBeGreaterThanOrEqual(1);
+    expect(checks).toBeLessThanOrEqual(seconds + 1);
+  });
+});
+
+describe("a waiting group, and a check that hangs", () => {
+  it("writes a group gathered while a check waits in cursor order, as a replay does", async () => {
+    const person = await reader("events-ordered");
+    const stream = await watching(person);
+    await emitEvent(far, room, await planted());
+    await expect.poll(() => sent(stream).length, { timeout: 5_000 }).toBe(1);
+    const later = await planted();
+    // The notice takes the older cursor, and its commit holds both back from the reader until they can go together.
+    await far.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query(
+        `INSERT INTO app.notifications (workspace_id, user_id, kind, subject_id, level, xid)
+         VALUES ($1, $2, 'held_media', $3, 'held', pg_current_xact_id())`,
+        [room, person.id, randomUUID()],
+      );
+      await emitEvent(far, room, later);
+      await client.query("COMMIT");
+    });
+    await expect.poll(() => sent(stream).length, { timeout: 5_000 }).toBe(3);
+    const cursors = stream
+      .frames()
+      .flatMap((frame) => (frame.id === undefined ? [] : [BigInt(frame.id.split(":")[0] as string)]));
+    expect(cursors).toEqual([...cursors].sort((a, b) => (a < b ? -1 : 1)));
+  });
+
+  it("gives its place back where a check never answers, so another stream still gets its event", async () => {
+    const people = await Promise.all(["a", "b", "c"].map((name) => reader(`events-hung-${name}`)));
+    const streams = await Promise.all(people.map((person) => watching(person)));
+    const held: (() => void)[] = [];
+    let checks = 0;
+    streamChecks.watch = (actual) => {
+      checks += 1;
+      if (checks > 2) return actual();
+      return new Promise((resolve) => held.push(() => resolve(null)));
+    };
+    const one = await planted();
+    try {
+      await emitEvent(far, room, one);
+      const got = () => streams.filter((stream) => stream.frames().some(stateChanged(one.post))).length;
+      await expect.poll(got, { timeout: 20_000 }).toBe(1);
+      const ended = await Promise.all(streams.map((stream) => stream.ended(2_000)));
+      expect(ended.filter(Boolean)).toHaveLength(2);
+    } finally {
+      for (const answer of held) answer();
+    }
+  }, 40_000);
 });

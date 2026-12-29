@@ -1,4 +1,5 @@
 import { randomInt } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { type SSEStreamingApi, streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { SessionResolver } from "../../auth/session-check.js";
@@ -9,9 +10,16 @@ import { type EventHub, MAX_UUID, PAGE, type StreamEvent, type Subscription } fr
 
 // The live-update stream of one workspace: its state changes as ids and a state, in the order of the outbox cursor, with
 // the cursor as the event id so a reconnect asks for what it missed. The caller is checked before the stream opens, so a
-// denial is a plain answer the browser does not retry, and again on every tick, so a removed member or a revoked session
-// ends within one tick. A stream lives an hour and then asks the client to reconnect, which authenticates again.
+// denial is a plain answer the browser does not retry, again on every tick, and before anything is written, so nothing
+// goes to a removed member or a revoked session. A stream lives an hour and then asks the client to reconnect, which
+// authenticates again.
 const LIFETIME_MS = 3_600_000;
+// The checks of one stream are at least this far apart, and an answer older than this lets nothing more be written.
+const CHECK_MS = 1_000;
+// Streams of one process that may ask the database about their caller at once; the rest gather events meanwhile.
+const CHECKS_AT_ONCE = 2;
+// A check that has not answered by then has failed, so that it does not keep its place from the other streams.
+const CHECK_TIMEOUT_MS = 10_000;
 const RECONNECT_MS = 3_000;
 const MAX_REPLAY_PAGES = 10;
 const MAX_XID = 2n ** 64n - 1n;
@@ -79,6 +87,53 @@ interface Context {
   readonly hub: EventHub;
   readonly logger: Logger;
   readonly now: () => number;
+  readonly turn: Turn;
+}
+
+type Turn = <T>(gone: AbortSignal, run: () => Promise<T>) => Promise<T | undefined>;
+
+/** The work's own answer, or a failure once it has taken `ms`; the work itself is not stopped. */
+async function within<T>(ms: number, work: Promise<T>): Promise<T> {
+  const done = new AbortController();
+  const late = delay(ms, undefined, { signal: done.signal }).then(() => {
+    throw new Error("the stream's check of its caller did not answer in time");
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    done.abort();
+  }
+}
+
+/** Runs at most `size` callers at once, in the order they came; a caller whose signal aborts leaves without running. */
+function turns(size: number): Turn {
+  let free = size;
+  const waiting: (() => void)[] = [];
+  const entered = (gone: AbortSignal): Promise<boolean> =>
+    new Promise((resolve) => {
+      const enter = () => {
+        gone.removeEventListener("abort", leave);
+        resolve(true);
+      };
+      const leave = () => {
+        waiting.splice(waiting.indexOf(enter), 1);
+        resolve(false);
+      };
+      waiting.push(enter);
+      gone.addEventListener("abort", leave, { once: true });
+    });
+  return async (gone, run) => {
+    if (gone.aborted) return undefined;
+    if (free > 0) free -= 1;
+    else if (!(await entered(gone))) return undefined;
+    try {
+      return await within(CHECK_TIMEOUT_MS, run());
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else free += 1;
+    }
+  };
 }
 
 const send = (sink: Sink, event: StreamEvent) =>
@@ -175,13 +230,62 @@ const keyOf = (event: StreamEvent): Cursor => ({ xid: BigInt(event.xid), id: eve
 const order = (a: Cursor, b: Cursor): number =>
   a.xid === b.xid ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : a.xid < b.xid ? -1 : 1;
 
+/** The checks of one stream. An event is written only under a yes asked for after the event was taken. */
+interface Checks {
+  /** Waits its turn, then takes what the check is to cover and asks. Null once the caller may not read or has gone. */
+  check<T>(take: () => Promise<T>): Promise<{ readonly taken: T } | null>;
+  /** Whether the last yes is recent enough to write on. */
+  fresh(): boolean;
+}
+
+function checksOf(context: Context, gone: AbortSignal): Checks {
+  let asked = Number.NEGATIVE_INFINITY;
+  let answered = Number.NEGATIVE_INFINITY;
+  return {
+    fresh: () => performance.now() - answered < CHECK_MS,
+    async check(take) {
+      const wait = asked + CHECK_MS - performance.now();
+      // The wait rejects only when the stream is gone, which the turn below sees.
+      if (wait > 0) await delay(wait, undefined, { signal: gone }).catch(() => undefined);
+      const found = await context.turn(gone, async () => {
+        const taken = await take();
+        asked = performance.now();
+        if (!(await stillAllowed(context))) return null;
+        answered = performance.now();
+        return { taken };
+      });
+      return found ?? null;
+    },
+  };
+}
+
+/** Writes events taken before the last check, checking again within a long group; false once nothing more may go. */
+async function write(
+  sink: Sink,
+  checks: Checks,
+  events: readonly StreamEvent[],
+  sent: (event: StreamEvent) => void = () => undefined,
+): Promise<boolean> {
+  for (const event of events) {
+    if (!checks.fresh() && !(await checks.check(async () => undefined))) return false;
+    await send(sink, event);
+    sent(event);
+  }
+  return true;
+}
+
 /**
  * Sends what the client missed after its cursor, a page at a time, the two kinds of event merged into the one cursor
  * order: a page that came back full reaches only as far as its last row, so nothing beyond the shorter reach is sent
  * until the next page is read from there. A cursor that is too old, or that would take more than a few pages, gets a
- * reset instead: the client fetches again.
+ * reset instead: the client fetches again. Null once the caller may not be sent anything more.
  */
-async function replay(sink: Sink, context: Context, from: Cursor): Promise<Cursors | "reset"> {
+async function replay(
+  sink: Sink,
+  context: Context,
+  checks: Checks,
+  from: Cursor,
+): Promise<Cursors | "reset" | null> {
   let at = from;
   for (let pages = 0; pages < MAX_REPLAY_PAGES; pages += 1) {
     const [state, notice] = await Promise.all([replayPage(context, at), noticePage(context, at)]);
@@ -194,7 +298,9 @@ async function replay(sink: Sink, context: Context, from: Cursor): Promise<Curso
     const merged = [...state.events, ...notice.events]
       .filter((event) => bound === undefined || order(keyOf(event), bound) <= 0)
       .sort((a, b) => order(keyOf(a), keyOf(b)));
-    for (const event of merged) await send(sink, event);
+    // The page was read before this check, so what it holds is not written under an older answer.
+    if (merged.length > 0 && !(await checks.check(async () => undefined))) return null;
+    if (!(await write(sink, checks, merged))) return null;
     // A short page has seen every row below its horizon, so the stream goes on live from it.
     if (bound === undefined) return { state: liveFrom(state, at), notice: liveFrom(notice, at) };
     at = bound;
@@ -227,25 +333,51 @@ async function stillAllowed(context: Context): Promise<boolean> {
   }
 }
 
-async function live(sink: Sink, context: Context, subscription: Subscription, from: Cursors): Promise<void> {
+/** The stream was cut off for falling behind: the client is told to fetch again, then it reconnects. */
+async function cutOff(sink: Sink): Promise<void> {
+  if (!sink.aborted) await sink.event({ event: "reset", data: "{}" });
+}
+
+/** Writes what is queued, under a check asked for after it was taken; false once the stream is to end. */
+async function deliver(
+  sink: Sink,
+  checks: Checks,
+  subscription: Subscription,
+  at: Cursors,
+): Promise<boolean> {
+  // Events are taken only once the check may start, so those arriving meanwhile go out with it.
+  const checked = await checks.check(() => subscription.next(0));
+  if (checked === null) return false;
+  const { events, dropped } = checked.taken;
+  if (dropped) {
+    await cutOff(sink);
+    return false;
+  }
+  // The two kinds are read apart, so the queue's order is not the cursor's, which a reconnect goes on from.
+  const news = events.filter((one) => after(one, at[one.type])).sort((a, b) => order(keyOf(a), keyOf(b)));
+  return write(sink, checks, news, (event) => {
+    at[event.type] = keyOf(event);
+  });
+}
+
+async function live(
+  sink: Sink,
+  context: Context,
+  checks: Checks,
+  subscription: Subscription,
+  from: Cursors,
+): Promise<void> {
   const at = { ...from };
   const deadline = context.now() + LIFETIME_MS;
   // Streams opened together, as after a restart, must not all ask the database for their caller at the same moment.
   let nextTick = Date.now() + randomInt(context.hub.tickMs);
   while (!sink.aborted) {
-    const { events, dropped } = await subscription.next(Math.max(0, nextTick - Date.now()));
-    if (dropped) {
-      // The stream was cut off for falling behind: the client is told to fetch again, then it reconnects.
-      if (!sink.aborted) await sink.event({ event: "reset", data: "{}" });
-      return;
-    }
-    for (const event of events.filter((one) => after(one, at[one.type]))) {
-      await send(sink, event);
-      at[event.type] = keyOf(event);
-    }
+    const arrived = await subscription.arrived(Math.max(0, nextTick - Date.now()));
+    if (arrived === "dropped") return cutOff(sink);
+    if (arrived === "quiet" && Date.now() < nextTick) continue;
+    if (!(await deliver(sink, checks, subscription, at))) return;
     if (Date.now() < nextTick) continue;
     nextTick = Date.now() + context.hub.tickMs;
-    if (!(await stillAllowed(context))) return;
     await sink.raw(": heartbeat\n\n");
     if (context.now() >= deadline) {
       await sink.raw(`retry: ${RECONNECT_MS}\n\n`);
@@ -287,17 +419,23 @@ async function pump(sink: Sink, context: Context, subscription: Subscription, st
   // A stream with no usable cursor starts from now: events committed before it opened are not sent to it.
   const fromNow: Cursor = { xid: start.horizon - 1n, id: MAX_UUID };
   let at = both(start.cursor ?? fromNow);
+  const gone = new AbortController();
   // A client that goes away frees its slot at once, not at the next tick.
-  sink.onAbort(() => subscription.release());
+  sink.onAbort(() => {
+    subscription.release();
+    gone.abort();
+  });
+  const checks = checksOf(context, gone.signal);
   try {
     let reset = start.reset;
     if (start.cursor) {
-      const replayed = await replay(sink, context, start.cursor);
+      const replayed = await replay(sink, context, checks, start.cursor);
+      if (replayed === null) return;
       reset = replayed === "reset";
       at = replayed === "reset" ? both(fromNow) : replayed;
     }
     if (reset) await sink.event({ event: "reset", data: "{}" });
-    await live(sink, context, subscription, at);
+    await live(sink, context, checks, subscription, at);
   } catch (error) {
     await failed(sink, context, error);
   } finally {
@@ -316,6 +454,7 @@ export interface EventsOptions {
 export function registerEvents(app: App, options: EventsOptions): void {
   const hub = options.events;
   if (hub === undefined) return;
+  const turn = turns(CHECKS_AT_ONCE);
   defineRoute(app, {
     method: "get",
     path: "/api/v1/workspaces/{workspace_id}/events",
@@ -346,6 +485,7 @@ export function registerEvents(app: App, options: EventsOptions): void {
         hub,
         logger: options.logger,
         now: options.now ?? Date.now,
+        turn,
       };
       const response = streamSSE(c, (stream) =>
         pump(bounded(stream, hub.writeTimeoutMs), context, subscription, {

@@ -50,6 +50,8 @@ interface NoticeEvent {
 export type StreamEvent = StateEvent | NoticeEvent;
 
 export interface Subscription {
+  /** Waits until events are queued, the hub cuts this stream off or `ms` has passed, and takes nothing. */
+  arrived(ms: number): Promise<"events" | "dropped" | "quiet">;
   /** The events queued since the last call, once there are any or `ms` has passed; `dropped` once the hub cut this stream off. */
   next(ms: number): Promise<{ events: StreamEvent[]; dropped: boolean }>;
   release(): void;
@@ -145,7 +147,7 @@ class Stream implements Subscription {
     resume?.();
   }
 
-  async next(ms: number): Promise<{ events: StreamEvent[]; dropped: boolean }> {
+  async arrived(ms: number): Promise<"events" | "dropped" | "quiet"> {
     if (this.queue.size === 0 && !this.dropped) {
       await new Promise<void>((resume) => {
         const timer = setTimeout(resume, ms);
@@ -155,6 +157,12 @@ class Stream implements Subscription {
         };
       });
     }
+    if (this.dropped) return "dropped";
+    return this.queue.size > 0 ? "events" : "quiet";
+  }
+
+  async next(ms: number): Promise<{ events: StreamEvent[]; dropped: boolean }> {
+    await this.arrived(ms);
     const events = [...this.queue.values()];
     this.queue.clear();
     return { events, dropped: this.dropped };

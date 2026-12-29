@@ -1,7 +1,16 @@
 import { OPERATION_STATES, type OperationState } from "@shoutory/core/ledger/states";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { click, closeApp, openApp, refusal, settle, uuidWorkspaces } from "../../../test/support/app";
+import {
+  click,
+  closeApp,
+  json,
+  mediaRow,
+  openApp,
+  refusal,
+  settle,
+  uuidWorkspaces,
+} from "../../../test/support/app";
 import {
   CHANNEL_ONE,
   CHANNEL_TWO,
@@ -64,28 +73,28 @@ const sending = (n: number) => target(n, inState("dispatching"));
 const check = (n: number) => target(n, inState("needs_human", {}, "possible"));
 const failed = (n: number) => target(n, inState("failed"));
 
-describe("a post's files", () => {
-  const MEDIUM = "0190a000-0000-7000-8000-000000000901";
-  const FILES = "Files from the current draft";
-  const withFile = (alt_text: string | null, change: Record<string, unknown> = {}): PostApi => ({
-    postDetail: () =>
-      detailAnswer([target(1, change)], {
-        variants: [
-          {
-            id: variantId(1),
-            channel_id: CHANNEL_ONE,
-            locale: "en",
-            post_type: "image",
-            text: "Hello from the post",
-            parts: [],
-            settings: {},
-            media: [{ position: 0, media_id: MEDIUM, alt_text, crop: null }],
-          },
-        ],
-      }),
-  });
-  const picture = (host: ParentNode) => byId(host, "post-target")?.querySelector("img");
+const MEDIUM = "0190a000-0000-7000-8000-000000000901";
+const FILES = "Files from the current draft";
+const withFile = (alt_text: string | null, change: Record<string, unknown> = {}): PostApi => ({
+  postDetail: () =>
+    detailAnswer([target(1, change)], {
+      variants: [
+        {
+          id: variantId(1),
+          channel_id: CHANNEL_ONE,
+          locale: "en",
+          post_type: "image",
+          text: "Hello from the post",
+          parts: [],
+          settings: {},
+          media: [{ position: 0, media_id: MEDIUM, alt_text, crop: null }],
+        },
+      ],
+    }),
+});
+const picture = (host: ParentNode) => byId(host, "post-target")?.querySelector("img");
 
+describe("a post's files", () => {
   it("shows each channel's pictures under its text, with their alt text", async () => {
     const { host } = await visit(withFile("a chart"));
     expect(picture(host)?.getAttribute("alt")).toBe("a chart");
@@ -93,19 +102,98 @@ describe("a post's files", () => {
     expect(host.textContent).not.toContain(FILES);
   });
 
-  it.each([
-    ["the alt text", "a chart", "a chart"],
-    ["that it is gone, with no alt text", null, "A picture or video of a post is no longer available."],
-  ])("says %s where the picture does not load", async (_what, alt, words) => {
-    const { host } = await visit(withFile(alt));
-    await act(() => picture(host)?.dispatchEvent(new Event("error")));
-    expect(picture(host)).toBeNull();
-    expect(byId(host, "post-target")?.textContent?.replace(/[⁦-⁩]/g, "")).toContain(words);
-  });
-
   it("says the files are those of the draft where the post changed after it was sent", async () => {
     const { host } = await visit(withFile("a chart", { sent: { text: "Older words", settings: {} } }));
     expect(byId(host, "post-target")?.textContent).toContain(FILES);
+  });
+});
+
+const video = (host: ParentNode) => byId(host, "post-target")?.querySelector("video");
+const fails = (element: Element | null | undefined) =>
+  act(() => {
+    element?.dispatchEvent(new Event("error"));
+  });
+const words = (host: ParentNode) => byId(host, "post-target")?.textContent?.replace(/[⁦-⁩]/g, "") ?? "";
+const GONE = "A picture or video of a post is no longer available.";
+// What the server says of the file itself; a file it does not know is one that is gone.
+const known =
+  (change: Record<string, unknown> = {}) =>
+  () =>
+    json({ data: { ...mediaRow({ id: MEDIUM, ...change }), post_count: 1 } });
+const clip = { mime: "video/mp4", derivatives: { stripped: "ready" } };
+
+describe("a post's video and a file that cannot be shown", () => {
+  it.each([
+    ["the alt text", "a chart", known(), "a chart"],
+    ["that it cannot be shown here", null, known(), "This picture or video cannot be shown here."],
+    ["that it is gone, where the server says so", null, () => refusal("not_found", 404), GONE],
+  ])("says %s only where neither picture nor video loads", async (_what, alt, medium, said) => {
+    const { host } = await visit({ ...withFile(alt), medium });
+    await fails(picture(host));
+    expect(video(host)?.getAttribute("src")).toContain(`/media/${MEDIUM}/derivatives/stripped`);
+    await fails(video(host));
+    expect([picture(host), video(host)]).toEqual([null, null]);
+    expect(words(host)).toContain(said);
+  });
+
+  it.each([
+    ["its alt text", "a clip", "a clip"],
+    ["the word Video, with no alt text", null, "Video"],
+  ])("shows a video where there is no still picture, named by %s", async (_what, alt, name) => {
+    const { host } = await visit({ ...withFile(alt), medium: known(clip) });
+    await fails(picture(host));
+    const shown = video(host);
+    expect([
+      shown?.getAttribute("src"),
+      shown?.getAttribute("preload"),
+      shown?.hasAttribute("controls"),
+      shown?.hasAttribute("playsinline"),
+      shown?.getAttribute("aria-label"),
+    ]).toEqual([
+      `/api/v1/workspaces/${POST_WS}/media/${MEDIUM}/derivatives/stripped#t=0.1`,
+      "metadata",
+      true,
+      true,
+      name,
+    ]);
+    // Whole, never cut to the square of the box.
+    expect([shown?.classList.contains("object-contain"), shown?.classList.contains("object-cover")]).toEqual([
+      true,
+      false,
+    ]);
+    expect(words(host)).not.toContain("no longer available");
+  });
+});
+
+describe("when the post page asks the server about a file", () => {
+  it("asks the server about no file where every picture loads", async () => {
+    const medium = vi.fn(known());
+    const { host } = await visit({ ...withFile("a chart"), medium });
+    expect(picture(host)).not.toBeNull();
+    expect(medium).not.toHaveBeenCalled();
+  });
+
+  it("tries a file again once it is ready, and shows its video without a reload", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let reads = 0;
+    const preparing = known({ ...clip, state: "processing", derivatives: {} });
+    const medium = () => (++reads === 1 ? preparing() : known(clip)());
+    const { host } = await visit({ ...withFile(null), medium });
+    await fails(picture(host));
+    await fails(video(host));
+    expect(words(host)).toContain("Processing");
+    await tick(3000);
+    await fails(picture(host));
+    expect(video(host)?.getAttribute("src")).toContain(`/media/${MEDIUM}/derivatives/stripped`);
+  });
+
+  it("says the state of a file still being prepared, not that it is gone", async () => {
+    const medium = known({ ...clip, state: "processing", derivatives: {} });
+    const { host } = await visit({ ...withFile(null), medium });
+    await fails(picture(host));
+    await fails(video(host));
+    expect(words(host)).toContain("Processing");
+    expect(words(host)).not.toContain("no longer available");
   });
 });
 

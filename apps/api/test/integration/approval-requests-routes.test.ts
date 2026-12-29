@@ -922,11 +922,45 @@ describe("undoing an approval", () => {
          variant_fingerprints, requested_by FROM app.approval_requests WHERE id = $1`,
       "request_replaced",
     ],
+    [
+      "after a channel it named was published, with no grant used",
+      `UPDATE app.post_variants SET published_at = now()
+       WHERE post_id = (SELECT post_id FROM app.approval_requests WHERE id = $1)`,
+      "grant_consumed",
+    ],
   ])("%s answers 409", async (_name, sql, reason) => {
     const p = await approved();
     await forced(sql, p.request);
     expect(await reasonOf(await undo(p))).toEqual([409, "conflict", reason]);
     expect(await stateOf(p.request)).toBe("approved");
+  });
+});
+
+describe("the page of a request whose post has no time any more", () => {
+  const second = (): LiveStep[] => [...alone(), { kind: "members", approvers: [user("owner").id] }];
+  const unschedule = (p: Planted) =>
+    send(
+      user("owner"),
+      `/api/v1/workspaces/${p.ws}/posts/${p.post}/unschedule`,
+      {},
+      {
+        "idempotency-key": unique("areq-unschedule"),
+      },
+    );
+
+  it("opens after the post was unscheduled, with no schedule and the request's history", async () => {
+    const p = await live({ author: "editor", steps: second() });
+    expect((await decide(p, user("approver"), { decision: "approve" })).status).toBe(200);
+    expect((await unschedule(p)).status).toBe(200);
+    const answer = await get(user("approver"), `${ROOT(p.ws)}/${p.request}`);
+    expect(answer.status).toBe(200);
+    const { data } = (await answer.json()) as {
+      data: { state: string; steps: unknown[]; decisions: unknown[]; variants: { schedule: unknown }[] };
+    };
+    expect(data.variants.map((one) => one.schedule)).toEqual([null]);
+    expect(data.state).not.toBe("open");
+    expect(data.state).toBe(await stateOf(p.request));
+    expect([data.steps.length, data.decisions.length]).toEqual([2, 1]);
   });
 });
 

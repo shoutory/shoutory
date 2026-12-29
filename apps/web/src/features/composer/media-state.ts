@@ -36,6 +36,7 @@ const mayPass = ({ code, status }: ApiError) => code === "network" || status ===
 // Reads a file until it is settled; a read that failed and may pass counts as one of the tries.
 function useReader(workspace: string, keep: (row: Media) => void) {
   const [stopped, setStopped] = useState<ReadonlySet<string>>(new Set());
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const read = useCallback(
     (id: string, again: number) => {
@@ -51,6 +52,7 @@ function useReader(workspace: string, keep: (row: Media) => void) {
         (error: unknown) => {
           if (!(error instanceof ApiError)) throw error;
           if (mayPass(error)) later();
+          else if (error.code === "not_found") setGone((now) => new Set(now).add(id));
         },
       );
     },
@@ -61,19 +63,19 @@ function useReader(workspace: string, keep: (row: Media) => void) {
     read(id, 0);
   };
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
-  return { read, stopped, check };
+  return { read, stopped, gone, check };
 }
 
 /**
  * The name, type and state of each file the draft uses, kept, and read again while the file is being prepared or after
- * a failed read. `stopped` names the files no longer read, which `check` reads on.
+ * a failed read. `stopped` names the files no longer read, which `check` reads on; `gone` those the server has not.
  */
 export function useMediaFacts(workspace: string, ids: readonly string[]) {
   const [facts, setFacts] = useState<Map<string, Media>>(new Map());
   const asked = useRef(new Set<string>());
   const wanted = ids.join(",");
   const keep = useCallback((row: Media) => setFacts((now) => new Map(now).set(row.id, row)), []);
-  const { read, stopped, check } = useReader(workspace, keep);
+  const { read, stopped, gone, check } = useReader(workspace, keep);
   const remember = useCallback(
     (row: Media) => {
       asked.current.add(row.id);
@@ -89,7 +91,7 @@ export function useMediaFacts(workspace: string, ids: readonly string[]) {
       read(id, 0);
     }
   }, [read, wanted]);
-  return { facts, remember, stopped, check };
+  return { facts, remember, stopped, gone, check };
 }
 
 /** The address of a file's thumbnail, once it has one: asking sooner would show a broken picture. */

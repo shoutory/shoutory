@@ -116,6 +116,7 @@ export function createFsDriver(root: string, how: { durable?: boolean } = {}): S
       guarded(() => putFile(root, key, body, maxBytes, { ...options, ...how })),
     get: (key, range) => guarded(() => getFile(root, key, range)),
     head: (key) => guarded(() => headFile(root, key)),
+    stat: (key) => guarded(() => statFile(root, key)),
     delete: (key) => guarded(() => deleteFile(root, key)),
     list: (prefix, options) => guarded(() => listFiles(root, prefix, options)),
     async check() {
@@ -171,6 +172,11 @@ async function getFile(
   if (range) checkRange(range);
   const path = await fileOf(root, key);
   return path === null ? null : (Readable.toWeb(createReadStream(path, range)) as ReadableStream<Uint8Array>);
+}
+
+async function statFile(root: string, key: string): Promise<{ size: number } | null> {
+  const path = await fileOf(root, key);
+  return path === null ? null : { size: (await stat(path)).size };
 }
 
 async function headFile(root: string, key: string): Promise<{ size: number; sha256: string } | null> {

@@ -5,9 +5,10 @@ import { CopyNote } from "../../../ui/copy-note";
 import { DirText } from "../../../ui/dir-text";
 import { LinkCard } from "../../../ui/link-card";
 import { LocalizedDateTime } from "../../../ui/localized";
+import { MediaStill, Unshown } from "../../../ui/media-still";
 import { useSettingWords } from "../../../ui/setting-words";
 import { SelectionComment } from "../../comments/comment-compose";
-import { useMediaFacts } from "../../composer/media-state";
+import { useMediaFacts, useStateWord } from "../../composer/media-state";
 import { humaniseKey, useLanguageName, usePostTypeWord } from "../approval-words";
 
 // One target exactly as it will go out: the text as the network is sent it, every setting with the defaults marked,
@@ -83,41 +84,65 @@ interface Medium {
   readonly profile?: string | undefined;
 }
 
-// A picture that does not load keeps its box, which then says what the picture was, or that it is gone.
-function Picture({ src, alt }: { src: string; alt: string }) {
-  const [failed, setFailed] = useState(false);
-  if (!failed) {
+// The box of a medium that loads neither way says what is known of it: the file's state while it is not ready, else what
+// it was. Only the server's answer says that it is gone.
+function NotShown({ alt, state, gone }: { alt: string; state: string | undefined; gone: boolean }) {
+  const stateWord = useStateWord();
+  const words = () => {
+    if (state !== undefined && state !== "ready") return stateWord(state);
+    if (alt !== "") return <DirText>{alt}</DirText>;
+    if (!gone) return <Unshown alt={null} />;
     return (
-      <img
-        src={src}
-        alt={alt}
-        loading="lazy"
-        decoding="async"
-        onError={() => setFailed(true)}
-        className="aspect-square w-full rounded-sm object-cover"
-      />
+      <Trans id="evergreen.status.media_unavailable">
+        A picture or video of a post is no longer available.
+      </Trans>
     );
-  }
+  };
   return (
     <div className="flex aspect-square w-full items-center overflow-hidden rounded-sm border border-border p-2 text-sm">
-      {alt === "" ? (
-        <Trans id="evergreen.status.media_unavailable">
-          A picture or video of a post is no longer available.
-        </Trans>
-      ) : (
-        <DirText>{alt}</DirText>
-      )}
+      {words()}
     </div>
+  );
+}
+
+interface StillProps {
+  ws: string;
+  medium: Medium;
+  state: string | undefined;
+  gone: boolean;
+  onUnshown: () => void;
+}
+
+// A file that could not be shown while it was being prepared is tried again once it is ready.
+function Still({ ws, medium, state, gone, onUnshown }: StillProps) {
+  const [waited, setWaited] = useState(false);
+  if (!waited && state !== undefined && state !== "ready") setWaited(true);
+  const derivatives = `/api/v1/workspaces/${ws}/media/${medium.media_id}/derivatives`;
+  const alt = medium.alt_text ?? "";
+  return (
+    <MediaStill
+      key={waited && state === "ready" ? "again" : "first"}
+      thumb={`${derivatives}/thumb`}
+      video={`${derivatives}/stripped`}
+      alt={alt}
+      gone={<NotShown alt={alt} state={state} gone={gone} />}
+      onUnshown={onUnshown}
+      className="aspect-square w-full rounded-sm object-cover"
+      videoClassName="aspect-square w-full rounded-sm object-contain"
+    />
   );
 }
 
 /** The files of one channel's post, each with its alt text. */
 export function Media({ ws, media }: { ws: string; media: readonly Medium[] }) {
   const { t } = useLingui();
-  const fitted = media.filter((medium) => medium.profile !== undefined);
-  const { facts } = useMediaFacts(
+  const [unshown, setUnshown] = useState<ReadonlySet<string>>(new Set());
+  // The server is asked about a file only for its copy for a network, or once it cannot be shown.
+  const { facts, gone } = useMediaFacts(
     ws,
-    fitted.map((medium) => medium.media_id),
+    media
+      .filter((medium) => medium.profile !== undefined || unshown.has(medium.media_id))
+      .map((medium) => medium.media_id),
   );
   const copyOf = ({ media_id, profile }: Medium) =>
     profile !== undefined && facts.get(media_id)?.derivatives[profile] === "ready"
@@ -128,9 +153,12 @@ export function Media({ ws, media }: { ws: string; media: readonly Medium[] }) {
     <ul className="flex flex-wrap gap-3" data-testid="approval-media">
       {media.map((medium) => (
         <li key={medium.media_id} className="flex w-40 flex-col gap-1" data-testid="approval-medium">
-          <Picture
-            src={`/api/v1/workspaces/${ws}/media/${medium.media_id}/derivatives/thumb`}
-            alt={medium.alt_text ?? ""}
+          <Still
+            ws={ws}
+            medium={medium}
+            state={facts.get(medium.media_id)?.state}
+            gone={gone.has(medium.media_id)}
+            onUnshown={() => setUnshown((now) => new Set(now).add(medium.media_id))}
           />
           <span className="text-sm" data-testid="approval-alt">
             {medium.alt_text === null || medium.alt_text === "" ? (
@@ -223,10 +251,12 @@ export function VariantCard({
         />
       ) : null}
       <Settings settings={view.settings.filter((setting) => !warned || setting !== warning)} />
-      <p data-testid="approval-schedule">
-        <Trans id="approval.variant.goes_out">Goes out</Trans>{" "}
-        <LocalizedDateTime value={new Date(view.schedule.due_at)} timeZone={view.schedule.due_tz} />
-      </p>
+      {view.schedule ? (
+        <p data-testid="approval-schedule">
+          <Trans id="approval.variant.goes_out">Goes out</Trans>{" "}
+          <LocalizedDateTime value={new Date(view.schedule.due_at)} timeZone={view.schedule.due_tz} />
+        </p>
+      ) : null}
     </article>
   );
 }

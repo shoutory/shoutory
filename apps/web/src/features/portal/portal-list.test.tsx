@@ -27,6 +27,28 @@ afterEach(closeApp);
 const cards = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>('[data-testid="portal-card"]')];
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]') as HTMLElement;
 
+describe("a video in the client's waiting list", () => {
+  it("shows a still of it, hidden from a screen reader, and nothing when that fails too", async () => {
+    stubPortal();
+    const { host } = await openApp("/portal");
+    const fails = (selector: string) =>
+      act(() => {
+        host.querySelector(selector)?.dispatchEvent(new Event("error"));
+      });
+    const thumb = host.querySelector("img")?.getAttribute("src") ?? "";
+    await fails("img");
+    const video = host.querySelector("video");
+    expect([
+      video?.getAttribute("src"),
+      video?.muted,
+      video?.hasAttribute("controls"),
+      video?.getAttribute("aria-hidden"),
+    ]).toEqual([thumb.replace(/thumb$/, "stripped#t=0.1"), true, false, "true"]);
+    await fails("video");
+    expect(host.querySelector("img, video")).toBeNull();
+  });
+});
+
 describe("the client's waiting list", () => {
   it("groups posts by day with a count, shows channels and a kind, and offers selection only on posts to publish", async () => {
     stubPortal();

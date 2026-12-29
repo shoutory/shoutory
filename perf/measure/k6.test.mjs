@@ -920,6 +920,39 @@ test("the summary of a load stopped before its last stages is still written, for
 
 const POSTS = "/api/v1/workspaces/w/posts";
 const POST_ID = "0199a0aa-0000-7000-8000-000000000001";
+
+for (const row of [
+  { why: "carry the run's own tag", tag: "r1", want: ["now r1 0", "held r1 0"] },
+  { why: "stay as they are with no tag", tag: undefined, want: ["now 0", "held 0"] },
+]) {
+  test(`the posts a load makes ${row.why}`, async () => {
+    const script = await loadScript();
+    globalThis.__ENV.TEXT_TAG = row.tag;
+    const texts = [];
+    globalThis.k6Request = (_method, url, body) => {
+      if (url.endsWith("/posts")) texts.push(JSON.parse(body).draft.variants[0].text);
+      return { status: 201, body: `{"data":{"id":"${POST_ID}"}}`, timings: { duration: 1, blocked: 0 } };
+    };
+    script.publishing();
+    script.scheduling();
+    assert.deepEqual(texts, row.want);
+  });
+}
+
+test("the container gets the tag of its run's texts, and none when the run has none", () => {
+  const base = {
+    image: "i",
+    scenario: "mixed",
+    plan: {},
+    workDir: "/w",
+    outDir: "/o",
+    scriptDir: "/s",
+    name: "n",
+  };
+  assert.ok(k6Args({ ...base, textTag: "r1" }).includes("TEXT_TAG=r1"));
+  assert.ok(!k6Args(base).some((one) => one.startsWith("TEXT_TAG=")));
+});
+
 const FAILURES = [
   {
     why: "a refusal is written with its route, status and code",

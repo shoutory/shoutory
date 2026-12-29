@@ -189,11 +189,15 @@ describe("what a server says to do", () => {
 });
 
 describe("a token or key the server no longer takes", () => {
-  it("is answered with how to sign in again", async () => {
-    const error = { code: "unauthenticated", message: "Authentication is required." };
+  it.each([
+    ["unauthenticated", "Sign in and try again.", "Sign in again with shoutory-cli login."],
+    // Signing in again does not mend a key.
+    ["api_key_inactive", "Ask an admin to restore that access.", "Ask an admin to restore that access."],
+  ])("%s is answered with what mends it", async (code, next_step, told) => {
+    const error = { code, message: "Authentication is required.", next_step };
     const failure = await failureOf(json({ error }, 401));
     expect(failure.exit).toBe(3);
-    expect(failure.details).toEqual(["code: unauthenticated", "Sign in again with shoutory-cli login."]);
+    expect(failure.details).toEqual([`code: ${code}`, told]);
   });
 });
 

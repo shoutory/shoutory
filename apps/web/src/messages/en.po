@@ -1334,6 +1334,10 @@ msgid "recurring.pause.effect"
 msgstr "A post you edited or moved is kept. Resume starts again from now and never creates a post for a date that has passed."
 
 #. js-lingui-explicit-id
+msgid "restore.banner_early"
+msgstr "A post you sent early after the backup may show as still waiting."
+
+#. js-lingui-explicit-id
 msgid "links.presets.empty.body"
 msgstr "A preset adds the same tracking parameters to the links of a post, so you can tell where visits came from."
 
@@ -3360,10 +3364,6 @@ msgstr "Check the list, then try again."
 #. js-lingui-explicit-id
 msgid "admin.monitoring.step.token_refresh_config"
 msgstr "Check this network's app credentials."
-
-#. js-lingui-explicit-id
-msgid "restore.intro"
-msgstr "Check whether any of these posts has already gone out. Once you start, each post that is not held goes out at its time. A held post waits until you say what happened to it."
 
 #. js-lingui-explicit-id
 msgid "auth.copy.sign_in.meaning"
@@ -7258,6 +7258,10 @@ msgid "posts.resolve.removed.line"
 msgstr "Look at the channel first. This records that it is gone."
 
 #. js-lingui-explicit-id
+msgid "restore.look_each"
+msgstr "Look on each network for every post listed here, also one whose time has not come: it may have been sent early after the backup. If you find it there, open it and choose “It was posted” before you start."
+
+#. js-lingui-explicit-id
 msgid "composer.helpers.mention.channel"
 msgstr "Look up on"
 
@@ -9187,6 +9191,10 @@ msgstr "Once saved, every workspace keeps its entries for at least {months} mont
 #. js-lingui-explicit-id
 msgid "account.email.ends"
 msgstr "Once the new address is confirmed, your other devices are signed out and invitations sent to your old address stop working."
+
+#. js-lingui-explicit-id
+msgid "restore.intro"
+msgstr "Once you start, each post that is not held goes out at its time. A held post waits until you say what happened to it."
 
 #. js-lingui-explicit-id
 msgid "import.help.setting"
@@ -15049,6 +15057,10 @@ msgid "admin.password_link.admin.what"
 msgstr "This person is an instance admin"
 
 #. js-lingui-explicit-id
+msgid "media.still.unshown"
+msgstr "This picture or video cannot be shown here."
+
+#. js-lingui-explicit-id
 msgid "connect.start.not_found"
 msgstr "This platform or channel is no longer available here. Close this and open the channels again."
 
@@ -16229,6 +16241,10 @@ msgstr "Version history"
 #. js-lingui-explicit-id
 msgid "start.versions.title"
 msgstr "Versions and removals"
+
+#. js-lingui-explicit-id
+msgid "media.still.video"
+msgstr "Video"
 
 #. js-lingui-explicit-id
 msgid "composer.type.video"

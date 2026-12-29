@@ -6,7 +6,7 @@ import { Refusal } from "../../errors/refusal.js";
 import { type App, defineRoute } from "../../http/define-route.js";
 import { requirePortal, withPortal } from "../../portal/session.js";
 import { servedProfile, typeOf } from "../media/library.js";
-import { notModified } from "../media/range.js";
+import { rangedAnswer } from "../media/range.js";
 
 // A medium of a request the grant shows, as one of its copies; the original is never served here.
 const params = z.strictObject({
@@ -32,7 +32,7 @@ export function registerPortalMedia(app: App, pool: AppPool, storage: StorageDri
       const found = await withPortal(pool, session, (tx) =>
         callDefiner<Served>(tx, "SELECT * FROM app.portal_branding_logo($1)", [session.workspaceId]),
       );
-      return serveStored(storage, found, "stripped", c.req.header("if-none-match"));
+      return serveStored(storage, found, "stripped", c.req.raw);
     },
   });
   defineRoute(app, {
@@ -50,33 +50,35 @@ export function registerPortalMedia(app: App, pool: AppPool, storage: StorageDri
           ids.profile,
         ]),
       );
-      return serveStored(storage, found, ids.profile, c.req.header("if-none-match"));
+      return serveStored(storage, found, ids.profile, c.req.raw);
     },
   });
 }
 
-/** The stored object of a medium a definer showed, in full, as a download that no browser interprets. */
+/**
+ * The stored object of a medium a definer showed, whole or in the range asked for (a video player asks in parts), as a
+ * download that no browser interprets.
+ */
 export async function serveStored(
   storage: StorageDriver,
   found: Served,
   profile: string,
-  ifNoneMatch: string | undefined,
+  request: Request,
 ): Promise<Response> {
-  const caching = { etag: `"${found.sha256}"`, "cache-control": "private, no-cache" };
-  const held = notModified(ifNoneMatch, caching);
-  if (held) return held;
   const size = Number(found.byte_size);
-  const head = await storage.head(found.object_key);
-  if (head === null || head.size !== size) throw new Refusal("not_found", "media object is missing");
-  const body = await storage.get(found.object_key, { start: 0, end: size - 1 });
-  if (body === null) throw new Refusal("not_found", "media object is missing");
-  return new Response(body, {
-    status: 200,
+  // Before any answer, so a HEAD or a 304 of a lost or cut object is refused too. The size alone: a player asks often.
+  const stored = await storage.stat(found.object_key);
+  if (stored === null || stored.size !== size) throw new Refusal("not_found", "media object is missing");
+  const answer = await rangedAnswer(request, {
+    size,
+    sha256: found.sha256,
     headers: {
       "content-type": typeOf(profile, found.mime),
-      "content-length": String(size),
       "x-content-type-options": "nosniff",
-      ...caching,
+      "cache-control": "private, no-cache",
     },
+    open: (range) => storage.get(found.object_key, range ?? { start: 0, end: size - 1 }),
   });
+  if (answer === null) throw new Refusal("not_found", "media object is missing");
+  return answer;
 }

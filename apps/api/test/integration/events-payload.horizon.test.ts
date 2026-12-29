@@ -40,6 +40,8 @@ async function collect(headers: Record<string, string> = {}, quietMs = 700) {
   await emitEvent(fx, ws, planted);
   await stream.waitFor((frame) => frame.event === "post.state_changed", 3_000);
   await new Promise((resolve) => setTimeout(resolve, quietMs));
+  // A heartbeat follows the stream's look at its caller, which it takes at most once a second.
+  expect(await stream.waitFor((frame) => frame.comment !== undefined, 4_000)).toBe(true);
   stream.close();
   return { stream, planted };
 }

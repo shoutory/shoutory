@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { withSystem } from "@shoutory/db/context/system";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { openStream, type Stream } from "../support/sse.js";
+import { type Frame, openStream, type Stream } from "../support/sse.js";
 import { addWorkspaceMember, seedOrganization, seedWorkspace, signedUser } from "../support/tenancy.js";
 import { type Fixture, startFixture } from "./auth/harness.js";
 
@@ -56,7 +56,9 @@ const notify = (workspace: string, who: User, kind = "token_expiry") =>
       JSON.stringify({ name: SECRET, days: 7 }),
     ]),
   );
-const quiet = (ms = 800) => new Promise((resolve) => setTimeout(resolve, ms));
+const kindOf = (frame: Frame) => (JSON.parse(frame.data ?? "{}") as { kind?: string }).kind;
+const ofKind = (kind: string) => (frame: Frame) => isNotification(frame) && kindOf(frame) === kind;
+const kinds = (stream: Stream) => stream.frames().filter(isNotification).map(kindOf);
 
 describe("a notification event reaches only its recipient's stream", () => {
   it("not another member's stream, not the same person's stream of another workspace, not a removed member's", async () => {
@@ -74,12 +76,12 @@ describe("a notification event reaches only its recipient's stream", () => {
     const made = await notify(ws, user("recipient"));
     expect(made.rows[0]).toEqual({ made: true });
     expect(await recipient.waitFor(isNotification, 3_000)).toBe(true);
-    await quiet();
-    expect([bystander, elsewhere, leaver].map((stream) => stream.frames().filter(isNotification))).toEqual([
-      [],
-      [],
-      [],
-    ]);
+    // A later notice of each open stream's own: one of the first, being older, would be written before it.
+    await notify(ws, user("bystander"), "held_media");
+    await notify(other, user("recipient"), "held_media");
+    for (const stream of [bystander, elsewhere])
+      expect(await stream.waitFor(ofKind("held_media"), 3_000)).toBe(true);
+    expect([bystander, elsewhere, leaver].map(kinds)).toEqual([["held_media"], ["held_media"], []]);
   });
 
   it("carries the notification id and its kind, never its variables or a name", async () => {
@@ -146,10 +148,12 @@ describe("a notification the member switched off in the app", () => {
     );
     const stream = await connect(person);
     await notify(ws, person);
-    await quiet();
-    expect(stream.frames().filter(isNotification)).toEqual([]);
+    // A later notice of a group still switched on: the one switched off, being older, would be written before it.
+    await notify(ws, person, "held_media");
+    expect(await stream.waitFor(ofKind("held_media"), 3_000)).toBe(true);
+    expect(kinds(stream)).toEqual(["held_media"]);
     await fx.admin((client) => client.query("DELETE FROM app.notification_preferences"));
     await notify(ws, person);
-    expect(await stream.waitFor(isNotification, 3_000)).toBe(true);
+    expect(await stream.waitFor(ofKind("token_expiry"), 3_000)).toBe(true);
   });
 });

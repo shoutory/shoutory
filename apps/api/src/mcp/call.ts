@@ -43,6 +43,7 @@ const REFUSAL_CODE: Readonly<Record<string, ErrorCode>> = {
   unauthenticated: "unauthenticated",
   api_key_revoked: "unauthenticated",
   api_key_expired: "unauthenticated",
+  api_key_inactive: "unauthenticated",
   service_unavailable: "unavailable",
 };
 

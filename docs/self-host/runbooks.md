@@ -65,7 +65,8 @@ channel, webhook signing secrets and the like.
 
 ### How you notice
 
-A key that is **missing** stops the app at start. Its log says `key id "k1" is in use but no key is loaded for it`.
+A key that is **missing** stops the app at start. Its log says `key id "k1" is in use but no key is loaded for it`,
+or, for the key that `SHOUTORY_ACTIVE_KEY_ID` names, `no key is loaded for the active key id "k1"`.
 
 A key with the **wrong value** under the right id (a `keys.env` from another install, or one written anew) is quiet.
 The app starts and says it is ready, `/statusz` names no cause, and channels still read "Healthy". Then:

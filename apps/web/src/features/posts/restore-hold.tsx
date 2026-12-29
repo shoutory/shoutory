@@ -247,9 +247,16 @@ function Review({ ws, coming, start }: { ws: string; coming: Coming; start: Retu
   return (
     <>
       <p className="max-w-prose">
+        <Trans id="restore.look_each">
+          Look on each network for every post listed here, also one whose time has not come: it may have been
+          sent early after the backup. If you find it there, open it and choose “It was posted” before you
+          start.
+        </Trans>
+      </p>
+      <p className="max-w-prose">
         <Trans id="restore.intro">
-          Check whether any of these posts has already gone out. Once you start, each post that is not held
-          goes out at its time. A held post waits until you say what happened to it.
+          Once you start, each post that is not held goes out at its time. A held post waits until you say
+          what happened to it.
         </Trans>
       </p>
       {state.status === "loading" ? (

@@ -35,6 +35,7 @@ import { ErrorPanel } from "../../../ui/error-panel";
 import { keepPlace } from "../../../ui/keep-place";
 import { LoadingStatus } from "../../../ui/loading-status";
 import { DATE_CELL, LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
+import { MediaStill } from "../../../ui/media-still";
 import { useKindWord } from "../approval-words";
 import { BulkDialog } from "./bulk-dialog";
 
@@ -108,12 +109,13 @@ function Columns() {
 
 function Thumb({ ws, item }: { ws: string; item: InboxItem }) {
   if (item.thumb_media_id === null) return null;
+  const medium = `/api/v1/workspaces/${ws}/media/${item.thumb_media_id}/derivatives`;
   return (
-    <img
-      src={`/api/v1/workspaces/${ws}/media/${item.thumb_media_id}/derivatives/thumb`}
+    <MediaStill
+      list
+      thumb={`${medium}/thumb`}
+      video={`${medium}/stripped`}
       alt=""
-      loading="lazy"
-      decoding="async"
       className="size-10 shrink-0 rounded-sm object-cover"
     />
   );

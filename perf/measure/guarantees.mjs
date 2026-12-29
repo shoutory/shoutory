@@ -52,12 +52,43 @@ export function burstRows({
   ];
 }
 
+const MAX_LISTED = 20;
+
+// What each simulator stored, by network: a text sent to two networks is one post on each.
+const storedTexts = (seen) =>
+  Object.entries(seen).map(([network, { effects, stored = [] }]) => {
+    const times = Map.groupBy(stored, (post) => post.text);
+    const repeats = [...times]
+      .filter(([, posts]) => posts.length > 1)
+      .map(([text, posts]) => ({ network, text, count: posts.length }));
+    return { network, effects, posts: stored.length, texts: times.size, repeats };
+  });
+
+// For a run whose every post has a text of its own, a text stored twice is a second send whatever the counts say.
+function textFailures(networks) {
+  const blind = networks
+    .filter((one) => one.effects > 0 && one.posts === 0)
+    .map((one) => `${one.network}: ${one.effects} effects but no stored post to read`);
+  const repeats = networks.flatMap((one) => one.repeats);
+  if (repeats.length === 0) return blind;
+  const listed = repeats
+    .slice(0, MAX_LISTED)
+    .map((one) => `${one.network} "${one.text}" x${one.count}`)
+    .join(", ");
+  return [...blind, `${repeats.length} texts stored more than once: ${listed}`];
+}
+
 /**
  * Nothing is published twice, from both sides: no operation has two commit attempts that may have taken effect
  * (`doubleOps`), no simulator saw more effects than there are operations that may have taken effect, and, where nothing
  * was disturbed (`exact`), the effects the simulators saw are the published variants.
  */
-export function neverTwiceRow(label, { effects, effectOps, published, doubleOps, exact }) {
+export function neverTwiceRow(label, counts) {
+  const { effects, effectOps, published, doubleOps, exact, networks = [] } = counts;
+  const stored = storedTexts(counts.seen ?? {});
+  const perNetwork = networks
+    .map((one) => `${one.network}: ${one.effects} effects for ${one.operations} operations`)
+    .join("; ");
   const failures = [
     ...(doubleOps.length > 0
       ? [`${doubleOps.length} operations with two attempts that may have taken effect`]
@@ -65,9 +96,11 @@ export function neverTwiceRow(label, { effects, effectOps, published, doubleOps,
     ...(effects > effectOps
       ? [`${effects} simulator effects for ${effectOps} operations that may have taken effect`]
       : []),
+    ...(effects > effectOps && perNetwork ? [perNetwork] : []),
     ...(exact && effects !== published
       ? [`${effects} simulator effects but ${published} published variants`]
       : []),
+    ...(counts.ownTexts ? textFailures(stored) : []),
   ];
   return {
     name: `${label} never twice`,
@@ -76,6 +109,10 @@ export function neverTwiceRow(label, { effects, effectOps, published, doubleOps,
     unit: "violations",
     pass: failures.length === 0,
     failures,
+    effects,
+    effectOps,
+    published,
+    stored: Object.fromEntries(stored.map(({ network, posts, texts }) => [network, { posts, texts }])),
   };
 }
 

@@ -1449,3 +1449,330 @@ it(
   },
   ROW_MS,
 );
+
+// A post that was still coming in the copy, which the live instance sent early after the backup. The copy is put back
+// and restored; the workspace is still held.
+async function sentEarly(
+  options: { thread?: typeof THREAD; before?: (variant: string) => Promise<unknown> } = {},
+) {
+  const workspace = await world.seed.workspace();
+  await runLive(world);
+  const variant = await world.seed.post(workspace, 86_400, options.thread);
+  await options.before?.(variant);
+  await world.backup();
+  await dueNow(variant);
+  await runLive(world, 1 + (options.thread?.length ?? 0));
+  await world.putBack();
+  await restored();
+  const session = await ownerSession(world, workspace);
+  const post = await postOf(variant);
+  const path = `/api/v1/workspaces/${workspace}/posts/${post}/restore-hold/went-out`;
+  return {
+    ...session,
+    workspace,
+    variant,
+    post,
+    wentOut: () => ask(session.api, path, { cookie: session.cookie, body: { variant_id: variant } }),
+    confirm: () => ask(session.api, confirmRoute(workspace), { cookie: session.cookie, body: {} }),
+  };
+}
+type SentEarly = Awaited<ReturnType<typeof sentEarly>>;
+
+const comingRow = (variant: string) =>
+  world.rows("SELECT schedule_state, due_at, restore_held_at FROM app.post_variants WHERE id = $1", [
+    variant,
+  ]);
+
+interface Early {
+  readonly name: string;
+  readonly thread?: typeof THREAD;
+  /** A second channel of the same post, which nobody sent. */
+  readonly beside?: true;
+  /** What the copy holds of the post once restored, past what every row has. */
+  readonly copy?: (early: SentEarly) => Promise<unknown>;
+}
+
+const EARLY: Early[] = [
+  { name: "a scheduled post" },
+  {
+    name: "a post waiting for approval, whose request is withdrawn",
+    copy: async ({ variant }) => {
+      await world.rows("UPDATE app.post_variants SET schedule_state = 'needs_approval' WHERE id = $1", [
+        variant,
+      ]);
+      const [row] = await world.rows("SELECT workspace_id AS id FROM app.post_variants WHERE id = $1", [
+        variant,
+      ]);
+      await askedForApproval(String(row?.id), variant);
+    },
+  },
+  {
+    name: "an approved post",
+    copy: ({ variant }) =>
+      world.rows("UPDATE app.post_variants SET schedule_state = 'approved' WHERE id = $1", [variant]),
+  },
+  { name: "a thread that had not begun", thread: THREAD },
+  { name: "one channel of several, the others keeping their time", beside: true },
+  { name: "a post whose time passed during the hold", copy: ({ variant }) => dueIn(variant, "-1 second") },
+];
+
+it.each(EARLY)(
+  "a post sent early after the backup is marked posted while the workspace is held and not sent again: $name",
+  async ({ thread, beside, copy }) => {
+    let other: string | undefined;
+    const early = await sentEarly({
+      ...(thread === undefined ? {} : { thread }),
+      ...(beside === undefined
+        ? {}
+        : {
+            before: async (variant: string) => {
+              other = await secondTarget(variant);
+              await dueIn(other, "1 day");
+              await dueIn(variant, "1 day");
+            },
+          }),
+    });
+    await copy?.(early);
+    const sends = world.sends();
+    const kept = other === undefined ? undefined : await comingRow(other);
+    const answered = await early.wentOut();
+    expect(answered.status, JSON.stringify(answered.body)).toBe(200);
+    expect((await early.confirm()).status).toBe(200);
+    await world.publishPass();
+    await world.publishPass();
+    expect(world.sends()).toBe(sends);
+    expect(
+      await world.rows(
+        "SELECT schedule_state, published_at <= now() AS out FROM app.post_variants WHERE id = $1",
+        [early.variant],
+      ),
+    ).toEqual([{ schedule_state: "settled", out: true }]);
+    expect((await operations(early.variant)).map((operation) => operation.state)).toEqual(
+      Array(1 + (thread?.length ?? 0)).fill("published"),
+    );
+    expect(
+      await world.rows("SELECT id FROM app.approval_requests WHERE post_id = $1 AND state = 'open'", [
+        early.post,
+      ]),
+    ).toEqual([]);
+    if (other !== undefined) expect(await comingRow(other)).toEqual(kept);
+  },
+  ROW_MS,
+);
+
+it(
+  "a second restore of a workspace still held takes the posts made after the first one as coming too",
+  async () => {
+    const workspace = await world.seed.workspace();
+    await runLive(world);
+    await restored();
+    const later = await world.seed.post(workspace, 86_400);
+    await world.backup();
+    // The live instance: someone started posting, then published the newer post early.
+    await world.rows("UPDATE app.workspaces SET restore_hold_at = NULL WHERE id = $1", [workspace]);
+    await dueNow(later);
+    await runLive(world, 1);
+    await world.putBack();
+    await restored();
+    const { api, cookie } = await ownerSession(world, workspace);
+    const path = `/api/v1/workspaces/${workspace}/posts/${await postOf(later)}/restore-hold/went-out`;
+    const answered = await ask(api, path, { cookie, body: { variant_id: later } });
+    expect(answered.status, JSON.stringify(answered.body)).toBe(200);
+  },
+  ROW_MS,
+);
+
+// The post waits in one queue slot, which every variant named shares.
+async function queued(variants: readonly string[]): Promise<void> {
+  const [first] = await world.rows(
+    "SELECT workspace_id AS ws, post_id AS post, now() + interval '1 day' AS slot FROM app.post_variants WHERE id = $1",
+    [variants[0]],
+  );
+  const [queue] = await world.rows(
+    "INSERT INTO app.queues (workspace_id, name, tz) VALUES ($1, 'mornings', 'UTC') RETURNING id",
+    [first?.ws],
+  );
+  await world.rows(
+    "UPDATE app.post_variants SET due_at = $2, publish_now = false WHERE id = ANY ($1::uuid[])",
+    [variants, first?.slot],
+  );
+  await world.rows("UPDATE app.posts SET queue_id = $2, queue_slot_at = $3 WHERE id = $1", [
+    first?.post,
+    queue?.id,
+    first?.slot,
+  ]);
+  await world.rows(
+    "INSERT INTO app.queue_slot_claims (workspace_id, queue_id, slot_at, post_id) VALUES ($1, $2, $3, $4)",
+    [first?.ws, queue?.id, first?.slot, first?.post],
+  );
+}
+
+it.each([
+  { name: "frees the queue slot nothing else of the post waits in", beside: false, held: 0 },
+  { name: "keeps the queue slot another channel of the post waits in", beside: true, held: 1 },
+])(
+  '"it went out" $name',
+  async ({ beside, held }) => {
+    const early = await sentEarly({
+      before: async (variant) => queued(beside ? [variant, await secondTarget(variant)] : [variant]),
+    });
+    expect((await early.wentOut()).status).toBe(200);
+    expect(
+      await world.rows(
+        `SELECT (SELECT count(*)::int FROM app.queue_slot_claims c WHERE c.post_id = p.id) AS claims,
+           (p.queue_slot_at IS NOT NULL) AS slotted FROM app.posts p WHERE p.id = $1`,
+        [early.post],
+      ),
+    ).toEqual([{ claims: held, slotted: held === 1 }]);
+  },
+  ROW_MS,
+);
+
+it(
+  "a client's hold ends on the channel said to have gone out, so the other can be released at its time",
+  async () => {
+    let other = "";
+    const early = await sentEarly({
+      before: async (variant) => {
+        other = await secondTarget(variant);
+        await dueIn(variant, "1 day");
+        await dueIn(other, "1 day");
+      },
+    });
+    // The hold as the copy holds it.
+    await world.rows(
+      "UPDATE app.post_variants SET held_at = now(), held_by_contact = uuidv7() WHERE post_id = $1",
+      [early.post],
+    );
+    await readable(other);
+    const kept = await comingRow(other);
+    expect((await early.wentOut()).status).toBe(200);
+    expect((await early.confirm()).status).toBe(200);
+    const path = `/api/v1/workspaces/${early.workspace}/posts/${early.post}/release`;
+    const released = await ask(early.api, path, { cookie: early.cookie, body: {} });
+    expect(released.status, JSON.stringify(released.body)).toBe(200);
+    expect(await comingRow(other)).toEqual(kept);
+    expect(
+      await world.rows("SELECT held_at, held_by_contact FROM app.post_variants WHERE post_id = $1", [
+        early.post,
+      ]),
+    ).toEqual(Array(2).fill({ held_at: null, held_by_contact: null }));
+  },
+  ROW_MS,
+);
+
+interface Refused {
+  readonly name: string;
+  /** Sets the post up and names the variant asked about, with the workspace restored. */
+  readonly make: (workspace: string) => Promise<string>;
+  readonly by?: "editor";
+  readonly status: number;
+}
+
+const inCopy = (set: string) => async (workspace: string) => {
+  const variant = await world.seed.post(workspace, 86_400);
+  await world.rows(`UPDATE app.post_variants SET ${set} WHERE id = $1`, [variant]);
+  await restored();
+  return variant;
+};
+
+const REFUSED: Refused[] = [
+  {
+    name: "a variant made after the restore",
+    make: async (workspace) => {
+      await restored();
+      return world.seed.post(workspace, 86_400);
+    },
+    status: 409,
+  },
+  {
+    name: "a workspace that has started posting again",
+    make: async (workspace) => {
+      const variant = await inCopy("schedule_state = 'scheduled'")(workspace);
+      await world.rows("UPDATE app.workspaces SET restore_hold_at = NULL WHERE id = $1", [workspace]);
+      return variant;
+    },
+    status: 409,
+  },
+  { name: "a draft", make: inCopy("schedule_state = 'draft'"), status: 409 },
+  {
+    name: "a post in progress that is not held",
+    make: inCopy("schedule_state = 'in_progress'"),
+    status: 409,
+  },
+  {
+    name: "a caller who may not answer for a send",
+    make: inCopy("schedule_state = 'scheduled'"),
+    by: "editor",
+    status: 403,
+  },
+];
+
+it.each(REFUSED)(
+  '"it went out" is refused for $name',
+  async ({ make, by, status }) => {
+    const workspace = await world.seed.workspace();
+    await runLive(world);
+    const variant = await make(workspace);
+    const owner = await ownerSession(world, workspace);
+    const cookie =
+      by === undefined
+        ? owner.cookie
+        : (await signIn(owner.api, (await addMember(world, workspace, by)).email)).cookie;
+    const path = `/api/v1/workspaces/${workspace}/posts/${await postOf(variant)}/restore-hold/went-out`;
+    const answered = await ask(owner.api, path, { cookie, body: { variant_id: variant } });
+    expect(answered.status, JSON.stringify(answered.body)).toBe(status);
+    if (status === 409) expect(JSON.stringify(answered.body)).toContain("restore_not_held");
+    expect(await operations(variant)).toEqual([]);
+  },
+  ROW_MS,
+);
+
+// The seed leaves out what the post's page reads.
+async function readable(variant: string): Promise<string> {
+  await world.rows(
+    `UPDATE app.posts p SET current_version_id = v.frozen_version_id FROM app.post_variants v
+     WHERE v.id = $1 AND p.id = v.post_id`,
+    [variant],
+  );
+  await world.rows(
+    "UPDATE app.post_variants SET local_due = due_at AT TIME ZONE 'UTC', due_tz = 'UTC' WHERE id = $1",
+    [variant],
+  );
+  return postOf(variant);
+}
+
+it(
+  "the post tells a signed-in person it may have gone out only while it can be answered so, and tells a key nothing",
+  async () => {
+    const workspace = await world.seed.workspace();
+    await runLive(world);
+    const waiting = await world.seed.post(workspace, 86_400);
+    const held = await world.seed.post(workspace, -1);
+    const draft = await world.seed.post(workspace, 86_400);
+    await world.rows("UPDATE app.post_variants SET schedule_state = 'draft' WHERE id = $1", [draft]);
+    await restored();
+    const after = await world.seed.post(workspace, 86_400);
+    const posts = {
+      waiting: await readable(waiting),
+      held: await readable(held),
+      draft: await readable(draft),
+      after: await readable(after),
+    };
+    const { api, cookie } = await ownerSession(world, workspace);
+    const { key } = await createKey(world, api, cookie, workspace, ["posts:read"]);
+    const said = async (post: string, how: Ask) => {
+      const answer = await ask(api, `/api/v1/workspaces/${workspace}/posts/${post}`, how);
+      expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+      const body = answer.body as unknown as { data: { targets: { may_have_gone_out?: boolean }[] } };
+      return body.data.targets[0]?.may_have_gone_out ?? false;
+    };
+    const seen: Record<string, boolean> = {};
+    for (const [name, post] of Object.entries(posts)) seen[name] = await said(post, { cookie });
+    expect(seen).toEqual({ waiting: true, held: false, draft: false, after: false });
+    expect(await said(posts.waiting, { key })).toBe(false);
+    expect((await ask(api, confirmRoute(workspace), { cookie, body: {} })).status).toBe(200);
+    expect(await said(posts.waiting, { cookie })).toBe(false);
+  },
+  ROW_MS,
+);

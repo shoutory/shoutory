@@ -21,6 +21,7 @@ import {
   rowOf,
   selectTrigger,
   settle,
+  stepUpField,
   type,
   WORKSPACES,
 } from "../../test/support/app";
@@ -394,10 +395,7 @@ describe("changing a role", () => {
     expect(trigger.getAttribute("aria-disabled")).toBe("true");
     click(trigger);
     expect(optionTexts()).toEqual([]);
-    type(
-      document.querySelector<HTMLInputElement>('[role="dialog"] input[name="password"]') as HTMLInputElement,
-      "correct horse battery 7",
-    );
+    type(await stepUpField(), "correct horse battery 7");
     confirm("Confirm");
     await settle();
     const bodies = callsTo(stub, "PATCH", "/members/u3").map(([, init]) => JSON.parse(String(init?.body)));
@@ -436,8 +434,6 @@ describe("changing a role waits for the roles", () => {
 });
 
 describe("the password check on a sensitive change", () => {
-  const password = () => document.querySelector<HTMLInputElement>('[role="dialog"] input[name="password"]');
-
   it.each(sensitive)("%s asks for the password once and replays once", async (_name, act, key, method) => {
     let verified = false;
     const answer = () => (verified ? json({ data: null }) : refusal("step_up_required", 403));
@@ -449,7 +445,7 @@ describe("the password check on a sensitive change", () => {
       },
     });
     await act(host);
-    type(password() as HTMLInputElement, "correct horse battery 7");
+    type(await stepUpField(), "correct horse battery 7");
     confirm("Confirm");
     await settle();
     expect(callsTo(stub, method, "/members/u3")).toHaveLength(2);
@@ -461,6 +457,7 @@ describe("the password check on a sensitive change", () => {
     async (_name, act, key, method) => {
       const { stub, host } = await openMembers("admin", { [key]: () => refusal("step_up_required", 403) });
       await act(host);
+      await stepUpField();
       click(byText(document.body, '[role="dialog"] button', "Cancel"));
       await settle();
       expect(callsTo(stub, method, "/members/u3")).toHaveLength(1);

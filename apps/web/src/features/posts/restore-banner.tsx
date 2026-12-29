@@ -19,6 +19,11 @@ export function RestoreBanner() {
                 Restored from a backup. Nothing is posted until you check the coming posts.
               </Trans>
             </p>
+            <p>
+              <Trans id="restore.banner_early">
+                A post you sent early after the backup may show as still waiting.
+              </Trans>
+            </p>
             <Link
               to={`/w/${current.id}/restore-hold`}
               data-testid="restore-banner-link"

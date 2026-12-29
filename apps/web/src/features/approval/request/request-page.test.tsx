@@ -435,6 +435,13 @@ describe("the time a target goes out", () => {
       expect(schedule?.textContent).not.toContain("Africa/Cairo");
     },
   );
+
+  it("shows the request with no time line, and no late note, once a target has no time", async () => {
+    const [variant] = requestView().variants;
+    await open(requestView({ variants: [{ ...variant, schedule: null }] }));
+    expect(byId("approval-text")?.textContent).toBe("Hello world");
+    expect([byId("approval-schedule"), byId("approval-late")]).toEqual([null, null]);
+  });
 });
 
 describe("the times of a decision, in the saved zone", () => {

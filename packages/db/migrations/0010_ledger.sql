@@ -2981,8 +2981,9 @@ BEGIN
     RETURN;
   END IF;
   at_time := clock_timestamp();
-  -- A workspace asked to be deleted is held too: the request can still be cancelled.
-  UPDATE app.workspaces AS w SET restore_hold_at = at_time WHERE w.id = p_ws AND w.restore_hold_at IS NULL;
+  -- A workspace asked to be deleted is held too: the request can still be cancelled. Every restore moves the time, so
+  -- that what was made after an earlier one counts as older than this one.
+  UPDATE app.workspaces AS w SET restore_hold_at = at_time WHERE w.id = p_ws;
   -- What would still be sent, now or after an approval, with a time that has come; and every begun thread.
   SELECT coalesce(array_agg(v.id), '{}') INTO held FROM app.post_variants AS v
     JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
@@ -3720,8 +3721,10 @@ $$;
 
 ALTER FUNCTION app.restore_confirm(p_ws uuid) OWNER TO shoutory_definer;
 
--- "It went out": every part of a held post that is neither published nor open is written published on the person's
--- word; an earlier send that failed or was missed is history. Nothing is called, pinned or counted.
+-- "It went out": every part of a post that is neither published nor open is written published on the person's word; an
+-- earlier send that failed or was missed is history. Nothing is called, pinned or counted. Taken for a held post, and,
+-- while the workspace is held, for a waiting one that the restore found there: it may have been sent early after the
+-- backup.
 CREATE FUNCTION app.restore_went_out(p_ws uuid, p_post uuid, p_variant uuid) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -3733,6 +3736,7 @@ DECLARE
   digest bytea;
   part integer;
   made uuid;
+  held_since timestamp with time zone;
 BEGIN
   PERFORM set_config('app.job_purpose', 'restore_went_out', true);
   IF app.principal_kind() IS DISTINCT FROM 'user' OR NOT app.has_permission(p_ws, who, 'publish.resolve') THEN
@@ -3744,13 +3748,17 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'restore_went_out: refused' USING ERRCODE = '42501';
   END IF;
-  SELECT v.channel_id, v.locale, v.due_at, v.frozen_version_id, v.restore_held_at, c.provider_id INTO seen
+  SELECT v.channel_id, v.locale, v.due_at, v.frozen_version_id, v.restore_held_at, v.schedule_state, v.published_at,
+      v.created_at, c.provider_id INTO seen
     FROM app.post_variants AS v JOIN app.channels AS c ON c.workspace_id = v.workspace_id AND c.id = v.channel_id
     WHERE v.workspace_id = p_ws AND v.post_id = p_post AND v.id = p_variant FOR NO KEY UPDATE OF v;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'restore_went_out: refused' USING ERRCODE = '42501';
   END IF;
-  IF seen.restore_held_at IS NULL THEN
+  -- Read after the lock, so that posting started meanwhile is seen.
+  SELECT w.restore_hold_at INTO held_since FROM app.workspaces AS w WHERE w.id = p_ws;
+  IF seen.restore_held_at IS NULL AND NOT (held_since IS NOT NULL AND seen.created_at < held_since
+      AND seen.published_at IS NULL AND seen.schedule_state IN ('needs_approval', 'approved', 'scheduled')) THEN
     RAISE EXCEPTION 'post: restore_not_held' USING ERRCODE = 'SH409';
   END IF;
   -- A slot claim and the grants rank before the operations, and leaving the open request below writes both.
@@ -3758,6 +3766,8 @@ BEGIN
   PERFORM 1 FROM app.queue_slot_claims AS c WHERE c.workspace_id = p_ws AND c.post_id = p_post FOR UPDATE;
   PERFORM 1 FROM app.approval_grants AS g WHERE g.workspace_id = p_ws AND g.variant_id = p_variant ORDER BY g.id
     FOR UPDATE;
+  -- While the target still waits: once it is settled its post no longer counts as holding the slot for it.
+  PERFORM app.approval_release_slot(p_ws, p_post, p_variant);
   PERFORM set_config('app.job_purpose', 'restore_went_out', true);
   PERFORM 1 FROM app.operations AS o WHERE o.workspace_id = p_ws AND o.variant_id = p_variant
     ORDER BY o.id FOR NO KEY UPDATE;
@@ -3785,7 +3795,9 @@ BEGIN
     INSERT INTO app.outbox (workspace_id, type, payload) VALUES (p_ws, 'operation.published',
       jsonb_build_object('operation_id', made, 'from', 'none', 'to', 'published'));
   END LOOP;
-  UPDATE app.post_variants AS v SET restore_held_at = NULL, updated_at = clock_timestamp()
+  -- A client's hold has nothing left to hold here, and would keep the post's other channels from being released.
+  UPDATE app.post_variants AS v SET restore_held_at = NULL, held_at = NULL, held_by_contact = NULL,
+      admit_skip_until = NULL, updated_at = clock_timestamp()
     WHERE v.workspace_id = p_ws AND v.id = p_variant;
   PERFORM app.ledger_rollup(p_ws, p_variant, 'published');
   PERFORM app.approval_withdraw_variant(p_ws, p_post, p_variant);

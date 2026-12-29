@@ -111,6 +111,8 @@ const targetSchema = z.object({
   confirming: z.boolean().optional(),
   /** A client's hold lies under a restore's: one press lifts both. */
   client_held: z.boolean().optional(),
+  /** Still waiting in a restored workspace, and it may have been sent early after the backup. */
+  may_have_gone_out: z.boolean().optional(),
 });
 export type Target = z.infer<typeof targetSchema>;
 

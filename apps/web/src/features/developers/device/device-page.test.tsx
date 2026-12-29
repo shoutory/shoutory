@@ -10,6 +10,7 @@ import {
   pageOf,
   refusal,
   settle,
+  stepUpField,
   stubApi,
   type,
   WORKSPACES,
@@ -455,6 +456,7 @@ describe("a decision that does not go through", () => {
 
   it("a cancelled password check approves nothing", async () => {
     await approveWith(() => refusal("step_up_required", 403));
+    await stepUpField();
     click(byText(document.body, '[role="dialog"] button', "Cancel"));
     await settle();
     expect(alertText()).toContain(

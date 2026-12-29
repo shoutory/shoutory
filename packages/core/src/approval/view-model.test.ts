@@ -107,6 +107,14 @@ describe("what the approver reads of each target", () => {
   });
 });
 
+describe("what the approver reads of a target that no longer has a time", () => {
+  it("is no schedule, never empty words in its place", () => {
+    const untimed = { ...target, local_due: null, due_tz: null, due_at: null };
+    const [view] = buildVariantViews(snapshot({}, {}), [untimed], channels);
+    expect(view?.schedule).toBeNull();
+  });
+});
+
 describe("what the approver reads of a link card", () => {
   it("is shown as it was saved, and a variant without one has no card", () => {
     const card = {

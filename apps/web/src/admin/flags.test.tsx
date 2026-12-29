@@ -16,6 +16,7 @@ import {
   rowOf,
   selectTrigger,
   settle,
+  stepUpField,
 } from "../../test/support/app";
 
 afterEach(closeApp);
@@ -87,6 +88,7 @@ describe("overriding a flag", () => {
     const { host, stub } = await openAdmin(PATH, { overrideFlag: () => refusal("step_up_required", 403) });
     pick(row(host), "Override", "On");
     await settle();
+    await stepUpField();
     click(byText(document.body, '[role="dialog"] button', "Cancel"));
     await settle();
     expect(callsTo(stub, "PUT", OVERRIDE)).toHaveLength(1);

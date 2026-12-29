@@ -1504,13 +1504,19 @@ export function needsPasswordFor(key: LifecycleKey, ok: () => Response): Api {
   };
 }
 
-export async function confirmPassword() {
-  // The dialog's code loads when the first step-up is asked for, so it shows a moment after the press.
-  const field = await vi.waitFor(() => {
-    const found = document.querySelector<HTMLInputElement>('[role="dialog"] input[name="password"]');
-    if (!found) throw new Error("no password dialog is open");
+/**
+ * The field the step-up dialog asks in. Its code loads when the first step-up is asked for, so it shows a moment after
+ * the press, which `settle` does not wait for.
+ */
+export const stepUpField = (name: "password" | "code" = "password") =>
+  vi.waitFor(() => {
+    const found = document.querySelector<HTMLInputElement>(`[role="dialog"] input[name="${name}"]`);
+    if (!found) throw new Error("no step-up dialog is open");
     return found;
   });
+
+export async function confirmPassword() {
+  const field = await stepUpField();
   type(field, "correct horse battery 7");
   click(byText(document.body, '[role="dialog"] button', "Confirm"));
   await settle();

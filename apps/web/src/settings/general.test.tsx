@@ -201,7 +201,7 @@ describe("the workspace picture", () => {
     click(tile);
     await settle();
     expect(JSON.parse(String(patches(stub)[0]?.[1]?.body))).toEqual({ avatar: IMAGE });
-    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    await vi.waitFor(() => expect(document.body.querySelector('[role="dialog"]')).toBeNull());
   });
 
   it("Show more reads the next page by its cursor and adds its images after the first", async () => {

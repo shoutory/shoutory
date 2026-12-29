@@ -12,7 +12,8 @@ import { nameList } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { LoadingStatus } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
-import { type ListItem, readList, thumbPath, useDates, usePortalLoad } from "./portal-data";
+import { MediaStill } from "../../ui/media-still";
+import { type ListItem, readList, thumbPath, useDates, usePortalLoad, videoPath } from "./portal-data";
 import { IdentityDialog } from "./portal-decide";
 import { PortalFailure } from "./portal-shell";
 
@@ -54,13 +55,13 @@ function Card({
         </Checkbox>
       )}
       {item.thumb_media_id === null ? null : (
-        <img
-          src={thumbPath(item.thumb_media_id)}
+        <MediaStill
+          list
+          thumb={thumbPath(item.thumb_media_id)}
+          video={videoPath(item.thumb_media_id)}
           alt=""
           width={64}
           height={64}
-          loading="lazy"
-          decoding="async"
           className="size-16 shrink-0 rounded-md object-cover"
         />
       )}

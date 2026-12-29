@@ -28,6 +28,12 @@ export const REQUESTERS_COLUMN = `coalesce((SELECT array_agg(x.requested_by) FRO
       WHERE x.workspace_id = p.workspace_id AND x.post_id = p.id AND x.state IN ('open', 'changes_requested')),
       '{}') AS requesters`;
 
+// A waiting target that a held workspace already had when it was restored, as app.restore_went_out takes it: it may
+// have been sent early after the backup.
+const MAY_HAVE_GONE_OUT = `s.restore_held_at IS NULL AND s.published_at IS NULL
+    AND s.schedule_state IN ('needs_approval', 'approved', 'scheduled') AND EXISTS (SELECT 1 FROM app.workspaces AS w
+      WHERE w.id = s.workspace_id AND s.created_at < w.restore_hold_at)`;
+
 // A scheduled target whose smaller copy will never be made is said on the post, long before its time.
 const COPY_FAILED = `s.schedule_state = 'scheduled' AND EXISTS (SELECT 1 FROM app.post_versions AS pv
     CROSS JOIN LATERAL jsonb_path_query(pv.snapshot, '$.resolved.variants[*]') AS r (item)
@@ -70,6 +76,7 @@ export const TARGETS_COLUMN = `
               'already_published', ${partOutElsewhere("o")})
             FROM app.operations AS o WHERE o.workspace_id = s.workspace_id AND o.variant_id = s.id AND ${speaks("o")}
             ORDER BY o.created_at DESC, o.id DESC LIMIT 1))
+        || CASE WHEN ${MAY_HAVE_GONE_OUT} THEN jsonb_build_object('may_have_gone_out', true) ELSE '{}'::jsonb END
         || CASE WHEN ${COPY_FAILED} THEN jsonb_build_object('copy_failed', true) ELSE '{}'::jsonb END
         || coalesce((${THREAD_PARTS}), '{}'::jsonb)
         -- A client's hold under a restore's, which the reason above hides; it never leaves the server.
@@ -109,6 +116,7 @@ export interface RawTarget {
   local_due: string | null;
   hold_reason: string | null;
   client_held?: boolean;
+  may_have_gone_out?: boolean;
   operation:
     | ({
         state: string;
@@ -160,14 +168,16 @@ export function actionFactsOf(target: RawTarget, facts: DetailFacts): ActionFact
 export function targetsWithActions(
   targets: readonly RawTarget[],
   facts: DetailFacts,
-): (Omit<RawTarget, "provider_id" | "operation" | "client_held"> & {
+): (Omit<RawTarget, "provider_id" | "operation" | "client_held" | "may_have_gone_out"> & {
   client_held?: true;
+  may_have_gone_out?: true;
   operation: (NonNullable<RawTarget["operation"]> & { resolutions: Resolution[] }) | null;
   actions: TargetAction[];
   confirms: boolean;
 })[] {
   return targets.map((raw) => {
-    const { provider_id: _providerId, client_held: clientHeld, ...target } = raw;
+    const { provider_id: _providerId, client_held: clientHeld, may_have_gone_out: early, ...target } = raw;
+    const answers = facts.person && facts.scope.permissions.has("publish.resolve");
     const actionFacts = actionFactsOf(raw, facts);
     const op = target.operation;
     const operation =
@@ -185,6 +195,7 @@ export function targetsWithActions(
       ...target,
       // A restore's hold hides a client's under it; a person is told of both before one press lifts them.
       ...(clientHeld === true && facts.person ? { client_held: true } : {}),
+      ...(early === true && answers ? { may_have_gone_out: true } : {}),
       operation,
       actions: targetActions(actionFacts),
       confirms: manifest !== undefined && manifest.readBackMode !== "E",

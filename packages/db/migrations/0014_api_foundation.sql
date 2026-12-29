@@ -1277,7 +1277,8 @@ BEGIN
     status := 'expired';
   ELSIF NOT EXISTS (SELECT 1 FROM app.api_key_workspaces AS kw
       CROSS JOIN LATERAL app.user_access(k.made_by, kw.workspace_id) AS ua WHERE kw.api_key_id = k.id) THEN
-    status := 'revoked';
+    -- Unlike a revoked key, it works again once its maker's access is back.
+    status := 'inactive';
   ELSE
     status := 'active';
     UPDATE app.api_keys AS a SET last_used_at = clock_timestamp()

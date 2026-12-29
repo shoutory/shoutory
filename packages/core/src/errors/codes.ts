@@ -10,6 +10,7 @@ export const errorCodeSchema = z.enum([
   "unauthenticated",
   "api_key_revoked",
   "api_key_expired",
+  "api_key_inactive",
   "invalid_credentials",
   "email_not_verified",
   "forbidden",

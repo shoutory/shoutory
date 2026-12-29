@@ -1,5 +1,5 @@
 import { act } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { closeApp, openApp, refusal, stubApi } from "../test/support/app";
 
 afterEach(closeApp);
@@ -48,8 +48,8 @@ describe("a route change", () => {
     stubApi();
     const { router, host } = await openApp("/sign-in");
     await act(() => router.navigate("/"));
+    await vi.waitFor(() => expect(document.activeElement).toBe(host.querySelector("main#main")));
     expect(router.state.location.pathname).toBe("/o/o1");
-    expect(document.activeElement).toBe(host.querySelector("main#main"));
   });
 
   it("a change of the query alone moves no focus", async () => {

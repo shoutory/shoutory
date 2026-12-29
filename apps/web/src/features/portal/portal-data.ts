@@ -43,6 +43,7 @@ export function useDates() {
 export const IP_KEPT_DAYS = 30;
 
 export const thumbPath = (media: string) => `/api/portal/media/${media}/thumb`;
+export const videoPath = (media: string) => `/api/portal/media/${media}/stripped`;
 export const requestPath = (id: string) => `/api/portal/review/${id}`;
 
 const LISTS = { waiting: "", decided: "?decided=true", unsent: "?unsent=true" };

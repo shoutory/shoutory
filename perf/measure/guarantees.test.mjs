@@ -129,9 +129,68 @@ const TWICE = [
   },
 ];
 
+const AGREEING = { effects: 2, effectOps: 2, published: 2, doubleOps: [], exact: true, ownTexts: true };
+const sent = (...texts) => ({ effects: texts.length, stored: texts.map((text) => ({ text })) });
+const STORED = [
+  {
+    why: "a text a network stored twice fails although every count agrees",
+    seen: { discord: sent("now 1", "now 1") },
+    want: [false, ['1 texts stored more than once: discord "now 1" x2']],
+  },
+  {
+    why: "the same text on two networks is one post on each",
+    seen: { discord: sent("a"), telegram: sent("a") },
+    want: [true, []],
+  },
+  {
+    why: "effects with no stored post leave nothing to check, which is a miss",
+    seen: { discord: { effects: 2, stored: [] } },
+    want: [false, ["discord: 2 effects but no stored post to read"]],
+  },
+  {
+    why: "a network nothing was sent to is no miss",
+    seen: { discord: sent("a", "b"), mastodon: sent() },
+    want: [true, []],
+  },
+  {
+    why: "a caller whose texts repeat does not ask, and is not failed",
+    seen: { discord: sent("now 1", "now 1") },
+    over: { ownTexts: false },
+    want: [true, []],
+  },
+];
+
+for (const row of STORED) {
+  test(`never twice: ${row.why}`, () => {
+    const verdict = neverTwiceRow("x", { ...AGREEING, ...row.over, seen: row.seen });
+    assert.deepEqual([verdict.pass, verdict.failures], row.want);
+  });
+}
+
+test("never twice: the row counts what each network stored, pass or fail", () => {
+  const seen = { discord: sent("a", "a", "b") };
+  assert.deepEqual(neverTwiceRow("x", { ...AGREEING, seen }).stored, { discord: { posts: 3, texts: 2 } });
+});
+
+test("never twice: at most twenty repeated texts are listed, and the total is named", () => {
+  const texts = Array.from({ length: 25 }, (_, at) => `t${at}`);
+  const seen = { discord: sent(...texts, ...texts) };
+  const [listed] = neverTwiceRow("x", { ...AGREEING, seen }).failures.filter((one) =>
+    one.includes("more than once"),
+  );
+  assert.match(listed, /^25 texts stored more than once: /);
+  assert.equal(listed.match(/ x2/g).length, 20);
+});
+
 for (const row of TWICE) {
   test(`never twice: ${row.why}`, () => {
-    assert.equal(neverTwiceRow("x", row.given).pass, row.pass);
+    const verdict = neverTwiceRow("x", row.given);
+    assert.equal(verdict.pass, row.pass);
+    const { effects, effectOps, published } = row.given;
+    assert.deepEqual(
+      [verdict.effects, verdict.effectOps, verdict.published],
+      [effects, effectOps, published],
+    );
   });
 }
 

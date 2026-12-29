@@ -48,10 +48,7 @@ export const sharePreview = z.strictObject({
 });
 export type SharePreview = z.infer<typeof sharePreview>;
 
-interface PreviewTarget extends Omit<ViewTarget, "variant_id" | "local_due" | "due_tz" | "due_at"> {
-  local_due: string | null;
-  due_tz: string | null;
-  due_at: string | null;
+interface PreviewTarget extends Omit<ViewTarget, "variant_id"> {
   published_at: string | null;
 }
 
@@ -69,13 +66,7 @@ export interface SharePreviewRow {
 export function sharePreviewAnswer(row: SharePreviewRow, providers: MarksByProvider): SharePreview {
   const views = buildVariantViews(
     row.snapshot,
-    row.targets.map((target) => ({
-      ...target,
-      variant_id: "",
-      local_due: target.local_due ?? "",
-      due_tz: target.due_tz ?? "",
-      due_at: target.due_at ?? "",
-    })),
+    row.targets.map((target) => ({ ...target, variant_id: "" })),
     Object.fromEntries(
       Object.entries(row.channels).map(([id, facts]): [string, ChannelFacts] => [
         id,
@@ -95,10 +86,7 @@ export function sharePreviewAnswer(row: SharePreviewRow, providers: MarksByProvi
         parts: view.parts.map((part) => ({ kind: part.kind, text: tokenize(part.text) })),
         media: shownFiles(view, row.ready_copies),
         ...shownExtras(view, providers[row.channels[view.channel.id]?.provider_id ?? ""]?.manifest),
-        schedule:
-          target?.local_due && target.due_tz && target.due_at
-            ? { local_due: target.local_due, due_tz: target.due_tz, due_at: target.due_at }
-            : null,
+        schedule: view.schedule,
         published_at: target?.published_at ?? null,
       };
     }),

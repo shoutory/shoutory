@@ -117,6 +117,7 @@ export function k6Args({
   user,
   abort = true,
   logFailed = false,
+  textTag,
 }) {
   return [
     "run",
@@ -137,6 +138,7 @@ export function k6Args({
     `PLAN=${JSON.stringify(plan)}`,
     ...(abort ? [] : ["-e", "ABORT=false"]),
     ...(logFailed ? ["-e", "LOG_FAILED=true"] : []),
+    ...(textTag ? ["-e", `TEXT_TAG=${textTag}`] : []),
     "-e",
     `P95_MS=${LIMITS.p95Ms}`,
     "-e",

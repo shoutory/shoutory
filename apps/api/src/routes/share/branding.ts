@@ -41,7 +41,7 @@ export function registerShareBrandingLogo(app: App, pool: AppPool, storage: Stor
           session.linkKind,
         ]),
       );
-      return serveStored(storage, found, "stripped", c.req.header("if-none-match"));
+      return serveStored(storage, found, "stripped", c.req.raw);
     },
   });
 }

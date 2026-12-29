@@ -241,7 +241,7 @@ describe("starting to post again", () => {
     await act(async () => answer(json({ data: { confirmed: true } })));
     await settle();
     expect(sent).toEqual([{ path: `/api/v1/workspaces/${POST_WS}/restore-hold/confirm`, body: {} }]);
-    expect(byId(host, "restore-started")).not.toBeNull();
+    await vi.waitFor(() => expect(byId(host, "restore-started")).not.toBeNull());
     expect(document.activeElement).toBe(byId(host, "restore-started"));
     expect(byId(host, "restore-banner")).toBeNull();
   });
@@ -314,6 +314,52 @@ describe("a post a restore holds, on its page", () => {
     expect(text(host, "target-hold")).toBe("Held after a restore until an admin checks it.");
     expect(byId(host, "restore-posted")).toBeNull();
     expect(byId(host, "restore-not-posted")).toBeNull();
+  });
+});
+
+const comingStill = {
+  ...waiting,
+  due_at: "2026-12-01T09:00:00.000Z",
+  hold_reason: null,
+  may_have_gone_out: true,
+};
+
+describe("a post that may have been sent early after the backup, on its page", () => {
+  it("offers only that it was posted, and records it", async () => {
+    const { host, sent } = await visit(PAGE, {}, showing(comingStill));
+    expect(text(host, "restore-posted")).toBe("It was posted");
+    expect(byId(host, "restore-not-posted")).toBeNull();
+    await press(host, "restore-posted");
+    const path = `/api/v1/workspaces/${POST_WS}/posts/${postId(1)}/restore-hold/went-out`;
+    expect(sent).toEqual([{ path, body: { variant_id: variantId(1) } }]);
+  });
+
+  it("gives no answer to a person who may not answer for a send", async () => {
+    const { host } = await visit(PAGE, { role: "editor" }, showing(comingStill));
+    expect(byId(host, "restore-posted")).toBeNull();
+    expect(byId(host, "restore-not-posted")).toBeNull();
+  });
+});
+
+describe("the warning that a post may have been sent early", () => {
+  const BANNER = {
+    en: "A post you sent early after the backup may show as still waiting.",
+    ar: "قد يظهر منشورٌ نشرتَه مبكرًا بعد أخذ النسخة الاحتياطية على أنه ما زال ينتظر النشر.",
+  };
+  const COMING = {
+    en: "Look on each network for every post listed here, also one whose time has not come: it may have been sent early after the backup. If you find it there, open it and choose “It was posted” before you start.",
+    ar: "ابحث في كل شبكة عن كل منشور مدرج هنا، حتى الذي لم يحن موعده، فقد يكون نُشر مبكرًا بعد أخذ النسخة الاحتياطية. وإن وجدته منشورًا فافتحه واختر «نُشر» قبل أن تبدأ النشر.",
+  };
+
+  it.each(["en", "ar"] as const)("is in the banner, beside the way to the list (%s)", async (locale) => {
+    const { host } = await visit(HOME, {}, {}, locale);
+    expect(text(host, "restore-banner")).toContain(BANNER[locale]);
+    expect(byId(host, "restore-banner-link")).not.toBeNull();
+  });
+
+  it.each(["en", "ar"] as const)("is on the page of coming posts (%s)", async (locale) => {
+    const { host } = await visit(LIST, {}, {}, locale);
+    expect(host.textContent).toContain(COMING[locale]);
   });
 });
 

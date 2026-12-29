@@ -36,6 +36,13 @@ describe("EnvKeyProvider", () => {
     expect(() => provider.getKey("other")).toThrow(KeyError);
   });
 
+  it("names the active key id that no key is loaded for, and no key value", () => {
+    const missing = { ...env, SHOUTORY_ACTIVE_KEY_ID: "next-key" };
+    const start = () => new EnvKeyProvider(missing);
+    expect(start).toThrow('no key is loaded for the active key id "next-key"');
+    expect(start).not.toThrow(kek.toString("base64"));
+  });
+
   it("never prints a KEK in raw, base64 or hex form through any serializer", () => {
     const provider = new EnvKeyProvider(env);
     const shown = [JSON.stringify(provider), String(provider), inspect(provider, { depth: 6 })].join("\n");

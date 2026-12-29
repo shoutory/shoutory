@@ -1964,8 +1964,13 @@ BEGIN
   PERFORM 1 FROM app.queue_slot_claims AS c WHERE c.workspace_id = p_ws AND c.post_id = req.post_id FOR UPDATE;
   PERFORM 1 FROM app.approval_grants AS g WHERE g.workspace_id = p_ws AND g.request_id = p_request ORDER BY g.id
     FOR UPDATE;
+  -- A channel can also be published without a grant being used, as when it is said to have gone out after a restore.
+  -- A request to edit or delete names published channels by its nature.
   IF EXISTS (SELECT 1 FROM app.approval_grants AS g WHERE g.workspace_id = p_ws AND g.request_id = p_request
-      AND g.consumed_at IS NOT NULL) THEN
+      AND g.consumed_at IS NOT NULL)
+    OR (req.kind IN ('publish', 'budget') AND EXISTS (SELECT 1 FROM app.post_variants AS v
+      WHERE v.workspace_id = p_ws AND v.post_id = req.post_id AND req.variant_fingerprints ? v.id::text
+        AND v.published_at IS NOT NULL)) THEN
     RAISE EXCEPTION 'approval: grant_consumed' USING ERRCODE = 'SH409';
   END IF;
   INSERT INTO app.approval_decisions (workspace_id, request_id, step_no, decider_kind, decider_id, decision, cycle,

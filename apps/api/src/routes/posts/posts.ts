@@ -442,6 +442,7 @@ const signedInPost = postOutput.extend({
     targetOutput.extend({
       actions: z.array(z.enum([...TARGET_ACTION.options, "release"])),
       client_held: z.boolean().optional(),
+      may_have_gone_out: z.boolean().optional(),
     }),
   ),
 });

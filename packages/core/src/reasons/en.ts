@@ -63,6 +63,11 @@ export const TEXTS: EnglishTexts = {
     next_step: "Create a new key.",
     agent_next_step: "Ask the person to connect this app again, or to give it a new key.",
   },
+  api_key_inactive: {
+    message: "This API key cannot be used now: the person it belongs to has no access.",
+    next_step: "Ask an admin to restore that person's access, or create a new key.",
+    agent_next_step: "Ask the person to have their access restored, or to give this app a new key.",
+  },
   invalid_credentials: {
     message: "The email or password is not correct.",
     next_step: "Check both, or reset your password.",

@@ -12,6 +12,7 @@ import {
   openApp,
   refusal,
   settle,
+  stepUpField,
   uuidWorkspaces,
 } from "../../../test/support/app";
 import { type ChannelApi, providersWith, stubChannelApi } from "../../../test/support/channel-api";
@@ -338,6 +339,7 @@ describe("what the answer says", () => {
     await open({ disconnect: () => refusal("step_up_required", 403) });
     confirm();
     await settle();
+    await stepUpField();
     click(
       [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find(
         (one) => one.textContent === "Cancel",

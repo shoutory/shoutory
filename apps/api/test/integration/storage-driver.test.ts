@@ -120,6 +120,17 @@ describe.each(["fs", "s3"] as const)("%s driver: ifAbsent", (name) => {
   });
 });
 
+describe.each(["fs", "s3"] as const)("%s driver: stat", (name) => {
+  it("reports the size of an object, and null for a missing one", async () => {
+    const shared = pick(name);
+    await shared.put("sized/a1", stream("0123456789"), MAX);
+    expect(await shared.stat("sized/a1")).toEqual({ size: 10 });
+    expect(await shared.stat("sized/missing")).toBeNull();
+    expect(await shared.stat("no-folder/missing")).toBeNull();
+    await shared.delete("sized/a1");
+  });
+});
+
 describe.each(["fs", "s3"] as const)("%s driver: head and ranged get", (name) => {
   it("reports the size or null, and returns exactly the bytes asked: first, middle, last and past the end", async () => {
     const shared = pick(name);

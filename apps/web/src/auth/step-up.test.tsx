@@ -1,7 +1,16 @@
 import { act, useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { byText, click, closeApp, json, mountRouted, refusal, type } from "../../test/support/app";
+import {
+  byText,
+  click,
+  closeApp,
+  json,
+  mountRouted,
+  refusal,
+  stepUpField,
+  type,
+} from "../../test/support/app";
 import { ApiError, request } from "../http/client";
 import { loadReasonWords } from "../i18n/reason-words";
 import { StepUpProvider, useStepUp } from "./step-up";
@@ -115,7 +124,7 @@ describe("the step-up dialog (security floor)", () => {
     expect(document.body.innerHTML).not.toContain(PASSWORD);
     click(byText(host, "button", "Run both"));
     await settle();
-    expect(passwordField()?.value).toBe("");
+    expect((await stepUpField()).value).toBe("");
   });
 });
 
@@ -153,6 +162,7 @@ describe("the step-up dialog when the password is not confirmed", () => {
     click(byText(document.body, '[role="dialog"] button', "Cancel"));
     click(byText(host, "button", "Run both"));
     await settle();
+    await stepUpField();
     expect(dialogs()[0]?.querySelector('[role="alert"]')).toBeNull();
   });
 
@@ -161,6 +171,7 @@ describe("the step-up dialog when the password is not confirmed", () => {
     const opened = await open();
     click(byText(opened.host, "button", "Run both"));
     await settle();
+    await stepUpField();
     await confirm();
     expect(opened.router.state.location.pathname).toBe("/sign-in");
     expect(calls(stub, "/api/v1/a")).toHaveLength(1);
@@ -206,6 +217,7 @@ describe("the step-up dialog for an account with the second factor on", () => {
     const { host } = await open();
     click(byText(host, "button", "Run both"));
     await settle();
+    await stepUpField("code");
     expect(dialogs()).toHaveLength(1);
     expect(passwordField()).toBeNull();
     expect(codeField()?.autocomplete).toBe("one-time-code");
@@ -228,7 +240,7 @@ describe("the example the step-up code field shows", () => {
     const { host } = await open();
     click(byText(host, "button", "Run both"));
     await settle();
-    const before = codeField()?.placeholder;
+    const before = (await stepUpField("code")).placeholder;
     click(byText(document.body, '[role="dialog"] button', "Use a recovery code"));
     await settle();
     expect([before, codeField()?.placeholder]).toEqual(["123456", "abc12-def34"]);
@@ -241,6 +253,7 @@ describe("Arabic digits in the step-up dialog", () => {
     const { host } = await open();
     click(byText(host, "button", "Run both"));
     await settle();
+    await stepUpField("code");
     await submit("١٢٣٤٥٦");
     expect(host.querySelector("output")?.textContent).toBe("ok,ok");
   });
@@ -274,6 +287,7 @@ describe("the step-up dialog's recovery code", () => {
     const { host } = await open();
     click(byText(host, "button", "Run both"));
     await settle();
+    await stepUpField("code");
     click(byText(document.body, '[role="dialog"] button', "Use a recovery code"));
     await settle();
     expect(codeField()?.maxLength).not.toBe(6);
@@ -297,6 +311,7 @@ describe("the step-up dialog's code mode when the code is not accepted", () => {
     const { host } = await open();
     click(byText(host, "button", "Run both"));
     await settle();
+    await stepUpField("code");
     await submit(sent);
     const text = dialogs()[0]?.textContent ?? "";
     expect(text).toMatch(/code is not right/i);
@@ -311,6 +326,7 @@ describe("the step-up dialog's code mode when the code is not accepted", () => {
     const { host } = await open();
     click(byText(host, "button", "Run both"));
     await settle();
+    await stepUpField("code");
     await submit("999999");
     const text = dialogs()[0]?.textContent ?? "";
     expect(text).toMatch(words);

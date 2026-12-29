@@ -62,11 +62,16 @@ export interface ViewTarget {
   channel_id: string;
   locale: string | null;
   post_type: string;
-  local_due: string;
-  due_tz: string;
-  due_at: string;
+  local_due: string | null;
+  due_tz: string | null;
+  due_at: string | null;
   held?: VariantView["held"];
 }
+// The times are read as they are now, and a post that went back to draft has none.
+function scheduleOf({ local_due, due_tz, due_at }: ViewTarget): VariantView["schedule"] {
+  return local_due === null || due_tz === null || due_at === null ? null : { local_due, due_tz, due_at };
+}
+
 export interface ChannelFacts {
   display_name: string;
   handle: string | null;
@@ -91,7 +96,7 @@ export const variantView = z.object({
     }),
   ),
   card: cardSchema.optional(),
-  schedule: z.object({ local_due: z.string(), due_tz: z.string(), due_at: z.string() }),
+  schedule: z.object({ local_due: z.string(), due_tz: z.string(), due_at: z.string() }).nullable(),
   // What would keep this target from being sent even once approved.
   // Said to the people who approve only; the portal and share views carry no such field.
   held: z.enum(["held_restore", "held_client", "held_queue_paused", "held_media"]).nullable().optional(),
@@ -159,7 +164,7 @@ export function buildVariantViews(
         };
       }),
       ...(draft.card ? { card: draft.card } : {}),
-      schedule: { local_due: target.local_due, due_tz: target.due_tz, due_at: target.due_at },
+      schedule: scheduleOf(target),
       ...(target.held === undefined ? {} : { held: target.held }),
     };
   });

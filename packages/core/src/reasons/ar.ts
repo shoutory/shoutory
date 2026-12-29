@@ -46,6 +46,10 @@ export const TEXTS: Texts = {
   unauthenticated: { message: "لم تسجّل الدخول.", next_step: "سجّل الدخول ثم حاول مرة أخرى." },
   api_key_revoked: { message: "مفتاح API هذا مُلغى.", next_step: "أنشئ مفتاحًا جديدًا." },
   api_key_expired: { message: "انتهت صلاحية مفتاح API هذا.", next_step: "أنشئ مفتاحًا جديدًا." },
+  api_key_inactive: {
+    message: "لا يمكن استخدام مفتاح API هذا الآن لأن صاحبه لا يملك صلاحية الوصول.",
+    next_step: "اطلب من المسؤول إعادة صلاحية الوصول لهذا الشخص، أو أنشئ مفتاحًا جديدًا.",
+  },
   invalid_credentials: {
     message: "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
     next_step: "تحقق منهما، أو أعد تعيين كلمة المرور.",

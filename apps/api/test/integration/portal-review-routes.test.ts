@@ -11,7 +11,14 @@ import { createFsDriver } from "../../src/storage/fs-driver.js";
 import { leaks } from "../support/canary.js";
 import { seedFrozenVersion } from "../support/ledger-seed.js";
 import { bucketTokens, DEVICE_COOKIE, type PortalWorld, plantPortal } from "../support/portal.js";
-import { seedChannel, seedOrganization, seedWorkspace, signedUser, unique } from "../support/tenancy.js";
+import {
+  addWorkspaceMember,
+  seedChannel,
+  seedOrganization,
+  seedWorkspace,
+  signedUser,
+  unique,
+} from "../support/tenancy.js";
 import { type Fixture, freshPeer, PEPPER, startFixture } from "./auth/harness.js";
 
 // The floor of the portal review routes: every route refuses a caller that is not a live review session, every answer
@@ -27,6 +34,7 @@ const manifest = manifestSchema.parse({
 let fx: Fixture;
 let org: string;
 let owner: string;
+let ownerCookie: string;
 let storageDir: string;
 // What the comment challenge answers once a client is past the limit; a test sets it, and no challenge means no.
 let letThrough: ((who: { grantId: string; clientAddress: string }) => boolean) | undefined;
@@ -48,6 +56,7 @@ beforeAll(async () => {
   });
   const founder = await signedUser(fx, "portal-review");
   owner = founder.id;
+  ownerCookie = founder.cookie;
   org = await seedOrganization(fx, founder.id);
 }, 60_000);
 afterAll(async () => {
@@ -258,6 +267,27 @@ describe("every portal review route refuses a caller that is not a live review s
       expect([await decisions(mine.request), await decisions(theirs.request)]).toEqual([[], []]);
     },
   );
+});
+
+describe("a client's page of a post that has no time any more", () => {
+  it("opens after the post was unscheduled, with no schedule", async () => {
+    const r = await reviewer();
+    await addWorkspaceMember(fx, r.world.ws, owner, "owner");
+    await fx.admin((client) =>
+      client.query("UPDATE app.posts SET current_version_id = $2 WHERE id = $1", [r.post, r.version]),
+    );
+    const unscheduled = await fx.request(`/api/v1/workspaces/${r.world.ws}/posts/${r.post}/unschedule`, {
+      method: "POST",
+      headers: { cookie: ownerCookie, "idempotency-key": unique("portal-unschedule") },
+      body: {},
+    });
+    expect(unscheduled.status).toBe(200);
+    const answer = await call(r, "GET", `/api/portal/review/${r.request}`);
+    expect(answer.status).toBe(200);
+    const data = (await body(answer)).data as { state: string; variants: { schedule: unknown }[] };
+    expect(data.variants.map((one) => one.schedule)).toEqual([null]);
+    expect(data.state).not.toBe("open");
+  });
 });
 
 describe("a portal answer holds only what the allow-list names", () => {
@@ -870,6 +900,52 @@ describe("portal media of a covered post", () => {
     const r = await reviewer();
     const media = await plantThumb(r, BYTES, BYTES.length - 5);
     const answer = await call(r, "GET", `/api/portal/media/${media}/thumb`);
+    expect([answer.status, (await body(answer)).error?.code]).toEqual([404, "not_found"]);
+  });
+});
+
+describe("portal media asked for in parts", () => {
+  it("answers a byte range with that part alone, as a video player asks for it", async () => {
+    const r = await reviewer();
+    const media = await plantThumb(r, BYTES, BYTES.length);
+    const answer = await fx.request(`/api/portal/media/${media}/thumb`, {
+      headers: { cookie: r.cookie ?? "", range: "bytes=4-8" },
+    });
+    expect(
+      ["content-range", "content-length", "x-content-type-options", "cache-control"].map((name) =>
+        answer.headers.get(name),
+      ),
+    ).toEqual([`bytes 4-8/${BYTES.length}`, "5", "nosniff", "private, no-cache"]);
+    expect(answer.status).toBe(206);
+    expect(Buffer.from(await answer.arrayBuffer()).equals(BYTES.subarray(4, 9))).toBe(true);
+  });
+
+  it("answers a part of a video's playable copy as that video type", async () => {
+    const r = await reviewer();
+    const media = await plantThumb(r, BYTES, BYTES.length);
+    const key = `ws/${r.world.ws}/${media}/stripped`;
+    await createFsDriver(storageDir).put(key, new Blob([new Uint8Array(BYTES)]).stream(), 1_000_000);
+    await fx.admin(async (client) => {
+      await client.query("UPDATE app.media_assets SET mime = 'video/mp4' WHERE id = $1", [media]);
+      await client.query(
+        `INSERT INTO app.media_derivatives (workspace_id, media_id, profile, object_key, state, sha256, byte_size)
+         VALUES ($1, $2, 'stripped', $3, 'ready', $4, $5)`,
+        [r.world.ws, media, key, createHash("sha256").update(BYTES).digest(), BYTES.length],
+      );
+    });
+    const answer = await fx.request(`/api/portal/media/${media}/stripped`, {
+      headers: { cookie: r.cookie ?? "", range: "bytes=4-8" },
+    });
+    expect([answer.status, answer.headers.get("content-type")]).toEqual([206, "video/mp4"]);
+    expect(Buffer.from(await answer.arrayBuffer()).equals(BYTES.subarray(4, 9))).toBe(true);
+  });
+
+  it("refuses a medium outside the grant when a range is asked of it", async () => {
+    const mine = await reviewer();
+    const media = await plantThumb(await reviewer(), BYTES, BYTES.length);
+    const answer = await fx.request(`/api/portal/media/${media}/thumb`, {
+      headers: { cookie: mine.cookie ?? "", range: "bytes=0-3" },
+    });
     expect([answer.status, (await body(answer)).error?.code]).toEqual([404, "not_found"]);
   });
 });

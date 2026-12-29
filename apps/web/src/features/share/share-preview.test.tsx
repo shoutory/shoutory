@@ -1,3 +1,4 @@
+import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   byText,
@@ -130,6 +131,44 @@ describe("the shared preview page: published settings", () => {
     expect(shown.querySelector("a")?.getAttribute("href")).toBe(link);
     expect(shown.textContent).toContain("Extra words");
   });
+});
+
+describe("the shared preview page: a video", () => {
+  it.each([
+    [null, "Video", "This picture or video cannot be shown here."],
+    ["a clip", "a clip", "a clip"],
+  ])(
+    "is shown as a video once it has no still picture, and in words once that fails too: alt %s",
+    async (alt_text, name, words) => {
+      const clip = "0190a000-0000-7000-8000-0000000000e4";
+      const media = [{ media_id: clip, alt_text }];
+      stubApi({ sharePreview: () => preview({ variants: [variant({ media })] }) });
+      const { host } = await openApp("/share/preview");
+      await settle();
+      await act(() => {
+        host.querySelector(`img[src="/api/share/media/${clip}/thumb"]`)?.dispatchEvent(new Event("error"));
+      });
+      const video = host.querySelector("video");
+      expect([
+        video?.getAttribute("src"),
+        video?.hasAttribute("controls"),
+        video?.hasAttribute("playsinline"),
+        video?.getAttribute("aria-label"),
+      ]).toEqual([`/api/share/media/${clip}/stripped#t=0.1`, true, true, name]);
+      await act(() => {
+        video?.dispatchEvent(new Event("error"));
+      });
+      expect(host.querySelector("video")).toBeNull();
+      expect(host.querySelector('[data-testid="share-variant"]')?.textContent).toContain(words);
+      // The words keep the box the picture had, at any width.
+      const box = [...host.querySelectorAll("div")].find((one) => one.classList.contains("aspect-[4/3]"));
+      expect([
+        box?.textContent,
+        box?.classList.contains("w-80"),
+        box?.classList.contains("max-w-full"),
+      ]).toEqual([words, true, true]);
+    },
+  );
 });
 
 describe("the shared preview page: media and links", () => {

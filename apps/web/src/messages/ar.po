@@ -1334,6 +1334,10 @@ msgid "recurring.pause.effect"
 msgstr "المنشور الذي عدّلته أو نقلته يبقى. يبدأ الاستئناف من الآن ولا ينشئ أبدًا منشورًا لموعد فات."
 
 #. js-lingui-explicit-id
+msgid "restore.banner_early"
+msgstr "قد يظهر منشورٌ نشرتَه مبكرًا بعد أخذ النسخة الاحتياطية على أنه ما زال ينتظر النشر."
+
+#. js-lingui-explicit-id
 msgid "links.presets.empty.body"
 msgstr "الإعداد الجاهز يضيف نفس معاملات التتبع إلى روابط المنشور، فتعرف من أين جاءت الزيارات."
 
@@ -3360,10 +3364,6 @@ msgstr "تحقّق من القائمة ثم حاول مرة أخرى."
 #. js-lingui-explicit-id
 msgid "admin.monitoring.step.token_refresh_config"
 msgstr "تحقق من بيانات تطبيق هذه الشبكة."
-
-#. js-lingui-explicit-id
-msgid "restore.intro"
-msgstr "تأكد هل نُشر أي من هذه المنشورات من قبل. بعد بدء النشر يُنشر كل منشور غير موقوف في موعده، أما المنشور الموقوف فينتظر حتى تحدد ما حدث له."
 
 #. js-lingui-explicit-id
 msgid "auth.copy.sign_in.meaning"
@@ -7258,6 +7258,10 @@ msgid "posts.resolve.removed.line"
 msgstr "انظر إلى القناة أولًا. هذا يسجّل أنه حُذف."
 
 #. js-lingui-explicit-id
+msgid "restore.look_each"
+msgstr "ابحث في كل شبكة عن كل منشور مدرج هنا، حتى الذي لم يحن موعده، فقد يكون نُشر مبكرًا بعد أخذ النسخة الاحتياطية. وإن وجدته منشورًا فافتحه واختر «نُشر» قبل أن تبدأ النشر."
+
+#. js-lingui-explicit-id
 msgid "composer.helpers.mention.channel"
 msgstr "ابحث في"
 
@@ -9187,6 +9191,10 @@ msgstr "بعد الحفظ تحتفظ كل مساحة عمل بسجلاتها {mo
 #. js-lingui-explicit-id
 msgid "account.email.ends"
 msgstr "بعد تأكيد العنوان الجديد يُسجَّل خروج أجهزتك الأخرى وتتوقف الدعوات المرسلة إلى عنوانك القديم."
+
+#. js-lingui-explicit-id
+msgid "restore.intro"
+msgstr "بعد بدء النشر يُنشر كل منشور غير موقوف في موعده، أما المنشور الموقوف فينتظر حتى تحدد ما حدث له."
 
 #. js-lingui-explicit-id
 msgid "import.help.setting"
@@ -15049,6 +15057,10 @@ msgid "admin.password_link.admin.what"
 msgstr "هذا الشخص مشرف على الخادم"
 
 #. js-lingui-explicit-id
+msgid "media.still.unshown"
+msgstr "لا يمكن عرض هذه الصورة أو هذا الفيديو هنا."
+
+#. js-lingui-explicit-id
 msgid "connect.start.not_found"
 msgstr "هذه المنصة أو القناة لم تعد متاحة هنا. أغلق هذه النافذة وافتح القنوات من جديد."
 
@@ -16229,6 +16241,10 @@ msgstr "سجل النسخ"
 #. js-lingui-explicit-id
 msgid "start.versions.title"
 msgstr "الإصدارات والإزالات"
+
+#. js-lingui-explicit-id
+msgid "media.still.video"
+msgstr "فيديو"
 
 #. js-lingui-explicit-id
 msgid "composer.type.video"

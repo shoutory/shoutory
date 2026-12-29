@@ -12,6 +12,7 @@ import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime } from "../../ui/localized";
+import { MediaStill, UnshownBox } from "../../ui/media-still";
 import { TextArea } from "../../ui/text-area";
 import { TextField } from "../../ui/text-field";
 import { COMMENT_UNCONFIRMED } from "../../ui/unconfirmed";
@@ -64,13 +65,13 @@ function VariantBlock({ variant }: { variant: Variant }) {
       ))}
       {variant.media.map((medium) => (
         <div key={medium.media_id} className="flex flex-col gap-1">
-          <img
-            src={thumbPath(medium.media_id)}
+          <MediaStill
+            thumb={thumbPath(medium.media_id)}
+            video={`/api/share/media/${medium.media_id}/stripped`}
             alt={medium.alt_text ?? ""}
+            gone={<UnshownBox alt={medium.alt_text} />}
             width={320}
             height={240}
-            loading="lazy"
-            decoding="async"
             className="max-w-full rounded-md object-contain"
           />
           {medium.alt_text ? null : <NoAltText />}

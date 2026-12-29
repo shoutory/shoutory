@@ -155,6 +155,7 @@ describe("creating the organization and its first workspace", () => {
 
   it("creates the organization, then the workspace in it with the chosen zone, and goes on to the channel step", async () => {
     const { stub, router, host } = await submit();
+    await vi.waitFor(() => expect(connectStep(host)).not.toBeNull());
     expect(bodyOf(posts(stub, ORGS_PATH)[0])).toEqual({ name: "Acme", type: "agency" });
     expect(bodyOf(posts(stub, WORKSPACES_PATH)[0])).toMatchObject({
       organization_id: NEW_ORG,
@@ -162,12 +163,13 @@ describe("creating the organization and its first workspace", () => {
       default_tz: expect.any(String),
     });
     expect(router.state.location.pathname).toBe("/");
-    expect(connectStep(host)).not.toBeNull();
     expect(field(host, "workspace")).toBeNull();
   });
 
   it("Just me creates a personal organization", async () => {
-    const { stub } = await submit({}, "Just me");
+    const { stub, host } = await submit({}, "Just me");
+    // Its workspace call ends first: left running, it would reach the next row's answers.
+    await vi.waitFor(() => expect(connectStep(host)).not.toBeNull());
     expect(bodyOf(posts(stub, ORGS_PATH)[0])).toMatchObject({ type: "personal" });
   });
 
@@ -181,8 +183,8 @@ describe("creating the organization and its first workspace", () => {
           ? refusal("service_unavailable", 503)
           : json({ data: { id: NEW_WORKSPACE, organization_id: NEW_ORG, name: "Acme", slug: "acme" } }, 201),
     });
+    await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
     expect(posts(stub, WORKSPACES_PATH)).toHaveLength(1);
-    expect(host.querySelector('[role="alert"]')).not.toBeNull();
     expect(field(host, "organization")).toBeNull();
     click(byText(host, "button", "Create"));
     await settle();
@@ -207,6 +209,7 @@ describe("the channel step after the first workspace", () => {
     fill(opened.host, "organization", "Acme");
     click(opened.host.querySelector('[data-testid="onboarding-create"]') as HTMLElement);
     await settle();
+    await vi.waitFor(() => expect(connectStep(opened.host)).not.toBeNull());
     return { ...opened, stub };
   }
 
@@ -232,8 +235,8 @@ describe("the channel step after the first workspace", () => {
   it("lets the person skip it: Do this later opens the workspace", async () => {
     const { host, router } = await reach();
     click(byText(host, "button", "Do this later"));
-    await settle();
-    expect(router.state.location.pathname).toBe(`/w/${NEW_WORKSPACE}`);
+    // The lists are read again first, then the workspace opens.
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe(`/w/${NEW_WORKSPACE}`));
   });
 
   it("is said in Arabic", async () => {
@@ -267,7 +270,8 @@ describe("the organization and workspace calls that fail or repeat", () => {
     const { host, router } = await openSteps();
     fill(host, "organization", "Acme");
     click(byText(host, "button", "Create"));
-    await settle();
+    // The refused workspace call comes after the organization, and leaving before it would leave nothing to resume.
+    await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
     await act(async () => void (await router.navigate("/account/profile")));
     await act(async () => void (await router.navigate("/?new=1")));
     await steps(host);
@@ -290,7 +294,7 @@ describe("the organization and workspace calls that fail or repeat", () => {
     ["the workspace", { createWorkspace: () => refusal("unauthenticated", 401) }],
   ])("an ended session on the call for %s sends the visitor to sign in", async (_name, api) => {
     const { router } = await submit(api);
-    expect(router.state.location.pathname).toBe("/sign-in");
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"));
     expect(new URLSearchParams(router.state.location.search).get("return-to")).toBe("/");
   });
 

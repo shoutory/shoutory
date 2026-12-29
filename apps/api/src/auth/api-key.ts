@@ -91,16 +91,17 @@ export type KeyResolver = (
 
 /** The scheme and the credential of an `Authorization` header: absent when the header is not a bearer one. */
 export const SCHEME = /^Bearer(?:\s+(.*))?$/i;
-const DEAD: Readonly<Record<string, { code: "api_key_revoked" | "api_key_expired"; text: string }>> = {
+const DEAD = {
   revoked: { code: "api_key_revoked", text: "the key is revoked" },
   expired: { code: "api_key_expired", text: "the key is expired" },
-};
+  inactive: { code: "api_key_inactive", text: "the key's maker has no access" },
+} as const;
 
 interface KeyRow {
   readonly key_id: string;
   readonly creator: string;
   readonly scopes: Scope[];
-  readonly status: "active" | "revoked" | "expired";
+  readonly status: "active" | keyof typeof DEAD;
   readonly confirmed: boolean;
 }
 
@@ -142,8 +143,8 @@ async function keyRow(
 
 /**
  * Reads the key of a request from its `Authorization: Bearer` header and nowhere else, and asks the database about it only
- * when it is well formed. An unknown key and a wrong secret are one answer; a revoked or expired key is named only after
- * its secret matched.
+ * when it is well formed. An unknown key and a wrong secret are one answer; a revoked, expired or inactive key is named
+ * only after its secret matched.
  */
 export function createKeyResolver(pool: AppPool, digests: KeyDigests, confirmedOnly: boolean): KeyResolver {
   return async (headers, { none, invalid }, workspaceId) => {
@@ -157,8 +158,10 @@ export function createKeyResolver(pool: AppPool, digests: KeyDigests, confirmedO
     const space = z.guid().safeParse(workspaceId).data ?? null;
     const row = await keyRow(pool, digests(parsed.secret), parsed.publicId, space);
     if (row === undefined) throw new Refusal("unauthenticated", "unknown key", { challenge: invalid });
-    const dead = DEAD[row.status];
-    if (dead !== undefined) throw new Refusal(dead.code, dead.text, { challenge: invalid });
+    if (row.status !== "active") {
+      const { code, text } = DEAD[row.status];
+      throw new Refusal(code, text, { challenge: invalid });
+    }
     requireConfirmed(confirmedOnly, row.confirmed);
     return { kind: "api_key", keyId: row.key_id, creatorId: row.creator, scopes: row.scopes };
   };

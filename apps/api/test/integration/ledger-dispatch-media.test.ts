@@ -66,6 +66,7 @@ const storage: StorageDriver = {
     return real.get(key, range);
   },
   head: (key) => real.head(key),
+  stat: (key) => real.stat(key),
   delete: (key) => real.delete(key),
   list: (...args) => real.list(...args),
   check: () => real.check(),

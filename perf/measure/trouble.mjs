@@ -29,10 +29,14 @@ const until = (world, at) => world.sleep(Math.max(0, at - Date.now()));
 const FAULT_API_RATE = 10;
 const DRAIN_POLL_MS = 5000;
 const DRAIN_LIMIT_MS = 300_000;
+const READ_TRIES = 5;
+const READ_AGAIN_MS = 1000;
 const OPEN_STATES = "('pending', 'claimed', 'processing', 'dispatching', 'retry_wait')";
 const CONNECT_BUCKETS =
   "DELETE FROM app.rate_buckets WHERE scope IN ('tenant_create', 'connect_start', 'connect_callback')";
 const UUID = /^[0-9a-f-]{36}$/;
+// Marks one k6 run's post texts, so no two runs of the suite make the same text.
+const runTag = () => crypto.randomUUID().slice(0, 8);
 
 // A row that was not run has no `pass` and is reported as not run, never as failed; a finding that missed is not a broken guarantee.
 const missed = (rows) => rows.filter((one) => !one.notRun && !one.pass);
@@ -65,18 +69,59 @@ export function finish(run, name, rows, detail) {
   if (failed.length > 0) throw new Error(`${name} broke a guarantee: ${failed.join(", ")}`);
 }
 
-// Nothing twice and nothing resent, read from the ledger and the simulators after a phase. `exact` is for a phase with no
-// disturbance, where the simulators' effects must be exactly the published variants. `since` (a time in ms) is when a
-// disturbance ended: some commit must have been attempted after it, so a worker that publishes nothing cannot pass.
-export async function ledgerVerdicts(world, label, exact, since = null) {
-  const attempts = world
-    .rows("SELECT operation_id, attempt_no, step, effect FROM app.operation_attempts WHERE step = 'commit'")
-    .map(([operation, number, step, effect]) => ({ operation, number: Number(number), step, effect }));
-  const taken = Map.groupBy(
+const commitAttempts = (world) =>
+  world
+    .rows(
+      `SELECT operation_id, attempt_no, step, effect,
+              (SELECT o.provider_id FROM app.operations o WHERE o.id = app.operation_attempts.operation_id)
+         FROM app.operation_attempts WHERE step = 'commit'`,
+    )
+    .map(([operation, number, step, effect, network]) => ({
+      operation,
+      number: Number(number),
+      step,
+      effect,
+      network,
+    }));
+
+// What each network saw against what the ledger holds for it, for the networks that have either.
+function byNetwork(seen, taken) {
+  const operations = Map.groupBy(taken.values(), ([first]) => first.network);
+  return Object.entries(seen)
+    .map(([network, { effects }]) => ({ network, effects, operations: operations.get(network)?.length ?? 0 }))
+    .filter((one) => one.effects > 0 || one.operations > 0);
+}
+
+const mayHaveTaken = (attempts) =>
+  Map.groupBy(
     attempts.filter((one) => one.effect !== "none"),
     (one) => one.operation,
   );
-  const effects = Object.values(await world.seen()).reduce((sum, one) => sum + one.effects, 0);
+
+// The ledger is read on both sides of the simulators, so a commit that starts meanwhile cannot decide the verdict. More
+// effects than the later read holds is a second send, no more than the earlier one holds is none, and anything between is
+// read again. Commits that never stop starting are judged by the earlier read, which may accuse but never clears.
+async function ledgerAndEffects(world) {
+  for (let tries = 1; ; tries += 1) {
+    const before = mayHaveTaken(commitAttempts(world));
+    const seen = await world.seen();
+    const attempts = commitAttempts(world);
+    const after = mayHaveTaken(attempts);
+    const effects = Object.values(seen).reduce((sum, one) => sum + one.effects, 0);
+    const inDoubt = effects > before.size && effects <= after.size;
+    const taken = inDoubt ? before : after;
+    if (!inDoubt || tries === READ_TRIES)
+      return { attempts, taken, effects, seen, networks: byNetwork(seen, taken) };
+    await world.sleep(READ_AGAIN_MS);
+  }
+}
+
+// Nothing twice and nothing resent, read from the ledger and the simulators after a phase. `exact` is for a phase with no
+// disturbance, where the simulators' effects must be exactly the published variants. `since` (a time in ms) is when a
+// disturbance ended: some commit must have been attempted after it, so a worker that publishes nothing cannot pass.
+// `ownTexts` is for a run whose every post has a text of its own, so what the simulators stored can be checked by text.
+export async function ledgerVerdicts(world, label, exact, { since = null, ownTexts = false } = {}) {
+  const { attempts, taken, effects, seen, networks } = await ledgerAndEffects(world);
   const published = Number(world.rows("SELECT count(*) FROM app.operations WHERE state = 'published'")[0][0]);
   return [
     neverTwiceRow(label, {
@@ -85,6 +130,9 @@ export async function ledgerVerdicts(world, label, exact, since = null) {
       published,
       doubleOps: [...taken].filter(([, list]) => list.length > 1).map(([operation]) => operation),
       exact,
+      networks,
+      seen,
+      ownTexts,
     }),
     neverResentRow(resentAfterPossible(attempts)),
     ...(since === null
@@ -128,7 +176,7 @@ export async function burstPhase(run, world) {
         missed: states.missed ?? 0,
         failed: states.failed ?? 0,
       }),
-      ...(await ledgerVerdicts(world, "burst", true)),
+      ...(await ledgerVerdicts(world, "burst", true, { ownTexts: true })),
     ],
     { work },
   );
@@ -156,7 +204,8 @@ export async function calibrate(world, seconds = CALIBRATION_SECONDS) {
     const stages = fixedRate(rate, seconds);
     let result;
     try {
-      result = await world.k6Invoke({ scenario: "calibration", plan: mixedPlan({ stages }), abort: false });
+      const plan = mixedPlan({ stages });
+      result = await world.k6Invoke({ scenario: "calibration", plan, abort: false, textTag: runTag() });
     } catch (error) {
       world.stopK6("calibration");
       throw error;
@@ -165,6 +214,15 @@ export async function calibrate(world, seconds = CALIBRATION_SECONDS) {
     tried.push({ rate, held: calibrationHeld(windows), windows });
     if (tried.at(-1).held || rate === RATE_FLOOR) return tried;
   }
+}
+
+// The queue after a load that has just ended. A commit still on its way would be judged half done, and a queue that does not
+// empty is a fault of its own.
+async function drainedAfterLoad(world, label) {
+  const samples = [];
+  await sampleDrain(world, Date.now(), samples);
+  const name = `${label} queue drained after the load`;
+  return { samples, row: { ...drainRow({ samples }), name, finding: false } };
 }
 
 const notRunReason = (calibration, rate, seconds) =>
@@ -200,7 +258,7 @@ export async function recoveryPhase(run, world) {
     events.reconnectTries = await world.reconnect();
   };
   const [result] = await alongside(world, "recovery", [
-    world.k6Invoke({ scenario: "recovery", plan: mixedPlan({ stages }), abort: false }),
+    world.k6Invoke({ scenario: "recovery", plan: mixedPlan({ stages }), abort: false, textTag: runTag() }),
     disturb(),
   ]);
   if (!Number.isFinite(result.startedAt)) throw new Error("k6 start time missing from the recovery result");
@@ -208,6 +266,7 @@ export async function recoveryPhase(run, world) {
   const at = (time) => (time - result.startedAt) / 1000;
   const baseline = baselineRow(result, holdSeconds);
   const notRun = baseline.pass ? null : notRunReason(calibration, rate, holdSeconds);
+  const drained = await drainedAfterLoad(world, "recovery");
   const rows = [
     baseline,
     ...recoveryRows({
@@ -216,11 +275,13 @@ export async function recoveryPhase(run, world) {
       firstClaimSeconds: firstClaimSeconds(world, events.started),
       databaseBack: recoveredAfter(windows, at(events.restarted)),
     }),
-    ...(await ledgerVerdicts(world, "recovery", false, events.restarted)),
+    drained.row,
+    ...(await ledgerVerdicts(world, "recovery", false, { since: events.restarted, ownTexts: true })),
   ];
   const { reconnectTries, ...times } = events;
   const connections = { lost: world.lost, reconnectTries };
-  finish(run, "recovery", rows, { rate, calibration, events: times, windows, connections });
+  const detail = { rate, calibration, events: times, windows, connections };
+  finish(run, "recovery", rows, { ...detail, drainSamples: drained.samples });
 }
 
 // A k6 run beside the work of its phase. The k6 container is stopped as soon as one task fails, and after the run otherwise.
@@ -278,7 +339,7 @@ async function runFaults(world, startedAt, plan) {
   }
 }
 
-const textPost = async (world, target, number) => {
+const textPost = async (world, target, text) => {
   const base = `/api/v1/workspaces/${target.workspace}`;
   const draft = {
     draft: {
@@ -287,7 +348,7 @@ const textPost = async (world, target, number) => {
           channel_id: target.channel,
           locale: null,
           post_type: "text",
-          text: `fault ${number}`,
+          text,
           parts: [],
           settings: {},
           media: [],
@@ -307,8 +368,11 @@ async function publishLoop(world, stop) {
   for (let number = 0; Date.now() < stop; number += 1) {
     const tick = Date.now();
     await Promise.all(
-      [world.targets, world.otherTargets].map((list) =>
-        textPost(world, list[number % list.length], number).catch((error) =>
+      [
+        ["discord", world.targets],
+        ["telegram", world.otherTargets],
+      ].map(([network, list]) =>
+        textPost(world, list[number % list.length], `fault ${network} ${number}`).catch((error) =>
           failed.push(String(error.message).slice(0, 200)),
         ),
       ),
@@ -470,7 +534,7 @@ export async function faultPhase(run, world) {
     ...faultRows({ other, windows: inFault }),
     faultLandedRow(faultsLanded),
     drain,
-    ...(await ledgerVerdicts(world, "fault", false, releasedAt)),
+    ...(await ledgerVerdicts(world, "fault", false, { since: releasedAt, ownTexts: true })),
   ];
   finish(run, "fault", rows, {
     faultsLanded,

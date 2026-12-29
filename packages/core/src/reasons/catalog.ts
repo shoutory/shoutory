@@ -75,6 +75,7 @@ export const REASONS = {
   unauthenticated: { kind: "error_code", fix: null },
   api_key_revoked: { kind: "error_code", fix: "settings/api-keys" },
   api_key_expired: { kind: "error_code", fix: "settings/api-keys" },
+  api_key_inactive: { kind: "error_code", fix: "settings/api-keys" },
   invalid_credentials: { kind: "error_code", fix: null },
   email_not_verified: { kind: "error_code", fix: null },
   forbidden: { kind: "error_code", fix: null },

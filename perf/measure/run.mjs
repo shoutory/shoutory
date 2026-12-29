@@ -920,6 +920,7 @@ const k6Name = (scenario) => `measure-k6-${scenario}`;
 
 function k6Invoke(run, options) {
   const { origin, work, results, scenario, plan, abort, logFailed, limitedBy, judge, shouldStop } = options;
+  const { textTag } = options;
   const name = k6Name(scenario);
   return runScenario({
     name,
@@ -930,6 +931,7 @@ function k6Invoke(run, options) {
       plan,
       abort,
       logFailed,
+      textTag,
       baseUrl: APP_URL.replace("localhost", "127.0.0.1"),
       origin,
       workDir: resolve(work),

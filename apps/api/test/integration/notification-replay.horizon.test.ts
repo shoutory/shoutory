@@ -103,7 +103,9 @@ describe("a notification and a state change that has not committed", () => {
         [ws, JSON.stringify({ operation_id: late.op, state: "published" })],
       );
       await notify();
-      await new Promise((resolve) => setTimeout(resolve, 700));
+      // Nothing later can pass the open state change, so only time shows it is held: longer than the second the
+      // stream may wait before it looks at its caller again, and a tick.
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
       expect(live.frames().filter((frame) => isNotification(frame) || isState(late.post)(frame))).toEqual([]);
       await client.query("COMMIT");
     });
@@ -126,7 +128,10 @@ describe("a reconnect with a cursor the server cannot trust", () => {
     await notify();
     const stream = await connect({ "last-event-id": cursor });
     expect(await stream.waitFor((frame) => frame.event === "reset", 3_000)).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    // The stream goes on live: once a later event has arrived, a replayed notification would have too.
+    const later = await plantTarget(fx, ws, channel, owner);
+    await emitEvent(fx, ws, later);
+    expect(await stream.waitFor(isState(later.post), 3_000)).toBe(true);
     expect(stream.frames().filter(isNotification)).toEqual([]);
   });
 });

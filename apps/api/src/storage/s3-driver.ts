@@ -214,6 +214,18 @@ function withDeadline(source: ReadableStream<Uint8Array>, ms: number): ReadableS
 
 const SHA256_BASE64 = /^[A-Za-z0-9+/]{43}=$/;
 
+async function headObject(client: S3Client, input: ConstructorParameters<typeof HeadObjectCommand>[0]) {
+  storageKeySegments(input.Key as string);
+  return guarded(async () => {
+    try {
+      return headFacts(await client.send(new HeadObjectCommand(input)));
+    } catch (error) {
+      if (isNamed(error, "NotFound")) return null;
+      throw error;
+    }
+  });
+}
+
 function headFacts(answer: { ContentLength?: number | undefined; ChecksumSHA256?: string | undefined }): {
   size: number;
   sha256?: string;
@@ -555,20 +567,9 @@ export function createS3Driver(
         }
       });
     },
-    async head(key) {
-      storageKeySegments(key);
-      return guarded(async () => {
-        try {
-          const answer = await client.send(
-            new HeadObjectCommand({ Bucket, Key: key, ChecksumMode: "ENABLED" }),
-          );
-          return headFacts(answer);
-        } catch (error) {
-          if (isNamed(error, "NotFound")) return null;
-          throw error;
-        }
-      });
-    },
+    head: (key) => headObject(client, { Bucket, Key: key, ChecksumMode: "ENABLED" }),
+    // Without the checksum mode no digest comes back, so the size is all there is.
+    stat: (key) => headObject(client, { Bucket, Key: key }),
     async delete(key) {
       storageKeySegments(key);
       await guarded(() => client.send(new DeleteObjectCommand({ Bucket, Key: key })));

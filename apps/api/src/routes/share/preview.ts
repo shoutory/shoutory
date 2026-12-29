@@ -85,7 +85,7 @@ export function registerShareMedia(app: App, pool: AppPool, storage: StorageDriv
           ids.profile,
         ]),
       );
-      return serveStored(storage, found, ids.profile, c.req.header("if-none-match"));
+      return serveStored(storage, found, ids.profile, c.req.raw);
     },
   });
 }

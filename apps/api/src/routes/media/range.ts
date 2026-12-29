@@ -35,7 +35,7 @@ function rangeOf(request: Request, { size, sha256 }: StoredBytes): ByteRange {
  * 304 when the caller already holds this version, else null. Only call it once the caller may read the object; the
  * answer keeps the caching headers of the full one.
  */
-export function notModified(
+function notModified(
   ifNoneMatch: string | null | undefined,
   headers: { etag: string; "cache-control": string },
 ): Response | null {

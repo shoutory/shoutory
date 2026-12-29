@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -30,6 +30,21 @@ test("the restore project exists only when SHOUTORY_E2E_RESTORE is true, follows
     config,
     /projects: RESTORE_RUN[\s\S]*:\s*shardOf\(FULL, process\.env\.SHOUTORY_E2E_SHARD\),\s*\}\);/,
     "the default projects are not one list, cut to a shard only by the shard variable",
+  );
+});
+
+test("every PostgreSQL image the self-host guides run is the one the compose file runs", () => {
+  const image = /postgres:[\w.-]+@sha256:[0-9a-f]+/g;
+  const [used, ...more] = read("docker/compose.yml").match(image) ?? [];
+  assert.ok(used !== undefined && more.length === 0, "the compose file does not name one PostgreSQL image");
+  const guides = readdirSync(join(root, "docs/self-host")).filter((name) => name.endsWith(".md"));
+  const named = guides.flatMap((name) =>
+    (read(`docs/self-host/${name}`).match(image) ?? []).map((found) => ({ name, found })),
+  );
+  assert.ok(named.length > 0, "no guide names the image");
+  assert.deepEqual(
+    named.filter(({ found }) => found !== used),
+    [],
   );
 });
 

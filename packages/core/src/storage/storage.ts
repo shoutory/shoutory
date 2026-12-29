@@ -84,6 +84,8 @@ export interface StorageDriver {
   ): Promise<void>;
   get(key: string, range?: { start: number; end: number }): Promise<ReadableStream<Uint8Array> | null>;
   head(key: string): Promise<{ size: number; sha256?: string } | null>;
+  /** The size alone, without reading the object; `head` may read all of it for its digest. */
+  stat(key: string): Promise<{ size: number } | null>;
   delete(key: string): Promise<void>;
   /**
    * The keys under a folder prefix (`a/b/`) in key order, at most `limit` (default and bound 1,000) at a time. `next` is

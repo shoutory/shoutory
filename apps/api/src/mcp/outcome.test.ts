@@ -15,12 +15,14 @@ describe("a refusal to stop someone else's post that is about to go out", () => 
 });
 
 describe("a refusal of a key that can no longer be used", () => {
-  it.each(["api_key_revoked", "api_key_expired"] as const)(
-    "%s sends the agent to the person, not to a key page",
-    (code) => {
-      expect(failureOfRefusal(new Refusal(code, "x"))?.nextStep).toContain("connect this app again");
-    },
-  );
+  it.each([
+    ["api_key_revoked", "connect this app again"],
+    ["api_key_expired", "connect this app again"],
+    // Connecting again does not help while the person has no access.
+    ["api_key_inactive", "Ask the person to have their access restored, or to give this app a new key."],
+  ] as const)("%s sends the agent to the person, not to a key page", (code, words) => {
+    expect(failureOfRefusal(new Refusal(code, "x"))?.nextStep).toContain(words);
+  });
 });
 
 describe("a refusal for a file's reject reason", () => {

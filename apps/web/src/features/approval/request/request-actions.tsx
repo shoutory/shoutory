@@ -277,8 +277,7 @@ function LateNote({ view }: { view: RequestAnswer }) {
   const [readAt] = useState(() => Date.now());
   if (view.state !== "open" || (view.kind !== "publish" && view.kind !== "budget")) return null;
   const late = view.variants.flatMap((one) => {
-    const by =
-      one.held != null || one.schedule.due_at === null ? -1 : readAt - Date.parse(one.schedule.due_at);
+    const by = one.held != null || one.schedule === null ? -1 : readAt - Date.parse(one.schedule.due_at);
     return by > 0 ? [{ by, name: one.channel.display_name }] : [];
   });
   if (late.length === 0) return null;

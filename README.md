@@ -617,7 +617,9 @@ created; only a keyed hash of it is stored. A key acts for the person who create
 person still belongs to, never holds more than that person's role gives, and is narrowed again by its scopes. When its creator
 leaves a workspace the key stops reaching it, and when the creator leaves the organization or is erased the key is revoked. A
 key with no expiry date needs a written reason; without either, it lasts 90 days. A key that is revoked or expired answers 401
-with the code `api_key_revoked` or `api_key_expired`. A key that is used is limited per key and per creator.
+with the code `api_key_revoked` or `api_key_expired`. A key whose creator has no access to any of its workspaces, as while
+suspended, answers 401 with `api_key_inactive` and works again once the access is back. A key that is used is limited per key
+and per creator.
 
 The API keys page in the workspace settings, shown only to members who may manage developers, lists the keys of the workspace
 and shows a new key once, with a box to tick before the window can be closed. A member who may manage developers creates and

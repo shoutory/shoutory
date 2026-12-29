@@ -34,6 +34,8 @@ place):
   erasures, access taken away, and how far the database had got. A copy of it is for the day the volume itself is
   lost. Never put an older copy over a volume you still have. While it cannot be written, erasures and purges wait:
   nothing is removed that could not be recorded. The log names the failure.
+- **The release you run**: its tag (`git tag --points-at HEAD` in the folder you built from). A backup is restored
+  with the same release.
 - **The dump**, taken as described next.
 
 With S3-compatible storage the media and the ledger are in your bucket, which is your provider's to back up.
@@ -70,6 +72,27 @@ older one may hold data erased since, and the ledger no longer holds the access 
 
 ## Restore
 
+The steps below start from a stack whose database still runs. Two other cases change some of them.
+
+**The database is lost, the server and its volumes are kept.** In step 2, use the command for a database that is not
+there. In step 3, stop `shoutory worker postgres`, and copy the database volume aside only if it still exists (a damaged
+one is worth keeping). In step 4, remove only what exists. In step 9, there is no aside copy to delete if none was made.
+
+**Everything is lost, server and volumes.** First get the same release again: clone the repository, check out the
+release's tag and, from the repository's root, run only the `docker build` line of the
+[Quick start](../../README.md#quick-start). Run neither `init`, which writes new keys, nor `up`. Put the two settings
+files and your three backup files (`shoutory.dump`, `shoutory-data.tar.gz` and `shoutory-ledger.tar.gz`) in the
+`docker` folder, and check that `docker/.env` holds the Quick start's line for the image you have just built, adding it
+if it does not:
+
+```
+SHOUTORY_IMAGE=shoutory
+```
+
+In step 2, use the command for a database that is not there. Skip steps 3 and 4. In step 7, put **both** volumes back,
+the ledger from your backup copy: erasures and access taken away after that copy was made are then not replayed. In
+step 9, there is no aside copy to delete.
+
 1. Put `docker/.env` and `docker/keys.env` back if they are gone. The database passwords in them are the ones the
    restored roles will have.
 2. Check the dump you copied out before anything is removed. Put the file back under another name and list it; a
@@ -79,6 +102,12 @@ older one may hold data erased since, and the ledger no longer holds the access 
    docker compose cp ./shoutory.dump postgres:/tmp/check.dump
    docker compose exec -T postgres pg_restore -l /tmp/check.dump
    docker compose exec -T postgres rm /tmp/check.dump
+   ```
+
+   With no database to run it in, list the file with a container of its own, which starts no server:
+
+   ```
+   docker run --rm -v "${PWD}:/from:ro" --entrypoint pg_restore postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5 -l /from/shoutory.dump
    ```
 
 3. Stop the app and every worker, those on [other machines](scaling.md#a-second-machine) too, and keep the old
@@ -121,11 +150,16 @@ older one may hold data erased since, and the ledger no longer holds the access 
    ```
 
    Read what it prints (below), check the secrets (below), then start everything: `docker compose up --detach --wait`.
-9. Sign in again as an administrator with your password and second-factor code, and look at your workspaces and
-   members. Once that works, delete the aside copy with `docker volume rm <project>_postgres-old`.
-10. Nothing is posted yet. In each workspace a banner leads an Owner or Admin to the coming posts. Check at each
-    network what has already gone out, then start posting. A post that was due before the restore stays held: open it
-    and answer whether it was posted.
+9. If `restore` said it removed your password and second factor, set a password first (by mail, or `admin link` as
+   under [What `restore` does](#what-restore-does)), sign in, and set the second factor up again. Otherwise sign in with
+   your password and second-factor code. Look at your workspaces and members. Once that works, delete the aside copy
+   with `docker volume rm <project>_postgres-old`.
+10. Nothing is posted yet. In each workspace a banner leads an Owner or Admin to the coming posts. Look on each
+    network for every post listed there, also one whose time has not come: it may have been sent early after the backup.
+    Answer before you start posting: a post that is held asks whether it was posted, and one you sent early can be
+    opened and marked **It was posted**. Afterwards **Unschedule** helps only while the post's time has not come, and a
+    post whose time passed during the hold goes out at once. A post that comes back as a draft may have been sent too:
+    look before you send it again.
 
 Row security survives a restore: the dump records it with each table, and the restored roles are the same roles.
 

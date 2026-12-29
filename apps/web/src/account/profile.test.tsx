@@ -67,6 +67,8 @@ describe("the language of the account", () => {
     const stub = stubApi();
     const { host } = await openApp("/account/profile");
     choose(host, "العربية");
+    // The choice is sent after its catalogue, which `settle` does not wait for.
+    await vi.waitFor(() => expect(callsTo(stub, "/api/v1/me/locale")).toHaveLength(1));
     await settle();
     const [, init] = callsTo(stub, "/api/v1/me/locale")[0] ?? [];
     expect([init?.method, JSON.parse(String(init?.body))]).toEqual(["PUT", { locale: "ar" }]);
@@ -80,9 +82,10 @@ describe("the language of the account", () => {
     stubApi({ saveLocale });
     const { host } = await openApp("/account/profile");
     choose(host, "العربية");
-    await settle();
-    expect(host.textContent?.includes(NOT_SAVED)).toBe(notSaved);
-    expect(host.textContent?.includes(i18n._("shared.unconfirmed.what"))).toBe(!notSaved);
+    // The sentence comes after the catalogue and the answer, neither of which `settle` waits for.
+    const unconfirmed = () => i18n._("shared.unconfirmed.what");
+    await vi.waitFor(() => expect(host.textContent).toContain(notSaved ? NOT_SAVED : unconfirmed()));
+    expect(host.textContent).not.toContain(notSaved ? unconfirmed() : NOT_SAVED);
     expect(host.querySelector('[role="alert"]')).not.toBeNull();
     expect(document.documentElement.lang).toBe("ar");
   });
@@ -231,11 +234,12 @@ describe("choosing a profile picture", () => {
     const sessionReads = callsTo(stub, "get-session").length;
     const file = image();
     await pickFile(host, file);
+    // Said once the session has been read again.
+    await vi.waitFor(() => expect(pictureStatus(host)).toBe("Picture saved"));
     const puts = callsTo(stub, "/api/v1/me/avatar").filter(([, init]) => init?.method === "PUT");
     expect(puts).toHaveLength(1);
     expect(puts[0]?.[1]?.body).toBe(file);
     expect(callsTo(stub, "get-session").length).toBe(sessionReads + 1);
-    expect(pictureStatus(host)).toBe("Picture saved");
   });
 
   it.each([
@@ -321,7 +325,8 @@ describe("a saved profile picture", () => {
     const { host } = await openApp("/account/profile");
     click(byText(host, "button", "Remove picture"));
     await settle();
-    expect(host.querySelector('[data-testid="picture-remove"]')).toBeNull();
+    // The button goes once the session has been read again, a moment after the answer.
+    await vi.waitFor(() => expect(host.querySelector('[data-testid="picture-remove"]')).toBeNull());
     expect(document.activeElement?.getAttribute("data-testid")).toBe("picture-choose");
     expect(pictureStatus(host)).toBe("Picture removed");
   });

@@ -301,8 +301,9 @@ function toldLines(status: number, error: z.infer<typeof problem>["error"]): str
   const { code, requestId, details, next_step, fix_url } = error;
   const reason = details?.reason;
   const known = reason !== undefined && Object.hasOwn(NEXT_STEPS, reason) ? NEXT_STEPS[reason] : undefined;
-  // A revoked app or key is answered like any other stranger, so the answer itself says nothing to do.
-  const next = status === 401 ? SIGN_IN_AGAIN : (known ?? next_step);
+  // A revoked app is answered like any other stranger, so the answer itself says nothing to do. A key that cannot be
+  // used is named as one, with what mends it.
+  const next = status === 401 && !code.startsWith("api_key_") ? SIGN_IN_AGAIN : (known ?? next_step);
   return [
     `code: ${code}`,
     ...(reason === undefined ? [] : [`reason: ${reason}`]),

@@ -10,6 +10,7 @@ import {
   openAdmin,
   refusal,
   settle,
+  stepUpField,
 } from "../../test/support/app";
 
 afterEach(closeApp);
@@ -59,6 +60,7 @@ describe("changing the sign-up switch", () => {
     const { host } = await openAdmin(PATH, { setSignup: () => refusal("step_up_required", 403) });
     click(toggle(host) as HTMLElement);
     await settle();
+    await stepUpField();
     click(byText(document.body, '[role="dialog"] button', "Cancel"));
     await settle();
     expect(toggle(host)?.checked).toBe(false);

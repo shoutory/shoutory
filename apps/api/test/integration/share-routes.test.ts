@@ -6,7 +6,7 @@ import { SealedSecret } from "@shoutory/core/crypto";
 import { manifestSchema } from "@shoutory/provider-sdk/manifest";
 import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
 import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
 import { leaks } from "../support/canary.js";
 import { bucketTokens, cookieNamed, DEVICE_COOKIE, newToken, plantPortal } from "../support/portal.js";
@@ -39,12 +39,14 @@ let fx: Fixture;
 let org: string;
 let owner: string;
 let storageDir: string;
+let store: ReturnType<typeof createFsDriver>;
 let letThrough: ((who: { grantId: string; clientAddress: string }) => boolean) | undefined;
 beforeAll(async () => {
   storageDir = await mkdtemp(join(tmpdir(), "shoutory-share-"));
+  store = createFsDriver(storageDir);
   fx = await startFixture({
     commentChallenge: async (who) => letThrough?.(who) ?? false,
-    storage: createFsDriver(storageDir),
+    storage: store,
     channels: {
       providers: {
         fixture_oauth: {
@@ -472,6 +474,20 @@ async function plantThumb(w: { ws: string; post: string; version: string }, reco
   return media;
 }
 
+// Makes the planted medium a video, with a playable copy that holds the same bytes.
+async function plantVideo(ws: string, media: string): Promise<void> {
+  const key = `ws/${ws}/${media}/stripped`;
+  await createFsDriver(storageDir).put(key, new Blob([new Uint8Array(BYTES)]).stream(), 1_000_000);
+  await fx.admin(async (client) => {
+    await client.query("UPDATE app.media_assets SET mime = 'video/mp4' WHERE id = $1", [media]);
+    await client.query(
+      `INSERT INTO app.media_derivatives (workspace_id, media_id, profile, object_key, state, sha256, byte_size)
+       VALUES ($1, $2, 'stripped', $3, 'ready', $4, $5)`,
+      [ws, media, key, createHash("sha256").update(BYTES).digest(), BYTES.length],
+    );
+  });
+}
+
 // The copy `fit-9-9`, which the shared version is made to name, and `fit-8-8`, which it does not.
 async function plantFitted(w: { ws: string; version: string }, media: string): Promise<void> {
   await fx.admin(async (client) => {
@@ -506,6 +522,63 @@ describe("share media a browser already holds", () => {
       client.query("UPDATE app.share_links SET revoked_at = now() WHERE id = $1", [share.link]),
     );
     expect((await ask(etag)).status).toBe(401);
+  });
+});
+
+describe("share media asked for in parts", () => {
+  const part = (cookie: string, media: string, range: string) =>
+    fx.request(`${SHARE_MEDIA}/${media}/thumb`, { headers: { cookie, range } });
+
+  it("answers a byte range with that part alone, as a video player asks for it", async () => {
+    const { content, share } = await shown("preview");
+    const media = await plantThumb(content, BYTES.length);
+    const answer = await part(await opened(share), media, "bytes=4-8");
+    expect(
+      ["content-range", "content-length", "x-content-type-options", "cache-control"].map((name) =>
+        answer.headers.get(name),
+      ),
+    ).toEqual([`bytes 4-8/${BYTES.length}`, "5", "nosniff", "private, no-cache"]);
+    expect(answer.status).toBe(206);
+    expect(Buffer.from(await answer.arrayBuffer()).equals(BYTES.subarray(4, 9))).toBe(true);
+  });
+
+  it("answers a part of a video's playable copy as that video type", async () => {
+    const { content, share } = await shown("preview");
+    const media = await plantThumb(content, BYTES.length);
+    await plantVideo(content.ws, media);
+    const answer = await fx.request(`${SHARE_MEDIA}/${media}/stripped`, {
+      headers: { cookie: await opened(share), range: "bytes=4-8" },
+    });
+    expect([answer.status, answer.headers.get("content-type")]).toEqual([206, "video/mp4"]);
+    expect(Buffer.from(await answer.arrayBuffer()).equals(BYTES.subarray(4, 9))).toBe(true);
+  });
+
+  it("opens the stored object only for the part asked, never from its start to check it", async () => {
+    const { content, share } = await shown("preview");
+    const media = await plantThumb(content, BYTES.length);
+    const cookie = await opened(share);
+    const read = [vi.spyOn(store, "get"), vi.spyOn(store, "head")] as const;
+    expect((await part(cookie, media, "bytes=4-8")).status).toBe(206);
+    const [get, head] = read;
+    expect([get.mock.calls.map((call) => call[1]), head.mock.calls]).toEqual([[{ start: 4, end: 8 }], []]);
+    for (const spy of read) spy.mockRestore();
+  });
+
+  it("answers a HEAD of an object shorter than its record as missing", async () => {
+    const { content, share } = await shown("preview");
+    const media = await plantThumb(content, BYTES.length + 1);
+    const answer = await fx.request(`${SHARE_MEDIA}/${media}/thumb`, {
+      method: "HEAD",
+      headers: { cookie: await opened(share) },
+    });
+    expect(answer.status).toBe(404);
+  });
+
+  it("refuses a medium the link does not show when a range is asked of it", async () => {
+    const mine = await shown("preview");
+    const theirs = await plantThumb((await shown("preview")).content, BYTES.length);
+    const answer = await part(await opened(mine.share), theirs, "bytes=0-3");
+    expect(answer.status).toBe(404);
   });
 });
 

@@ -61,7 +61,8 @@ export class EnvKeyProvider implements KeyProvider {
       );
     }
     this.#active = active;
-    if (!this.has(active)) throw new KeyError(`no key is loaded for the active key id`, kekVariable(active));
+    if (!this.has(active))
+      throw new KeyError(`no key is loaded for the active key id "${active}"`, kekVariable(active));
   }
 
   activeKeyId(): string {

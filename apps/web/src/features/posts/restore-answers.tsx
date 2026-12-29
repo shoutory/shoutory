@@ -60,9 +60,13 @@ function Resume({ place, target }: Props) {
   );
 }
 
-/** The two answers for a post a restore holds, when no unclear send is left for the resolve dialog to settle. */
+/**
+ * The two answers for a post a restore holds, when no unclear send is left for the resolve dialog to settle. A post
+ * that only may have gone out early keeps its time, so it can only be said to have been posted.
+ */
 export function RestoreAnswers({ place, target, channel, covered }: NewTimeProps) {
   const may = useCan(place.ws, "publish.resolve");
+  if (may && target.may_have_gone_out === true) return <Posted place={place} target={target} />;
   if (!may || target.hold_reason !== "held_restore" || target.actions.includes("resolve")) return null;
   const notPosted = target.actions.includes("schedule") ? (
     <Answer impact={<Trans id="restore.new_time_impact">Pick a new time for it.</Trans>}>

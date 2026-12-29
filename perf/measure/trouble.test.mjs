@@ -1,6 +1,14 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { alongside, burstPhase, faultPhase, recoveryPhase, sampleDrain, secondNetwork } from "./trouble.mjs";
+import {
+  alongside,
+  burstPhase,
+  faultPhase,
+  ledgerVerdicts,
+  recoveryPhase,
+  sampleDrain,
+  secondNetwork,
+} from "./trouble.mjs";
 
 // Columns: state, open, waiting out a back-off (not late), past its time and waiting for a later try.
 const DRAINS = [
@@ -102,6 +110,8 @@ const COMMITS = [
   ["op-2", "1", "commit", "confirmed"],
 ];
 
+const seenOf = (...texts) => ({ effects: texts.length, stored: texts.map((text) => ({ text })) });
+
 function worldOf(over = {}) {
   const log = [];
   const asked = [];
@@ -135,7 +145,7 @@ function worldOf(over = {}) {
     stopK6: (scenario) => log.push(["stopK6", scenario]),
     reconnect: async () => log.push(["reconnect"]),
     observed: (_name, work) => work(),
-    seen: async () => ({ discord: { effects: 2 } }),
+    seen: async () => ({ discord: seenOf("first", "second") }),
     rows: (sql) => {
       asked.push(sql);
       return Object.entries(answers).find(([part]) => sql.includes(part))?.[1] ?? [];
@@ -188,7 +198,7 @@ test("burst: every scheduled post published, started in time and sent once passe
       "state = 'published'": [["3"]],
       "FROM app.operation_attempts WHERE step = 'commit'": [...COMMITS, ["op-3", "1", "commit", "confirmed"]],
     },
-    world: { seen: async () => ({ a: { effects: 3 } }) },
+    world: { seen: async () => ({ a: seenOf("1", "2", "3") }) },
   });
   await burstPhase(run, world);
   assert.deepEqual(names(run).slice(0, 7), [
@@ -215,7 +225,7 @@ test("burst: a lateness over the window is a finding row, and the phase still en
       "state = 'published'": [["3"]],
       "FROM app.operation_attempts WHERE step = 'commit'": [...COMMITS, ["op-3", "1", "commit", "confirmed"]],
     },
-    world: { seen: async () => ({ a: { effects: 3 } }) },
+    world: { seen: async () => ({ a: seenOf("1", "2", "3") }) },
   });
   world.burst.work = async () => ({
     operationStates: { published: 3 },
@@ -230,7 +240,7 @@ test("burst: a finding that missed and a guarantee that broke fail the phase nam
   const world = worldOf({
     states: { published: 2, cancelled: 1 },
     answers: { "state = 'published'": [["3"]] },
-    world: { seen: async () => ({ a: { effects: 3 } }) },
+    world: { seen: async () => ({ a: seenOf("1", "2", "3") }) },
   });
   world.burst.work = async () => ({
     operationStates: { published: 2, cancelled: 1 },
@@ -254,7 +264,7 @@ const BURST_BREAKS = [
     over: {
       states: { published: 2, cancelled: 1 },
       answers: { "state = 'published'": [["3"]] },
-      world: { seen: async () => ({ a: { effects: 3 } }) },
+      world: { seen: async () => ({ a: seenOf("1", "2", "3") }) },
     },
     error: /burst broke a guarantee: burst published/,
   },
@@ -297,6 +307,39 @@ test("recovery: the worker is killed and started, then the database restarted an
     "recovery database back to normal",
   ]);
   assert.equal(run.rows.find((one) => one.name === "recovery worker first claim after start").value, 3.5);
+});
+
+test("recovery: the verdict is read only after nothing due is open, once the load has ended", async () => {
+  const run = runOf(RECOVERY);
+  const open = [[["dispatching", "1", "0", "0"]], []];
+  const world = worldOf({ k6: () => MIXED });
+  const rows = world.rows;
+  world.rows = (sql) => (sql.includes("state IN") ? (rows(sql), open.shift() ?? []) : rows(sql));
+  await recoveryPhase(run, world);
+  const lastSample = world.asked.findLastIndex((sql) => sql.includes("state IN"));
+  const verdict = world.asked.findIndex((sql) => sql.startsWith("SELECT operation_id"));
+  assert.equal(open.length, 0);
+  assert.ok(lastSample < verdict, "the ledger is read after the last sample");
+  const drained = run.rows.find((one) => one.name === "recovery queue drained after the load");
+  assert.deepEqual([drained.pass, drained.finding], [true, false]);
+});
+
+test("recovery: a queue that does not drain within five minutes fails the phase in its own row", async (t) => {
+  let waited = 0;
+  const now = Date.now.bind(Date);
+  t.mock.method(Date, "now", () => now() + waited);
+  const run = runOf(RECOVERY);
+  const world = worldOf({
+    k6: () => MIXED,
+    answers: { "state IN": [["pending", "1", "0", "0"]] },
+    world: { sleep: async (ms) => (waited += ms) },
+  });
+  await assert.rejects(
+    recoveryPhase(run, world),
+    /recovery broke a guarantee: recovery queue drained after the load/,
+  );
+  const detail = run.written.find(([file]) => file === "recovery.json")[1];
+  assert.ok(detail.drainSamples.at(-1).seconds >= 295);
 });
 
 test("recovery: the connections the restart ended and the tries to get back are in the phase detail", async () => {
@@ -785,6 +828,119 @@ test("fault: a failed k6 run still releases the hold, after the loops have ended
   const world = worldOf(k6FailsIn("fault"));
   await assert.rejects(faultPhase(runOf(FAULT), world), /k6 ended with 1/);
   assert.deepEqual(controlled(world).at(-1), { do: "hold", rule: null });
+});
+
+// A commit that starts between the verdict's two reads, whichever comes first: its attempt is in the ledger before the
+// simulators count it.
+function commitInBetween(effects) {
+  const attempts = [...COMMITS];
+  let started = false;
+  const startAfterFirstRead = () => {
+    if (started) return;
+    started = true;
+    attempts.push(["op-3", "1", "commit", "possible"]);
+    effects += 1;
+  };
+  const world = worldOf();
+  const rows = world.rows;
+  world.rows = (sql) => {
+    if (!sql.startsWith("SELECT operation_id")) return rows(sql);
+    const read = [...attempts];
+    startAfterFirstRead();
+    return read;
+  };
+  world.seen = async () => {
+    const read = { discord: { effects } };
+    startAfterFirstRead();
+    return read;
+  };
+  return world;
+}
+
+const BETWEEN = [
+  { why: "is not taken for a second send", effects: 2, pass: true },
+  { why: "does not hide a real second send", effects: 3, pass: false },
+];
+
+for (const row of BETWEEN) {
+  test(`a commit starting between the verdict's two reads ${row.why}`, async () => {
+    const [twice] = await ledgerVerdicts(commitInBetween(row.effects), "x", false);
+    assert.equal(twice.pass, row.pass);
+  });
+}
+
+test("a real second send is not passed while commits keep starting during the reads", async () => {
+  const attempts = [...COMMITS];
+  const world = worldOf();
+  const rows = world.rows;
+  world.rows = (sql) => (sql.startsWith("SELECT operation_id") ? [...attempts] : rows(sql));
+  world.seen = async () => {
+    const effects = attempts.length + 1;
+    attempts.push([`op-${effects + 1}`, "1", "commit", "possible"]);
+    return { discord: { effects } };
+  };
+  const [twice] = await ledgerVerdicts(world, "x", false);
+  assert.equal(twice.pass, false);
+});
+
+test("more effects than operations names both, network by network", async () => {
+  const world = worldOf({
+    answers: {
+      "FROM app.operation_attempts WHERE step = 'commit'": [
+        ["op-1", "1", "commit", "confirmed", "discord"],
+        ["op-2", "1", "commit", "confirmed", "telegram"],
+      ],
+    },
+    world: { seen: async () => ({ discord: { effects: 2 }, telegram: { effects: 1 } }) },
+  });
+  const [twice] = await ledgerVerdicts(world, "x", false);
+  assert.deepEqual(twice.failures, [
+    "3 simulator effects for 2 operations that may have taken effect",
+    "discord: 2 effects for 1 operations; telegram: 1 effects for 1 operations",
+  ]);
+});
+
+const THREE_AGREE = {
+  "state = 'published'": [["3"]],
+  "FROM app.operation_attempts WHERE step = 'commit'": [...COMMITS, ["op-3", "1", "commit", "confirmed"]],
+};
+
+for (const [name, phase, scale, k6] of [
+  ["burst", burstPhase, { burst: 3 }],
+  ["recovery", recoveryPhase, RECOVERY, () => MIXED],
+  ["fault", faultPhase, FAULT],
+]) {
+  test(`${name}: a text a simulator stored twice breaks the guarantee`, async () => {
+    const world = worldOf({
+      k6,
+      answers: THREE_AGREE,
+      world: { seen: async () => ({ discord: seenOf("a", "b", "b") }) },
+    });
+    await assert.rejects(phase(runOf(scale), world), new RegExp(`${name} never twice`));
+  });
+}
+
+test("recovery: every k6 run tags its texts apart from the others'", async () => {
+  const world = worldOf({ world: { recoveryRate: 40 }, k6: k6By({ 10: 100 }) });
+  await recoveryPhase(runOf(RECOVERY), world);
+  const tags = world.k6Calls.map((one) => one.textTag);
+  assert.ok(tags.length > 2 && tags.every(Boolean));
+  assert.equal(new Set(tags).size, tags.length);
+});
+
+test("fault: no two posts it makes have the same text, on either network", async () => {
+  const texts = [];
+  const world = worldOf({
+    world: {
+      call: async (_method, _path, body) => {
+        if (body.draft) texts.push(body.draft.variants[0].text);
+        return { json: { data: { id: "post-1" } } };
+      },
+    },
+  });
+  await faultPhase(runOf(FAULT), world);
+  assert.ok(texts.length >= 2);
+  assert.equal(new Set(texts).size, texts.length);
 });
 
 test("the ledger's attempts are grouped by operation: two that may have taken effect on one fail nothing-twice", async () => {

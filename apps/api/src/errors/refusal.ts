@@ -19,6 +19,7 @@ const STATUS: Record<ErrorCode, ContentfulStatusCode> = {
   unauthenticated: 401,
   api_key_revoked: 401,
   api_key_expired: 401,
+  api_key_inactive: 401,
   invalid_credentials: 401,
   email_not_verified: 403,
   forbidden: 403,

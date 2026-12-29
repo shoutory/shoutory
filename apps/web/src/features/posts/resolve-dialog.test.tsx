@@ -8,6 +8,7 @@ import {
   openApp,
   refusal,
   settle,
+  stepUpField,
   type,
   uuidWorkspaces,
 } from "../../../test/support/app";
@@ -392,7 +393,7 @@ describe("confirm removed and a cancelled password step", () => {
     await open({ ...answers(UNCLEAR), ...steppedUp("attest_published") });
     choose("attest_published");
     await submit();
-    const asking = document.body.querySelector('input[name="password"]')?.closest('[role="dialog"]');
+    const asking = (await stepUpField()).closest('[role="dialog"]');
     click(byText(asking as HTMLElement, "button", "Cancel"));
     await settle();
     expect(byId("resolve-error")?.textContent).toMatch(/needs your password again/);

@@ -12,6 +12,7 @@ import { CopyNote } from "../../ui/copy-note";
 import { DirText, isolate } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
+import { MediaStill, UnshownBox } from "../../ui/media-still";
 import { TextArea } from "../../ui/text-area";
 import { NoAltText } from "../approval/request/variant-card";
 import { CommentComposer, CommentThread, Tokens } from "./portal-comments";
@@ -25,6 +26,7 @@ import {
   useDates,
   usePortalLoad,
   type Variant,
+  videoPath,
 } from "./portal-data";
 import { IdentityDialog, OwnPost, refusalCopy } from "./portal-decide";
 import { Hold, type HoldAnswers, HoldResult, SendState } from "./portal-hold";
@@ -36,11 +38,12 @@ type Notice = "approved" | "changes" | "undone";
 
 function Schedule({ variant }: { variant: Variant }) {
   const { inZone } = useDates();
-  const { date, time } = inZone(variant.schedule.due_at, variant.schedule.due_tz);
   const channel = isolate(variant.channel.display_name);
-  const zone = variant.schedule.due_tz;
-  const { send } = variant;
+  const { send, schedule } = variant;
+  const when = schedule && { ...inZone(schedule.due_at, schedule.due_tz), zone: schedule.due_tz };
   if (send === null || send === "waiting") {
+    if (!when) return null;
+    const { date, time, zone } = when;
     return (
       <p className="text-sm text-text-muted">
         <Trans id="portal.request.goes_to">
@@ -54,12 +57,18 @@ function Schedule({ variant }: { variant: Variant }) {
       <p className="text-sm font-medium">
         <SendState send={send} />
       </p>
-      <p className="text-sm text-text-muted">
-        <Trans id="portal.request.planned">
-          It was planned for {channel} on {date} at {time}, {zone}
-        </Trans>
-      </p>
+      {when ? <Planned channel={channel} {...when} /> : null}
     </div>
+  );
+}
+
+function Planned({ channel, date, time, zone }: Record<"channel" | "date" | "time" | "zone", string>) {
+  return (
+    <p className="text-sm text-text-muted">
+      <Trans id="portal.request.planned">
+        It was planned for {channel} on {date} at {time}, {zone}
+      </Trans>
+    </p>
   );
 }
 
@@ -82,13 +91,13 @@ function VariantBlock({ variant }: { variant: Variant }) {
       ))}
       {variant.media.map((medium) => (
         <div key={medium.media_id} className="flex flex-col gap-1">
-          <img
-            src={thumbPath(medium.media_id)}
+          <MediaStill
+            thumb={thumbPath(medium.media_id)}
+            video={videoPath(medium.media_id)}
             alt={medium.alt_text ?? ""}
+            gone={<UnshownBox alt={medium.alt_text} />}
             width={320}
             height={240}
-            loading="lazy"
-            decoding="async"
             className="max-w-full rounded-md object-contain"
           />
           {medium.alt_text ? null : <NoAltText />}

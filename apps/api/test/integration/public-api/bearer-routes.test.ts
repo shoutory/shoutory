@@ -337,7 +337,7 @@ const dead: [string, string, (id: string, creator: User) => Promise<unknown>][] 
   ],
   [
     "creator removed",
-    "api_key_revoked",
+    "api_key_inactive",
     (_id, creator) =>
       fx.admin((c) =>
         c.query("DELETE FROM app.workspace_members WHERE workspace_id = $1 AND user_id = $2", [
@@ -348,7 +348,7 @@ const dead: [string, string, (id: string, creator: User) => Promise<unknown>][] 
   ],
   [
     "creator suspended",
-    "api_key_revoked",
+    "api_key_inactive",
     (_id, creator) =>
       fx.admin((c) =>
         c.query(
@@ -358,6 +358,36 @@ const dead: [string, string, (id: string, creator: User) => Promise<unknown>][] 
       ),
   ],
 ];
+
+const membership = (creator: string, status: string) =>
+  fx.admin((c) =>
+    c.query("UPDATE app.workspace_members SET status = $3 WHERE workspace_id = $1 AND user_id = $2", [
+      ws,
+      creator,
+      status,
+    ]),
+  );
+const account = (creator: string, since: string) =>
+  fx.admin((c) => c.query(`UPDATE auth."user" SET suspended_at = ${since} WHERE id = $1`, [creator]));
+
+describe("a key whose maker is suspended", () => {
+  it.each([
+    ["membership", (id: string) => membership(id, "suspended"), (id: string) => membership(id, "active")],
+    ["account", (id: string) => account(id, "now()"), (id: string) => account(id, "NULL")],
+  ])(
+    "says its maker has no access while their %s is suspended, and works again after",
+    async (what, suspend, restore) => {
+      const creator = await signedUser(fx, `key-resting-${what}`);
+      await addWorkspaceMember(fx, ws, creator.id, "admin");
+      const { key } = await mint(creator.id);
+      await suspend(creator.id);
+      const answer = await call(item(ws), bearer(key));
+      expect([answer.status, (await errorOf(answer)).code]).toEqual([401, "api_key_inactive"]);
+      await restore(creator.id);
+      expect((await call(item(ws), bearer(key))).status).toBe(200);
+    },
+  );
+});
 
 describe("a key that is dead answers 401 in one shape", () => {
   it("says revoked or expired only after the secret matched, with the same body shape and headers", async () => {

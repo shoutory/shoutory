@@ -323,12 +323,11 @@ describe("a failed list", () => {
     });
     const { host } = await openApp("/w/w1");
     click(byText(host, 'header [role="alert"] button', "Retry"));
-    await act(async () => undefined);
+    await vi.waitFor(() => expect(host.querySelector('header [role="alert"]')).toBeNull());
     const lists = stub.mock.calls.filter(
       ([path]) => new URL(path, "http://same-origin.invalid").pathname === "/api/v1/workspaces",
     );
     expect(lists).toHaveLength(2);
-    expect(host.querySelector('header [role="alert"]')).toBeNull();
   });
 });
 

@@ -345,7 +345,7 @@ describe("lookup_api_key", () => {
     expect((await stamp())?.getTime()).toBeGreaterThan((old as Date).getTime());
   });
 
-  it("reports revoked and expired only after the HMAC matched, and a removed or suspended creator as revoked", async () => {
+  it("reports revoked and expired only after the HMAC matched, and a removed or suspended creator as inactive", async () => {
     const w = await world();
     const dead = await mint(w);
     await t.rows("UPDATE app.api_keys SET revoked_at = now() WHERE id = $1", [dead.id]);
@@ -360,14 +360,14 @@ describe("lookup_api_key", () => {
       w.wsA,
       w.admin,
     ]);
-    expect((await t.exec(null, LOOKUP, [gone.pub, hmacOf(gone.secret)])).rows[0]?.status).toBe("revoked");
+    expect((await t.exec(null, LOOKUP, [gone.pub, hmacOf(gone.secret)])).rows[0]?.status).toBe("inactive");
     const w2 = await world();
     const held = await mint(w2, { workspaces: [w2.wsA] });
     await t.rows(
       "UPDATE app.workspace_members SET status = 'suspended' WHERE workspace_id = $1 AND user_id = $2",
       [w2.wsA, w2.admin],
     );
-    expect((await t.exec(null, LOOKUP, [held.pub, hmacOf(held.secret)])).rows[0]?.status).toBe("revoked");
+    expect((await t.exec(null, LOOKUP, [held.pub, hmacOf(held.secret)])).rows[0]?.status).toBe("inactive");
   });
 });
 

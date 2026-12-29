@@ -231,10 +231,14 @@ export function neighbour() {
 }
 
 // A post held for a day a month away: the stock the admission pass has to scan past, never due during the run.
+// The number starts again in every k6 run, so a run that must tell its posts from another run's adds its own tag.
+const textOf = (kind) =>
+  [kind, __ENV.TEXT_TAG, exec.scenario.iterationInTest].filter((part) => part !== undefined).join(" ");
+
 export function scheduling() {
   began();
   const target = pick(WORLD.targets);
-  const post = created(target, `held ${exec.scenario.iterationInTest}`);
+  const post = created(target, textOf("held"));
   if (post === null) return;
   const localDue = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 16);
   send(
@@ -253,7 +257,7 @@ export const writeBurst = scheduling;
 export function publishing() {
   began();
   const target = pick(WORLD.targets);
-  const post = created(target, `now ${exec.scenario.iterationInTest}`);
+  const post = created(target, textOf("now"));
   if (post === null) return;
   send("POST", `/api/v1/workspaces/${target.workspace}/posts/${post.id}/publish`, {}, key());
 }

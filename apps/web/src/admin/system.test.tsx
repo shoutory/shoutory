@@ -11,6 +11,7 @@ import {
   openAdmin,
   refusal,
   settle,
+  stepUpField,
 } from "../../test/support/app";
 
 afterEach(closeApp);
@@ -80,6 +81,7 @@ describe("the mail and storage screen", () => {
   it.each(CHECKS)("the %s check and the password dialog", async (_n, label, key, _path, step) => {
     const { host } = await openAdmin(PATH, step ? { [key]: () => refusal("step_up_required", 403) } : {});
     await press(host, label);
+    if (step) await stepUpField();
     expect(document.querySelector('[role="dialog"]') !== null).toBe(step);
   });
 });

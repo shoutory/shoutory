@@ -35,7 +35,7 @@ const portalVariant = z.strictObject({
   parts: z.array(z.strictObject({ kind: z.string(), text: z.array(token) })),
   media: z.array(shownFile),
   ...shownExtrasShape,
-  schedule: z.strictObject({ local_due: z.string(), due_tz: z.string(), due_at: z.string() }),
+  schedule: z.strictObject({ local_due: z.string(), due_tz: z.string(), due_at: z.string() }).nullable(),
   /** Where this channel stands for a client who approved the post; null before that. */
   send: z.enum(["waiting", "on_hold", "being_sent", "not_waiting"]).nullable(),
 });

@@ -1,5 +1,5 @@
 import { act } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   byText,
   click,
@@ -109,9 +109,9 @@ describe("adding a client", () => {
     expect([body.organization_id, body.name]).toEqual(["o1", "New Client"]);
     const key = new Headers(calls(stub, true)[0]?.[1]?.headers).get("Idempotency-Key");
     expect(key).toMatch(/^[0-9a-f-]{36}$/);
+    await vi.waitFor(() => expect(document.activeElement).toBe(host.querySelector("h1")));
     expect(calls(stub, false)).toHaveLength(2);
-    expect(host.querySelector('[role="dialog"]')).toBeNull();
-    expect(document.activeElement).toBe(host.querySelector("h1"));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     const status = [...host.querySelectorAll('main [role="status"]')].map((node) => node.textContent);
     expect(status.join(" ")).toMatch(/client added/i);
   });
@@ -209,7 +209,7 @@ describe("archiving and restoring a client", () => {
     click(byText(dialog, "button", "Archive"));
     await settle();
     expect(archiveCalls(stub).map(([url]) => url)).toEqual(["/api/v1/workspaces/w1/archive"]);
-    expect(host.textContent).not.toContain("Acme One");
+    await vi.waitFor(() => expect(host.textContent).not.toContain("Acme One"));
     await act(() => new Promise((done) => requestAnimationFrame(() => done(undefined))));
     expect(document.activeElement).toBe(host.querySelector("main"));
     click(byText(host, "label", "Show archived clients"));
@@ -217,7 +217,7 @@ describe("archiving and restoring a client", () => {
     click(byText(rowOf(host, "Acme One"), "button", "Restore"));
     await settle();
     expect(archiveCalls(stub).map(([url]) => url)[1]).toBe("/api/v1/workspaces/w1/unarchive");
-    expect(rowOf(host, "Acme One").textContent).not.toContain("(Archived)");
+    await vi.waitFor(() => expect(rowOf(host, "Acme One").textContent).not.toContain("(Archived)"));
   });
 
   it("a refusal keeps the row as it was and names the reason", async () => {
