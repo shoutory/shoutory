@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.2.0](https://github.com/shoutory/shoutory/compare/provider-sdk-v0.1.0...provider-sdk-v0.2.0) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* An install of release 0.6.0 cannot be updated to this release: its database is refused by `migrate`, so it starts fresh. On an install built from `main` since then, an approval given to a Discord post that still waits ends with the update: ask for it again.
+
+### Features
+
+* add client holds, queue arranging, bulk actions and new notices ([f6e0e6b](https://github.com/shoutory/shoutory/commit/f6e0e6be972ee4ae4c33a820bab02ae9033f3a71))
+* **api:** add webhook endpoints with signed test events ([4cc7c82](https://github.com/shoutory/shoutory/commit/4cc7c8265680fcddd340d8d90a05039c2957f4c6))
+* **api:** register OAuth clients by metadata document, dynamic registration and third-party apps ([2fb8ae5](https://github.com/shoutory/shoutory/commit/2fb8ae5e0a6f7e4107cbd2f2295d467f3737cfd2))
+* make restore, removal, stops and invitations safe without mail ([95cb988](https://github.com/shoutory/shoutory/commit/95cb988f0043ae871fe7c75463bdd4636b8e6f65))
+* say why a request is refused and what mends it, and keep large workspaces fast ([1f357e4](https://github.com/shoutory/shoutory/commit/1f357e4e7bbffe13f8961f4690929dd5946114c0))
+* send video and replies, fit large pictures and preview posts ([c85cdf9](https://github.com/shoutory/shoutory/commit/c85cdf95d2a01274b7e9a5f45c09f858e7ef4a7c))
+
+
+### Bug Fixes
+
+* **deps:** close security advisories in the runtime and its libraries ([71f3634](https://github.com/shoutory/shoutory/commit/71f3634ca06c0d454663d79e503174c2b12afe49))
+* give each person their own rate limit, survive outages and keep a channel's posts in order ([0cb6922](https://github.com/shoutory/shoutory/commit/0cb69220a8d24d364f7860a3881df72be9da2585))
+
 ## 0.1.0 (2026-12-19)
 
 ### Features
