@@ -1,5 +1,51 @@
 # Changelog
 
+## [0.7.0](https://github.com/shoutory/shoutory/compare/v0.6.0...v0.7.0) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* An install of release 0.6.0 cannot be updated to this release: its database is refused by `migrate`, so it starts fresh. On an install built from `main` since then, an approval given to a Discord post that still waits ends with the update: ask for it again.
+
+### Features
+
+* add client holds, queue arranging, bulk actions and new notices ([f6e0e6b](https://github.com/shoutory/shoutory/commit/f6e0e6be972ee4ae4c33a820bab02ae9033f3a71))
+* add Node and Python clients, n8n, Zapier, Make and a GitHub Action ([28911c3](https://github.com/shoutory/shoutory/commit/28911c3fe3f04788269252f74a7adc8b7485d9c4))
+* add Today, account screens, library uploads and a quick start ([b0c6788](https://github.com/shoutory/shoutory/commit/b0c6788272dafd2bcb6405450cdd9673bf273bd5))
+* **api:** add webhook endpoints with signed test events ([4cc7c82](https://github.com/shoutory/shoutory/commit/4cc7c8265680fcddd340d8d90a05039c2957f4c6))
+* **api:** decide allowed origins and link addresses in one place ([981788b](https://github.com/shoutory/shoutory/commit/981788bdf9e0db3da0c5d36a7a877fd298ebb0b4))
+* **api:** give AI agents the workspace context to plan and recommend ([d5fc4fc](https://github.com/shoutory/shoutory/commit/d5fc4fc64a21e07875d2197625314d7491cc61c0))
+* **api:** give each agent a daily post limit and its own approval mode ([d045c00](https://github.com/shoutory/shoutory/commit/d045c00589ad7d6b85f2691635c3a24dc679ee56))
+* **api:** let a scoped API key create, schedule, publish and delete posts, channels and media ([6e3ab57](https://github.com/shoutory/shoutory/commit/6e3ab576a4de76f4dbdb64f28f19acbea2c0e101))
+* **api:** let AI agents create, schedule and track posts over MCP ([3e6204f](https://github.com/shoutory/shoutory/commit/3e6204f3d6ad81f757a8708770a63dd18e8ecf87))
+* **api:** let AI apps connect through OAuth with consent per workspace ([e4aeca8](https://github.com/shoutory/shoutory/commit/e4aeca8c8fc8db0ef9b97da8c30af2fef9ff0413))
+* **api:** register OAuth clients by metadata document, dynamic registration and third-party apps ([2fb8ae5](https://github.com/shoutory/shoutory/commit/2fb8ae5e0a6f7e4107cbd2f2295d467f3737cfd2))
+* **api:** run a retried public API request once under its Idempotency-Key ([b2f395f](https://github.com/shoutory/shoutory/commit/b2f395f0db8d08520fb80473cd393f68dcdf521d))
+* **approval:** choose who needs approval, or send one post for it ([f5460aa](https://github.com/shoutory/shoutory/commit/f5460aa63e52a4754c4d3fd03457085a5468e66e))
+* **cli:** add shoutory-cli, with login approved in the browser ([25daecf](https://github.com/shoutory/shoutory/commit/25daecfec2efddd698c1959c3f508042547e6596))
+* give developers a start page, a request log and app permissions ([5fed674](https://github.com/shoutory/shoutory/commit/5fed674ec52982031f9d360033d5b66cc365be84))
+* keep an agent within its daily limit and say truthfully what waits for approval ([6ad6077](https://github.com/shoutory/shoutory/commit/6ad60773efe8d9f64469385f705101eda23c9251))
+* make restore, removal, stops and invitations safe without mail ([95cb988](https://github.com/shoutory/shoutory/commit/95cb988f0043ae871fe7c75463bdd4636b8e6f65))
+* name who decided, keep a person's language and warn before access ends ([b024f75](https://github.com/shoutory/shoutory/commit/b024f750677395782f161387ff185010fa0b7b4d))
+* publish once under late proof and guide agents through every tool ([d81e716](https://github.com/shoutory/shoutory/commit/d81e71628cf7f5ecdfd45293999d181b71eea4a1))
+* publish, edit and import media from the command line and by key ([b855f44](https://github.com/shoutory/shoutory/commit/b855f44bc1cd460c06eba8bcbfa7f351c96ceac9))
+* say why a request is refused and what mends it, and keep large workspaces fast ([1f357e4](https://github.com/shoutory/shoutory/commit/1f357e4e7bbffe13f8961f4690929dd5946114c0))
+* send video and replies, fit large pictures and preview posts ([c85cdf9](https://github.com/shoutory/shoutory/commit/c85cdf95d2a01274b7e9a5f45c09f858e7ef4a7c))
+* show the operator how the installation runs and how to grow it ([7f96a86](https://github.com/shoutory/shoutory/commit/7f96a864f1782fece9448db13e3c9db794042a33))
+* **webhooks:** deliver events signed, with retries and a log ([4734784](https://github.com/shoutory/shoutory/commit/47347848da38956c50c3e3170b1431fb074a5804))
+
+
+### Bug Fixes
+
+* answer older MCP clients, free locked forms, show the chosen radio ([c788402](https://github.com/shoutory/shoutory/commit/c78840230810c2deb141c3842359464afc9ae4a5))
+* **deps:** close security advisories in the runtime and its libraries ([71f3634](https://github.com/shoutory/shoutory/commit/71f3634ca06c0d454663d79e503174c2b12afe49))
+* **deps:** stop HEAD requests leaving streams open ([554c812](https://github.com/shoutory/shoutory/commit/554c8125612ca49d3083cbc4c72e93bf921e60e7))
+* **e2e:** take every changed screenshot baseline and only the ones that changed ([4f7b2ff](https://github.com/shoutory/shoutory/commit/4f7b2ff0588e2477601f583f641af4fd2ec710c7))
+* give each person their own rate limit, survive outages and keep a channel's posts in order ([0cb6922](https://github.com/shoutory/shoutory/commit/0cb69220a8d24d364f7860a3881df72be9da2585))
+* never publish a post twice or send it past its approval ([48a0443](https://github.com/shoutory/shoutory/commit/48a0443e64ad22bd26a202cdd32d5ef171a89d23))
+* repair what a full install trial broke for owners and agents ([b0cc1f5](https://github.com/shoutory/shoutory/commit/b0cc1f55c7d50715d1aa4bdb4542a430c9274584))
+* stop live updates when access ends and settle early posts ([b3b6438](https://github.com/shoutory/shoutory/commit/b3b64388567587fcc7370cd9d1e93c6422876194))
+
 ## [0.6.0](https://github.com/shoutory/shoutory/compare/v0.5.0...v0.6.0) (2026-12-19)
 
 

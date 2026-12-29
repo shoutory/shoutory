@@ -3,7 +3,7 @@
   "name": "io.github.shoutory/shoutory",
   "title": "Shoutory",
   "description": "Draft, schedule and follow social media posts on your own Shoutory server.",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "repository": {
     "url": "https://github.com/shoutory/shoutory",
     "source": "github"
