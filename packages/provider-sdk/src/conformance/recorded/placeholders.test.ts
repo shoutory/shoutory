@@ -112,3 +112,82 @@ describe("the recording text", () => {
     expect(text).not.toContain("post-id-value-1");
   });
 });
+
+// The answers of core.telegram.org/bots/api (Message, PhotoSize, Video, VideoQuality, Animation, ChatFullInfo;
+// read 2026-12-29), with every member that names a file, an album, a person, the bot or the chat.
+const PRIVATE: string[] = [];
+const own = (value: string) => {
+  PRIVATE.push(value);
+  return value;
+};
+const file = (name: string) => ({
+  file_id: own(`seen-${name}-file-id`),
+  file_unique_id: own(`seen-${name}-unique-id`),
+  file_size: 900,
+});
+const size = (name: string) => ({ ...file(name), width: 90, height: 60 });
+const message = (media: object) => ({
+  message_id: 41,
+  date: 1,
+  from: { id: 1, is_bot: true, first_name: own("seen-bot-name"), username: own("seen_bot_username") },
+  sender_chat: { id: -100, type: "channel", title: own("seen-sender-title"), username: own("seen_sender") },
+  chat: { id: -100, type: "channel", title: own("seen-chat-title") },
+  author_signature: own("seen-author-signature"),
+  caption: "Conformance run.",
+  ...media,
+});
+const video = (name: string) => ({
+  ...file(name),
+  width: 96,
+  height: 64,
+  duration: 1,
+  mime_type: "video/mp4",
+  thumbnail: size(`${name}-thumbnail`),
+});
+const FILE_ANSWERS: readonly [string, unknown][] = [
+  ["sendPhoto", message({ photo: [size("small-photo"), size("large-photo")] })],
+  [
+    "sendVideo",
+    message({
+      video: {
+        ...video("video"),
+        cover: [size("cover")],
+        qualities: [{ ...size("quality"), codec: "h264" }],
+      },
+    }),
+  ],
+  ["sendAnimation", message({ animation: video("animation"), document: video("document") })],
+  [
+    "sendMediaGroup",
+    [
+      message({ media_group_id: own("seen-media-group-id"), photo: [size("album-photo")] }),
+      message({ media_group_id: "seen-media-group-id", video: video("album-video") }),
+    ],
+  ],
+  [
+    "getChat",
+    {
+      id: -100,
+      type: "channel",
+      invite_link: own("https://t.me/+seen-invite-link"),
+      linked_chat_id: own("seen-linked-chat"),
+      photo: {
+        small_file_id: own("seen-small-chat-photo"),
+        small_file_unique_id: own("seen-small-chat-unique"),
+        big_file_id: own("seen-big-chat-photo"),
+        big_file_unique_id: own("seen-big-chat-unique"),
+      },
+    },
+  ],
+];
+
+describe("a Telegram answer about a file", () => {
+  it.each(FILE_ANSWERS)("keeps no identifier of the %s answer in the recording", (method, result) => {
+    const exchange: RecordedExchange = {
+      request: { method: "POST", url: `https://host.example/${method}`, headers: {} },
+      response: { status: 200, headers: {}, body: JSON.stringify({ ok: true, result }) },
+    };
+    const text = recordingText("live", [exchange], createPlaceholderMap());
+    expect(PRIVATE.filter((value) => text.includes(value))).toEqual([]);
+  });
+});

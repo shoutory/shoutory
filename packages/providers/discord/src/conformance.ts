@@ -1,9 +1,16 @@
 import { SealedSecret } from "@shoutory/core/crypto";
 import type { ProviderConformance, Scenario, ScenarioContext } from "@shoutory/provider-sdk/conformance/run";
 import {
+  CLEANUP_KEY,
   commitOf,
+  deletePosts,
+  editedPost,
   images,
+  keepForCleanup,
+  lostSend,
+  sentPost,
   standardScenarios,
+  tellRefused,
   utf16Scenarios,
 } from "@shoutory/provider-sdk/conformance/scenarios";
 import { requestPolicyOf } from "@shoutory/provider-sdk/egress/policy";
@@ -11,18 +18,13 @@ import { createDiscordAdapter } from "./adapter.js";
 import { discordManifest } from "./manifest.js";
 import { startDiscordSimulator } from "./simulator.js";
 
-const CLEANUP = "cleanup";
 const FILE_COUNT = 11;
 const SMALL_FILE_BYTES = 1024;
 const PNG = "image/png";
 
 const accountOf = (url: string) => ({ accessToken: new SealedSecret(url) });
 
-const keep = (scenario: ScenarioContext, id: string | undefined) => {
-  if (id !== undefined) scenario.state.set(CLEANUP, `${scenario.state.get(CLEANUP) ?? ""} ${id}`.trim());
-};
-
-// The probes send files straight to the commit, past the adapter's own local check, so the service gives the answer.
+// A send these steps expect to be refused. The adapter's own check of the files refuses some before anything is sent.
 function withFiles(id: string, title: string, count: number, bytes: number): Scenario {
   return {
     id,
@@ -34,20 +36,47 @@ function withFiles(id: string, title: string, count: number, bytes: number): Sce
         context,
         commitOf(scenario, "Conformance run: files.", `conformance-${id}-1`),
       );
-      keep(scenario, result.externalId);
+      if (result.providerCode === "invalid_input") tellRefused(scenario, id, result);
+      else keepForCleanup(scenario, sentPost(scenario, id, result));
     },
   };
 }
 
+const NEVER_CONNECTED = new Set(["UND_ERR_CONNECT_TIMEOUT", "ECONNREFUSED"]);
+
+async function postRaw(scenario: ScenarioContext, text: string): Promise<Response> {
+  try {
+    return await scenario.context.fetch(`${scenario.account.accessToken.expose()}?wait=true`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: text }),
+    });
+  } catch (error) {
+    const code = error instanceof Error ? (error.cause as { code?: string } | undefined)?.code : undefined;
+    if (code !== undefined && NEVER_CONNECTED.has(code))
+      throw new Error(`the send never left (${code})`, { cause: error });
+    throw new Error(lostSend().message, { cause: error });
+  }
+}
+
 async function sendRaw(scenario: ScenarioContext, text: string): Promise<string | undefined> {
-  const answer = await scenario.context.fetch(`${scenario.account.accessToken.expose()}?wait=true`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ content: text }),
-  });
+  const answer = await postRaw(scenario, text);
+  // As in the adapter: a conflict or a server error may follow a created message.
+  if (answer.status === 409 || answer.status >= 500) throw lostSend();
   if (!answer.ok) return undefined;
-  const sent = (await answer.json()) as { id?: string };
-  return sent.id;
+  const id = await sentId(answer);
+  if (id === undefined) throw lostSend();
+  return id;
+}
+
+// A parser's own message quotes the body, so it is not carried on.
+async function sentId(answer: Response): Promise<string | undefined> {
+  try {
+    return ((await answer.json()) as { id?: string } | null)?.id;
+  } catch (error) {
+    if (error instanceof SyntaxError) return undefined;
+    throw error;
+  }
 }
 
 const editKeepsAttachments: Scenario = {
@@ -60,10 +89,14 @@ const editKeepsAttachments: Scenario = {
       context,
       commitOf(scenario, "Conformance run: edit.", "conformance-edit-1"),
     );
-    keep(scenario, sent.externalId);
-    if (sent.externalId === undefined) return;
-    const post = { externalId: sent.externalId, account: scenario.account };
-    await scenario.adapter.edit?.(scenario.context, post, { text: "Conformance run: edited." });
+    const externalId = sentPost(scenario, "edit-keeps-attachments", sent);
+    keepForCleanup(scenario, externalId);
+    if (externalId === undefined) return;
+    const post = { externalId, account: scenario.account };
+    const edited = await scenario.adapter.edit?.(scenario.context, post, {
+      text: "Conformance run: edited.",
+    });
+    editedPost(scenario, "edit-keeps-attachments", edited);
     await scenario.adapter.readBack(scenario.context, post);
   },
 };
@@ -81,7 +114,7 @@ const embed: Scenario = {
         embed_link: "https://example.com/conformance",
       },
     });
-    keep(scenario, sent.externalId);
+    keepForCleanup(scenario, sentPost(scenario, "embed", sent));
   },
 };
 
@@ -102,11 +135,9 @@ const cleanup: Scenario = {
   title: "delete the posts of the probes after they were seen",
   phase: 1,
   async run(scenario) {
-    const ids = (scenario.state.get(CLEANUP) ?? "").split(" ").filter(Boolean);
-    if (ids.length === 0) return;
+    if (!scenario.state.has(CLEANUP_KEY)) return;
     await scenario.confirmSeen("the posts of the probes");
-    for (const externalId of ids)
-      await scenario.adapter.delete(scenario.context, { externalId, account: scenario.account });
+    await deletePosts(scenario, CLEANUP_KEY);
   },
 };
 

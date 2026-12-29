@@ -1,3 +1,4 @@
+import { isKeptKey } from "./recorded/live.js";
 import { REDACTED, type RecordedExchange } from "./recorded/scrubber.js";
 
 // A member whose value is a code the adapter's error mapping reads, so a different value is a different answer.
@@ -35,6 +36,21 @@ function parsed(text: string | undefined): unknown {
   }
 }
 
+// A live recording holds one placeholder for the keys of an object it could not keep; the answer's first such key
+// stands for it.
+function underPlaceholder(
+  recorded: Record<string, unknown>,
+  answer: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!(REDACTED in recorded)) return answer;
+  const members = new Map<string, unknown>();
+  for (const [key, member] of Object.entries(answer)) {
+    const name = isKeptKey(key) ? key : REDACTED;
+    if (!members.has(name)) members.set(name, member);
+  }
+  return Object.fromEntries(members);
+}
+
 function differences(recorded: unknown, actual: unknown, where: string, failing: boolean): string[] {
   const kind = kindOf(recorded);
   if (kind !== kindOf(actual)) return [`${where} is ${kindOf(actual)}, recorded ${kind}`];
@@ -48,7 +64,7 @@ function differences(recorded: unknown, actual: unknown, where: string, failing:
   if (typeof recorded !== "object" || recorded === null || typeof actual !== "object" || actual === null)
     return [];
   const left = recorded as Record<string, unknown>;
-  const right = actual as Record<string, unknown>;
+  const right = underPlaceholder(left, actual as Record<string, unknown>);
   const names = new Set([...Object.keys(left), ...Object.keys(right)]);
   return [...names].flatMap((name) => {
     if (!(name in left)) return [`${where}.${name} is not recorded`];

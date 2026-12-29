@@ -2,7 +2,14 @@ import { generateKeyPairSync } from "node:crypto";
 import { SealedSecret } from "@shoutory/core/crypto";
 import type { AccountAccess } from "@shoutory/provider-sdk/adapter";
 import type { ProviderConformance, Scenario } from "@shoutory/provider-sdk/conformance/run";
-import { commitOf, images, requireOk, standardScenarios } from "@shoutory/provider-sdk/conformance/scenarios";
+import {
+  answered,
+  commitOf,
+  deletePosts,
+  images,
+  sentPost,
+  standardScenarios,
+} from "@shoutory/provider-sdk/conformance/scenarios";
 import { requestPolicyOf } from "@shoutory/provider-sdk/egress/policy";
 import { createBlueskyAdapter } from "./adapter.js";
 import { blueskyManifest } from "./manifest.js";
@@ -36,12 +43,15 @@ const duplicateKey: Scenario = {
   phase: 1,
   async run(scenario) {
     const input = commitOf(scenario, "Conformance run: duplicate key.", "conformance-duplicate-1");
-    const first = requireOk(await scenario.adapter.commit(scenario.context, input), "the first write");
-    const second = await scenario.adapter.commit(scenario.context, input);
+    const sent = await scenario.adapter.commit(scenario.context, input);
+    const first = sentPost(scenario, "duplicate-record-key", sent);
+    if (first === undefined) return;
+    scenario.state.set(DUPLICATE_KEY, first);
+    // A refusal of the second write is an answer this step is after.
+    const second = answered(await scenario.adapter.commit(scenario.context, input));
     scenario.state.set(DUPLICATE_KEY, [first, second.externalId ?? first].join(" "));
     await scenario.confirmSeen("the post of the duplicate key");
-    for (const externalId of new Set(scenario.state.get(DUPLICATE_KEY)?.split(" ")))
-      await scenario.adapter.delete(scenario.context, { externalId, account: scenario.account });
+    await deletePosts(scenario, DUPLICATE_KEY);
   },
 };
 

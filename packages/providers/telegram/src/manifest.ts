@@ -71,15 +71,16 @@ export const telegramManifest = manifestSchema.parse({
     textLength: { value: 4096, source: `${BOT_API}#sendmessage`, checked: CHECKED },
     captionLength: { value: 1024, source: `${BOT_API}#sendphoto`, checked: CHECKED },
     mediaMaxCount: { value: 10, source: `${BOT_API}#sendmediagroup`, checked: CHECKED },
-    // VERIFY: "up to 50 MB" for a video and for an animation; the unit is read the smaller way, as for photos.
+    // "up to 50 MB" for a video and for an animation. The page does not say whether an MB is 10^6 or 2^20 bytes, and
+    // the smaller reading is the one taken.
     videoMaxBytes: { value: 50_000_000, source: `${BOT_API}#sendvideo`, checked: "2026-12-23" },
     animatedMaxBytes: { value: 50_000_000, source: `${BOT_API}#sendanimation`, checked: "2026-12-23" },
     videoMaxCount: { value: 1, source: `${BOT_API}#sendmediagroup`, checked: "2026-12-23" },
     // An animation cannot be part of an album: sendMediaGroup takes none.
     mediaMaxCountWithAnimation: { value: 1, source: `${BOT_API}#sendmediagroup`, checked: "2026-12-23" },
     // "10 MB max size for photos" by multipart upload, 5 MB by URL
-    // (core.telegram.org/bots/api#sending-files, read 2026-11-27). VERIFY: the page does not say whether an MB is
-    // 10^6 or 2^20 bytes, so the smaller is used.
+    // (core.telegram.org/bots/api#sending-files, read 2026-11-27). The page does not say whether an MB is 10^6 or 2^20
+    // bytes; the smaller reading is the one taken, and a photo over it is sent as a smaller copy.
     imageMaxBytes: { value: 10_000_000, source: `${BOT_API}#sending-files`, checked: CHECKED },
     // A photo's width and height "must not exceed 10000 in total", and its ratio "must be at most 20" (sendPhoto).
     imageMaxSideSum: { value: 10_000, source: `${BOT_API}#sendphoto`, checked: "2026-12-23" },

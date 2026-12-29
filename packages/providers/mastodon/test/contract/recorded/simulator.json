@@ -17,7 +17,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Mon, 28 Dec 2026 10:01:14 GMT",
+          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -37,7 +37,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Mon, 28 Dec 2026 10:01:14 GMT",
+          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -60,7 +60,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Mon, 28 Dec 2026 10:01:14 GMT",
+          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -78,11 +78,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Mon, 28 Dec 2026 10:01:14 GMT",
+          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"domain\":\"[redacted]\",\"version\":\"4.3.0\",\"configuration\":{\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"supported_mime_types\":[\"image/jpeg\",\"image/png\",\"image/gif\",\"image/webp\",\"video/mp4\",\"video/webm\"],\"image_size_limit\":10485760,\"video_size_limit\":41943040,\"description_limit\":1500}}}"
+        "body": "{\"domain\":\"[redacted]\",\"version\":\"4.3.0\",\"configuration\":{\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"supported_mime_types\":[\"image/jpeg\",\"image/png\",\"image/gif\",\"image/webp\",\"video/mp4\",\"video/webm\"],\"image_size_limit\":10485760,\"video_size_limit\":41943040,\"description_limit\":1500}},\"thumbnail\":{\"url\":\"https://files.social.example/thumbnail.png\",\"versions\":{\"@1x\":\"https://files.social.example/thumbnail.png\",\"@2x\":\"https://files.social.example/thumbnail.png\"}},\"rules\":[{\"id\":\"[redacted]\",\"text\":\"Be kind.\",\"hint\":\"To everyone.\",\"translations\":{\"fr\":{\"text\":\"Soyez aimables.\",\"hint\":\"Avec tous.\"},\"pt-BR\":{\"text\":\"Seja gentil.\",\"hint\":\"Com todos.\"}}}]}"
       }
     },
     {
@@ -96,11 +96,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Mon, 28 Dec 2026 10:01:14 GMT",
+          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"domain\":\"[redacted]\",\"version\":\"4.3.0\",\"configuration\":{\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"supported_mime_types\":[\"image/jpeg\",\"image/png\",\"image/gif\",\"image/webp\",\"video/mp4\",\"video/webm\"],\"image_size_limit\":10485760,\"video_size_limit\":41943040,\"description_limit\":1500}}}"
+        "body": "{\"domain\":\"[redacted]\",\"version\":\"4.3.0\",\"configuration\":{\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"supported_mime_types\":[\"image/jpeg\",\"image/png\",\"image/gif\",\"image/webp\",\"video/mp4\",\"video/webm\"],\"image_size_limit\":10485760,\"video_size_limit\":41943040,\"description_limit\":1500}},\"thumbnail\":{\"url\":\"https://files.social.example/thumbnail.png\",\"versions\":{\"@1x\":\"https://files.social.example/thumbnail.png\",\"@2x\":\"https://files.social.example/thumbnail.png\"}},\"rules\":[{\"id\":\"[redacted]\",\"text\":\"Be kind.\",\"hint\":\"To everyone.\",\"translations\":{\"fr\":{\"text\":\"Soyez aimables.\",\"hint\":\"Avec tous.\"},\"pt-BR\":{\"text\":\"Seja gentil.\",\"hint\":\"Com todos.\"}}}]}"
       }
     },
     {
@@ -116,7 +116,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Mon, 28 Dec 2026 10:01:14 GMT",
+          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -134,11 +134,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Mon, 28 Dec 2026 10:01:14 GMT",
+          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"domain\":\"[redacted]\",\"version\":\"4.3.0\",\"configuration\":{\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"supported_mime_types\":[\"image/jpeg\",\"image/png\",\"image/gif\",\"image/webp\",\"video/mp4\",\"video/webm\"],\"image_size_limit\":10485760,\"video_size_limit\":41943040,\"description_limit\":1500}}}"
+        "body": "{\"domain\":\"[redacted]\",\"version\":\"4.3.0\",\"configuration\":{\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"supported_mime_types\":[\"image/jpeg\",\"image/png\",\"image/gif\",\"image/webp\",\"video/mp4\",\"video/webm\"],\"image_size_limit\":10485760,\"video_size_limit\":41943040,\"description_limit\":1500}},\"thumbnail\":{\"url\":\"https://files.social.example/thumbnail.png\",\"versions\":{\"@1x\":\"https://files.social.example/thumbnail.png\",\"@2x\":\"https://files.social.example/thumbnail.png\"}},\"rules\":[{\"id\":\"[redacted]\",\"text\":\"Be kind.\",\"hint\":\"To everyone.\",\"translations\":{\"fr\":{\"text\":\"Soyez aimables.\",\"hint\":\"Avec tous.\"},\"pt-BR\":{\"text\":\"Seja gentil.\",\"hint\":\"Com todos.\"}}}]}"
       }
     },
     {
@@ -154,7 +154,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Mon, 28 Dec 2026 10:01:14 GMT",
+          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -174,7 +174,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Mon, 28 Dec 2026 10:01:14 GMT",
+          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -197,7 +197,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Mon, 28 Dec 2026 10:01:14 GMT",
+          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -220,7 +220,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Mon, 28 Dec 2026 10:01:14 GMT",
+          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -238,7 +238,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Mon, 28 Dec 2026 10:01:14 GMT",
+          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -259,11 +259,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Mon, 28 Dec 2026 10:01:14 GMT",
+          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"id\":\"[redacted]\",\"name\":\"Shoutory\",\"website\":null,\"scopes\":[\"read:accounts\",\"read:statuses\",\"write:media\",\"write:statuses\"],\"redirect_uris\":[\"https://app.example.test/callback\"],\"redirect_uri\":\"https://app.example.test/callback\",\"client_id\":\"client-1-f2c4137f0bfc\",\"client_secret\":\"[redacted]\",\"client_secret_expires_at\":0}"
+        "body": "{\"id\":\"[redacted]\",\"name\":\"Shoutory\",\"website\":null,\"scopes\":[\"read:accounts\",\"read:statuses\",\"write:media\",\"write:statuses\"],\"redirect_uris\":[\"https://app.example.test/callback\"],\"redirect_uri\":\"https://app.example.test/callback\",\"client_id\":\"client-1-9dd1dd85f18c\",\"client_secret\":\"[redacted]\",\"client_secret_expires_at\":0}"
       }
     },
     {
@@ -280,11 +280,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Mon, 28 Dec 2026 10:01:14 GMT",
+          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"id\":\"[redacted]\",\"name\":\"conformance narrow scopes\",\"website\":null,\"scopes\":[\"read:accounts\"],\"redirect_uris\":[\"https://app.example.test/callback\"],\"redirect_uri\":\"https://app.example.test/callback\",\"client_id\":\"client-2-85a7abc6c034\",\"client_secret\":\"[redacted]\",\"client_secret_expires_at\":0}"
+        "body": "{\"id\":\"[redacted]\",\"name\":\"conformance narrow scopes\",\"website\":null,\"scopes\":[\"read:accounts\"],\"redirect_uris\":[\"https://app.example.test/callback\"],\"redirect_uri\":\"https://app.example.test/callback\",\"client_id\":\"client-2-64330f4ec913\",\"client_secret\":\"[redacted]\",\"client_secret_expires_at\":0}"
       }
     },
     {
@@ -303,7 +303,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Mon, 28 Dec 2026 10:01:14 GMT",
+          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -321,11 +321,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Mon, 28 Dec 2026 10:01:14 GMT",
+          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"domain\":\"[redacted]\",\"version\":\"4.3.0\",\"configuration\":{\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"supported_mime_types\":[\"image/jpeg\",\"image/png\",\"image/gif\",\"image/webp\",\"video/mp4\",\"video/webm\"],\"image_size_limit\":10485760,\"video_size_limit\":41943040,\"description_limit\":1500}}}"
+        "body": "{\"domain\":\"[redacted]\",\"version\":\"4.3.0\",\"configuration\":{\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"supported_mime_types\":[\"image/jpeg\",\"image/png\",\"image/gif\",\"image/webp\",\"video/mp4\",\"video/webm\"],\"image_size_limit\":10485760,\"video_size_limit\":41943040,\"description_limit\":1500}},\"thumbnail\":{\"url\":\"https://files.social.example/thumbnail.png\",\"versions\":{\"@1x\":\"https://files.social.example/thumbnail.png\",\"@2x\":\"https://files.social.example/thumbnail.png\"}},\"rules\":[{\"id\":\"[redacted]\",\"text\":\"Be kind.\",\"hint\":\"To everyone.\",\"translations\":{\"fr\":{\"text\":\"Soyez aimables.\",\"hint\":\"Avec tous.\"},\"pt-BR\":{\"text\":\"Seja gentil.\",\"hint\":\"Com todos.\"}}}]}"
       }
     },
     {
@@ -341,7 +341,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Mon, 28 Dec 2026 10:01:14 GMT",
+          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -359,11 +359,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Mon, 28 Dec 2026 10:01:14 GMT",
+          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"domain\":\"[redacted]\",\"version\":\"4.3.0\",\"configuration\":{\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"supported_mime_types\":[\"image/jpeg\",\"image/png\",\"image/gif\",\"image/webp\",\"video/mp4\",\"video/webm\"],\"image_size_limit\":10485760,\"video_size_limit\":41943040,\"description_limit\":1500}}}"
+        "body": "{\"domain\":\"[redacted]\",\"version\":\"4.3.0\",\"configuration\":{\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"supported_mime_types\":[\"image/jpeg\",\"image/png\",\"image/gif\",\"image/webp\",\"video/mp4\",\"video/webm\"],\"image_size_limit\":10485760,\"video_size_limit\":41943040,\"description_limit\":1500}},\"thumbnail\":{\"url\":\"https://files.social.example/thumbnail.png\",\"versions\":{\"@1x\":\"https://files.social.example/thumbnail.png\",\"@2x\":\"https://files.social.example/thumbnail.png\"}},\"rules\":[{\"id\":\"[redacted]\",\"text\":\"Be kind.\",\"hint\":\"To everyone.\",\"translations\":{\"fr\":{\"text\":\"Soyez aimables.\",\"hint\":\"Avec tous.\"},\"pt-BR\":{\"text\":\"Seja gentil.\",\"hint\":\"Com todos.\"}}}]}"
       }
     },
     {
@@ -379,7 +379,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Mon, 28 Dec 2026 10:01:14 GMT",
+          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },

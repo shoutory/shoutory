@@ -1,6 +1,11 @@
 import { SealedSecret } from "@shoutory/core/crypto";
 import type { ProviderConformance, Scenario } from "@shoutory/provider-sdk/conformance/run";
-import { commitOf, requireOk, standardScenarios } from "@shoutory/provider-sdk/conformance/scenarios";
+import {
+  commitOf,
+  deletePosts,
+  sentPost,
+  standardScenarios,
+} from "@shoutory/provider-sdk/conformance/scenarios";
 import { requestPolicyOf } from "@shoutory/provider-sdk/egress/policy";
 import { createMastodonAdapter } from "./adapter.js";
 import { mastodonManifest } from "./manifest.js";
@@ -33,8 +38,9 @@ const keyRepeat = (id: string, phase: 1 | 2, text: string): Scenario => ({
     if (phase === 2) scenario.elapse(WINDOW_MS);
     for (let sent = 0; sent < (phase === 1 ? 2 : 1); sent += 1) {
       const result = await scenario.adapter.commit(scenario.context, commitOf(scenario, text, REPEAT_KEY));
-      const known = scenario.state.get(REPEAT_IDS) ?? "";
-      scenario.state.set(REPEAT_IDS, `${known} ${requireOk(result, "the repeated write")}`.trim());
+      const externalId = sentPost(scenario, id, result);
+      if (externalId === undefined) continue;
+      scenario.state.set(REPEAT_IDS, `${scenario.state.get(REPEAT_IDS) ?? ""} ${externalId}`.trim());
     }
   },
 });
@@ -45,9 +51,7 @@ const deleteRepeats: Scenario = {
   phase: 2,
   async run(scenario) {
     await scenario.confirmSeen("the posts of the key repeats");
-    const ids = new Set((scenario.state.get(REPEAT_IDS) ?? "").split(" ").filter(Boolean));
-    for (const externalId of ids)
-      await scenario.adapter.delete(scenario.context, { externalId, account: scenario.account });
+    await deletePosts(scenario, REPEAT_IDS);
   },
 };
 

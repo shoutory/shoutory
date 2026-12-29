@@ -27,6 +27,16 @@ export const IDENTIFIER_FIELDS: readonly string[] = [
   "note",
   "avatar",
   "header",
+  // Telegram: a file, a thumbnail, an album, a chat's picture, and what leads into a chat.
+  "file_id",
+  "file_unique_id",
+  "small_file_id",
+  "small_file_unique_id",
+  "big_file_id",
+  "big_file_unique_id",
+  "media_group_id",
+  "linked_chat_id",
+  "invite_link",
 ];
 
 export interface PlaceholderMap {
@@ -36,6 +46,8 @@ export interface PlaceholderMap {
   learn(value: unknown): void;
   /** Replaces identifier fields of a JSON text by name, then every mapped value in any form. */
   redact(text: string): string;
+  /** Replaces every mapped value in any form, whatever holds it. */
+  sweep(text: string): string;
   /** Throws, without naming the value, when the text still holds a mapped value in any encoding. */
   refuseIfHolding(text: string): void;
 }
@@ -98,6 +110,7 @@ export function createPlaceholderMap(): PlaceholderMap {
       const structural = parsed === undefined ? text : JSON.stringify(redactFields(parsed));
       return sweeper([...values])(structural);
     },
+    sweep: (text) => sweeper([...values])(text),
     refuseIfHolding(text) {
       for (const value of values) {
         if (refusalForms(value).some((form) => text.includes(form)))

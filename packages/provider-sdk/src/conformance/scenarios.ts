@@ -3,6 +3,13 @@ import type { ProviderResult } from "../result.js";
 import type { Scenario, ScenarioContext } from "./run.js";
 
 export const POST_KEY = "post";
+/** The ids of posts a run should clean up, spaces between them. */
+export const CLEANUP_KEY = "cleanup";
+
+export function keepForCleanup(scenario: ScenarioContext, id: string | undefined): void {
+  if (id !== undefined)
+    scenario.state.set(CLEANUP_KEY, `${scenario.state.get(CLEANUP_KEY) ?? ""} ${id}`.trim());
+}
 
 export interface StandardOptions {
   /** The image limit of the manifest, when the provider takes images: an upload one byte above it is tried. */
@@ -21,6 +28,67 @@ export function requireOk(result: ProviderResult, what: string): string {
   return result.externalId;
 }
 
+const reasonOf = (result: ProviderResult) => result.providerCode ?? result.errorClass;
+
+/**
+ * A delete the provider did not take is its answer, and the person is told which post is still on the account.
+ * Answers whether the post is gone.
+ */
+export async function deletePost(scenario: ScenarioContext, externalId: string): Promise<boolean> {
+  const post = { externalId, account: scenario.account };
+  const result = await scenario.adapter.delete(scenario.context, post);
+  if (result.ok) return true;
+  const still = result.effect === "possible" ? "may still be there" : "is still there";
+  scenario.notify(`the post ${externalId} ${still}: the delete was refused or lost (${reasonOf(result)})`);
+  return false;
+}
+
+/**
+ * Deletes the posts whose ids are under `key`, spaces between them; an id leaves once its post is gone. A full run goes
+ * on past one that stays, and a run of named steps stops there.
+ */
+export async function deletePosts(scenario: ScenarioContext, key: string): Promise<void> {
+  const left = new Set((scenario.state.get(key) ?? "").split(" ").filter(Boolean));
+  for (const externalId of left) {
+    if (await deletePost(scenario, externalId)) {
+      left.delete(externalId);
+      if (left.size === 0) scenario.state.delete(key);
+      else scenario.state.set(key, [...left].join(" "));
+    } else if (scenario.named) throw new Error("stopped at a delete that was not taken");
+  }
+}
+
+export const lostSend = () =>
+  new Error("the answer was lost, so a post with no known id may be on the account: look there");
+
+/**
+ * The answer of a send. A lost one may have left a post whose id nobody has, and one that never left asked nothing:
+ * both stop the run.
+ */
+export function answered(result: ProviderResult): ProviderResult {
+  if (result.effect === "possible") throw lostSend();
+  if (!result.ok && result.httpStatus === undefined)
+    throw new Error(`the send never left (${reasonOf(result)})`);
+  return result;
+}
+
+export const tellRefused = (scenario: ScenarioContext, id: string, result: ProviderResult) =>
+  scenario.notify(`${id}: the send was refused (${reasonOf(result)}), so this post will be missing`);
+
+/** The id of the post a send made. A refused send is recorded, and the person is told what will be missing. */
+export function sentPost(scenario: ScenarioContext, id: string, result: ProviderResult): string | undefined {
+  if (!answered(result).ok) tellRefused(scenario, id, result);
+  return result.externalId;
+}
+
+/** An edit that was not taken leaves a post with a known id, so the person is told and the run goes on. */
+export function editedPost(scenario: ScenarioContext, id: string, result: ProviderResult | undefined): void {
+  if (result === undefined || result.ok) return;
+  scenario.notify(
+    `${id}: the edit was refused or lost (${reasonOf(result)}), so the post may keep its old text`,
+  );
+}
+
 export function images(mime: string, count: number, bytes: number): MediaReader {
   const data = new Uint8Array(bytes);
   return {
@@ -33,6 +101,27 @@ const remote = (scenario: ScenarioContext) => ({
   externalId: scenario.state.get(POST_KEY) ?? "",
   account: scenario.account,
 });
+
+const refusedCredential: Scenario = {
+  id: "refused-credential",
+  title: "a write with a credential the provider no longer takes",
+  phase: 1,
+  async run(scenario) {
+    const commit = commitOf(
+      scenario,
+      "Conformance run: refused.",
+      "conformance-refused-1",
+      scenario.badAccount,
+    );
+    const result = answered(await scenario.adapter.commit(scenario.context, commit));
+    if (result.ok) {
+      keepForCleanup(scenario, result.externalId);
+      scenario.notify(
+        `refused-credential: the send was accepted, so the post ${result.externalId ?? "(no id)"} is on the account`,
+      );
+    }
+  },
+};
 
 // The six rows every provider plays: publish, read back, delete, delete again, a refused credential and an oversize upload.
 export function standardScenarios(options: StandardOptions = {}): Scenario[] {
@@ -47,6 +136,8 @@ export function standardScenarios(options: StandardOptions = {}): Scenario[] {
           scenario.context,
           commitOf(scenario, "Conformance run: publish.", key),
         );
+        sentPost(scenario, "publish", result);
+        // The steps after this one all need the post, so a refusal ends the run too.
         scenario.state.set(POST_KEY, requireOk(result, "the publish"));
       },
     },
@@ -58,20 +149,7 @@ export function standardScenarios(options: StandardOptions = {}): Scenario[] {
         await scenario.adapter.readBack(scenario.context, remote(scenario));
       },
     },
-    {
-      id: "refused-credential",
-      title: "a write with a credential the provider no longer takes",
-      phase: 1,
-      async run(scenario) {
-        const commit = commitOf(
-          scenario,
-          "Conformance run: refused.",
-          "conformance-refused-1",
-          scenario.badAccount,
-        );
-        await scenario.adapter.commit(scenario.context, commit);
-      },
-    },
+    refusedCredential,
   ];
   if (options.image) rows.push(oversizeUpload(options.image));
   rows.push(
@@ -81,7 +159,7 @@ export function standardScenarios(options: StandardOptions = {}): Scenario[] {
       phase: 1,
       async run(scenario) {
         await scenario.confirmSeen("the post");
-        await scenario.adapter.delete(scenario.context, remote(scenario));
+        await deletePost(scenario, remote(scenario).externalId);
       },
     },
     {
@@ -90,7 +168,8 @@ export function standardScenarios(options: StandardOptions = {}): Scenario[] {
       phase: 1,
       async run(scenario) {
         await scenario.confirmSeen("the post is gone");
-        await scenario.adapter.delete(scenario.context, remote(scenario));
+        // An answer that the post is gone is silent; any other says it may stand.
+        await deletePost(scenario, remote(scenario).externalId);
       },
     },
   );
@@ -125,7 +204,7 @@ export function utf16Scenarios(
         const externalId = scenario.state.get(UTF16_KEY);
         if (externalId === undefined) return;
         await scenario.confirmSeen("the post of the UTF-16 text");
-        await scenario.adapter.delete(scenario.context, { externalId, account: scenario.account });
+        await deletePost(scenario, externalId);
       },
     },
   ];

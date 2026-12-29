@@ -1,4 +1,5 @@
-import type { RecordingOrigin } from "./loader.js";
+import { liveExchange } from "./live.js";
+import { loadRecordedAnswers, type RecordingOrigin } from "./loader.js";
 import type { PlaceholderMap } from "./placeholders.js";
 import { type RecordedExchange, scrubExchange } from "./scrubber.js";
 
@@ -37,12 +38,23 @@ export function recordingText(
   origin: RecordingOrigin,
   exchanges: readonly RecordedExchange[],
   map: PlaceholderMap,
+  scenarios?: readonly string[],
 ): string {
   for (const { request, response } of exchanges) {
     map.learn(parsed(request.body));
     map.learn(parsed(response.body));
   }
-  const text = JSON.stringify({ origin, exchanges: exchanges.map((one) => redacted(one, map)) }, null, 2);
+  // A real account's answers keep only what the live rule names; a simulator's hold our own words.
+  const clean = (one: RecordedExchange) =>
+    origin === "live" ? liveExchange(scrubExchange(one), { sweep: map.sweep }) : redacted(one, map);
+  const recording = {
+    origin,
+    ...(scenarios === undefined ? {} : { scenarios }),
+    exchanges: exchanges.map(clean),
+  };
+  const text = JSON.stringify(recording, null, 2);
   map.refuseIfHolding(text);
+  // The loader applies the live rule once more; a text it would refuse is never handed out to be written.
+  if (origin === "live") loadRecordedAnswers(text);
   return text;
 }

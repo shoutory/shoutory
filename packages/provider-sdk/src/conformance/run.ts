@@ -19,17 +19,26 @@ export interface ScenarioContext {
   readonly settings: PostSettings;
   /** Ids carried from phase one to phase two; held outside the repository by the script. */
   readonly state: Map<string, string>;
+  /** True when the run plays steps that were named, false in a full run. */
+  readonly named: boolean;
   /** A simulator run moves its clock; a live run waits between its two phases instead. */
   elapse(milliseconds: number): void;
   /** Returns when a person has said the post was seen; a simulator run returns at once. */
   confirmSeen(what: string): Promise<void>;
+  /** Tells the person what the run did not do, so they know what to look for. */
+  notify(line: string): void;
 }
 
-export interface Scenario {
+/** A step that a run plays only when its id is named. */
+export interface Probe {
   readonly id: string;
   readonly title: string;
-  readonly phase: 1 | 2;
   run(scenario: ScenarioContext): Promise<void>;
+}
+
+/** A step of the full run, in one of its two phases. */
+export interface Scenario extends Probe {
+  readonly phase: 1 | 2;
 }
 
 export interface SimulatorHandle {
@@ -52,6 +61,7 @@ export interface ProviderConformance {
   readonly egress: (credentials: Readonly<Record<string, string>>) => EgressPolicy["request"];
   readonly settings: (visibility: "private" | "public") => PostSettings;
   readonly scenarios: readonly Scenario[];
+  readonly probes?: readonly Probe[];
   /** Reads what the facts say the run verifies, before any write; answers why the run must stop, or nothing. */
   verify?(scenario: ScenarioContext): Promise<string | undefined>;
   startSimulator(clock: Clock): Promise<SimulatorHandle>;
@@ -131,6 +141,8 @@ export function recordingFetch(base: typeof fetch): {
 export interface RunOptions {
   readonly conformance: ProviderConformance;
   readonly phase: 1 | 2;
+  /** The ids to play in place of the scenarios of a phase. */
+  readonly only?: readonly string[];
   readonly fetch: typeof fetch;
   readonly clock: Clock;
   readonly account: AccountAccess;
@@ -138,7 +150,12 @@ export interface RunOptions {
   readonly visibility: "private" | "public";
   readonly state: Map<string, string>;
   readonly confirmSeen: (what: string) => Promise<void>;
-  /** Called after every scenario, one that threw included, with the exchanges recorded so far. */
+  /** Where the lines a scenario has for the person go; a run with nobody at it drops them. */
+  readonly notify?: (line: string) => void;
+  /**
+   * Called with the exchanges recorded so far: after every scenario, one that threw included, and before a person is
+   * asked to look, as that wait may be where the run ends.
+   */
   readonly afterScenario?: (exchanges: readonly RecordedExchange[]) => void;
 }
 
@@ -151,8 +168,10 @@ function contextOf(options: RunOptions, send: typeof fetch): ScenarioContext {
     badAccount: options.badAccount,
     settings: conformance.settings(options.visibility),
     state: options.state,
+    named: options.only !== undefined,
     elapse: (milliseconds) => clock.elapse(milliseconds),
     confirmSeen: options.confirmSeen,
+    notify: (line) => options.notify?.(line),
   };
 }
 
@@ -161,11 +180,26 @@ export async function verifyBeforeWrite(options: RunOptions): Promise<string | u
   return options.conformance.verify?.(contextOf(options, options.fetch));
 }
 
+/** Every id a run may name: the scenarios, then the probes. */
+export const stepsOf = (conformance: ProviderConformance): readonly Probe[] => [
+  ...conformance.scenarios,
+  ...(conformance.probes ?? []),
+];
+
+// The named steps in the order they are declared, whatever their phase; without names, the scenarios of one phase.
+function chosen({ conformance, phase, only }: RunOptions): readonly Probe[] {
+  if (only === undefined) return conformance.scenarios.filter((entry) => entry.phase === phase);
+  return stepsOf(conformance).filter((step) => only.includes(step.id));
+}
+
 export async function runScenarios(options: RunOptions): Promise<RecordedExchange[]> {
-  const { conformance } = options;
   const recorded = recordingFetch(options.fetch);
-  const scenario = contextOf(options, recorded.fetch);
-  for (const one of conformance.scenarios.filter((entry) => entry.phase === options.phase)) {
+  const confirmSeen = async (what: string) => {
+    options.afterScenario?.(recorded.exchanges);
+    await options.confirmSeen(what);
+  };
+  const scenario = contextOf({ ...options, confirmSeen }, recorded.fetch);
+  for (const one of chosen(options)) {
     try {
       await one.run(scenario);
     } catch (error) {
@@ -194,10 +228,11 @@ export function simulatedClock(): Clock {
   };
 }
 
-// Runs both phases of the scenarios against a fresh simulator and returns the exchanges it answered.
+// Runs both phases of the scenarios, or the named steps, against a fresh simulator and returns what it answered.
 export async function simulatorExchanges(
   conformance: ProviderConformance,
   onto: (simulatorUrl: string) => typeof fetch,
+  only?: readonly string[],
 ): Promise<RecordedExchange[]> {
   const clock = simulatedClock();
   const handle = await conformance.startSimulator(clock);
@@ -213,6 +248,7 @@ export async function simulatorExchanges(
       state,
       confirmSeen: async () => undefined,
     };
+    if (only !== undefined) return await runScenarios({ ...options, phase: 1, only });
     return [
       ...(await runScenarios({ ...options, phase: 1 })),
       ...(await runScenarios({ ...options, phase: 2 })),
@@ -227,6 +263,6 @@ export async function recordedAnswerProblems(
   recordingText: string,
   onto: (simulatorUrl: string) => typeof fetch,
 ): Promise<string[]> {
-  const { exchanges } = loadRecordedAnswers(recordingText);
-  return compareExchanges(exchanges, await simulatorExchanges(conformance, onto));
+  const { exchanges, scenarios } = loadRecordedAnswers(recordingText);
+  return compareExchanges(exchanges, await simulatorExchanges(conformance, onto, scenarios));
 }

@@ -9,7 +9,10 @@ const file = (exchanges: unknown[], origin: unknown = "simulator") => JSON.strin
 
 describe("recorded-answer loader", () => {
   it.each(["live", "simulator"] as const)("returns the origin and exchanges of a %s file", (origin) => {
-    expect(loadRecordedAnswers(file([entry], origin))).toEqual({ origin, exchanges: [entry] });
+    // Nothing a live recording must not hold.
+    const bare = { ...entry, response: { ...entry.response, body: '{"ok":true}' } };
+    const clean = { ...bare, request: { ...entry.request, body: "{}" } };
+    expect(loadRecordedAnswers(file([clean], origin))).toEqual({ origin, exchanges: [clean] });
   });
 
   it.each([
@@ -42,6 +45,7 @@ describe("recorded-answer loader", () => {
         },
       ]),
     ],
+    ["an empty list of steps", JSON.stringify({ origin: "simulator", scenarios: [], exchanges: [entry] })],
     ["more than 500 exchanges", file(Array.from({ length: 501 }, () => entry))],
     ["a file over 5 MiB", `{"origin":"live","exchanges":[${" ".repeat(5_242_880)}]}`],
   ])("refuses %s", (_name, text) => {

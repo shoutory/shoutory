@@ -17,7 +17,9 @@ import {
 // (the discovery document at /.well-known/oauth-authorization-server with `code_challenge_methods_supported`, the
 // authorization route, PKCE S256 from 4.3.0), `methods/oauth` (POST /oauth/token answers 401 `invalid_client` for a client
 // it does not know), `methods/accounts` (GET /api/v1/accounts/verify_credentials answers 401 for a bad token) and
-// `methods/instance` (GET /api/v2/instance, `configuration.statuses` and `configuration.media_attachments`) and
+// `methods/instance` (GET /api/v2/instance, `configuration.statuses` and `configuration.media_attachments`),
+// `entities/Instance` (`thumbnail.versions`) and `entities/Rule` (`translations` keyed by locale), both read
+// 2026-12-29, and
 // `methods/statuses` (POST /api/v1/statuses answers the Status, takes `Idempotency-Key` and keeps it for up to 1 hour,
 // 401 `{"error":"The access token is invalid"}`, 422 `{"error":"Validation failed: ..."}`; GET /api/v1/statuses/:id
 // answers the Status, 404 `{"error":"Record not found"}`; DELETE /api/v1/statuses/:id answers the Status with its `text`,
@@ -328,6 +330,20 @@ const searchAccounts =
     return { status: 200, body: found.slice(0, limit) };
   };
 
+const PICTURE = "https://files.social.example/thumbnail.png";
+// One locale is a plain word and one has a hyphen, as Mastodon's locales do.
+const RULES = [
+  {
+    id: "1",
+    text: "Be kind.",
+    hint: "To everyone.",
+    translations: {
+      fr: { text: "Soyez aimables.", hint: "Avec tous." },
+      "pt-BR": { text: "Seja gentil.", hint: "Com todos." },
+    },
+  },
+];
+
 const instance =
   (state: State): Handler =>
   (request) => {
@@ -352,6 +368,8 @@ const instance =
             video_matrix_limit: limits.videoMatrixLimit ?? undefined,
           },
         },
+        thumbnail: { url: PICTURE, versions: { "@1x": PICTURE, "@2x": PICTURE } },
+        rules: RULES,
       },
     };
   };

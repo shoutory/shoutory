@@ -2,7 +2,52 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { type ProviderFacts, planRun } from "./plan.js";
+import { chooseSteps, type ProviderFacts, planRun } from "./plan.js";
+
+describe("the steps a command line chooses", () => {
+  const known = ["publish", "photo-jpeg", "delete-probes"];
+  const live = {
+    mode: "live" as const,
+    out: "out.json",
+    known,
+    stateExists: false,
+    stateWritable: true,
+    outTaken: false,
+    outWritable: true,
+  };
+
+  it.each([
+    [
+      "--only plays the named ids in the order given",
+      { only: "delete-probes, photo-jpeg" },
+      { only: ["delete-probes", "photo-jpeg"] },
+    ],
+    ["phase 1 with a new state file", { phase: "1" }, { phase: 1 }],
+    ["phase 2 with the state file of phase 1", { phase: "2", stateExists: true }, { phase: 2 }],
+    ["--only against the simulator", { mode: "simulator" as const, only: "publish" }, { only: ["publish"] }],
+    ["the whole simulator run", { mode: "simulator" as const }, {}],
+  ])("%s", (_name, given, chosen) => {
+    expect(chooseSteps({ ...live, ...given })).toEqual(chosen);
+  });
+
+  it.each([
+    ["--only with an unknown id", { only: "publish,no-such-step" }, /no-such-step/],
+    ["--only with no id", { only: " , " }, /--only/],
+    ["--only together with a phase", { only: "publish", phase: "1" }, /--phase/],
+    ["--only with an existing state file", { only: "publish", stateExists: true }, /state file exists/],
+    ["phase 1 with an existing state file", { phase: "1", stateExists: true }, /state file exists/],
+    ["--only without a recording file", { only: "publish", out: undefined }, /--out/],
+    ["phase 2 without a recording file", { phase: "2", out: undefined }, /--out/],
+    ["a live run with neither a phase nor --only", {}, /--phase/],
+    ["a state file that cannot be written", { phase: "1", stateWritable: false }, /--state/],
+    ["a phase 2 state file that cannot be written", { phase: "2", stateWritable: false }, /--state/],
+    ["--only with a recording file that is taken", { only: "publish", outTaken: true }, /--out/],
+    ["phase 2 with a recording file that is taken", { phase: "2", outTaken: true }, /--out/],
+    ["a recording file that cannot be written", { only: "publish", outWritable: false }, /--out file cannot/],
+  ])("refuses %s", (_name, given, message) => {
+    expect(() => chooseSteps({ ...live, ...given })).toThrow(message);
+  });
+});
 
 const PRIVATE_CAPABLE: ProviderFacts = {
   id: "fixture-private",
