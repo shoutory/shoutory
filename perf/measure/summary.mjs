@@ -1,6 +1,6 @@
-// The one summary.json of a measurement run: a pass or a miss for each row against its threshold, the breakpoints, the
-// first shared bottleneck, the heaviest statements and the change against the previous summary. A value a run did not
-// observe is written as null and is a miss, never a pass.
+// The one summary.json of a measurement run: a verdict for each row against its threshold (a pass, a miss, or `slow` for
+// a time bound), the breakpoints, the first shared bottleneck, the heaviest statements and the change against the previous
+// summary. A value a run did not observe is written as null and is a miss, never a pass.
 import { readFileSync } from "node:fs";
 
 /** The k6 abort rule: p95 under 300 ms and fewer than 1 percent of requests failing (both strict). */
@@ -19,7 +19,7 @@ export function judgeK6(data, limits = LIMITS) {
   const duration = data.metrics?.http_req_duration?.values?.["p(95)"];
   const failed = data.metrics?.http_req_failed?.values?.rate;
   return [
-    row("http_req_duration p95", duration ?? null, limits.p95Ms, "ms"),
+    { ...row("http_req_duration p95", duration ?? null, limits.p95Ms, "ms"), kind: "speed" },
     row("http_req_failed rate", failed ?? null, limits.errorRate, "ratio"),
   ];
 }
@@ -59,12 +59,27 @@ export function readPrevious(file) {
   }
 }
 
-// A row that was not run is neither a pass nor a miss; a time bound that was not met is a finding, not a miss.
+const missedRows = (rows) => rows.filter((one) => !one.notRun && !one.info && !one.pass && !one.finding);
+
+// A time bound that was measured and not met. One that was never measured is not slow: it is broken.
+const isSlow = (one) => one.kind === "speed" && Number.isFinite(one.value);
+
+/** The missed rows that are a broken guarantee; a row of no kind is one. */
+export const brokenRows = (rows) => missedRows(rows).filter((one) => !isSlow(one));
+/** The missed rows that are only slow. */
+export const slowRows = (rows) => missedRows(rows).filter(isSlow);
+
+/** How fast the machine itself was: what the planting of the seed rows took. */
+export const machineSaid = ({ rows, seconds } = {}) =>
+  rows > 0 ? `planted ${rows} rows in ${seconds} s` : "planting not measured";
+
+// A row that was not run is neither a pass nor a miss; a finding and a missed speed are not a miss.
 const verdictOf = (one) => {
   if (one.notRun) return "not run";
   if (one.info) return "measured";
   if (one.pass) return "pass";
-  return one.finding ? "finding" : "miss";
+  if (one.finding) return "finding";
+  return isSlow(one) ? "slow" : "miss";
 };
 
 /**

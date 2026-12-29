@@ -1,0 +1,46 @@
+name: image scan
+
+# What a release published, held to what is known about its packages today, not on the day it was built. It runs on its
+# own, so that its result is the scan's alone. The job only reads; it holds no secret, and it does not try a second time.
+on:
+  schedule:
+    - cron: "19 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: image-scan-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  image-scan:
+    name: image scan (${{ matrix.platform }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read # check out the repository
+      packages: read # pull the published image
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux/amd64, linux/arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      # The script's imports read installed packages. No install step runs while the registry login is here.
+      - run: pnpm install --frozen-lockfile
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - run: |
+          docker pull --platform "$PLATFORM" "$IMAGE"
+          node scripts/image-scan.mjs "$IMAGE"
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          IMAGE: ghcr.io/${{ github.repository }}:stable

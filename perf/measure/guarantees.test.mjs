@@ -321,6 +321,48 @@ for (const row of WORKER_BACK) {
   });
 }
 
+// The worker was killed at 30 s and the database restarted at 87 s: the windows from 30 s to 60 s are the ones judged,
+// and the ones after them already show the restart. p95 in ms.
+const afterKill = (...judged) => [40, 40, 40, ...judged, 900, 900].map((p95, at) => window(at * 10, p95, 0));
+const workerRow = (judged) =>
+  byName(
+    recoveryRows({
+      workerBack: workerBackAfter(afterKill(...judged), 30, 40 + judged.length * 10 + 7),
+      firstClaimSeconds: 2,
+      databaseBack: { seconds: 0, impact: false },
+    }),
+    "recovery worker back to normal",
+  );
+
+const TOO_FEW = [
+  { why: "two good windows after the slow one, with no error", judged: [128, 345, 130, 121], good: 2 },
+  { why: "one good window after the slow one", judged: [128, 345, 130], good: 1 },
+];
+
+for (const row of TOO_FEW) {
+  test(`worker back: ${row.why} leave the row not run, with what was seen and what is needed`, () => {
+    const found = workerRow(row.judged);
+    assert.deepEqual([found.value, found.finding, found.pass], [null, true, undefined]);
+    assert.match(
+      found.notRun,
+      new RegExp(`${row.good} good windows? seen after the last slow or failing one, 3 are needed`),
+    );
+  });
+}
+
+const STILL_JUDGED = [
+  { why: "a span that ends over the limits is a broken guarantee", judged: [128, 345, 400], value: null },
+  { why: "good, bad, good, good, bad is a broken guarantee", judged: [128, 345, 130, 121, 345], value: null },
+  { why: "three good windows after the slow one are a time", judged: [128, 345, 130, 121, 125], value: 20 },
+];
+
+for (const row of STILL_JUDGED) {
+  test(`worker back: ${row.why}`, () => {
+    const found = workerRow(row.judged);
+    assert.deepEqual([found.value, found.pass, found.notRun], [row.value, row.value !== null, undefined]);
+  });
+}
+
 // The windows of a full guarantees run on a hosted runner, from 170 s to 430 s (p95 in ms): the worker was killed at 180 s and the
 // database restarted at 420 s. The only bad window is the one that starts at 410 s, where the restart already reached the
 // API (2.2 percent errors); the worker had been back for a long time.

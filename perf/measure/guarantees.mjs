@@ -16,7 +16,8 @@ export const row = (name, value, limit, unit) => ({
   pass: typeof value === "number" && value < limit,
 });
 
-// A time bound is a finding row: it is measured and reported, and a miss of it never breaks a guarantee.
+// A time bound is a finding row: it is measured and reported, and a miss of it never breaks a guarantee. One marked
+// `warns` is also named in the run's verdicts when it is missed.
 const finding = (one) => ({ ...one, finding: true });
 
 /** The due-time burst: how late each publish started against the window, that every post was published, and the posts that were missed or failed. */
@@ -166,8 +167,12 @@ export function windowsOf(result, stageSeconds = WINDOW_SECONDS) {
   });
 }
 
+// A figure that is null or no number was not observed, so its window is not a good one.
 const bad = (one, limits) =>
-  one.p95 === null || one.errorRate === null || one.p95 >= limits.p95Ms || one.errorRate >= limits.errorRate;
+  !Number.isFinite(one.p95) ||
+  !Number.isFinite(one.errorRate) ||
+  one.p95 >= limits.p95Ms ||
+  one.errorRate >= limits.errorRate;
 
 // One good window between bad ones is chance, not recovery.
 const WINDOWS_HELD = 3;
@@ -186,6 +191,19 @@ export function recoveredAfter(windows, since, limits = LIMITS) {
     after.slice(from, from + WINDOWS_HELD).every((one) => !bad(one, limits));
   const back = after.find((_, at) => at > worst && held(at));
   return back ? { seconds: back.start - since, impact: true } : null;
+}
+
+/**
+ * `recoveredAfter`, told apart from a span that ended too early to show a return: a last bad window followed by some good
+ * ones, but too few, answers why the figure was not judged instead of null.
+ */
+export function returnAfter(windows, since, limits = LIMITS) {
+  const found = recoveredAfter(windows, since, limits);
+  if (found) return found;
+  const good = windows.length - 1 - windows.findLastIndex((one) => bad(one, limits));
+  if (good === 0) return null;
+  const seen = `${good} good window${good === 1 ? "" : "s"} seen after the last slow or failing one`;
+  return { notRun: `${seen}, ${WINDOWS_HELD} are needed` };
 }
 
 // A calibrated rate leaves room: its worst window may use at most this share of the p95 limit.
@@ -212,7 +230,7 @@ const windowsBefore = (windows, killSeconds) =>
  * API in a window that ends just before the restart.
  */
 export const workerBackAfter = (windows, killed, restarted) =>
-  recoveredAfter(windowsBefore(windows, restarted - WINDOW_SECONDS), killed);
+  returnAfter(windowsBefore(windows, restarted - WINDOW_SECONDS), killed);
 
 // The value at `share` of the sorted list, interpolated between its two nearest members.
 function quantile(values, share) {
@@ -246,6 +264,7 @@ export function baselineRow(result, killSeconds) {
   const periods = Object.values(result.scenarios).map((one) => periodOf(one.stages.slice(0, count)));
   const complete = periods.length > 0 && periods.every((one) => one.p95 !== null);
   return finding({
+    warns: true,
     name: "recovery baseline held before the kill",
     value: complete ? worst(periods.map((one) => one.p95)) : null,
     limit: LIMITS.p95Ms,
@@ -257,12 +276,15 @@ export function baselineRow(result, killSeconds) {
 
 /**
  * The recovery rows: how long the API took to be back after the worker was killed and after the database restarted, and the
- * first claim after the worker started. With a `notRun` reason the two back-to-normal rows are not run, not missed.
+ * first claim after the worker started. With a `notRun` reason the two back-to-normal rows are not run, not missed; so is
+ * one of them whose own judgement carries a reason.
  */
 export function recoveryRows({ workerBack, firstClaimSeconds, databaseBack, notRun = null }) {
   // A return that took long is a finding; one that never came is a missed guarantee, because the stack never recovered.
-  const recorded = (name, value, impact) => {
-    if (notRun) return finding({ name, value: null, notRun });
+  const recorded = (name, back) => {
+    const why = notRun ?? back?.notRun;
+    if (why) return finding({ name, value: null, notRun: why });
+    const { seconds: value = null, impact } = back ?? {};
     const one = {
       name,
       value,
@@ -274,14 +296,14 @@ export function recoveryRows({ workerBack, firstClaimSeconds, databaseBack, notR
     return typeof value === "number" ? finding(one) : one;
   };
   return [
-    recorded("recovery worker back to normal", workerBack?.seconds ?? null, workerBack?.impact),
+    recorded("recovery worker back to normal", workerBack),
     {
       name: "recovery worker first claim after start",
       value: firstClaimSeconds,
       unit: "s",
       pass: typeof firstClaimSeconds === "number",
     },
-    recorded("recovery database back to normal", databaseBack?.seconds ?? null, databaseBack?.impact),
+    recorded("recovery database back to normal", databaseBack),
   ];
 }
 
@@ -365,6 +387,7 @@ export function drainRow({ samples }) {
   const empty = samples.find((one) => Object.values(one.open).every((count) => count === 0));
   const seconds = empty ? empty.seconds : null;
   return finding({
+    warns: true,
     name: "fault queue drained after release",
     value: seconds,
     limit: DRAIN_LIMIT_SECONDS,

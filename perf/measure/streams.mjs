@@ -53,7 +53,8 @@ const stepRows = (one) => {
       limit: LAG_LIMIT_MS,
       unit: "ms",
       pass: typeof p95 === "number" && p95 <= LAG_LIMIT_MS && (one.misses ?? 0) === 0,
-      ...(one.misses ? { note: `${one.misses} events did not arrive` } : {}),
+      // Lost events are a broken guarantee however late the rest were.
+      ...(one.misses ? { note: `${one.misses} events did not arrive` } : { kind: "speed" }),
     },
   ];
 };

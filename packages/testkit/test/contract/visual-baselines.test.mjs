@@ -1,7 +1,8 @@
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { readdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -61,7 +62,8 @@ function pathOf(template, project, title) {
 
 const DISPATCHED = "workflow_dispatch";
 
-// A run that is started to take new pictures has none for a new screen yet. Every other run is strict.
+// A run started to take new pictures, or for an early answer, may have none for a new screen yet. Every other run is
+// strict.
 function pictureProblems({ missing, orphaned }, env) {
   const pending = env.GITHUB_EVENT_NAME === DISPATCHED && env.SHOUTORY_VISUAL_PICTURES_PENDING === "true";
   const problems = [];
@@ -70,12 +72,47 @@ function pictureProblems({ missing, orphaned }, env) {
   return problems;
 }
 
+// A run that passes with pictures missing says which: nobody reads the log of a green run, so the summary says it too.
+function reportPending(missing, env, log = console.log) {
+  if (missing.length === 0) return;
+  const names = missing.map((path) => `- ${basename(path)}`);
+  const text = [`${missing.length} screen picture(s) missing:`, ...names].join("\n");
+  log(text);
+  if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${text}\n`);
+}
+
+// The check itself: what is wrong, and for a run that passes all the same, what it goes without.
+function judgePictures({ missing, orphaned }, env, log) {
+  const problems = pictureProblems({ missing: missing.length, orphaned: orphaned.length }, env);
+  if (problems.length === 0) reportPending(missing, env, log);
+  return problems;
+}
+
+test("a run that passes with pictures missing names them in its log and its job summary", () => {
+  const folder = mkdtempSync(join(tmpdir(), "pictures-"));
+  try {
+    const summary = join(folder, "summary.md");
+    const said = [];
+    const env = { GITHUB_STEP_SUMMARY: summary };
+    reportPending(["/x/specs/calendar-360-light-ar.png"], env, (text) => said.push(text));
+    for (const text of [said.join("\n"), readFileSync(summary, "utf8")]) {
+      assert.match(text, /1 screen picture\(s\) missing/);
+      assert.match(text, /- calendar-360-light-ar\.png/);
+    }
+    reportPending([], env, (text) => said.push(text));
+    assert.equal(said.length, 1, "nothing missing says nothing");
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
 const DISPATCH = { GITHUB_EVENT_NAME: DISPATCHED, SHOUTORY_VISUAL_PICTURES_PENDING: "true" };
 const PUSH = { ...DISPATCH, GITHUB_EVENT_NAME: "push" };
-const MISSING = { missing: 1, orphaned: 0 };
-const ORPHANED = { missing: 0, orphaned: 1 };
+const GONE = "/x/specs/calendar-360-light-ar.png";
+const MISSING = { missing: [GONE], orphaned: [] };
+const ORPHANED = { missing: [], orphaned: [GONE] };
 const PICTURE_CASES = [
-  ["nothing wrong on main", { missing: 0, orphaned: 0 }, PUSH, 0],
+  ["nothing wrong on main", { missing: [], orphaned: [] }, PUSH, 0],
   ["missing on a push", MISSING, PUSH, 1],
   ["missing on a pull request", MISSING, { ...DISPATCH, GITHUB_EVENT_NAME: "pull_request" }, 1],
   ["missing locally", MISSING, {}, 1],
@@ -89,12 +126,15 @@ const PICTURE_CASES = [
   ["missing in a picture run", MISSING, DISPATCH, 0],
   ["orphaned in a picture run", ORPHANED, DISPATCH, 1],
   ["orphaned on main", ORPHANED, PUSH, 1],
-  ["both on main", { missing: 1, orphaned: 1 }, PUSH, 2],
+  ["both on main", { missing: [GONE], orphaned: [GONE] }, PUSH, 2],
 ];
 
-test("a missing picture passes only in a dispatched picture run, and an orphaned one never passes", () => {
+test("a missing picture passes only in a dispatch that says so and is then named; an orphaned one never passes", () => {
   for (const [label, found, env, problems] of PICTURE_CASES) {
-    assert.equal(pictureProblems(found, env).length, problems, label);
+    const said = [];
+    assert.equal(judgePictures(found, env, (text) => said.push(text)).length, problems, label);
+    const passesShort = problems === 0 && found.missing.length > 0;
+    assert.equal(said.join("\n").includes("calendar-360-light-ar.png"), passesShort, label);
   }
 });
 
@@ -110,7 +150,7 @@ test("every committed baseline is the path one listed visual cell resolves to, a
   const missing = [...wanted.keys()].filter((path) => !committed.has(path));
   const orphaned = [...committed].filter((path) => !wanted.has(path));
   assert.deepEqual(
-    pictureProblems({ missing: missing.length, orphaned: orphaned.length }, process.env),
+    judgePictures({ missing, orphaned }, process.env),
     [],
     `a cell has no baseline (${missing[0]}) or a baseline has no cell (${orphaned[0]})`,
   );

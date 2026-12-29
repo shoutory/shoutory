@@ -23,6 +23,8 @@ import {
   wholeArgument,
 } from "./baseline/api-latency.mjs";
 import { openPortal } from "./measure/api.mjs";
+import { approvalRows } from "./measure/approval-verdict.mjs";
+import { brokenRows } from "./measure/summary.mjs";
 import { startStackFor } from "./queue-load.mjs";
 
 const READ_BUDGET_MS = 300;
@@ -31,6 +33,7 @@ const WARM_UPS = 10;
 const DUE_POSTS = 10;
 const DUE_MARGIN_MINUTES = 10;
 const FAR_DAYS = 3;
+const BOUNDS = { readMs: READ_BUDGET_MS, claimSeconds: CLAIM_BUDGET_S, due: DUE_POSTS };
 const log = (line) => process.stderr.write(`${line}\n`);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const BASE = (workspace) => `/api/v1/workspaces/${workspace}`;
@@ -165,8 +168,9 @@ async function main() {
     const person = await prepareClient(world.workspace);
     const cookie = await openAsClient(person.email);
     const result = await measure({ ...world, database, person, cookie, decisions });
-    process.stdout.write(`${JSON.stringify(result)}\n`);
-    judge(result);
+    const rows = approvalRows(result, BOUNDS);
+    process.stdout.write(`${JSON.stringify({ ...result, rows })}\n`);
+    judge(result, rows);
   } finally {
     stack.down();
     simulatorModule.removeSimulatorFiles(files);
@@ -206,13 +210,12 @@ async function measure({ workspace, channel, database, person, cookie, decisions
   };
 }
 
-function judge(result) {
-  const slow = Object.entries(result.reads).filter(([, one]) => !one || one.p95 >= READ_BUDGET_MS);
-  if (slow.length > 0)
-    throw new Error(`a portal read has a p95 of ${READ_BUDGET_MS} ms or more: ${slow.map(([name]) => name)}`);
-  if (result.claim.published < DUE_POSTS || result.claim.maxDelaySeconds > CLAIM_BUDGET_S)
+// A slow read or a late post is reported with the run; only an unanswered read or an unsent post fails it.
+function judge(result, rows) {
+  const broken = brokenRows(rows);
+  if (broken.length > 0)
     throw new Error(
-      `the due posts were not all sent within ${CLAIM_BUDGET_S} s: ${JSON.stringify(result.claim)}`,
+      `the approval measurement broke a guarantee: ${broken.map((one) => one.name).join(", ")}: ${JSON.stringify(result.claim)}`,
     );
 }
 

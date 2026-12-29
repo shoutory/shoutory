@@ -54,7 +54,10 @@ export function soakRateOf({ input, summary }) {
 export function soakRows({ windows, samples, windowSeconds, note }) {
   const largest = largestMemory(samples);
   const rows = [
-    row(`soak API p95 (${windowSeconds} s windows)`, worstOf(windows, "p95"), LIMITS.p95Ms, "ms"),
+    {
+      ...row(`soak API p95 (${windowSeconds} s windows)`, worstOf(windows, "p95"), LIMITS.p95Ms, "ms"),
+      kind: "speed",
+    },
     row(
       `soak API errors (${windowSeconds} s windows)`,
       worstOf(windows, "errorRate"),
@@ -91,7 +94,7 @@ const GROWTH = [
     unit: "rows",
     of: meanDead,
     limitOf: (_, last) => meanOf(last.map((one) => one.deadLimit)),
-    kind: { finding: true },
+    flags: { finding: true },
   },
   {
     name: "soak claim statement mean time, last 10 min against twice the first",
@@ -101,7 +104,7 @@ const GROWTH = [
       const early = claimTime(first);
       return early === null ? null : 2 * early;
     },
-    kind: {},
+    flags: { kind: "speed" },
   },
 ];
 
@@ -113,15 +116,21 @@ const rounded = (value) => (value === null ? null : Math.round(value * 1000) / 1
  * twice what it was over the first ten. A soak of `seconds` too short to hold both spans is not run.
  */
 export function growthRows({ samples, seconds }) {
-  return GROWTH.map(({ name, unit, of, limitOf, kind }) => {
+  return GROWTH.map(({ name, unit, of, limitOf, flags }) => {
     if (seconds < 2 * GROWTH_SPAN_SECONDS)
-      return { name, value: null, unit, ...kind, notRun: "the soak is shorter than two spans of 10 minutes" };
+      return {
+        name,
+        value: null,
+        unit,
+        ...flags,
+        notRun: "the soak is shorter than two spans of 10 minutes",
+      };
     const first = samples.filter((one) => one.second <= GROWTH_SPAN_SECONDS);
     const last = samples.filter((one) => one.second >= seconds - GROWTH_SPAN_SECONDS);
     const found = limitOf(first, last);
     const limit = found === null ? null : rounded(found);
     const value = rounded(of(last));
-    return { name, value, limit, unit, pass: value !== null && limit !== null && value <= limit, ...kind };
+    return { name, value, limit, unit, pass: value !== null && limit !== null && value <= limit, ...flags };
   });
 }
 

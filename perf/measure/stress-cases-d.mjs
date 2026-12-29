@@ -510,8 +510,13 @@ const saidOf = (who) => (line) => said(`${who}: ${line}`);
 const secondsSince = (began) => Math.round((Date.now() - began) / 1000);
 
 // The ledger's own guards take only the moves it makes, so these rows are written past them.
-const writtenPastGuards = (world, statements, who) =>
-  planted(world, statements, { replica: true, log: saidOf(who) });
+// What was planted and how long it took is the run's figure of the machine's own speed.
+async function writtenPastGuards(world, statements, who) {
+  const done = await planted(world, statements, { replica: true, log: saidOf(who) });
+  if (!world.planting) return;
+  world.planting.rows += done.rows;
+  world.planting.seconds += done.seconds;
+}
 
 // A workspace of `posts` published posts, each with its settled operation and attempt.
 export async function settledWorkspace(world, name, number, posts, who) {

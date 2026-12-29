@@ -295,12 +295,13 @@ jobs:
       - id: invariants
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm verify --only invariants
-      # A run that takes new pictures has none for a new screen yet; see the visual baselines contract test.
+      # A run that takes new pictures, or an early one, may have none for a new screen yet; see the visual baselines
+      # contract test.
       - id: testkit-contract
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm verify --only testkit-contract
         env:
-          SHOUTORY_VISUAL_PICTURES_PENDING: ${{ inputs.update-visual-snapshots }}
+          SHOUTORY_VISUAL_PICTURES_PENDING: ${{ inputs.update-visual-snapshots || inputs.early-run }}
       - id: contract
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm verify --only contract

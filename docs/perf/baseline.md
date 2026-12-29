@@ -322,15 +322,19 @@ phases. Its numbers come from a hosted runner and are never compared with the nu
 - **Database.** `pg_stat_statements`, sampled `auto_explain` and snapshots of the table, WAL, I/O and database counters
   before and after each phase, with `pg_stat_activity` sampled every second and a lock-wait graph. These settings are added
   with `ALTER SYSTEM` for the run only; the shipped compose file keeps its defaults, and parameters are never logged.
-- **Output.** Every raw file and `summary.json` (a pass or a miss for each row, the breakpoints, the first container to
+- **Output.** Every raw file and `summary.json` (a verdict for each row, the breakpoints, the first container to
   reach 90 percent of its cores, the heaviest statements and the change from the previous summary) are uploaded.
+- **Two verdicts.** Each row is a guarantee or a speed. A broken guarantee reads `miss`, a time bound that was measured and
+  not met reads `slow`, and one that was never measured reads `miss`. A suite that fails on a miss does not fail on `slow`.
+  The end of the log and the job summary give both verdicts and how fast the machine planted its rows; a broken guarantee
+  or a missed queue drain or recovery baseline in a run that stays green is also a warning on the workflow.
 - **On every change.** Two light checks run in the check command and the CI workflow: `size-budget` (fixed gzip limits on the web
   build) and the index-use rows of the integration tests (the hot read queries use their index on 200,000 rows).
 
 ### The soak and scale suites
 
-The workflow's `suite` input also takes `soak` and `scale`. Neither gates anything; each row is a pass, a miss or "not run"
-with its reason.
+The workflow's `suite` input also takes `soak` and `scale`. Neither gates anything; each row is a pass, a miss, `slow` or
+"not run" with its reason.
 
 - **Soak.** One steady mixed load for 2 hours (3 minutes on the smoke scale), judged per 300 s window: the p95 under 300 ms
   and fewer than 1 percent failed; the first window ramps up from 1 session a second, so it carries a lighter load. The rate

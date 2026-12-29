@@ -16,14 +16,19 @@ const workflow = parse(text);
 const { jobs } = workflow;
 const WEEKLY = "37 22 * * 0";
 const runsOf = (job) => job.steps.map((step) => step.run ?? "").join("\n");
+const SCAN = ".github/workflows/image-scan.yml";
 
 test("the weekly jobs read only, hold no secret and try nothing twice", () => {
-  for (const [id, job] of Object.entries(jobs)) {
-    const granted = Object.values(job.permissions ?? {});
-    assert.ok(granted.length > 0 && granted.every((level) => level === "read"), id);
-    assert.ok(job["timeout-minutes"] > 0, id);
+  for (const source of [text, read(SCAN)]) {
+    const { permissions, jobs: found } = parse(source);
+    assert.deepEqual(permissions, {});
+    for (const [id, job] of Object.entries(found)) {
+      const granted = Object.values(job.permissions ?? {});
+      assert.ok(granted.length > 0 && granted.every((level) => level === "read"), id);
+      assert.ok(job["timeout-minutes"] > 0, id);
+    }
+    assert.doesNotMatch(source, /secrets\.|continue-on-error|--retry|--retries|nick-fields\/retry/);
   }
-  assert.doesNotMatch(text, /secrets\.|continue-on-error|--retry|--retries|nick-fields\/retry/);
 });
 
 test("Firefox and WebKit run both journey shards from the image of the pinned Playwright, by digest", () => {
@@ -48,10 +53,18 @@ test("Firefox and WebKit run both journey shards from the image of the pinned Pl
   );
 });
 
-test("the published image is scanned on both architectures by the script the gate uses", () => {
-  const scan = jobs["image-scan"];
+test("the published image is scanned in a workflow of its own, on both architectures, by the gate's script", () => {
+  // Alone, so that another weekly job that fails does not colour the scan's result.
+  const alone = parse(read(SCAN));
+  assert.deepEqual(Object.keys(alone.jobs), ["image-scan"]);
+  assert.ok(!("image-scan" in jobs));
+  assert.deepEqual(alone.on.schedule, [{ cron: "19 5 * * 1" }]);
+  assert.ok("workflow_dispatch" in alone.on);
+  const scan = alone.jobs["image-scan"];
   assert.deepEqual(scan.strategy.matrix.platform, ["linux/amd64", "linux/arm64"]);
   assert.match(runsOf(scan), /node scripts\/image-scan\.mjs "\$IMAGE"/);
+  // Every start of this workflow is a reason to scan.
+  assert.equal(scan.if, undefined);
   assert.match(read("scripts/image-smoke.mjs"), /from "\.\/image-scan\.mjs"/);
 });
 
@@ -79,7 +92,7 @@ test("a job that runs a script which imports verify.mjs installs first, before a
       assert.ok(login < 0 || install < login, `${file} ${id} installs before the login`);
     }
   }
-  assert.ok(checked.includes("scheduled.yml image-scan"));
+  assert.ok(checked.includes("image-scan.yml image-scan"));
 });
 
 test("every pass of the repeat run is compared, one of them across midnight", () => {

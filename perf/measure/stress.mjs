@@ -5,7 +5,7 @@ import { EXPIRED_TABLES } from "./expired-rows.mjs";
 import { drainRow, recoveredAfter, windowsOf } from "./guarantees.mjs";
 import { ANSWER_LIMIT_MS } from "./k6/answer.js";
 import { figureOf, P95_REQUESTS, PLANNED_SHARE } from "./k6/stages.js";
-import { row, rule, when } from "./stress-row.mjs";
+import { row, rule, slow as slowRow, when } from "./stress-row.mjs";
 import { FAULT_RULES } from "./stress-rules-f.mjs";
 import { LIMITS } from "./summary.mjs";
 
@@ -92,18 +92,21 @@ function tailRows(name, { stages }, windows, from) {
   if (windows.length === 0 || windows.some((window) => window.figure === "p95")) return [];
   const tail = from === null ? [] : stages.slice(Math.ceil(from / WINDOW_SECONDS));
   const requests = tail.reduce((sum, stage) => sum + stage.requests, 0);
-  const counted = tail.every((stage) => stage.slow !== undefined);
-  const slow = tail.reduce((sum, stage) => sum + (stage.slow ?? 0), 0);
-  const violations = [
+  const counted = tail.every((stage) => Number.isFinite(stage.slow));
+  const slowRequests = tail.reduce((sum, stage) => sum + (stage.slow ?? 0), 0);
+  const unjudged = [
     ...when(from === null, "never back, so there is no recovery point"),
     ...when(!counted, "the slow requests were not counted"),
     ...when(from !== null && requests < P95_REQUESTS, `only ${requests} requests, under 100: not judged`),
-    ...when(
-      requests >= P95_REQUESTS && slow * 20 >= requests,
-      `${slow} of ${requests} requests over the limit`,
-    ),
   ];
-  return [row(`${name} tail within the limits`, violations, { requests, slow, fromSeconds: from })];
+  const extra = { requests, slow: slowRequests, fromSeconds: from };
+  const judged = row(`${name} tail was judged`, unjudged, extra);
+  if (unjudged.length > 0) return [judged];
+  const within = when(
+    slowRequests * 20 >= requests,
+    `${slowRequests} of ${requests} requests over the limit`,
+  );
+  return [judged, slowRow(`${name} tail within the limits`, within, extra)];
 }
 
 function recoveredTail(result, name, one) {
@@ -114,17 +117,39 @@ function recoveredTail(result, name, one) {
 function backRow(result, name, one) {
   const { own, limits, windows, back } = recovery(result, name, one);
   const after = windows.filter((window) => window.start >= result.fault.ended);
+  // Errors still over their limit are a fault; only a figure that was slow to come back is a speed.
+  const answering = recoveredAfter(windows, result.fault.ended, {
+    ...limits,
+    p95Ms: Number.POSITIVE_INFINITY,
+  });
+  const slowToAnswer = !(answering?.seconds <= BACK_LIMIT_SECONDS);
+  // A first quiet spell is not the end of it: errors that return before the recovery point break it too.
+  const returned = after.find((window) => {
+    const since = window.start - result.fault.ended;
+    return since > BACK_LIMIT_SECONDS && since < back?.seconds && !(window.errorRate < limits.errorRate);
+  });
+  const failing = slowToAnswer || returned !== undefined;
   const violations = [
     ...when(after.length < WINDOWS, `${after.length} windows after the fault`),
     ...when(back === null, "never back"),
-    ...when(back?.seconds > BACK_LIMIT_SECONDS, `back after ${back?.seconds} s`),
+    ...when(
+      slowToAnswer,
+      answering ? `errors over the limit ${answering.seconds} s after` : "errors never fell",
+    ),
+    ...when(returned !== undefined, `errors over the limit at ${returned?.start} s`),
   ];
-  return row(`${name} back to normal`, violations, {
-    seconds: back?.seconds ?? null,
-    judgedBy: figuresOf(windows),
-    beforeMs: own,
-    limitMs: limits.p95Ms,
-  });
+  return [
+    row(`${name} back to normal`, violations, {
+      seconds: back?.seconds ?? null,
+      judgedBy: figuresOf(windows),
+      beforeMs: own,
+      limitMs: limits.p95Ms,
+    }),
+    slowRow(
+      `${name} back within 60 s`,
+      when(!failing && back?.seconds > BACK_LIMIT_SECONDS, `back after ${back?.seconds} s`),
+    ),
+  ];
 }
 
 const inCut = (cuts, stage) =>
@@ -349,9 +374,10 @@ const lostProcesses = (result) => {
 const streams = ({ streams: { openBefore, closed, backSeconds } }) => [
   rule("a thousand streams were open", when(openBefore < STREAMS, `${openBefore} were open`)),
   rule("the restart closed every stream", when(closed < STREAMS, `${closed} closed`)),
-  rule(
-    "every stream is back",
-    when(backSeconds === null || backSeconds > STREAMS_BACK_SECONDS, `back after ${backSeconds} s`),
+  rule("every stream is back", when(!Number.isFinite(backSeconds), "they never all came back")),
+  slowRow(
+    "every stream is back within 120 s",
+    when(backSeconds > STREAMS_BACK_SECONDS, `back after ${backSeconds} s`),
   ),
 ];
 
@@ -602,7 +628,7 @@ function signingUp(result) {
 const underLoad = (result) => [
   unansweredRow(result),
   ...Object.entries(result.load.scenarios).flatMap(([name, one]) => [
-    backRow(result, name, one),
+    ...backRow(result, name, one),
     ...recoveredTail(result, name, one),
   ]),
 ];
@@ -616,15 +642,37 @@ const published = (result) => [
 const withinRows = (result) =>
   Object.entries(result.load.scenarios).flatMap(([name, one]) => {
     const windows = scenarioWindows(result, name, one);
-    const violations = [
+    const said = (window) =>
+      `at ${window.start} s: ${window.figure} ${window.p95}, errors ${window.errorRate}`;
+    const failing = windows.filter(
+      (window) => !Number.isFinite(window.p95) || !(window.errorRate < LIMITS.errorRate),
+    );
+    const answered = row(`${name} answered within the error limit`, [
       ...when(windows.length === 0, "no window"),
-      ...windows
-        .filter((window) => !under(window, LIMITS))
-        .map((window) => `at ${window.start} s: ${window.figure} ${window.p95}, errors ${window.errorRate}`),
-    ];
-    const within = row(`${name} within the limits`, violations, { judgedBy: figuresOf(windows) });
-    return [within, ...tailRows(name, one, windows, 0)];
+      ...failing.map(said),
+    ]);
+    const within = slowRow(
+      `${name} within the limits`,
+      windows.filter((window) => window.p95 >= LIMITS.p95Ms).map(said),
+      { judgedBy: figuresOf(windows) },
+    );
+    return [answered, within, ...tailRows(name, one, windows, 0)];
   });
+
+const lineSaid = (line) => `${line.channel}: ${line.posts} posts, the last after ${line.lastSeconds} s`;
+
+// Another person's reads beside a heavy case.
+const anotherPerson = (probe) => [
+  rule("another person was answered", [
+    ...when(!(probe.answered > 0), "the probe got no answer"),
+    ...when(probe.failed > 0, `${probe.failed} of its reads failed`),
+    ...when(probe.answered > 0 && !Number.isFinite(probe.p95Ms), "its p95 was not measured"),
+  ]),
+  slowRow(
+    "another person stayed within the limits",
+    when(probe.p95Ms >= LIMITS.p95Ms, `its p95 was ${probe.p95Ms} ms`),
+  ),
+];
 
 // A thousand posts a statement, then a burst already due: all of it goes out once while admission reads past the backlog.
 const burstRows = ({ sizes, planted, burst, admission, stepFailures, queue }) => [
@@ -635,12 +683,14 @@ const burstRows = ({ sizes, planted, burst, admission, stepFailures, queue }) =>
       : ["not recorded"],
   ),
   rule(
-    "each channel's line went out within 60 s of its rate",
+    "each channel's line went out",
     burst.lines
-      ?.filter((line) => !(line.lastSeconds !== null && line.lastSeconds <= line.limitSeconds + LINE_SECONDS))
-      .map((line) => `${line.channel}: ${line.posts} posts, the last after ${line.lastSeconds} s`) ?? [
-      "not recorded",
-    ],
+      ?.filter((line) => !(Number.isFinite(line.lastSeconds) && Number.isFinite(line.limitSeconds)))
+      .map(lineSaid) ?? ["not recorded"],
+  ),
+  slowRow(
+    "each channel's line went out within 60 s of its rate",
+    (burst.lines ?? []).filter((line) => line.lastSeconds > line.limitSeconds + LINE_SECONDS).map(lineSaid),
   ),
   rule("the backlog was planted, none of it due", [
     ...when(!(planted.future >= sizes.future), `${planted.future} of ${sizes.future}`),
@@ -693,11 +743,7 @@ const reads = ({ sizes, logRows, pages, probe, searches, refused }) => [
     "every search was answered",
     when(!(searches.answered >= searches.asked), `${searches.answered} of ${searches.asked}`),
   ),
-  rule("another person stayed within the limits", [
-    ...when(!(probe.answered > 0), "the probe got no answer"),
-    ...when(probe.failed > 0, `${probe.failed} of its reads failed`),
-    ...when(!(probe.p95Ms < LIMITS.p95Ms), `its p95 was ${probe.p95Ms} ms`),
-  ]),
+  ...anotherPerson(probe),
   ...pages.map((page) => figure(`log page of ${page.filter}`, page.ms, "ms")),
   figure("searches at once, p95", searches.p95Ms, "ms"),
 ];
@@ -846,11 +892,7 @@ const videos = ({ passes, atProvider, copies, throttled, leasesLost, probe, memo
     "no lease was lost on a quarter of a processor",
     when(leasesLost !== 0, `${leasesLost ?? "not counted"} lost`),
   ),
-  rule("another person stayed within the limits", [
-    ...when(!(probe.answered > 0), "the probe got no answer"),
-    ...when(probe.failed > 0, `${probe.failed} of its reads failed`),
-    ...when(!(probe.p95Ms < LIMITS.p95Ms), `its p95 was ${probe.p95Ms} ms`),
-  ]),
+  ...anotherPerson(probe),
   ...passes.map((one) => figure(`publishing the videos, ${one.pass}`, one.seconds, "s")),
   figure("most memory a copy held", memoryPeakMiB, "MiB"),
 ];

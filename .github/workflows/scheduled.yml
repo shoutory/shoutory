@@ -1,8 +1,8 @@
 name: scheduled
 
 # Weekly jobs that never gate a change: mutation testing of the authorization and counting modules, a probe of the
-# pinned provider API versions, the main journeys in Firefox and WebKit, a scan of the published image, and a repeat run
-# of the integration and journey tests that lists what did not end the same. The repeat run starts before midnight UTC,
+# pinned provider API versions, the main journeys in Firefox and WebKit, and a repeat run of the integration and journey
+# tests that lists what did not end the same. The repeat run starts before midnight UTC,
 # so that one of its passes crosses it; after a late start that pass sets its own clock to just before the next one.
 # Every job only reads; none holds a secret, and none tries a second time.
 on:
@@ -107,39 +107,6 @@ jobs:
           path: test-results
           if-no-files-found: ignore
           retention-days: 3
-
-  # What a release published, held to what is known about its packages today, not on the day it was built.
-  image-scan:
-    name: image scan (${{ matrix.platform }})
-    if: github.event.schedule != '37 22 * * 0'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: read # check out the repository
-      packages: read # pull the published image
-    strategy:
-      fail-fast: false
-      matrix:
-        platform: [linux/amd64, linux/arm64]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version-file: .nvmrc, package-manager-cache: false }
-      # The script's imports read installed packages. No install step runs while the registry login is here.
-      - run: pnpm install --frozen-lockfile
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-      - run: |
-          docker pull --platform "$PLATFORM" "$IMAGE"
-          node scripts/image-scan.mjs "$IMAGE"
-        env:
-          PLATFORM: ${{ matrix.platform }}
-          IMAGE: ghcr.io/${{ github.repository }}:stable
 
   repeat-integration:
     name: repeat integration (${{ matrix.pass }})

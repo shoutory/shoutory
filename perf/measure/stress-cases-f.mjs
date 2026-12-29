@@ -348,6 +348,10 @@ const UNTRIED_SQL = `SELECT id AS operation, channel_id AS channel, priority,
     extract(epoch FROM next_attempt_at)::float8 * 1000 AS next, extract(epoch FROM due_at)::float8 * 1000 AS due
   FROM app.operations
   WHERE channel_id = ANY ($1::uuid[]) AND kind = 'publish' AND state = 'pending' AND attempt_count = 0`;
+const LOCK_UNTRIED_SQL = `SELECT o.id FROM app.operations AS o
+  WHERE o.id = ANY ($1::uuid[]) AND o.state = 'pending' AND o.attempt_count = 0
+    AND NOT EXISTS (SELECT 1 FROM app.operation_attempts AS a WHERE a.operation_id = o.id)
+  FOR UPDATE SKIP LOCKED`;
 const LINE_SQL = `SELECT o.id AS operation, o.channel_id AS channel, o.state, o.priority,
     extract(epoch FROM o.due_at)::float8 * 1000 AS due,
     (SELECT extract(epoch FROM max(a.finished_at))::float8 * 1000 FROM app.operation_attempts a
@@ -529,12 +533,22 @@ async function afterRefusals(world, posts, made, { since, worse }) {
   }
 }
 
-// Gives ten channels' first posts the four refusals, whoever's posts they are, and answers which.
-async function wear(world, made) {
+// Gives ten channels' first posts the four refusals, whoever's posts they are, and answers which got them. The worker is
+// claiming these same posts, so they are locked for the planting, and one it took first is left out.
+export async function wear(world, made) {
   const channels = [...new Set(made.map((one) => one.channel))];
-  const worn = standingFirst(await rows(world, UNTRIED_SQL, [channels])).slice(0, WORN_F2);
-  for (const sql of WEAR_SQL) await world.client.query(sql, [worn]);
-  return worn;
+  await world.client.query("BEGIN");
+  try {
+    const chosen = standingFirst(await rows(world, UNTRIED_SQL, [channels])).slice(0, WORN_F2);
+    const locked = new Set((await rows(world, LOCK_UNTRIED_SQL, [chosen])).map((one) => one.id));
+    const worn = chosen.filter((one) => locked.has(one));
+    if (worn.length > 0) for (const sql of WEAR_SQL) await world.client.query(sql, [worn]);
+    await world.client.query("COMMIT");
+    return worn;
+  } catch (error) {
+    await world.client.query("ROLLBACK");
+    throw error;
+  }
 }
 
 function refusalFigures({ found, refusals }, worn, rateOf) {

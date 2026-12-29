@@ -3,6 +3,7 @@ import { createHmac } from "node:crypto";
 import { createServer } from "node:http";
 import { test } from "node:test";
 import { judge } from "./stress.mjs";
+import { brokenRows } from "./summary.mjs";
 
 await import("../baseline/api-latency.mjs");
 const {
@@ -26,10 +27,12 @@ const {
   standingInLine,
   timesRefused,
   unpublished,
+  wear,
 } = await import("./stress-cases-f.mjs");
 
 const PUBLISHED_IN_TIME =
   "every post was published within 361 s and the network's rate of its due time and its channel's last refusal";
+const ALL_PUBLISHED = "every post was published after its refusals";
 const NONE_LOST = "no post ended failed and no refused post was left";
 
 test("the rate's part of the limit is what one channel's posts of the case take at the network's rate", () => {
@@ -335,7 +338,8 @@ const BROKEN = [
   ["F1", "the probe was never refused", (r) => (r.probe.refused = 1)],
   ["F5", "every event asked for was made", (r) => (r.events.made = 2199)],
   ["F1", "every other post was published within 60 s", (r) => (r.others.latestSeconds = 61)],
-  ["F1", "every other post was published within 60 s", (r) => (r.others.published = 29)],
+  ["F1", "every other post was published", (r) => (r.others.published = 29)],
+  ["F1", "every other post was published", (r) => delete r.others.latestSeconds],
   ["F1", "no attempt at a provider ran out of time to connect", (r) => (r.connectTimeouts = 1)],
   ["F1", "the probe was never answered 503", (r) => (r.probe.unavailable = 1)],
   ["F1", "the probe was never answered 503", (r) => (r.probe.answered = 0)],
@@ -344,9 +348,9 @@ const BROKEN = [
   ["F2", NONE_LOST, (r) => (r.posts.failed = 1)],
   ["F2", NONE_LOST, (r) => (r.posts.left = 1)],
   ["F2", NONE_LOST, (r) => delete r.posts.left],
-  ["F2", PUBLISHED_IN_TIME, (r) => (r.posts.published = 59)],
+  ["F2", ALL_PUBLISHED, (r) => (r.posts.published = 59)],
   ["F2", PUBLISHED_IN_TIME, (r) => (r.posts.secondsAfterRefusals = 363)],
-  ["F2", PUBLISHED_IN_TIME, (r) => delete r.posts.rateSeconds],
+  ["F2", ALL_PUBLISHED, (r) => delete r.posts.rateSeconds],
   ["F2", "the network was never sent more than its rate", (r) => (r.overRate = 1)],
   ["F2", "the network was never sent more than its rate", (r) => (r.unclaimed = 1)],
   ["F2", "a post with four refusals was refused once more", (r) => (r.plantedRefusedAgain = 0)],
@@ -366,7 +370,7 @@ const BROKEN = [
   ["F4", "every post was published on time", (r) => (r.posts.latestSeconds = 61)],
   ["F4", "the status page showed the outbox lag", (r) => (r.lagShown = false)],
   ["F4", "every upload was ready within 60 s of its end", (r) => (r.uploads.latestSecondsAfter = 61)],
-  ["F4", "every upload was ready within 60 s of its end", (r) => (r.uploads.ready = 4)],
+  ["F4", "every upload was ready", (r) => (r.uploads.ready = 4)],
   ["F4", "the worker logged the lock it could not take", (r) => (r.lockLogged = false)],
   ["F4", "the dropped partitions were made again", (r) => (r.partitions.made = 8)],
   ["F4", "the dropped partitions were made again", (r) => (r.partitions = { dropped: 0, made: 0 })],
@@ -380,7 +384,11 @@ const BROKEN = [
   ["F6", "no line went above the network's rate", (r) => (r.lines[0].overRate = 1)],
   ["F6", "no line went above the network's rate", (r) => (r.lines[1].unclaimed = 1)],
   ["F6", "each line's last post was in time", (r) => (r.lines[0].lastSeconds = 85)],
-  ["F6", "each line's last post was in time", (r) => (r.lines[1].missed = 1)],
+  ["F6", "each line sent every post", (r) => (r.lines[1].missed = 1)],
+  // A figure that was not read is never a pass.
+  ["F6", "each line sent every post", (r) => delete r.lines[0].lastSeconds],
+  ["F6", "each line sent every post", (r) => delete r.lines[0].limitSeconds],
+  ["F4", "every upload was ready", (r) => delete r.uploads.latestSecondsAfter],
   ["F6", "the posts of other channels were not held up", (r) => (r.others.latestSeconds = 61)],
   ["F7", "the commit was still held when the last was out", (r) => (r.held = false)],
   ["F7", "every other post was published within 60 s", (r) => (r.others.latestSeconds = 61)],
@@ -403,11 +411,23 @@ for (const [number, healthy] of Object.entries(HEALTHY)) {
   });
 }
 
+// The rows that are speeds. A late post in F4 and F6, and a late event in F5, are the only trace of their faults, so
+// those stay guarantees.
+const SPEEDS = new Set([
+  "F1: every other post was published within 60 s",
+  `F2: ${PUBLISHED_IN_TIME}`,
+  "F4: every upload was ready within 60 s of its end",
+  "F6: each line's last post was in time",
+  "F7: every other post was published within 60 s",
+]);
+
 for (const [number, rule, spoil] of BROKEN) {
   test(`case ${number}: "${rule}" is missed when ${spoil}`, () => {
     const result = HEALTHY[number]();
     spoil(result);
-    assert.deepEqual(missed(judge(result)), [`case ${number}: ${rule}`]);
+    const rows = judge(result);
+    assert.deepEqual(missed(rows), [`case ${number}: ${rule}`]);
+    assert.equal(brokenRows(rows).length, SPEEDS.has(`${number}: ${rule}`) ? 0 : 1);
   });
 }
 
@@ -577,6 +597,50 @@ test("the four refusals go to the post that stands first on each channel, in the
     ]),
     ["load, publish now", "due first", "load, next earlier"],
   );
+});
+
+// A database whose two posts both stand untried when read; only those in `free` can still be locked afterwards.
+function wearWorld(free, failing) {
+  const asked = [];
+  const waiting = ["o-1", "o-2"].map((operation, at) => ({
+    operation,
+    channel: `c-${at}`,
+    next: at,
+    due: at,
+  }));
+  const query = async (sql, values) => {
+    asked.push({ sql, values });
+    if (failing && sql.includes(failing)) throw new Error("the statement failed");
+    if (sql.includes("SKIP LOCKED"))
+      return { rows: values[0].filter((id) => free.includes(id)).map((id) => ({ id })) };
+    return { rows: sql.includes("next_attempt_at") ? waiting : [] };
+  };
+  const said = () => asked.map((one) => one.sql.trim().split(/\s+/)[0]);
+  return { world: { client: { query } }, asked, said };
+}
+const MADE = [{ channel: "c-0" }, { channel: "c-1" }];
+
+test("a post claimed between the reading and the planting is left out, and the others are planted", async () => {
+  const { world, asked, said } = wearWorld(["o-2"]);
+  assert.deepEqual(await wear(world, MADE), ["o-2"]);
+  assert.deepEqual(said(), ["BEGIN", "SELECT", "SELECT", "UPDATE", "INSERT", "COMMIT"]);
+  assert.match(asked[2].sql, /state = 'pending'[\s\S]*NOT EXISTS[\s\S]*FOR UPDATE SKIP LOCKED/);
+  assert.deepEqual(
+    asked.slice(3, 5).map((one) => one.values),
+    [[["o-2"]], [["o-2"]]],
+  );
+});
+
+test("nothing is written when no chosen post is left to plant on", async () => {
+  const { world, said } = wearWorld([]);
+  assert.deepEqual(await wear(world, MADE), []);
+  assert.deepEqual(said(), ["BEGIN", "SELECT", "SELECT", "COMMIT"]);
+});
+
+test("the planting is rolled back when a statement of it fails", async () => {
+  const { world, said } = wearWorld(["o-1", "o-2"], "INSERT INTO");
+  await assert.rejects(wear(world, MADE), /the statement failed/);
+  assert.deepEqual(said(), ["BEGIN", "SELECT", "SELECT", "UPDATE", "INSERT", "ROLLBACK"]);
 });
 
 const BUCKET = [{ max: 5, windowSeconds: 2 }];

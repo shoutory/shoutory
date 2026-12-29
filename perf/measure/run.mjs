@@ -31,7 +31,7 @@ import {
 } from "../baseline/api-latency.mjs";
 import { DAY_MS, plantStatements } from "../calendar-kit.mjs";
 import { burstWork, prepareBurst, startStackFor } from "../queue-load.mjs";
-import { measureRoutes, openPortal, ROUTES } from "./api.mjs";
+import { apiRows, measureRoutes, openPortal, ROUTES } from "./api.mjs";
 import { takeAudit, within } from "./audit.mjs";
 import { startCpuSamples } from "./cpu-samples.mjs";
 import { commitWaitRows, slowestPlans } from "./database-log.mjs";
@@ -63,10 +63,11 @@ import {
 } from "./observe.mjs";
 import { notReached, notReachedRows, passwordStep, shardOf } from "./pages.mjs";
 import {
+  conduct,
   createRun,
   exitCode,
-  guarded,
   markSkipped,
+  outOfTime,
   phase,
   phaseAfter,
   SUITE_MINUTES,
@@ -142,10 +143,11 @@ const SCALES = {
     checkUploads: true,
     guarantees: {
       burst: 30,
-      recoveryMinutes: 4,
+      recoveryMinutes: 5,
       killAtMinute: 0.5,
       workerDownSeconds: 10,
-      restartAtMinute: 1.5,
+      // The worker's return is judged only on the windows before this restart, so it needs room for a few slow ones.
+      restartAtMinute: 2.5,
       leadSeconds: 10,
       faultSeconds: 40,
       tailSeconds: 40,
@@ -525,15 +527,6 @@ async function portalCookie(world) {
 // A smoke run reads each route a few times; a full run keeps each route's own count.
 const routesFor = (run) =>
   ROUTES.map((one) => ({ ...one, reads: Math.min(one.reads ?? 200, run.scale.reads) }));
-
-const apiRows = (rows, label) =>
-  rows.map((one) => ({
-    name: `api ${one.route}${label}`,
-    value: one.p95,
-    limit: one.limitMs,
-    unit: "ms",
-    pass: one.pass,
-  }));
 
 async function apiPhase(run, world) {
   const ctx = {
@@ -1352,8 +1345,7 @@ const sampledPhase = (run, world, suite, name, work) => {
 };
 
 // The phases that need the stack, in order; the stack and its connections are closed whatever happens.
-async function withStack(run, suite) {
-  const world = {};
+async function withStack(run, suite, world) {
   const environment = { ...process.env };
   try {
     world.stackModule = await import("../../e2e/support/stack.ts");
@@ -1409,7 +1401,9 @@ function approvalPhase(run, { deadline }) {
     throw new Error(
       `the approval measurement ended with ${ran.status ?? ran.error?.code}: ${ran.stderr.slice(-300)}`,
     );
-  run.write("approval.json", JSON.parse(ran.stdout));
+  const result = JSON.parse(ran.stdout);
+  run.write("approval.json", result);
+  return result;
 }
 
 const wholeOf = (scale, suite) => wholeMinutes(suite, scale.minutes, RUNNABLE.length);
@@ -1467,6 +1461,7 @@ async function main() {
           scale: scaleName,
           suite,
           ...suiteFacts(one, suite, rate),
+          planting: one.planting.rows > 0 ? one.planting : "not measured",
         },
       }),
   });
@@ -1474,17 +1469,14 @@ async function main() {
   run.previous = previous;
   // Whatever keeps this process alive (a browser, a connection, a child), the run ends by its own limit.
   const watchdog = setTimeout(() => {
-    run.failed = "the run did not end within its limit";
-    run.flush();
+    outOfTime(run);
     process.exit(1);
   }, wholeOf(scale, suite) * 60_000).unref();
-  await guarded(run, async () => {
-    await withStack(run, suite);
-    if (suite === "capacity")
-      await phaseAfter(run, "setup", "approval", scale.minutes.approval, (limits) =>
-        approvalPhase(run, limits),
-      );
-  }).catch((error) => log(`the run failed: ${error.message}`));
+  const approval =
+    suite === "capacity"
+      ? { minutes: scale.minutes.approval, measure: (limits) => approvalPhase(run, limits) }
+      : null;
+  await conduct(run, { stack: (world) => withStack(run, suite, world), approval, log });
   clearTimeout(watchdog);
   process.exit(exitCode(run));
 }

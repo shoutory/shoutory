@@ -185,19 +185,55 @@ test("every workspace the Dockerfile COPYs still gets the browser and image step
   }
 });
 
-const catalogueOf = () => selectSteps(["--quick"]).find((step) => step.name === "integration (catalogue)");
+const quick = (options = {}) => selectSteps(["--quick"], { docker: true, changed: [], ...options });
+const catalogueOf = () => quick().find((step) => step.name === "integration (catalogue)");
+const UNIT = "unit (changed packages)";
 
 test("--quick runs exactly the fast steps and the database catalogue files", () => {
   assert.deepEqual(
-    selectSteps(["--quick"]).map((step) => step.name),
-    ["typecheck", "lint", "knip", "testkit-contract", "invariants", "integration (catalogue)"],
+    quick().map((step) => step.name),
+    [
+      "typecheck",
+      "lint",
+      "knip",
+      "messages",
+      "testkit-contract",
+      "invariants",
+      "guard",
+      "integration (catalogue)",
+    ],
   );
   const catalogue = catalogueOf();
-  assert.ok(catalogue.globs.length > 0);
+  assert.ok(catalogue.globs.includes("packages/db/test/integration/claims.horizon.test.ts"));
+  assert.ok(catalogue.globs.includes("packages/db/test/integration/dropped-answers.test.ts"));
+  assert.ok(catalogue.named, "a listed file that is gone or did not run must fail");
   for (const file of catalogue.globs) assert.ok(existsSync(join(root, file)), `missing: ${file}`);
   assert.ok(catalogue.appendFiles, "the files must reach the test command");
   assert.ok(!catalogue.env.includes("SHOUTORY_TEST_S3_URL"), "the catalogue files need no file store");
   assert.ok(catalogue.command.includes("integration-horizon"));
+});
+
+test("--quick with any other argument is refused, not run without its receipt", () => {
+  for (const argv of [
+    ["--quick", "--all"],
+    ["--all", "--quick"],
+    ["--quick", "--only", "lint"],
+  ]) {
+    assert.throws(() => selectSteps(argv, { docker: true, changed: [] }), /--quick takes no other argument/);
+  }
+});
+
+test("a node step fails on a skipped or todo suite that its summary counts as none", () => {
+  for (const [line, status] of [
+    ["ok 1 - a suite # SKIP", 1],
+    ["    ok 1 - a suite # TODO later", 1],
+    ["ok 1 - a name \\# SKIP", 0],
+  ]) {
+    const printed = `${line}\n# pass 1\n# skipped 0\n# todo 0\n`;
+    const command = [process.execPath, "-e", `process.stdout.write(${JSON.stringify(printed)})`];
+    const step = { name: "alpha", globs: ["src/a.txt"], command, skips: "node-test" };
+    assert.equal(run([step], withFile).status, status, line);
+  }
 });
 
 test("without a database the catalogue step fails by name and the steps after it still run", () => {
@@ -219,6 +255,77 @@ test("without a database the catalogue step fails by name and the steps after it
     "the catalogue files need no file store, so the reader is not sent to it",
   );
   assert.match(output, /after: pass/);
+});
+
+const SMALL = ["packages/cli", "packages/sdk-node", "packages/provider-sdk", "packages/providers/*"];
+
+test("--quick runs the unit files of the small packages that changed, and of all when the base is unknown", () => {
+  for (const [label, changed, dirs] of [
+    ["nothing changed", [], []],
+    ["an app only", ["apps/api/src/a.ts"], []],
+    ["the CLI", ["packages/cli/src/a.ts"], ["packages/cli"]],
+    ["one provider", ["packages/providers/telegram/src/a.ts"], ["packages/providers/*"]],
+    ["an unknown base", undefined, SMALL],
+  ]) {
+    const unit = quick({ changed }).find((step) => step.name === UNIT);
+    assert.deepEqual(
+      unit?.globs ?? [],
+      dirs.map((dir) => `${dir}/src/**/*.test.ts`),
+      label,
+    );
+    if (unit) assert.ok(unit.named && unit.appendFiles, label);
+  }
+});
+
+const DOCKER_ROWS = [
+  "packages/testkit/test/contract/ci-semgrep.test.mjs",
+  "packages/testkit/test/contract/api-compat.test.mjs",
+];
+
+test("without Docker --quick leaves the two files that need it out by name and says CI runs them", () => {
+  for (const docker of [true, false]) {
+    const step = quick({ docker }).find((one) => one.name === "testkit-contract");
+    const lines = [];
+    runSteps([{ ...step, command: ok, skips: undefined }], { log: (line) => lines.push(line) });
+    const output = lines.join("\n");
+    for (const file of DOCKER_ROWS) {
+      assert.ok(existsSync(join(root, file)), `missing: ${file}`);
+      assert.equal(output.includes(`   ${file}`), docker, `${file} listed as run, Docker ${docker}`);
+      assert.equal(
+        output.includes(`not run without Docker, CI runs it: ${file}`),
+        !docker,
+        `${file} named as left out, Docker ${docker}`,
+      );
+    }
+  }
+});
+
+test("a listed file that was renamed fails the step by name", () => {
+  const step = { name: "eta", globs: ["src/a.txt", "src/renamed.txt"], command: ok, named: true };
+  const { status, output } = run([step], withFile);
+  assert.notEqual(status, 0);
+  assert.match(output, /eta: FAIL, listed file\(s\) missing: src\/renamed\.txt/);
+});
+
+// Stands in for vitest: its report holds one of the two files it was given.
+const PARTIAL_VITEST = `
+import { writeFileSync } from "node:fs";
+const testResults = [{ name: process.cwd() + "/src/a.txt" }];
+writeFileSync("report.json", JSON.stringify({ numPendingTests: 0, numTodoTests: 0, testResults }));
+`;
+
+test("a listed file that is not in the test report fails the step", () => {
+  const step = {
+    name: "theta",
+    globs: ["src/a.txt", "src/b.txt"],
+    command: [process.execPath, "fake.mjs"],
+    skips: { json: "report.json" },
+    named: true,
+  };
+  const files = { "fake.mjs": PARTIAL_VITEST, "src/a.txt": "a", "src/b.txt": "b" };
+  const { status, output } = run([step], { files });
+  assert.notEqual(status, 0);
+  assert.match(output, /not in the test report: src\/b\.txt/);
 });
 
 // Stands in for vitest: it fails without the shard argument, and reports the one file the shard ran.

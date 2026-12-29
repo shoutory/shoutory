@@ -16,14 +16,15 @@ import {
   neverResentRow,
   neverTwiceRow,
   oldestDue,
-  recoveredAfter,
   recoveryRows,
   resentAfterPossible,
+  returnAfter,
   windowsOf,
   workerBackAfter,
 } from "./guarantees.mjs";
 import { halvedRate, maxVusFor, mixedPlan, RATE_FLOOR } from "./k6.mjs";
 import { failedRow } from "./phases.mjs";
+import { brokenRows, machineSaid, slowRows } from "./summary.mjs";
 
 const until = (world, at) => world.sleep(Math.max(0, at - Date.now()));
 const FAULT_API_RATE = 10;
@@ -38,34 +39,33 @@ const UUID = /^[0-9a-f-]{36}$/;
 // Marks one k6 run's post texts, so no two runs of the suite make the same text.
 const runTag = () => crypto.randomUUID().slice(0, 8);
 
-// A row that was not run has no `pass` and is reported as not run, never as failed; a finding that missed is not a broken guarantee.
-const missed = (rows) => rows.filter((one) => !one.notRun && !one.pass);
-const failedRows = (rows) =>
-  missed(rows)
-    .filter((one) => !one.finding)
-    .map((one) => one.name);
+const missedSaid = (one) => `${one.name} ${one.value} (limit ${one.limit ?? "none"} ${one.unit ?? ""})`;
+const slowSaid = (one) =>
+  one.violations?.length ? `${one.name} [${one.violations.slice(0, 3).join(", ")}]` : missedSaid(one);
 
-// The run log's one line per phase: its verdict and, for each missed row, the value against its limit; findings and rows that
-// were not run are named as such, so a held phase never hides a skipped one.
-const verdictLine = (name, rows) => {
-  const each = (list) =>
-    list.map((one) => `${one.name} ${one.value} (limit ${one.limit ?? "none"} ${one.unit ?? ""})`).join("; ");
-  const broke = missed(rows).filter((one) => !one.finding);
-  const findings = missed(rows).filter((one) => one.finding);
+// The run log's one line per phase: its verdict and what missed; slow rows, findings and rows that were not run are
+// named as such, so a held phase never hides a skipped one.
+const verdictLine = (name, rows, planting) => {
+  const broke = brokenRows(rows);
+  const slow = slowRows(rows);
+  const findings = rows.filter((one) => !one.notRun && !one.pass && one.finding);
+  const notRun = rows.filter((one) => one.notRun).map((one) => `${one.name} (${one.notRun})`);
+  const held = notRun.length > 0 ? "not judged" : `held (${rows.length} rows)`;
   const verdict =
     broke.length === 0
-      ? `${name}: held (${rows.length} rows)`
-      : `${name}: broke ${broke.length} of ${rows.length} rows: ${each(broke)}`;
-  const notRun = rows.filter((one) => one.notRun).map((one) => `${one.name} (${one.notRun})`);
-  const findingsText = findings.length === 0 ? "" : `; findings: ${each(findings)}`;
-  return `${verdict}${findingsText}${notRun.length === 0 ? "" : `; not run: ${notRun.join("; ")}`}\n`;
+      ? `${name}: ${held}`
+      : `${name}: broke ${broke.length} of ${rows.length} rows: ${broke.map(missedSaid).join("; ")}`;
+  const slowText =
+    slow.length === 0 ? "" : `; slow: ${slow.map(slowSaid).join("; ")}; machine: ${machineSaid(planting)}`;
+  const findingsText = findings.length === 0 ? "" : `; findings: ${findings.map(missedSaid).join("; ")}`;
+  return `${verdict}${slowText}${findingsText}${notRun.length === 0 ? "" : `; not run: ${notRun.join("; ")}`}\n`;
 };
 
 export function finish(run, name, rows, detail) {
   run.rows.push(...rows);
   run.write(`${name}.json`, { rows, ...detail });
-  process.stderr.write(verdictLine(name, rows));
-  const failed = failedRows(rows);
+  process.stderr.write(verdictLine(name, rows, run.planting));
+  const failed = brokenRows(rows).map((one) => one.name);
   if (failed.length > 0) throw new Error(`${name} broke a guarantee: ${failed.join(", ")}`);
 }
 
@@ -273,7 +273,7 @@ export async function recoveryPhase(run, world) {
       notRun,
       workerBack: workerBackAfter(windows, at(events.killed), at(events.restarted)),
       firstClaimSeconds: firstClaimSeconds(world, events.started),
-      databaseBack: recoveredAfter(windows, at(events.restarted)),
+      databaseBack: returnAfter(windows, at(events.restarted)),
     }),
     drained.row,
     ...(await ledgerVerdicts(world, "recovery", false, { since: events.restarted, ownTexts: true })),

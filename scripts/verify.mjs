@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, globSync, readFileSync, rmSync, statSync } from "node:fs";
 import { dirname, join, matchesGlob, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { greenFor, namedFiles, runFiles, tapCounts, withReceipts } from "./receipts.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SKIPPED_DIRS = new Set([
@@ -341,13 +342,7 @@ function refusal(files, isPlaceholder) {
 const dockerRuns = () => spawnSync("docker", ["info"], { stdio: "ignore" }).status === 0;
 
 function skippedTests(step, stdout, cwd) {
-  if (step.skips === "node-test") {
-    const count = (key) => {
-      const found = [...stdout.matchAll(new RegExp(`^# ${key} (\\d+)\\s*$`, "gm"))];
-      return found.length === 0 ? Number.NaN : found.reduce((sum, match) => sum + Number(match[1]), 0);
-    };
-    return count("skipped") + count("todo");
-  }
+  if (step.skips === "node-test") return tapCounts(stdout).skipped;
   const file = join(cwd, step.skips.json);
   if (!existsSync(file)) return Number.NaN;
   const report = JSON.parse(readFileSync(file, "utf8"));
@@ -464,8 +459,23 @@ function reportedFiles(step, cwd) {
 
 const listsFromReport = (step) => Boolean(shardOf(step) && step.skips?.json);
 
+// A step that names its files fails for one that is gone, not only when none is left.
+function missingNamed(step, cwd) {
+  if (!step.named) return null;
+  const literal = step.globs.filter((glob) => !/[*?{]/.test(glob));
+  const missing = literal.filter((file) => !existsSync(join(cwd, file)));
+  return missing.length === 0 ? null : `listed file(s) missing: ${missing.join(", ")}`;
+}
+
+function unreported(step, files, cwd) {
+  if (!step.named || !step.skips?.json) return null;
+  const ran = new Set(reportedFiles(step, cwd));
+  const missing = files.filter((file) => !ran.has(file));
+  return missing.length === 0 ? null : `not in the test report: ${missing.join(", ")}`;
+}
+
 function executeAndList(step, files, cwd, log) {
-  const error = execute(step, files, cwd);
+  const error = execute(step, files, cwd) ?? unreported(step, files, cwd);
   if (!listsFromReport(step)) return error;
   const ran = reportedFiles(step, cwd);
   printFiles(`${step.name} (shard ${shardOf(step)})`, ran, log);
@@ -474,9 +484,11 @@ function executeAndList(step, files, cwd, log) {
 
 function runStep(step, { cwd, placeholders, reasons, outputFile, log }) {
   const isPlaceholder = placeholders.includes(step.name);
-  const files = expand(step.globs ?? [], cwd);
+  const leftOut = step.leftOut ?? [];
+  const files = expand(step.globs ?? [], cwd).filter((file) => !leftOut.includes(file));
   if (!listsFromReport(step)) printFiles(step.name, files, log);
-  const failure = refusal(files, isPlaceholder);
+  for (const file of leftOut) log(`   not run without Docker, CI runs it: ${file}`);
+  const failure = missingNamed(step, cwd) ?? refusal(files, isPlaceholder);
   if (failure) {
     log(`-- ${step.name}: FAIL, ${failure}`);
     return false;
@@ -553,9 +565,15 @@ export function pathsFromNul(...outputs) {
   return outputs.flatMap((output) => output.split("\0")).filter(Boolean);
 }
 
-// The quick run: the fast steps and the tests that read the database catalogue (grants, policies, definers, routes and
-// jobs). They need the local database, not the file store.
-const QUICK = ["typecheck", "lint", "knip", "invariants", "testkit-contract"];
+// The quick run: the fast steps, the unit files of the small packages that changed, and the tests that read the database
+// catalogue (grants, policies, definers, routes, jobs and queue claims). Those last need the local database, not the file
+// store.
+const QUICK = ["typecheck", "lint", "knip", "messages", "invariants", "testkit-contract", "guard"];
+const SMALL_PACKAGES = ["packages/cli", "packages/sdk-node", "packages/provider-sdk", "packages/providers/*"];
+// These two files run containers. Without Docker the quick run leaves them out by name.
+const NEEDS_DOCKER = ["ci-semgrep", "api-compat"].map(
+  (name) => `packages/testkit/test/contract/${name}.test.mjs`,
+);
 const CATALOGUE_TESTS = [
   ...[
     "rls-catalog",
@@ -571,13 +589,61 @@ const CATALOGUE_TESTS = [
     "event-catalogue",
     "api-key-scope-catalog",
     "forward-keys",
+    "claims.horizon",
+    "dropped-answers",
   ].map((name) => `packages/db/test/integration/${name}.test.ts`),
   ...["route-deny-matrix", "worker-jobs", "custom-role-route-codes"].map(
     (name) => `apps/api/test/integration/${name}.test.ts`,
   ),
 ];
 
-function quickSteps(steps) {
+// Without Docker, a change to what a left-out file checks leaves the quick line red until that file has its own receipt.
+const OWED_BY = [
+  // This file pins the rules' image.
+  [NEEDS_DOCKER[0], [".semgrep/**", "scripts/verify.mjs", NEEDS_DOCKER[0]]],
+  [NEEDS_DOCKER[1], ["apps/api/openapi/**", "scripts/api-compat.mjs", NEEDS_DOCKER[1]]],
+];
+
+export function owedReceipts(changed, docker) {
+  if (docker) return [];
+  const touched = (globs) =>
+    changed === undefined || changed.some((path) => globs.some((glob) => matchesGlob(path, glob)));
+  return OWED_BY.filter(([, globs]) => touched(globs)).map(([file]) => file);
+}
+
+/** The quick check with its receipt. Answers the exit status. */
+export function checkedRun({ cwd = root, steps, owed = [], log = console.log, ...options }) {
+  let status = 1;
+  withReceipts({ cwd, kind: "quick", files: [null], log }, (tree) => {
+    status = runSteps(steps, { cwd, log, ...options });
+    const unmet = tree === undefined ? [] : owed.filter((file) => !greenFor(cwd, tree, file));
+    for (const file of unmet)
+      log(
+        `== no green receipt: what ${file} checks has changed; run it with Docker: pnpm verify --files ${file}`,
+      );
+    if (unmet.length > 0) status = 1;
+    return () => status === 0;
+  });
+  return status;
+}
+
+// With no known merge base nothing says which packages changed, so all of them run.
+function smallUnitSteps(changed) {
+  const touched = (dir) => changed === undefined || changed.some((path) => matchesGlob(path, `${dir}/**`));
+  const dirs = SMALL_PACKAGES.filter(touched);
+  if (dirs.length === 0) return [];
+  return [
+    {
+      name: "unit (changed packages)",
+      globs: dirs.map((dir) => `${dir}/src/**/*.test.ts`),
+      ...vitest("unit-packages", "unit"),
+      appendFiles: true,
+      named: true,
+    },
+  ];
+}
+
+function quickSteps(steps, { docker, changed }) {
   const integration = steps.find((step) => step.name === "integration");
   const catalogue = {
     ...integration,
@@ -586,12 +652,23 @@ function quickSteps(steps) {
     env: integration.env.filter((name) => name !== "SHOUTORY_TEST_S3_URL"),
     appendFiles: true,
     shardEnv: undefined,
+    named: true,
   };
-  return [...steps.filter((step) => QUICK.includes(step.name)), catalogue];
+  const fast = steps
+    .filter((step) => QUICK.includes(step.name))
+    .map((step) => (step.name === "testkit-contract" && !docker ? { ...step, leftOut: NEEDS_DOCKER } : step));
+  return [...fast, ...smallUnitSteps(changed), catalogue];
 }
 
-export function selectSteps(argv) {
-  if (argv.includes("--quick")) return quickSteps(STEPS);
+export function selectSteps(argv, options = {}) {
+  if (argv.includes("--quick")) {
+    // Only `--quick` alone writes a receipt, so anything beside it would run the check and leave none.
+    if (argv.length > 1) throw new Error("--quick takes no other argument");
+    return quickSteps(STEPS, {
+      docker: options.docker ?? dockerRuns(),
+      changed: "changed" in options ? options.changed : changedPaths().changed,
+    });
+  }
   const at = argv.indexOf("--only");
   if (at >= 0) {
     const chosen = STEPS.filter((step) => step.name === argv[at + 1]);
@@ -619,5 +696,21 @@ if (import.meta.main) {
   const outputFile = process.env.GITHUB_OUTPUT;
   // Not process.exit: a step's printed output is written to a pipe asynchronously, and exiting at once cuts it off
   // mid-line, which hid the failing test of a failed step in CI.
-  process.exitCode = runSteps(selectSteps(process.argv.slice(2)), { placeholders, reasons, outputFile });
+  const argv = process.argv.slice(2);
+  const options = { placeholders, reasons, outputFile };
+  if (argv[0] === "--files") {
+    const integration = STEPS.find((step) => step.name === "integration");
+    process.exitCode = runFiles(namedFiles(argv.slice(1), root), {
+      cwd: root,
+      vitest: node(binOf("vitest", "vitest"), "run"),
+      databaseEnv: integration.env.filter((name) => name !== "SHOUTORY_TEST_S3_URL"),
+    });
+  } else if (argv.length === 1 && argv[0] === "--quick") {
+    const docker = dockerRuns();
+    const { changed } = changedPaths();
+    const steps = selectSteps(argv, { docker, changed });
+    process.exitCode = checkedRun({ steps, owed: owedReceipts(changed, docker), ...options });
+  } else {
+    process.exitCode = runSteps(selectSteps(argv), options);
+  }
 }

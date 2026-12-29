@@ -47,7 +47,11 @@ test("the required status `ci` is the aggregate's name except in a run that take
     `\${{ inputs.early-run && '${EARLY}' || inputs.update-visual-snapshots && 'ci (pictures)' || 'ci' }}`,
   );
   const step = jobs.tests.steps.find((one) => one.id === "testkit-contract");
-  assert.equal(step.env?.SHOUTORY_VISUAL_PICTURES_PENDING, "${{ inputs.update-visual-snapshots }}");
+  // Neither run is the gate, so a screen may have no picture yet in both.
+  assert.equal(
+    step.env?.SHOUTORY_VISUAL_PICTURES_PENDING,
+    "${{ inputs.update-visual-snapshots || inputs.early-run }}",
+  );
 });
 
 test("an early run is asked for by hand, leaves out only the browser jobs and names itself", () => {
@@ -58,7 +62,10 @@ test("an early run is asked for by hand, leaves out only the browser jobs and na
   assert.equal(ci["run-name"], `\${{ inputs.early-run && '${EARLY}' || '' }}`);
   // A full run of the same branch never waits behind an early one.
   assert.match(ci.concurrency.group, /inputs\.early-run/);
-  const conditional = Object.entries(jobs).filter(([, job]) => JSON.stringify(job).includes("early-run"));
+  // The tests job reads it only for the screen pictures: without that one value it must not mention it at all.
+  const rest = structuredClone(jobs);
+  delete rest.tests.steps.find((one) => one.id === "testkit-contract").env.SHOUTORY_VISUAL_PICTURES_PENDING;
+  const conditional = Object.entries(rest).filter(([, job]) => JSON.stringify(job).includes("early-run"));
   assert.deepEqual(
     conditional.map(([id]) => id),
     ["e2e"],

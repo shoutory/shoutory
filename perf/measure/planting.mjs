@@ -42,6 +42,8 @@ export async function planted(
   { replica = false, limitMs = PLANT_LIMIT_MS, log = toStderr } = {},
 ) {
   const session = await world.connect();
+  const started = Date.now();
+  let written = 0;
   try {
     await session.query(`SET statement_timeout = ${limitMs}`);
     if (replica) await session.query("SET session_replication_role = replica");
@@ -50,9 +52,11 @@ export async function planted(
       await plantedTable(session, table, limitMs);
       if (table.name === undefined) continue;
       const rows = table.statements.reduce((sum, [, , planting]) => sum + planting.rows, 0);
+      written += rows;
       log(`planted ${table.name}: ${rows} rows in ${Math.round((Date.now() - began) / 1000)} s`);
     }
   } finally {
     await session.end();
   }
+  return { rows: written, seconds: Math.round((Date.now() - started) / 1000) };
 }

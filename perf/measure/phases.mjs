@@ -1,7 +1,8 @@
 // The phase runner of the measurement run: a deadline for each phase, a disk floor, and a summary written after every phase.
-import { writeFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { halvedRate, RATE_FLOOR } from "./k6.mjs";
+import { brokenRows, machineSaid, slowRows } from "./summary.mjs";
 
 const GLOBAL_MINUTES = 330;
 export const TEARDOWN_MINUTES = 5;
@@ -144,6 +145,7 @@ export function createRun({ scale, out, disk, freeGiB, build, minutes = GLOBAL_M
     breakpoints: {},
     statements: [],
     sampled: {},
+    planting: { rows: 0, seconds: 0 },
     audit: null,
     bottleneck: null,
     failed: null,
@@ -248,6 +250,73 @@ export async function phaseAfter(run, needs, name, minutes, work) {
 
 /** The process's exit code: 1 when the run threw or a phase failed, so a run that measured nothing is never green. */
 export const exitCode = (run) => (run.failed || run.phases.some((one) => one.status === "failed") ? 1 : 0);
+
+const barred = (one) => `${one.name} ${one.value} ${one.unit ?? ""} (bar ${one.limit ?? "none"})`;
+
+const unjudged = (run) => [
+  ...run.phases
+    .filter((one) => one.status === "skipped" || one.status === "incomplete")
+    .map((one) => `${one.name} (${one.status})`),
+  ...run.rows.filter((one) => one.notRun).map((one) => `${one.name} (${one.notRun})`),
+];
+
+const missedFindings = (rows) => rows.filter((one) => one.warns && one.finding && !one.notRun && !one.pass);
+
+function verdicts(run) {
+  const broken = brokenRows(run.rows).map((one) => one.name);
+  // A run that failed has judged nothing to the end, so it never reads "held".
+  const left = [...(run.failed ? [run.failed] : []), ...unjudged(run)];
+  const notJudged = left.length > 0 ? [`not judged: ${left.join(", ")}`] : [];
+  const guarantees = [...(broken.length > 0 ? [`broken: ${broken.join(", ")}`] : []), ...notJudged];
+  const slow = slowRows(run.rows).map(barred);
+  const findings = missedFindings(run.rows);
+  return {
+    warnings: [
+      ...broken.map((name) => `broken guarantee: ${name}`),
+      ...findings.map((one) => `missed finding: ${one.name}`),
+    ],
+    lines: [
+      `guarantees: ${guarantees.length > 0 ? guarantees.join("; ") : "held"}`,
+      `speeds: ${slow.length > 0 ? `slow: ${slow.join("; ")}` : "none slow"}`,
+      ...(findings.length > 0 ? [`findings missed: ${findings.map(barred).join("; ")}`] : []),
+      `machine: ${machineSaid(run.planting)}`,
+    ],
+  };
+}
+
+/**
+ * The run's two verdicts and the machine's own speed, in the log and the job summary. A broken guarantee or a missed
+ * warning finding in a run that stays green is also a warning of the workflow.
+ */
+export function report(run, env = process.env, log = console.log) {
+  const { warnings, lines } = verdicts(run);
+  for (const line of lines) log(line);
+  if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${lines.join("\n\n")}\n`);
+  if (exitCode(run) === 0) for (const warning of warnings) log(`::warning::${warning}`);
+}
+
+/** The watchdog's end of a run: what it holds is written and judged before the process is ended. */
+export function outOfTime(run, env, log) {
+  run.failed = "the run did not end within its limit";
+  run.flush();
+  report(run, env, log);
+}
+
+/**
+ * The whole of a run: `stack(world)` runs the phases that need the stack, counting its planting on the run, then
+ * `approval` (`minutes` and `measure`, or none) adds its rows, and the verdicts are printed however it went.
+ */
+export async function conduct(run, { stack, approval, env, log = console.log }) {
+  const world = { planting: run.planting };
+  await guarded(run, async () => {
+    await stack(world);
+    if (approval)
+      await phaseAfter(run, "setup", "approval", approval.minutes, async (limits) => {
+        run.rows.push(...(await approval.measure(limits)).rows);
+      });
+  }).catch((error) => log(`the run failed: ${error.message}`));
+  report(run, env, log);
+}
 
 /** Runs `body`; the summary is written whether it returns or throws, with the failure named on it. */
 export async function guarded(run, body) {

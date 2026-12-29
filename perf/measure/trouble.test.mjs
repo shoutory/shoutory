@@ -1,9 +1,11 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
+import { report } from "./phases.mjs";
 import {
   alongside,
   burstPhase,
   faultPhase,
+  finish,
   ledgerVerdicts,
   recoveryPhase,
   sampleDrain,
@@ -251,6 +253,30 @@ test("burst: a finding that missed and a guarantee that broke fail the phase nam
     assert.doesNotMatch(error.message, /lateness/);
     return true;
   });
+});
+
+test("a phase's line: a slow row is printed with the machine's speed and fails nothing; an unrun one is not held", () => {
+  const lines = [];
+  const write = process.stderr.write;
+  process.stderr.write = (text) => lines.push(String(text));
+  const run = { ...runOf({}), planting: { rows: 9000, seconds: 30 } };
+  const slow = { name: "p95", value: 2, limit: 1, unit: "violations", pass: false, kind: "speed" };
+  try {
+    finish(run, "case-x", [{ ...slow, violations: ["at 10 s: p95 900"] }], {});
+    finish(run, "case-y", [{ name: "gone", value: null, notRun: "why" }], {});
+    assert.throws(
+      () => finish(run, "case-z", [slow, { name: "lost", value: 1, limit: 1, pass: false }], {}),
+      /case-z broke a guarantee: lost$/,
+    );
+  } finally {
+    process.stderr.write = write;
+  }
+  assert.match(
+    lines[0],
+    /^case-x: held \(1 rows\); slow: p95 \[at 10 s: p95 900\]; machine: planted 9000 rows in 30 s/,
+  );
+  assert.match(lines[1], /^case-y: not judged; not run: gone \(why\)/);
+  assert.match(lines[2], /^case-z: broke 1 of 2 rows: lost/);
 });
 
 const BURST_BREAKS = [
@@ -517,6 +543,44 @@ test("recovery: a phase left unjudged by the baseline is named as not run, with 
   const line = lines.find((one) => one.startsWith("recovery:"));
   assert.match(line, /not run: recovery worker back to normal \(.*outside the limits at 40 a second\)/);
   assert.match(line, /recovery database back to normal/);
+});
+
+// The worker is killed at 30 s and the database restarted at 87 s of a k6 run whose API was slow once after each, and
+// then answered well in only two windows before the judged span ended. The phase's waits move the clock.
+test("recovery: too few good windows after the last slow one leave both back-to-normal rows not run, and neither line says held", async (t) => {
+  let waited = 0;
+  const now = Date.now.bind(Date);
+  t.mock.method(Date, "now", () => now() + waited);
+  const p95s = [40, 40, 40, 128, 345, 130, 121, 900, 900, 40, 40];
+  const run = runOf({ recoveryMinutes: 2, killAtMinute: 0.5, workerDownSeconds: 10, restartAtMinute: 1.45 });
+  const world = worldOf({
+    k6: (options) =>
+      options.scenario === "recovery"
+        ? { startedAt: Date.now(), scenarios: { browsing: { stages: p95s.map((p95) => stage(p95)) } } }
+        : MIXED,
+    world: { sleep: async (ms) => (waited += ms) },
+  });
+  const lines = [];
+  const write = process.stderr.write;
+  process.stderr.write = (text) => lines.push(String(text));
+  try {
+    await recoveryPhase(run, world);
+  } finally {
+    process.stderr.write = write;
+  }
+  for (const name of BACK_ROWS) {
+    const found = run.rows.find((one) => one.name === name);
+    assert.match(found.notRun, /2 good windows seen after the last slow or failing one, 3 are needed/, name);
+  }
+  const phaseLine = lines.find((one) => one.startsWith("recovery:"));
+  assert.match(phaseLine, /^recovery: not judged; not run: recovery worker back to normal \(/);
+  assert.doesNotMatch(phaseLine, /held \(/);
+  const said = [];
+  report({ rows: run.rows, phases: [], failed: null, planting: { rows: 0, seconds: 0 } }, {}, (line) =>
+    said.push(line),
+  );
+  assert.match(said[0], /^guarantees: not judged: recovery worker back to normal \(/);
+  assert.match(said[0], /recovery database back to normal \(/);
 });
 
 // k6 fails in the run of `scenario`; any other run (the calibration) answers a clean mixed result.

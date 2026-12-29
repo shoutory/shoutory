@@ -1336,8 +1336,9 @@ const stillLazy = (router: DataRouter) =>
   router.state.matches.some((match) => match.route.lazy !== undefined);
 
 /**
- * A page route loads its code first, so its match is ready a moment after the first render. This waits for the code of
- * the matched routes only, never for their loaders (a test may hold a loader on purpose), and uses no timer, so a test
+ * A page route loads its code first, so its match is ready a moment after the first render. This waits for code only,
+ * never for a loader (a test may hold one on purpose): the matched routes', then whatever their loaders are still
+ * importing, such as a language's words. It starts no timer of its own and Vitest's wait uses the real one, so a test
  * with fake timers keeps its clock.
  */
 export async function routerReady(router: DataRouter) {
@@ -1348,6 +1349,7 @@ export async function routerReady(router: DataRouter) {
     ),
   );
   for (let turn = 0; turn < 50 && stillLazy(router); turn += 1) await Promise.resolve();
+  await vi.dynamicImportSettled();
 }
 
 export async function mountRouted(routeObjects: RouteObject[], path: string, locale: "en" | "ar" = "en") {

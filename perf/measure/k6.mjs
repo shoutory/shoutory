@@ -293,6 +293,7 @@ export function mixedRows(found) {
     },
     ...found.perScenario.map((one) => ({
       name: `k6 mixed ${one.name} p95`,
+      kind: "speed",
       value: one.p95,
       limit: LIMITS.p95Ms,
       unit: "ms",

@@ -9,5 +9,8 @@ export const row = (name, violations, extra = {}) => ({
   ...extra,
 });
 
+// A row for a time bound: missing it alone does not end the run red.
+export const slow = (name, violations, extra = {}) => ({ ...row(name, violations, extra), kind: "speed" });
+
 export const rule = (name, violations) => row(name, violations.filter(Boolean));
 export const when = (broken, what) => (broken ? [what] : []);

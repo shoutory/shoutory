@@ -14,14 +14,10 @@ const NEIGHBOUR_SHARE = 0.2;
  */
 export function neighbourRows({ alone, beside, windowSeconds }) {
   const label = `(${windowSeconds} s windows)`;
+  const speed = (name, value) => ({ ...row(name, value, LIMITS.p95Ms, "ms"), kind: "speed" });
   return [
-    row(`neighbour small workspaces p95 alone ${label}`, worstOf(alone, "p95"), LIMITS.p95Ms, "ms"),
-    row(
-      `neighbour small workspaces p95 beside the large one ${label}`,
-      worstOf(beside, "p95"),
-      LIMITS.p95Ms,
-      "ms",
-    ),
+    speed(`neighbour small workspaces p95 alone ${label}`, worstOf(alone, "p95")),
+    speed(`neighbour small workspaces p95 beside the large one ${label}`, worstOf(beside, "p95")),
     row(
       `neighbour small workspaces errors beside the large one ${label}`,
       worstOf(beside, "errorRate"),

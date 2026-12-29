@@ -110,6 +110,17 @@ export function judgeRoute(route, times) {
   };
 }
 
+/** The summary's rows of the measured routes. A read that is refused throws, so a route's time is all a row judges. */
+export const apiRows = (rows, label) =>
+  rows.map((one) => ({
+    name: `api ${one.route}${label}`,
+    value: one.p95,
+    limit: one.limitMs,
+    unit: "ms",
+    pass: one.pass,
+    kind: "speed",
+  }));
+
 /** A write has no bound of its own: it is written beside the reads' budget, and over it is a finding. */
 const WRITE_LIMIT_MS = 300;
 export const WRITE_RUNS = 5;

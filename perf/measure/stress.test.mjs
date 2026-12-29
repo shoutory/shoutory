@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { judge, staleWrites } from "./stress.mjs";
+import { brokenRows } from "./summary.mjs";
 
 const stage = () => ({
   target: 5,
@@ -359,12 +360,40 @@ const slow = (result, at) => {
   result.load.scenarios.browsing.stages[at].p95 = 900;
 };
 
+const slowFrom = (result, from, to) => {
+  for (let at = from; at < to; at += 1) slow(result, at);
+};
+
+const failingFrom = (result, from, to) => {
+  for (let at = from; at < to; at += 1) result.load.scenarios.browsing.stages[at].failureRate = 0.2;
+};
+
 // Slow from the end of the fault until the last two windows, too few to count as back.
 function slowUntilTheEnd(result) {
-  for (let at = 8; at < 18; at += 1) slow(result, at);
+  slowFrom(result, 8, 18);
+}
+
+// Errors for the first 10 s after the fault, quiet but slow to 40 s, errors again from 40 s to 210 s, then good.
+function errorsReturn(result) {
+  result.load.scenarios.browsing.stages.push(...stages().stages.slice(0, 15));
+  failingFrom(result, 8, 9);
+  slowFrom(result, 9, 12);
+  failingFrom(result, 12, 29);
 }
 
 const BROKEN = [
+  [1, "browsing back to normal", errorsReturn],
+  // A figure that was not read is never a pass.
+  [
+    1,
+    "browsing back to normal",
+    (r) => r.load.scenarios.browsing.stages.slice(8, 18).map((one) => delete one.p95),
+  ],
+  ["two", "browsing answered within the error limit", (r) => delete r.load.scenarios.browsing.stages[3].p95],
+  [10, "every stream is back", (r) => delete r.streams.backSeconds],
+  [11, "each channel's line went out", (r) => delete r.burst.lines[0].lastSeconds],
+  [11, "each channel's line went out", (r) => delete r.burst.lines[0].limitSeconds],
+  [12, "another person was answered", (r) => delete r.probe.p95Ms],
   [9, "each disk was filled and freed", (r) => (r.disks[0].filled = false)],
   [9, "each disk was filled and freed", (r) => (r.disks[1].freed = false)],
   [
@@ -430,8 +459,8 @@ const BROKEN = [
   [12, "each worker was throttled on a quarter of a processor", (r) => r.throttled.pop()],
   [12, "no lease was lost on a quarter of a processor", (r) => (r.leasesLost = 1)],
   [12, "another person stayed within the limits", (r) => (r.probe.p95Ms = 900)],
-  [12, "another person stayed within the limits", (r) => (r.probe.failed = 1)],
-  [12, "another person stayed within the limits", (r) => (r.probe.answered = 0)],
+  [12, "another person was answered", (r) => (r.probe.failed = 1)],
+  [12, "another person was answered", (r) => (r.probe.answered = 0)],
   // The rules every case under load shares.
   [1, "marker on one post", (r) => r.posts.push({ marker: "m-1", post: "post-3", state: "published" })],
   [1, "marker received once", (r) => r.received.push({ org: "x", text: "again m-1" })],
@@ -452,6 +481,9 @@ const BROKEN = [
   [1, "every request is answered", (r) => Object.assign(r.load.scenarios.browsing.stages[5], { late: 1 })],
   [1, "browsing back to normal", slowUntilTheEnd],
   [1, "browsing back to normal", (r) => (r.load.scenarios.browsing.stages.length = 9)],
+  // Back after 80 s: late in its p95 is a speed, still failing requests is a broken guarantee.
+  [1, "browsing back within 60 s", (r) => slowFrom(r, 8, 16)],
+  [1, "browsing back to normal", (r) => failingFrom(r, 8, 16)],
   [1, "queue drained", (r) => (r.queue = [{ seconds: 299, open: { pending: 1 }, waiting: 0 }])],
   [1, "nothing left waiting to be tried again", (r) => (r.queue = [{ seconds: 299, open: {}, waiting: 25 }])],
   // A row with no samples.
@@ -471,7 +503,11 @@ const BROKEN = [
   [1, "queue drained", (r) => (r.queue = []), ["nothing left waiting to be tried again"]],
   // Two copies of each, undisturbed.
   ["two", "browsing within the limits", (r) => slow(r, 7)],
-  ["two", "publishing within the limits", (r) => (r.load.scenarios.publishing.stages[3].failureRate = 0.2)],
+  [
+    "two",
+    "publishing answered within the error limit",
+    (r) => (r.load.scenarios.publishing.stages[3].failureRate = 0.2),
+  ],
   ["two", "each api answered", (r) => (r.apiAnswers["api-2"] = 0)],
   ["two", "every request is answered", (r) => (r.load.scenarios.browsing.stages[5].late = 1)],
   ["two", "queue drained", (r) => (r.queue = [{ seconds: 299, open: { pending: 1 }, waiting: 0 }])],
@@ -548,8 +584,8 @@ const BROKEN = [
   [11, "no step of the ledger tick failed", (r) => (r.stepFailures = { notices: 2 })],
   [11, "no step of the ledger tick failed", (r) => delete r.stepFailures],
   [11, "each channel's line went out within 60 s of its rate", (r) => (r.burst.lines[0].lastSeconds = 85)],
-  [11, "each channel's line went out within 60 s of its rate", (r) => (r.burst.lines[0].lastSeconds = null)],
-  [11, "each channel's line went out within 60 s of its rate", (r) => delete r.burst.lines],
+  [11, "each channel's line went out", (r) => (r.burst.lines[0].lastSeconds = null)],
+  [11, "each channel's line went out", (r) => delete r.burst.lines],
   [5, "sixty events were made", (r) => (r.events.made = 59)],
   [5, "no event ended dead without a try", (r) => r.events.deadUntried.push("event-1")],
   [
@@ -625,9 +661,9 @@ const BROKEN = [
   ],
   [16, "at least eight searches ran at once", (r) => (r.searches.active = 7)],
   [16, "every search was answered", (r) => (r.searches.answered = 19)],
-  [16, "another person stayed within the limits", (r) => (r.probe.failed = 1)],
+  [16, "another person was answered", (r) => (r.probe.failed = 1)],
   [16, "another person stayed within the limits", (r) => (r.probe.p95Ms = 1000)],
-  [16, "another person stayed within the limits", (r) => (r.probe.answered = 0)],
+  [16, "another person was answered", (r) => (r.probe.answered = 0)],
   [16, "every request is answered", (r) => r.requests.push({ what: "search", ms: 10, status: 0 })],
   [17, "the rows were planted", (r) => (r.purge.tables.posts.before = 99_999)],
   [17, "the rows were planted", (r) => (r.purge.tables = {}), ["the rows fell"]],
@@ -665,7 +701,7 @@ const BROKEN = [
   [13, "the mail on its last try ended failed", (r) => (r.lastTry.state = "pending")],
   [10, "a thousand streams were open", (r) => (r.streams.openBefore = 999)],
   [10, "the restart closed every stream", (r) => (r.streams.closed = 990)],
-  [10, "every stream is back", (r) => (r.streams.backSeconds = 121)],
+  [10, "every stream is back within 120 s", (r) => (r.streams.backSeconds = 121)],
   [10, "every stream is back", (r) => (r.streams.backSeconds = null)],
   [
     18,
@@ -769,22 +805,55 @@ test("a small window slow only in its p95 is not slow, before the fault or after
 
 test("a small window slow in its median is slow, and so is one with a failed request", () => {
   // Never back, so there is no recovery point to take a tail from either.
-  const rows = ["case 1: publishing back to normal", "case 1: publishing tail within the limits"];
+  const rows = ["case 1: publishing back to normal", "case 1: publishing tail was judged"];
   assert.deepEqual(missed(smallWindows(HEALTHY[1](), 8, { median: 900 })), rows);
   assert.deepEqual(missed(smallWindows(HEALTHY[1](), 8, { failureRate: 0.05 })), rows);
 });
 
+const SLOW_TAIL = "tail within the limits";
+const NO_TAIL = "tail was judged";
 const TAILS = [
-  { why: "one request in ten slow after the recovery point", number: 1, at: 8, figures: { slow: 2 } },
-  { why: "slow requests over the whole of an undisturbed run", number: "two", at: 0, figures: { slow: 2 } },
-  { why: "too few requests after the recovery point", number: 1, at: 8, figures: { requests: 4 } },
-  { why: "slow requests were not counted", number: 1, at: 8, figures: { slow: undefined } },
+  {
+    why: "one request in ten slow after the recovery point",
+    number: 1,
+    at: 8,
+    figures: { slow: 2 },
+    row: SLOW_TAIL,
+  },
+  {
+    why: "slow requests over the whole of an undisturbed run",
+    number: "two",
+    at: 0,
+    figures: { slow: 2 },
+    row: SLOW_TAIL,
+  },
+  {
+    why: "too few requests after the recovery point",
+    number: 1,
+    at: 8,
+    figures: { requests: 4 },
+    row: NO_TAIL,
+  },
+  { why: "slow requests were not counted", number: 1, at: 8, figures: { slow: undefined }, row: NO_TAIL },
+  {
+    why: "the count of slow requests is no number",
+    number: 1,
+    at: 8,
+    figures: { slow: Number.NaN },
+    row: NO_TAIL,
+  },
 ];
 
 for (const row of TAILS) {
   test(`the tail of small windows is not passed: ${row.why}`, () => {
     const rows = smallWindows(HEALTHY[row.number](), row.at, row.figures);
-    assert.deepEqual(missed(rows), [`case ${row.number}: publishing tail within the limits`]);
+    const names = [`case ${row.number}: publishing ${row.row}`];
+    assert.deepEqual(missed(rows), names);
+    // An unjudged tail ends the run red; a slow one is a speed.
+    assert.deepEqual(
+      brokenRows(rows).map((one) => one.name),
+      row.row === NO_TAIL ? names : [],
+    );
   });
 }
 
@@ -901,12 +970,32 @@ for (const row of STALE) {
   });
 }
 
+// The rows that are speeds: missing one alone does not end a run red.
+const SPEEDS = new Set([
+  "another person stayed within the limits",
+  "browsing within the limits",
+  "browsing back within 60 s",
+  "each channel's line went out within 60 s of its rate",
+  "every stream is back within 120 s",
+]);
+
 for (const [number, rule, spoil, also = []] of BROKEN) {
   test(`case ${number}: "${rule}" is missed when ${spoil}`, () => {
     const result = HEALTHY[number]();
     spoil(result);
     const names = [rule, ...also].map((one) => `case ${number}: ${one}`);
-    assert.deepEqual(missed(judge(result)).sort(), names.sort());
+    const rows = judge(result);
+    assert.deepEqual(missed(rows).sort(), names.sort());
+    assert.deepEqual(
+      brokenRows(rows)
+        .map((one) => one.name)
+        .sort(),
+      // A figure that was not read stays a finding, which is no broken guarantee.
+      names
+        .filter((name) => !SPEEDS.has(name.replace(/^case \w+: /, "")))
+        .filter((name) => !rows.find((one) => one.name === name).finding)
+        .sort(),
+    );
   });
 }
 

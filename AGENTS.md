@@ -32,8 +32,9 @@ code never lands in this repository, and this repository never branches on a clo
 - Before every commit, run the steps your change can break with `pnpm verify --only <step>`, and the test files you
   changed or reach, by name: `pnpm exec vitest run --project <unit|web|integration> <file> ...`.
 - `pnpm verify --quick`: the fast checks and the database catalogue tests, for use while working; it does not replace
-  `pnpm verify`. It needs the local database variables of the README exported and Docker running (the contract tests
-  call it).
+  `pnpm verify`. It needs the local database variables of the README exported; without Docker it leaves out, by name,
+  the two contract test files that run containers. On a clean tree it writes a receipt.
+- `pnpm verify --files <test files>`: runs the named test files whole and writes a receipt for each.
 - `pnpm verify --only <step>`: one step of the check, to rerun only what failed (for example after a network error in the
   vulnerability lookup, never the whole command).
 - Starting the `ci` workflow by hand with `early-run` leaves out the browser jobs for an earlier answer. The run and

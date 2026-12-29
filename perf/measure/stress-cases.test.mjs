@@ -244,7 +244,10 @@ test("a planting statement over its limit fails with its table and its rows", as
 test("planting says each table once, with its rows and its seconds", async () => {
   const { session, world } = planter(null);
   const lines = [];
-  await planted(world, PLANTING, { replica: true, log: (line) => lines.push(line) });
+  const done = await planted(world, PLANTING, { replica: true, log: (line) => lines.push(line) });
+  // The run keeps these as the machine's own speed.
+  assert.equal(done.rows, 105_007);
+  assert.ok(done.seconds >= 0 && done.seconds < 5);
   assert.equal(session.asked[1], "SET session_replication_role = replica");
   assert.deepEqual(
     lines.map((line) => line.replace(/\d+ s$/, "N s")),

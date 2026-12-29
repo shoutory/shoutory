@@ -54,9 +54,14 @@ pnpm verify
 
 `pnpm verify` is the one check command. It runs the type check, lint, dead-code check, unit, integration and contract
 tests, the check that no language lacks a translation, and the repository guard, and prints the files each step ran.
-`pnpm verify --quick` runs the fast checks (type check, lint, dead-code check, the invariants and the repository contract
-tests) and the database catalogue tests. It needs the variables of the [local database](#local-database) exported and
-Docker running (the repository contract tests call it); it does not replace the full run.
+`pnpm verify --quick` runs the type check, lint, dead-code check, missing-translation check, invariants, repository
+contract tests, repository guard, the unit tests of changed small packages and the database catalogue tests. It needs the
+variables of the [local database](#local-database) exported; it does not replace the full run. Without Docker it leaves
+out the two contract test files that run containers, by name, and CI runs them.
+
+On a clean tree it adds a receipt (the tree and its result) to `.artifacts/receipts.jsonl`. `pnpm verify --files <test
+files>` runs the named files whole and records each. Without Docker, a change to what a left-out file checks keeps
+`--quick` red until that file has its own green receipt.
 
 CI runs the same checks, each as its own step under the name `pnpm verify --only` takes. The one required status, `ci`,
 is green only when every check passed, and its run summary names each red check as job/check. A release, a package

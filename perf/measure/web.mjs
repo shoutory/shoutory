@@ -196,6 +196,8 @@ export function judgeWeb(vitals) {
     limit,
     unit: name === "cls" ? "ratio" : "ms",
     pass: typeof vitals[name] === "number" && vitals[name] <= limit,
+    // The layout shift is no time.
+    ...(name === "cls" ? {} : { kind: "speed" }),
   }));
 }
 
