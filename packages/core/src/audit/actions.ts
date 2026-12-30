@@ -9,6 +9,8 @@ export const AUDIT_ACTIONS = [
   "ai_key.revoked",
   "ai_key.rotated",
   "ai_key.ungranted",
+  "ai_settings.saved",
+  "ai_settings.switched",
   "api_key.created",
   "api_key.reassigned",
   "api_key.revoked",

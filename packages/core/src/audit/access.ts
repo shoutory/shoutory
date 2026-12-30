@@ -17,6 +17,8 @@ export const AUDIT_ACCESS = {
   "ai_key.revoked": "none",
   "ai_key.rotated": "none",
   "ai_key.ungranted": "none",
+  "ai_settings.saved": "none",
+  "ai_settings.switched": "none",
   "api_key.created": "none",
   "api_key.reassigned": "replay",
   "api_key.revoked": "replay",

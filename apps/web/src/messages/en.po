@@ -430,6 +430,10 @@ msgid "ai.keys.terms"
 msgstr "{name} data terms"
 
 #. js-lingui-explicit-id
+msgid "ai.usage.models_unavailable"
+msgstr "{name} did not send its list of models. Try again."
+
+#. js-lingui-explicit-id
 msgid "account.data.erasure.with_it"
 msgstr "{name} is deleted with it: its posts, files and channels. What is already live on the networks stays there."
 
@@ -839,6 +843,10 @@ msgstr "A bigger or separate database"
 #. js-lingui-explicit-id
 msgid "client_links.empty_body"
 msgstr "A calendar or post link you make appears here."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.cut_off"
+msgstr "A call that is cut off counts in full."
 
 #. js-lingui-explicit-id
 msgid "campaigns.empty.body"
@@ -1470,6 +1478,10 @@ msgid "auth.ph.recovery"
 msgstr "abc12-def34"
 
 #. js-lingui-explicit-id
+msgid "ai.usage.today"
+msgstr "About {spent} of {cap} used today"
+
+#. js-lingui-explicit-id
 msgid "admin.monitoring.connections_about"
 msgstr "about {used} of {most}"
 
@@ -1645,6 +1657,10 @@ msgstr "Add a feed"
 #. js-lingui-explicit-id
 msgid "composer.issue.needs_file"
 msgstr "Add a file for {channel}. This kind of post needs one."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.no_key"
+msgstr "Add a key first."
 
 #. js-lingui-explicit-id
 msgid "composer.language.add"
@@ -1951,8 +1967,16 @@ msgid "agents.policy.title"
 msgstr "Agents and AI"
 
 #. js-lingui-explicit-id
+msgid "ai.usage.off"
+msgstr "AI is off in this workspace."
+
+#. js-lingui-explicit-id
 msgid "ai.keys.title"
 msgstr "AI keys"
+
+#. js-lingui-explicit-id
+msgid "ai.usage.title"
+msgstr "AI usage and limits"
 
 #. js-lingui-explicit-id
 msgid "media.filter.all"
@@ -3526,6 +3550,10 @@ msgid "auth.copy.breached.what"
 msgstr "Choose a new password"
 
 #. js-lingui-explicit-id
+msgid "ai.usage.choose"
+msgstr "Choose a provider and a model to use AI features."
+
+#. js-lingui-explicit-id
 msgid "queues.slot.choose_first"
 msgstr "Choose a slot first."
 
@@ -4402,6 +4430,10 @@ msgstr "Customised"
 #. js-lingui-explicit-id
 msgid "recurring.editor.freq.daily"
 msgstr "Daily"
+
+#. js-lingui-explicit-id
+msgid "ai.usage.cap"
+msgstr "Daily limit (US dollars)"
 
 #. js-lingui-explicit-id
 msgid "agents.policy.cap.label"
@@ -5432,6 +5464,10 @@ msgstr "Enter a whole number of minutes from {min} to {max}."
 #. js-lingui-explicit-id
 msgid "webhooks.form.incomplete"
 msgstr "Enter an address and choose at least one event."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.cap_range"
+msgstr "Enter an amount from {min} to {max}."
 
 #. js-lingui-explicit-id
 msgid "ai.keys.whole_address"
@@ -6682,6 +6718,10 @@ msgid "ideas.empty.body"
 msgstr "Keep a thought for later. When you are ready, make a draft from it for the channels you pick."
 
 #. js-lingui-explicit-id
+msgid "ai.usage.keep_on"
+msgstr "Keep AI on"
+
+#. js-lingui-explicit-id
 msgid "connected_apps.edit.keep_one"
 msgstr "Keep at least one permission, or revoke the access instead."
 
@@ -7578,6 +7618,10 @@ msgid "admin.system.missing"
 msgstr "missing"
 
 #. js-lingui-explicit-id
+msgid "ai.usage.model"
+msgstr "Model"
+
+#. js-lingui-explicit-id
 msgid "admin.monitoring.title"
 msgstr "Monitoring"
 
@@ -8397,6 +8441,10 @@ msgid "avatar.empty.title"
 msgstr "No images yet"
 
 #. js-lingui-explicit-id
+msgid "ai.usage.provider_no_key"
+msgstr "No key for {name} is left. Add one or choose another provider."
+
+#. js-lingui-explicit-id
 msgid "api_keys.create.not_confirmed.meaning"
 msgstr "No key was made. Press Create key again and confirm when asked."
 
@@ -8447,6 +8495,10 @@ msgstr "No member has connected an app."
 #. js-lingui-explicit-id
 msgid "webhooks.delete.impact"
 msgstr "No more events are sent to <0>{address}</0>. This cannot be undone."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.off_impact"
+msgstr "No new AI request will be sent from this workspace. Keys and usage stay. Only an Owner can turn it on again."
 
 #. js-lingui-explicit-id
 msgid "recurring.reason.approver"
@@ -9337,6 +9389,10 @@ msgid "comments.apply.denied"
 msgstr "Only an editor can apply a suggestion."
 
 #. js-lingui-explicit-id
+msgid "ai.usage.owner_only"
+msgstr "Only an Owner can turn AI on again."
+
+#. js-lingui-explicit-id
 msgid "archive.need_admin"
 msgstr "Only an owner or admin can archive or restore."
 
@@ -9387,6 +9443,10 @@ msgstr "Only Owners manage company sign-in."
 #. js-lingui-explicit-id
 msgid "ai.keys.denied"
 msgstr "Only people who manage settings can add or change AI keys."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.denied"
+msgstr "Only people who manage settings can see AI usage and limits."
 
 #. js-lingui-explicit-id
 msgid "composer.upload.type"
@@ -9583,6 +9643,10 @@ msgstr "Open your review"
 #. js-lingui-explicit-id
 msgid "audit.verify.open"
 msgstr "Open, not yet signed"
+
+#. js-lingui-explicit-id
+msgid "ai.usage.server"
+msgstr "OpenAI-compatible server"
 
 #. js-lingui-explicit-id
 msgid "client_links.status.opened"
@@ -10365,6 +10429,10 @@ msgstr "Provider apps"
 #. js-lingui-explicit-id
 msgid "admin.nav.providers"
 msgstr "Provider apps"
+
+#. js-lingui-explicit-id
+msgid "ai.usage.provider"
+msgstr "Provider for AI features"
 
 #. js-lingui-explicit-id
 #. placeholder {0}: data.provider.issuer
@@ -11743,6 +11811,10 @@ msgid "org.sso.hours_save"
 msgstr "Save lifetime"
 
 #. js-lingui-explicit-id
+msgid "ai.usage.save_cap"
+msgstr "Save limit"
+
+#. js-lingui-explicit-id
 msgid "org.sso.mapping_add"
 msgstr "Save mapping"
 
@@ -11761,6 +11833,10 @@ msgstr "Save permissions"
 #. js-lingui-explicit-id
 msgid "evergreen.save"
 msgstr "Save pool"
+
+#. js-lingui-explicit-id
+msgid "ai.usage.save"
+msgstr "Save provider and model"
 
 #. js-lingui-explicit-id
 msgid "queues.editor.save"
@@ -13799,6 +13875,10 @@ msgid "audit.verify.rows_missing"
 msgstr "The day has a signed head but no entries. Entries were removed: keep this result and ask your instance operator to restore them from a backup."
 
 #. js-lingui-explicit-id
+msgid "ai.usage.day_zone"
+msgstr "The day starts at midnight, {zone} time."
+
+#. js-lingui-explicit-id
 msgid "recurring.reason.template"
 msgstr "The draft is no longer a draft, or its media was refused."
 
@@ -14650,6 +14730,14 @@ msgstr "These colours are too faint to read"
 #. js-lingui-explicit-id
 msgid "admin.monitoring.unchecked"
 msgstr "These could not be checked: {list}."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.estimate"
+msgstr "These figures are estimates. {name} decides what you pay."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.estimate_no_key"
+msgstr "These figures are estimates. Your provider decides what you pay."
 
 #. js-lingui-explicit-id
 msgid "connected_apps.edit.changed.what"
@@ -15638,6 +15726,14 @@ msgid "auth.copy.deletion_requested.what"
 msgstr "This workspace is being deleted"
 
 #. js-lingui-explicit-id
+msgid "ai.usage.key_workspace"
+msgstr "This workspace uses its own key for {name}."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.key_org"
+msgstr "This workspace uses the organization's key for {name}."
+
+#. js-lingui-explicit-id
 msgid "composer.parts.title"
 msgstr "Thread parts"
 
@@ -15749,6 +15845,10 @@ msgstr "To remove this access later, open:"
 #. js-lingui-explicit-id
 msgid "calendar.today"
 msgstr "Today"
+
+#. js-lingui-explicit-id
+msgid "ai.usage.at_cap"
+msgstr "Today's limit is used up. AI features start again tomorrow, or raise the limit."
 
 #. js-lingui-explicit-id
 msgid "auth.copy.too_many.what"
@@ -15901,6 +16001,14 @@ msgstr "Try other words, or fewer of them."
 #. js-lingui-explicit-id
 msgid "auth.copy.unconfirmed_link.meaning"
 msgstr "Try signing in before you use the link again."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.turn_off"
+msgstr "Turn AI off"
+
+#. js-lingui-explicit-id
+msgid "ai.usage.turn_on"
+msgstr "Turn AI on"
 
 #. js-lingui-explicit-id
 msgid "approval.off"
@@ -18005,6 +18113,10 @@ msgstr "You are offline."
 #. js-lingui-explicit-id
 msgid "shell.offline.banner"
 msgstr "You are offline. Changes you make here are not saved to the server yet."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.offline"
+msgstr "You are offline. Nothing was changed."
 
 #. js-lingui-explicit-id
 msgid "ai.keys.offline"

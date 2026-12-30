@@ -12,6 +12,8 @@ afterAll(() => db.drop());
 
 // A table or column whose uuid key is given by the caller, never made by the database; each has its reason.
 const CALLER_SUPPLIED: Record<string, string> = {
+  ai_calls:
+    "the caller makes the id before it starts the call, so a start whose answer was lost can be released",
   email_outbox: "the sealed link is bound to the row id, so the caller makes the id before it seals",
 };
 

@@ -9,6 +9,7 @@ import { readZone } from "../../account/prefs";
 import { useLoad } from "../../account/use-load";
 import { useStepUp } from "../../auth/step-up";
 import { AiKeysSection } from "../../features/ai/keys/workspace-section";
+import { AiUsageSection } from "../../features/ai/usage/usage-section";
 import { prefixOf } from "../../features/developers/api-keys/api-keys-data";
 import { useOriginSplit } from "../../features/developers/app-origins";
 import { request, requestPages } from "../../http/client";
@@ -488,12 +489,23 @@ function Agents({ workspace, onSaved }: { workspace: Workspace; onSaved: () => v
           )
         }
       </Listed>
-      {settled ? <AiKeysSection workspace={workspace} /> : null}
+      {settled ? <AiParts workspace={workspace} /> : null}
     </>
   );
 }
 
-// Each part of the page keeps its own permission: the agents' policies and the AI keys.
+// The usage section says whose key is in use, so it reads again after each change the keys section reports.
+function AiParts({ workspace }: { workspace: Workspace }) {
+  const [keyChanges, setKeyChanges] = useState(0);
+  return (
+    <>
+      <AiUsageSection workspace={workspace} keyChanges={keyChanges} />
+      <AiKeysSection workspace={workspace} changed={() => setKeyChanges((now) => now + 1)} />
+    </>
+  );
+}
+
+// Each part of the page keeps its own permission: the agents' policies, and AI usage and keys.
 function Parts({ workspace }: { workspace: Workspace }) {
   const heading = useHeadingFocus();
   const develops = workspace.permissions.includes("developers.manage");
@@ -510,7 +522,7 @@ function Parts({ workspace }: { workspace: Workspace }) {
           </Trans>
         </p>
       ) : null}
-      {develops ? null : <AiKeysSection workspace={workspace} />}
+      {develops ? null : <AiParts workspace={workspace} />}
     </>
   );
 }

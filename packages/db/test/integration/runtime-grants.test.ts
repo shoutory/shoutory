@@ -119,6 +119,10 @@ const EXACT: Record<string, Record<string, string[]>> = {
   operation_resolutions: { shoutory_app: READ, shoutory_worker: READ },
   usage_reservations: {},
   ledger_transitions: {},
+  ai_model_profiles: { shoutory_app: READ },
+  workspace_ai_settings: { shoutory_app: READ },
+  ai_workspace_counters: { shoutory_app: READ },
+  ai_calls: { shoutory_app: READ },
 };
 const COLUMN_GRANTS = [
   "shoutory_app workspaces.name UPDATE",

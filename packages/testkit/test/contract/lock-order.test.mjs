@@ -432,6 +432,13 @@ FIXTURES.push(
     [],
     true,
   ],
+  [
+    "an AI key locked after the AI settings",
+    `${LOCK("workspace_ai_settings")} ${LOCK("ai_credentials")}`,
+    [],
+    true,
+  ],
+  ["the AI settings locked after a call", `${LOCK("ai_calls")} ${LOCK("workspace_ai_settings")}`, [], true],
 );
 for (const [title, body, files, flagged] of FIXTURES) {
   test(`the lock-order check ${flagged ? "flags" : "passes"} ${title}`, () => {

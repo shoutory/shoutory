@@ -4,6 +4,7 @@ import { AI_SIMULATED_TEXT, type AiSimulator, startAiSimulator } from "@shoutory
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAiProvider } from "../../src/vercel-adapter.js";
 
+const request = { model: "model-a", instruction: "shorten", body: "text", maxOutputTokens: 100 };
 const KEY = "ai-key-canary-0002";
 const ENV_KEY = "env-key-canary-0002";
 const ENV_URL = "https://env-canary.example.test";
@@ -37,9 +38,7 @@ describe("one reservation, one request", () => {
   it.each(cases)("one call is one request on 429 and 5xx: %s %i", async (kind, status) => {
     simulator = await startAiSimulator();
     simulator.failNext(status);
-    await expect(
-      providerOf(kind).generateText({ model: "model-a", instruction: "shorten", body: "text" }),
-    ).rejects.toMatchObject({ status });
+    await expect(providerOf(kind).generateText(request)).rejects.toMatchObject({ status });
     expect(simulator.requests).toHaveLength(1);
   });
 });
@@ -71,7 +70,7 @@ describe("the road out of every provider package", () => {
         fetch: injected,
       });
 
-      const answer = await provider.generateText({ model: "model-a", instruction: "shorten", body: "text" });
+      const answer = await provider.generateText(request);
       const models = await provider.listModels();
 
       expect(answer.text).toBe(AI_SIMULATED_TEXT);

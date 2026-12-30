@@ -23,5 +23,20 @@
     "id": "DEBIAN-CVE-2026-120664",
     "reason": "No fixed release before 2027-01-26 (openssl-library.org/news/secadv/20261222.txt). Node carries the same code in its own binary: a hostile server's certificate can cost up to a minute of processor time. Taken with the Node release that has OpenSSL 3.5.11.",
     "until": "2027-02-16"
+  },
+  {
+    "id": "DEBIAN-CVE-2026-107495",
+    "reason": "Low (openssl-library.org/news/secadv/20261229.txt), no fixed Debian package yet; needs a program that gives a CCM cipher its associated data in several calls, and we use AES-GCM only",
+    "until": "2027-02-16"
+  },
+  {
+    "id": "DEBIAN-CVE-2026-72896",
+    "reason": "Low (openssl-library.org/news/secadv/20261229.txt), no fixed Debian package yet; needs a program that sets a CCM cipher's sizes after its key, and we use AES-GCM only",
+    "until": "2027-02-16"
+  },
+  {
+    "id": "DEBIAN-CVE-2026-136763",
+    "reason": "Low (openssl-library.org/news/secadv/20261229.txt), no fixed Debian package yet; needs a TLS server with the GOST engine's ciphers that asks for client certificates, and the image has neither",
+    "until": "2027-02-16"
   }
 ]

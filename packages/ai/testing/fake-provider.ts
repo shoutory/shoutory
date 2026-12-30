@@ -17,7 +17,7 @@ export function createFakeAiProvider(
       if (answer === undefined) throw new Error("no scripted answer");
       if (answer instanceof AiError) throw answer;
       const usage = { inputTokens: null, outputTokens: null };
-      return { text: answer, model: request.model, finishReason: "stop", usage };
+      return { text: answer, model: request.model, finishReason: "stop", providerResponseId: null, usage };
     },
     async listModels() {
       return models;

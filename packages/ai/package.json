@@ -5,9 +5,17 @@
   "type": "module",
   "license": "AGPL-3.0-only",
   "exports": {
+    "./envelope": {
+      "@shoutory/source": "./src/envelope.ts",
+      "default": "./dist/envelope.js"
+    },
     "./key-use": {
       "@shoutory/source": "./src/key-use.ts",
       "default": "./dist/key-use.js"
+    },
+    "./output": {
+      "@shoutory/source": "./src/output.ts",
+      "default": "./dist/output.js"
     },
     "./provider": {
       "@shoutory/source": "./src/vercel-adapter.ts",

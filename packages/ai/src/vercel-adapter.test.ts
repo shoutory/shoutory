@@ -8,7 +8,12 @@ import { createAiProvider } from "./vercel-adapter.js";
 
 const KEY = "ai-key-canary-0001";
 const PROMPT = "request-body-canary-0001";
-const request: AiTextRequest = { model: "model-a", instruction: "shorten this", body: PROMPT };
+const request: AiTextRequest = {
+  model: "model-a",
+  instruction: "shorten this",
+  body: PROMPT,
+  maxOutputTokens: 100,
+};
 const spellings = (value: string) => [
   value,
   encodeURIComponent(value),

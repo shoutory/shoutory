@@ -7,6 +7,7 @@ import {
   type TestDatabase,
   withAdminClient,
 } from "../../../src/testing/template.js";
+import { type CallScene, plantCallScene, startCall } from "../../support/ai-call-seed.js";
 import { plantAiKey, plantEntry, plantGrant } from "../../support/ai-seed.js";
 
 const env = readTestEnv();
@@ -1271,6 +1272,36 @@ REGISTRY["app.ai_credential_workspaces"] = {
     () => `INSERT INTO app.ai_credential_workspaces (organization_id, credential_id, workspace_id, granted_by)
                  VALUES ('${OB}', gen_random_uuid(), '${WB}', '${UB}')`,
 };
+const aiSettingsRow = (workspace: string) =>
+  `INSERT INTO app.workspace_ai_settings (workspace_id) VALUES ('${workspace}')`;
+REGISTRY["app.workspace_ai_settings"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [aiSettingsRow(WA), aiSettingsRow(WB)],
+  insertForB: () => aiSettingsRow(WB),
+};
+const aiCounterRow = (workspace: string, day: string) =>
+  `INSERT INTO app.ai_workspace_counters (workspace_id, day) VALUES ('${workspace}', '${day}')`;
+REGISTRY["app.ai_workspace_counters"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [aiCounterRow(WA, "2026-01-01"), aiCounterRow(WB, "2026-01-01")],
+  insertForB: () => aiCounterRow(WB, "2026-01-02"),
+};
+const aiCallRow = (organization: string, workspace: string) =>
+  `INSERT INTO app.ai_calls (id, organization_id, workspace_id, key_source, purpose, provider_kind, model, day,
+     reserved_credits, lease_until)
+   VALUES (gen_random_uuid(), '${organization}', '${workspace}', 'workspace', 'rewrite', 'openai', 'matrix',
+     '2026-01-01', 1, clock_timestamp())`;
+REGISTRY["app.ai_calls"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [aiCallRow(OA, WA), aiCallRow(OB, WB)],
+  insertForB: () => aiCallRow(OB, WB),
+};
 const LEDGER_PARENTS = new Set(["app.channels", "app.posts", "app.post_variants", "app.media_assets"]);
 const TABLES = Object.keys(REGISTRY);
 const WRITABLE = TABLES.filter((table) => REGISTRY[table]?.write);
@@ -1412,6 +1443,9 @@ const SEED_ORDER = [
   "app.ai_host_allowlist",
   "app.ai_credentials",
   "app.ai_credential_workspaces",
+  "app.workspace_ai_settings",
+  "app.ai_workspace_counters",
+  "app.ai_calls",
   "app.idempotency_keys",
   "app.operations",
   "app.operation_media",
@@ -1730,4 +1764,77 @@ describe("empty, forged and missing context reads nothing", () => {
       expect(counted.rows[0].n).toBe(orgOnly && orgTable ? 1 : 0);
     },
   );
+});
+
+const AI_CALL_TABLES = ["app.ai_calls", "app.ai_workspace_counters", "app.workspace_ai_settings"];
+
+const settingsOf = (s: CallScene, user: string): Settings => ({
+  "app.organization_id": s.org,
+  "app.workspace_ids": `{${s.ws}}`,
+  "app.write_workspace_id": s.ws,
+  "app.principal_kind": "user",
+  "app.principal_id": user,
+});
+
+/** Two workspaces with one open call each, then write grants, so the policies and definers alone must hold. */
+async function withAiCalls(
+  check: (app: Pool, mine: CallScene, theirs: CallScene, call: string) => Promise<void>,
+): Promise<void> {
+  const db = await cloneTemplate(env, inject("shoutoryTemplate"));
+  try {
+    const calls = [randomUUID(), randomUUID()] as const;
+    const scenes = await withAdminClient(env, db.name, async (admin) => {
+      const made = [await plantCallScene(admin), await plantCallScene(admin)] as const;
+      for (const [at, s] of made.entries()) {
+        await admin.query("BEGIN");
+        for (const [name, value] of Object.entries(settingsOf(s, s.ada))) {
+          await admin.query("SELECT set_config($1, $2, true)", [name, value]);
+        }
+        await admin.query(...startCall(s, 1_000, calls[at]));
+        await admin.query("COMMIT");
+      }
+      await admin.query(`GRANT INSERT, UPDATE, DELETE ON ${AI_CALL_TABLES.join(", ")} TO shoutory_app`);
+      return made;
+    });
+    await check(db.pool("app"), scenes[0], scenes[1], calls[0]);
+  } finally {
+    await db.drop();
+  }
+}
+
+describe("the AI call, counter and setting rows", () => {
+  it("another workspace reads and changes none of them, and a portal reads none", async () => {
+    await withAiCalls(async (app, mine, theirs) => {
+      const run = (sql: string, settings = settingsOf(mine, mine.owner)) => inTransaction(app, settings, sql);
+      const portal = { ...settingsOf(mine, mine.owner), "app.principal_kind": "portal" };
+      for (const table of AI_CALL_TABLES) {
+        const own = `SELECT 1 FROM ${table} WHERE workspace_id = '${mine.ws}'`;
+        const other = `WHERE workspace_id = '${theirs.ws}'`;
+        expect((await run(own)).rows.length, table).toBeGreaterThan(0);
+        expect((await run(`SELECT 1 FROM ${table} ${other}`)).rows, table).toEqual([]);
+        expect((await run(`UPDATE ${table} SET workspace_id = workspace_id ${other}`)).rowCount, table).toBe(
+          0,
+        );
+        expect((await run(`DELETE FROM ${table} ${other}`)).rowCount, table).toBe(0);
+        for (const settings of [portal, {}]) {
+          expect((await run(`SELECT 1 FROM ${table}`, settings)).rows, table).toEqual([]);
+        }
+      }
+    });
+  });
+
+  it("a person cannot book or release another's call", async () => {
+    await withAiCalls(async (app, mine, theirs, call) => {
+      const book = `SELECT app.ai_call_book('${call}', 1, 1, 1, NULL)`;
+      const release = `SELECT app.ai_call_release('${call}', 'rejected_key')`;
+      for (const settings of [settingsOf(mine, mine.ben), settingsOf(theirs, theirs.ada)]) {
+        for (const sql of [book, release]) {
+          await expect(inTransaction(app, settings, sql)).rejects.toMatchObject({
+            message: expect.stringContaining("ai_call: refused"),
+          });
+        }
+      }
+      await inTransaction(app, settingsOf(mine, mine.ada), book);
+    });
+  });
 });

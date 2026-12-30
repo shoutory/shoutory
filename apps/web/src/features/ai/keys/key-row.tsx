@@ -36,6 +36,7 @@ interface Props {
   actions: RowActions;
   /** The server holds no such key any more. */
   onGone: () => void;
+  onTested: (() => void) | undefined;
   offline: OfflineLine;
 }
 
@@ -64,9 +65,10 @@ interface ButtonsProps {
   test: Test;
   actions: RowActions;
   offline: OfflineLine;
+  onTested: (() => void) | undefined;
 }
 
-function Buttons({ row, test, actions, offline }: ButtonsProps) {
+function Buttons({ row, test, actions, offline, onTested }: ButtonsProps) {
   const { online, describes } = offline;
   const named = (
     <span className="sr-only">
@@ -81,7 +83,7 @@ function Buttons({ row, test, actions, offline }: ButtonsProps) {
         busy={test.busy}
         aria-disabled={test.busy || !online}
         {...describes}
-        onPress={() => void test.run({ key_id: row.id })}
+        onPress={() => void test.run({ key_id: row.id }).then(onTested)}
       >
         <Trans id="ai.keys.test">Test key</Trans>
         {named}
@@ -165,7 +167,15 @@ export function KeyTableRow(props: Props) {
         )}
       </td>
       <td className="py-2">
-        {revoked ? null : <Buttons row={row} test={test} actions={actions} offline={props.offline} />}
+        {revoked ? null : (
+          <Buttons
+            row={row}
+            test={test}
+            actions={actions}
+            offline={props.offline}
+            onTested={props.onTested}
+          />
+        )}
       </td>
     </tr>
   );

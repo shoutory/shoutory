@@ -17,13 +17,18 @@ const VERDICTS: Readonly<Record<AiErrorClass, KeyVerdict>> = {
   rate_limited: "rate_limited",
 };
 
+/** The verdict of a failure the provider's client reports; anything else is thrown on. */
+export function verdictOf(error: unknown): KeyVerdict {
+  if (error instanceof AiError) return VERDICTS[error.errorClass];
+  throw error;
+}
+
 /** Lists the models, never an inference, so a test costs the key's owner nothing. */
 export async function keyVerdict(client: AiProvider): Promise<KeyVerdict> {
   try {
     await client.listModels();
     return "ok";
   } catch (error) {
-    if (error instanceof AiError) return VERDICTS[error.errorClass];
-    throw error;
+    return verdictOf(error);
   }
 }

@@ -26,6 +26,8 @@ export class AiError extends Error {
     readonly status: number | undefined,
     /** The provider's answer text, capped and with the key removed. */
     readonly body: string,
+    /** True only where the request is known never to have left; unknown counts as sent. */
+    readonly nothingSent: boolean = false,
   ) {
     super(`ai call failed: ${errorClass}`);
     this.name = "AiError";
@@ -38,6 +40,8 @@ export const aiTextRequest = z.object({
   body: z.string().max(AI_INPUT_LIMITS.body),
   /** Bytes only: nothing is ever downloaded for a request. */
   files: z.array(z.object({ mediaType: z.string().max(100), data: z.instanceof(Uint8Array) })).optional(),
+  /** What the call was reserved for: an answer with no bound has no price. */
+  maxOutputTokens: z.int().min(1).max(1_000_000),
   signal: z.instanceof(AbortSignal).optional(),
 });
 export type AiTextRequest = z.input<typeof aiTextRequest>;
@@ -46,6 +50,8 @@ export interface AiTextResult {
   readonly text: string;
   readonly model: string;
   readonly finishReason: string;
+  /** The provider's id of the answer, cleaned and cut; `null` where it named none. Never taken as unique. */
+  readonly providerResponseId: string | null;
   /** `null` where the provider reported no count: a zero would book a free call. */
   readonly usage: { readonly inputTokens: number | null; readonly outputTokens: number | null };
 }

@@ -25,7 +25,7 @@ function OrganizationServes({ providers }: { providers: readonly string[] }) {
   ));
 }
 
-function Keys({ workspace }: { workspace: Workspace }) {
+function Keys({ workspace, changed }: { workspace: Workspace; changed: () => void }) {
   const base = workspaceKeysPath(workspace.id);
   const { state, reload, refresh } = useLoad(workspaceViewSchema, base);
   return (
@@ -34,21 +34,23 @@ function Keys({ workspace }: { workspace: Workspace }) {
       {state.status === "done" ? null : <Heading />}
       <Listed state={state} reload={reload} shape="table" reserve="min-h-40">
         {(view) => (
-          <>
-            <OrganizationServes providers={view.organization_providers} />
-            <KeyList
-              base={base}
-              title={<Trans id="ai.keys.title">AI keys</Trans>}
-              empty={
-                <Trans id="ai.keys.empty">
-                  No AI keys yet. Add your provider key to use AI features in this workspace.
-                </Trans>
-              }
-              keys={view.keys}
-              servers={view.servers}
-              refresh={refresh}
-            />
-          </>
+          <KeyList
+            base={base}
+            title={<Trans id="ai.keys.title">AI keys</Trans>}
+            notice={<OrganizationServes providers={view.organization_providers} />}
+            empty={
+              <Trans id="ai.keys.empty">
+                No AI keys yet. Add your provider key to use AI features in this workspace.
+              </Trans>
+            }
+            keys={view.keys}
+            servers={view.servers}
+            refresh={() => {
+              void refresh();
+              changed();
+            }}
+            onTested={changed}
+          />
         )}
       </Listed>
     </>
@@ -62,15 +64,16 @@ const Heading = () => (
 );
 
 /** The "AI keys" part of the workspace's agent settings, for whoever holds settings.manage. */
-export function AiKeysSection({ workspace }: { workspace: Workspace }) {
+export function AiKeysSection({ workspace, changed }: { workspace: Workspace; changed: () => void }) {
   if (workspace.permissions.includes("settings.manage"))
     return (
-      <section className="flex flex-col gap-3" data-testid="ai-keys">
-        <Keys workspace={workspace} />
+      // The usage section links here, so the section can take the focus.
+      <section className="flex flex-col gap-3" data-testid="ai-keys" id="ai-keys" tabIndex={-1}>
+        <Keys workspace={workspace} changed={changed} />
       </section>
     );
   return (
-    <section className="flex flex-col gap-3" data-testid="ai-keys">
+    <section className="flex flex-col gap-3" data-testid="ai-keys" id="ai-keys" tabIndex={-1}>
       <Heading />
       <p>
         <Trans id="ai.keys.denied">Only people who manage settings can add or change AI keys.</Trans>

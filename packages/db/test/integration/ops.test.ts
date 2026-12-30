@@ -89,6 +89,8 @@ const RETAINED = [
   ["app.idempotency_keys", "app.idempotency_keys"],
   ["app.api_keys", "app.api_keys"],
   ["app.agent_budget_counters", "app.agent_budget_counters"],
+  ["app.ai_calls", "app.ai_calls"],
+  ["app.ai_workspace_counters", "app.ai_workspace_counters"],
   ["app.post_versions", "app.post_versions_autosave"],
   ["app.posts", "app.posts_discarded"],
   ["app.operation_attempts", "app.operation_attempts"],

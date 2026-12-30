@@ -49,6 +49,7 @@ import { registerSystem } from "./routes/admin/system.js";
 import { registerOrganizationAiKeys } from "./routes/ai/organization-keys.js";
 import { registerOrganizationAiServers } from "./routes/ai/organization-servers.js";
 import { registerWorkspaceAiKeys } from "./routes/ai/workspace-keys.js";
+import { registerWorkspaceAiSettings } from "./routes/ai/workspace-settings.js";
 import { registerAllClients } from "./routes/all-clients/all-clients.js";
 import { registerAgentPolicies } from "./routes/api-keys/agent-policies.js";
 import { registerApiKeys } from "./routes/api-keys/api-keys.js";
@@ -428,6 +429,7 @@ function registerAiRoutes(app: App, options: AppOptions): void {
   if (!options.ai || !hosts) return;
   const deps = { ai: options.ai, hosts, keys: options.keys, ipHmac: options.auth.ipHmac };
   registerWorkspaceAiKeys(app, deps);
+  registerWorkspaceAiSettings(app, deps);
   registerOrganizationAiKeys(app, deps);
   registerOrganizationAiServers(app, deps);
 }

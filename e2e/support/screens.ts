@@ -16,6 +16,10 @@ import type {
   workspaceViewSchema as workspaceKeys,
 } from "../../apps/web/src/features/ai/keys/keys-data.js";
 import type {
+  modelsSchema as aiModels,
+  usageSchema as aiUsage,
+} from "../../apps/web/src/features/ai/usage/usage-data.js";
+import type {
   calendarAnswer as allClientsCalendar,
   channelRow as allClientsChannel,
   approvalRow,
@@ -988,6 +992,23 @@ const AI_WORKSPACE_VIEW = {
   organization_providers: ["anthropic"],
   servers: [AI_SERVER],
 } satisfies Sent<typeof workspaceKeys>;
+const AI_USAGE_VIEW = {
+  ai_enabled: true,
+  daily_credit_cap: 5_000_000,
+  used_credits: 1_240_000,
+  day: "2026-12-30",
+  zone: "Africa/Cairo",
+  provider: "openai",
+  server_id: null,
+  base_url: null,
+  model: "example-model",
+  providers: [{ provider: "openai", server_id: null, source: "workspace", base_url: null }],
+} satisfies Sent<typeof aiUsage>;
+const AI_MODELS = {
+  provider: "openai",
+  verdict: "ok",
+  models: ["example-model"],
+} satisfies Sent<typeof aiModels>;
 const AI_ORGANIZATION_KEYS = {
   keys: [{ ...AI_KEY, workspace_ids: [] }],
 } satisfies Sent<typeof organizationKeys>;
@@ -2962,6 +2983,14 @@ export const SCREENS: readonly Screen[] = [
       await page.route(
         (url) => url.pathname === `/api/v1/workspaces/${context.workspace}/ai/keys`,
         (route) => route.fulfill({ json: { data: AI_WORKSPACE_VIEW } }),
+      );
+      await page.route(
+        (url) => url.pathname === `/api/v1/workspaces/${context.workspace}/ai/usage`,
+        (route) => route.fulfill({ json: { data: AI_USAGE_VIEW } }),
+      );
+      await page.route(
+        (url) => url.pathname === `/api/v1/workspaces/${context.workspace}/ai/models`,
+        (route) => route.fulfill({ json: { data: AI_MODELS } }),
       );
       await visit((c) => `/w/${c.workspace}/settings/agents`)(page, context);
     },

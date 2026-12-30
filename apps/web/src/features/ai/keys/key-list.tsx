@@ -18,12 +18,16 @@ interface Props {
   /** The address of the owner's keys: a workspace's or an organization's. */
   base: string;
   title: ReactNode;
+  /** Said under the heading, above the keys. */
+  notice?: ReactNode;
   empty: ReactNode;
   keys: readonly KeyRow[];
   servers: readonly Server[];
   /** The organization's workspaces, on the screen where a key is shared with some of them. */
   workspaces?: readonly Workspace[];
   refresh: () => void;
+  /** A stored key was tested: nothing in the list changed, but what the test found may have. */
+  onTested?: () => void;
 }
 
 type Open = { mode: "add" } | { mode: "replace" | "revoke" | "choose"; row: KeyRow } | null;
@@ -163,6 +167,7 @@ function Table(props: TableProps) {
               offline={offline}
               workspaces={workspaces}
               onGone={props.refresh}
+              onTested={props.onTested}
               actions={{
                 replace: () => setOpen({ mode: "replace", row }),
                 revoke: () => setOpen({ mode: "revoke", row }),
@@ -232,6 +237,7 @@ export function KeyList(props: Props) {
           </Button>
         ) : null}
       </div>
+      {props.notice}
       {screen.live.length > 0 ? offline.line : null}
       {screen.rows.length === 0 ? (
         <p className="text-text-muted">{props.empty}</p>

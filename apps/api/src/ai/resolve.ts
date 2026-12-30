@@ -25,6 +25,9 @@ export interface ResolvedAiKey {
   readonly credentialId: string | null;
   readonly keySource: "workspace" | "org" | "managed";
   readonly kind: AiProviderKind;
+  /** The stored key's generation and server, which a call's start names; a key source's key has neither. */
+  readonly generation: number | null;
+  readonly hostEntryId: string | null;
   readonly client: AiProvider;
 }
 
@@ -45,7 +48,7 @@ async function managedKey(deps: AiKeyDeps, wanted: AiKeyWanted): Promise<Resolve
   const secret = await deps.source?.keyFor(workspaceId, kind);
   if (!secret) return null;
   const client = sourceKeyClient(kind, secret, deps.fetchFor);
-  return { credentialId: null, keySource: "managed", kind, client };
+  return { credentialId: null, keySource: "managed", kind, generation: null, hostEntryId: null, client };
 }
 
 /**
@@ -56,5 +59,6 @@ export async function resolveAiKey(deps: AiKeyDeps, wanted: AiKeyWanted): Promis
   const row = await heldKey(deps, wanted);
   if (!row) return managedKey(deps, wanted);
   const client = openKeyClient(storedKeyOf(row), deps.keys, deps.fetchFor);
-  return { credentialId: row.id, keySource: row.scope, kind: row.provider_kind, client };
+  const { id, scope, provider_kind: kind, generation, host_entry_id: hostEntryId } = row;
+  return { credentialId: id, keySource: scope, kind, generation, hostEntryId, client };
 }

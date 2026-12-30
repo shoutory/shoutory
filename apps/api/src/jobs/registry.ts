@@ -31,6 +31,7 @@ export const JOB_QUEUES = {
   digest: { payload: z.strictObject({}), cron: "* * * * *", housekeeping: false },
   // Queued erasures are applied within a minute; the ledger rows that still have no object are written again.
   erasure_apply: { payload: z.strictObject({}), cron: "* * * * *", housekeeping: false },
+  ai_call_sweep: { payload: z.strictObject({}), cron: "* * * * *", housekeeping: false },
   // A workspace or organization whose 30 days ended is purged; one that waits for work in flight is asked for again.
   purge: { payload: z.strictObject({}), cron: "27 * * * *", housekeeping: true },
   export_sweep: { payload: z.strictObject({}), cron: "47 2 * * *", housekeeping: true },
@@ -81,6 +82,8 @@ export const RETENTION_CLASSES = [
   "app.idempotency_keys",
   "app.api_keys",
   "app.agent_budget_counters",
+  "app.ai_calls",
+  "app.ai_workspace_counters",
   "app.post_versions_autosave",
   "app.posts_discarded",
   "app.operation_attempts",

@@ -26,6 +26,8 @@ export const RANKS = new Map([
   ["ai_host_allowlist", 1.57],
   ["ai_credentials", 1.58],
   ["ai_credential_workspaces", 1.59],
+  // A start of a call holds the workspace's AI settings after its key, and counts under that lock.
+  ["workspace_ai_settings", 1.595],
   ["sso_providers", 1.6],
   ["bot_claims", 1.7],
   ["recurrence_rules", 1.8],

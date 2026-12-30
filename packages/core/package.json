@@ -9,6 +9,10 @@
       "@shoutory/source": "./src/ai/provider.ts",
       "default": "./dist/ai/provider.js"
     },
+    "./ai/estimate": {
+      "@shoutory/source": "./src/ai/estimate.ts",
+      "default": "./dist/ai/estimate.js"
+    },
     "./ai/host-port": {
       "@shoutory/source": "./src/ai/host-port.ts",
       "default": "./dist/ai/host-port.js"

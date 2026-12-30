@@ -146,6 +146,10 @@ for 30 days, with credential patterns removed.
 | `app.ai_credentials` | `ai-keys` |
 | `app.ai_credential_workspaces` | `none` |
 | `app.ai_host_allowlist` | `tenancy` |
+| `app.ai_model_profiles` | `none` |
+| `app.workspace_ai_settings` | `none` |
+| `app.ai_workspace_counters` | `none` |
+| `app.ai_calls` | `account` |
 | `app.agent_policies` | `none` |
 | `app.agent_budget_counters` | `none` |
 | `app.agent_post_units` | `none` |

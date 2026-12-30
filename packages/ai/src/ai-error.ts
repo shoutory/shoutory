@@ -29,13 +29,19 @@ function classOfThrown(error: unknown): AiErrorClass {
   return (typeof egress === "string" ? EGRESS_CLASSES[egress] : undefined) ?? "unreachable";
 }
 
+// The egress `fetch` puts this code on a failure that left nothing behind it: a refused connection or address. A
+// redirect carries it too, but it answers a request that did leave, so the provider may bill it.
+const neverSent = (error: unknown): boolean =>
+  (error as { cause?: { code?: unknown } } | null)?.cause?.code === "ECONNREFUSED" &&
+  classOfThrown(error) !== "redirect";
+
 /** The road out, with every failure of it turned into our own error: the original can quote a header. */
 export function guardedFetch(road: typeof fetch): typeof fetch {
   return async (input, init) => {
     try {
       return await road(input, init);
     } catch (error) {
-      throw new AiError(classOfThrown(error), undefined, "");
+      throw new AiError(classOfThrown(error), undefined, "", neverSent(error));
     }
   };
 }

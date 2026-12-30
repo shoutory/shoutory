@@ -19,9 +19,9 @@ import { keyRow, storedKeyOf } from "./stored-key.js";
 
 const uuid = z.uuid().transform((id) => id.toLowerCase());
 const provider = z.enum(AI_PROVIDER_KINDS);
-const serverFits = (body: { provider: string; server_id?: string | undefined }) =>
+export const serverFits = (body: { provider: string; server_id?: string | undefined }) =>
   (body.provider === "openai_compatible") === (body.server_id !== undefined);
-const SERVER_RULE = {
+export const SERVER_RULE = {
   path: ["server_id"],
   message: "a server goes with openai_compatible, and only with it",
 };
@@ -153,18 +153,17 @@ export async function revokeKey(writer: Writer, owner: KeyOwner, keyId: string):
   ]);
 }
 
-// The bucket is named by a digest, so the throttle table holds no tenant id.
-async function spendTest(tx: TenantTx, owner: KeyOwner): Promise<void> {
-  const bucket = createHash("sha256")
-    .update(`ai_key_test\0${idOf(owner)}`)
-    .digest("hex");
+// The bucket is named by a digest, so the throttle table holds no tenant id. A key test and a list of models cost a
+// provider the same request, so they share a rate and count apart.
+export async function spendAiToken(tx: TenantTx, what: string, ownerId: string): Promise<void> {
+  const bucket = createHash("sha256").update(`${what}\0${ownerId}`).digest("hex");
   const taken = await tx.query<{ allowed: boolean; retry_after_seconds: number }>(
     "SELECT * FROM app.bucket_take($1, 'ai_key_test', 1)",
     [bucket],
   );
   const row = taken.rows[0];
   if (row?.allowed !== true) {
-    throw new Refusal("too_many_requests", "too many key tests", {
+    throw new Refusal("too_many_requests", "too many requests to a provider", {
       retryAfterSeconds: Math.min(Math.max(1, row?.retry_after_seconds ?? 1), 60),
     });
   }
@@ -211,6 +210,6 @@ export async function testClient(
           aiFetchFor(deps.ai, TEST_LIMITS),
         )
       : typedClient(deps, body, servers);
-  await spendTest(tx, owner);
+  await spendAiToken(tx, "ai_key_test", idOf(owner));
   return client;
 }

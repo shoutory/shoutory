@@ -80,7 +80,17 @@ describe("the scheduled upkeep of the worker role", () => {
         classes: (await a.query("SELECT class, kind FROM app.retention_classes ORDER BY class")).rows,
       }));
       expect(classes.map(({ class: name }) => name)).toEqual([...RETENTION_CLASSES].sort());
+      // A call is kept 13 months.
+      const calls = await admin((a) =>
+        a.query(
+          "SELECT event_column, retain::text, scan_filter FROM app.retention_classes WHERE class = 'app.ai_calls'",
+        ),
+      );
+      expect(calls.rows).toEqual([
+        { event_column: "created_at", retain: "1 year 1 mon", scan_filter: "created_at < $1" },
+      ]);
       expect(schedules).toEqual([
+        { name: "ai_call_sweep", key: "" },
         { name: "audit_export_sweep", key: "" },
         { name: "audit_head_close", key: "" },
         { name: "channel_check", key: "" },

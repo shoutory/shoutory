@@ -160,6 +160,19 @@ describe("the keys of a workspace", () => {
       "An organization key for an OpenAI-compatible server serves this workspace",
     ]);
   });
+});
+
+describe("the line about an organization key", () => {
+  it("says it under the heading of the keys, above what the list holds", async () => {
+    await open({ organizationProviders: ["anthropic"] });
+    const section = byId("ai-keys");
+    const heading = section.querySelector("h2") as HTMLElement;
+    const line = byId("ai-org-serves");
+    const after = Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(heading.compareDocumentPosition(line) & after).not.toBe(0);
+    const held = section.querySelector("table") ?? section.querySelector("p.text-text-muted");
+    expect(line.compareDocumentPosition(held as HTMLElement) & after).not.toBe(0);
+  });
 
   it("shows a failed read as an error, never as no keys", async () => {
     await open({ read: () => refusal("internal_error", 500) });

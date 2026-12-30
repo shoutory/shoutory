@@ -14,6 +14,7 @@ import { cloneTemplate, readTestEnv, type TestDatabase } from "../../src/testing
 // Functions that refuse by raising, or only take a lock: why the answer can go is the same at every caller.
 const BY_FUNCTION: Record<string, string> = {
   agent_decider: "raises when the agent's key or grant is not live here, or lacks the scope",
+  ai_settings_caller: "raises when the caller may not manage the workspace's settings",
   approval_lock_held: "called for its lock; the answer is the locked ids, never a refusal",
   approval_lock_open: "called for its lock; the answer is the locked ids, never a refusal",
   instance_admin_enter: "raises when the caller is not an instance admin",

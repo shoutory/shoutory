@@ -28,6 +28,7 @@ export const SYSTEM_PURPOSES = [
   "purge",
   "restore",
   "access_ledger",
+  "ai_call_sweep",
 ] as const;
 export type SystemPurpose = (typeof SYSTEM_PURPOSES)[number];
 

@@ -175,6 +175,13 @@ export const STEPS = [
     ...vitest("contract", "contract"),
   },
   {
+    // The corpus of hostile inputs and answers, against the fake providers only, so it needs no network and no key.
+    name: "ai-golden",
+    globs: ["packages/ai/test/contract/golden-*.test.ts"],
+    ...vitest("ai-golden", "contract"),
+    appendFiles: true,
+  },
+  {
     name: "sdk",
     globs: ["apps/api/test/sdk/**/*.test.ts"],
     env: [

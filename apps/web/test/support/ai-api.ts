@@ -54,7 +54,24 @@ export interface AiSetup {
 }
 
 const noContent = () => new Response(null, { status: 204 });
-const AI_PATH = /^\/api\/v1\/(?:workspaces|organizations)\/[^/]+\/ai\/(.*)$/;
+/** A workspace that has saved nothing about AI yet. */
+export const UNSET_USAGE = {
+  ai_enabled: true,
+  daily_credit_cap: 5_000_000,
+  used_credits: 0,
+  day: "2026-12-30",
+  zone: "Africa/Cairo",
+  provider: null,
+  server_id: null,
+  base_url: null,
+  model: null,
+  providers: [],
+};
+
+// The usage section sits beside the keys and has tests of its own: its read is answered apart and not counted.
+const AI_PATH = /^\/api\/v1\/(?:workspaces|organizations)\/[^/]+\/ai\/(?!usage$)(.*)$/;
+const besideUsage = (other: typeof fetch) => (path: string, init?: RequestInit) =>
+  path.endsWith("/ai/usage") ? Promise.resolve(json({ data: UNSET_USAGE })) : other(path, init);
 
 function reading(setup: Required<Pick<AiSetup, "keys" | "servers">> & AiSetup, path: string): Response {
   if (path.includes("/organizations/")) {
@@ -120,7 +137,7 @@ export function stubAi(setup: AiSetup = {}) {
     },
     ...setup.api,
   });
-  const inner = globalThis.fetch;
+  const inner = besideUsage(globalThis.fetch);
   const answer = (path: string, init?: RequestInit): Response | Promise<Response> => {
     const { pathname } = new URL(path, "http://same-origin.invalid");
     const rest = AI_PATH.exec(pathname)?.[1];

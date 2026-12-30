@@ -212,6 +212,12 @@ the storage.
 
 A late, missed or waiting post, a post a person has to look at and a post waiting for approval are figures, not causes.
 
+One alert is in the log alone: `operator_alert` with `"cause":"ai_call_unsettled"` and the ids of a call and its
+workspace. A call to an AI provider was counted but its result was never recorded within 15 minutes, because the process
+stopped or could not reach the database. The worker then counts the call's whole reserve against the workspace's daily
+limit, so the figure can be higher than what the provider bills; no call is sent again. Nothing has to be done for one.
+Where they repeat, look for restarts and database errors at the time of each.
+
 **Who is reached:** whoever watches. Nothing is mailed or pushed. A cause shows as `operator_alert` in the log, on
 `/statusz`, which your monitor can turn into a message ([how to set it up](runbooks.md)), and on the **Monitoring**
 page. Decide who watches, and point a monitor at `/statusz`.

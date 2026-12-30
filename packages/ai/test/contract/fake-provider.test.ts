@@ -2,7 +2,7 @@ import { AiError } from "@shoutory/core/ai";
 import { describe, expect, it } from "vitest";
 import { createFakeAiProvider } from "../../testing/fake-provider.js";
 
-const request = { model: "model-a", instruction: "shorten", body: "text" };
+const request = { model: "model-a", instruction: "shorten", body: "text", maxOutputTokens: 100 };
 
 describe("the scripted fake", () => {
   it("answers in the order of its script, records each request and fails once the script is over", async () => {

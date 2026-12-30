@@ -430,6 +430,10 @@ msgid "ai.keys.terms"
 msgstr "شروط البيانات لدى {name}"
 
 #. js-lingui-explicit-id
+msgid "ai.usage.models_unavailable"
+msgstr "لم ترسل {name} قائمة نماذجها. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
 msgid "account.data.erasure.with_it"
 msgstr "وتُحذف معه مساحة العمل {name} بمنشوراتها وملفاتها وقنواتها. وما نُشر على الشبكات يبقى عليها."
 
@@ -839,6 +843,10 @@ msgstr "قاعدة بيانات أكبر أو منفصلة"
 #. js-lingui-explicit-id
 msgid "client_links.empty_body"
 msgstr "يظهر هنا أي رابط تنشئه للتقويم أو لمنشور."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.cut_off"
+msgstr "الطلب الذي ينقطع يُحتسب كاملًا."
 
 #. js-lingui-explicit-id
 msgid "campaigns.empty.body"
@@ -1470,6 +1478,10 @@ msgid "auth.ph.recovery"
 msgstr "abc12-def34"
 
 #. js-lingui-explicit-id
+msgid "ai.usage.today"
+msgstr "استُخدم اليوم نحو {spent} من {cap}"
+
+#. js-lingui-explicit-id
 msgid "admin.monitoring.connections_about"
 msgstr "نحو {used} من {most}"
 
@@ -1645,6 +1657,10 @@ msgstr "إضافة مصدر"
 #. js-lingui-explicit-id
 msgid "composer.issue.needs_file"
 msgstr "أضف ملفًا لـ{channel}، فهذا النوع من المنشورات يتطلب ملفًا."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.no_key"
+msgstr "أضف مفتاحًا أولًا."
 
 #. js-lingui-explicit-id
 msgid "composer.language.add"
@@ -1951,8 +1967,16 @@ msgid "agents.policy.title"
 msgstr "الوكلاء والذكاء الاصطناعي"
 
 #. js-lingui-explicit-id
+msgid "ai.usage.off"
+msgstr "الذكاء الاصطناعي متوقف في مساحة العمل هذه."
+
+#. js-lingui-explicit-id
 msgid "ai.keys.title"
 msgstr "مفاتيح الذكاء الاصطناعي"
+
+#. js-lingui-explicit-id
+msgid "ai.usage.title"
+msgstr "استخدام الذكاء الاصطناعي وحدوده"
 
 #. js-lingui-explicit-id
 msgid "media.filter.all"
@@ -3526,6 +3550,10 @@ msgid "auth.copy.breached.what"
 msgstr "اختر كلمة مرور جديدة"
 
 #. js-lingui-explicit-id
+msgid "ai.usage.choose"
+msgstr "اختر مزوّدًا ونموذجًا لاستخدام مزايا الذكاء الاصطناعي."
+
+#. js-lingui-explicit-id
 msgid "queues.slot.choose_first"
 msgstr "اختر موعدًا أولًا."
 
@@ -4402,6 +4430,10 @@ msgstr "مخصّص"
 #. js-lingui-explicit-id
 msgid "recurring.editor.freq.daily"
 msgstr "يوميًا"
+
+#. js-lingui-explicit-id
+msgid "ai.usage.cap"
+msgstr "الحد اليومي (بالدولار الأمريكي)"
 
 #. js-lingui-explicit-id
 msgid "agents.policy.cap.label"
@@ -5432,6 +5464,10 @@ msgstr "أدخل عددًا صحيحًا من الدقائق من {min} إلى {
 #. js-lingui-explicit-id
 msgid "webhooks.form.incomplete"
 msgstr "أدخل عنوانًا واختر حدثًا واحدًا على الأقل."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.cap_range"
+msgstr "أدخل مبلغًا من {min} إلى {max}."
 
 #. js-lingui-explicit-id
 msgid "ai.keys.whole_address"
@@ -6682,6 +6718,10 @@ msgid "ideas.empty.body"
 msgstr "احتفظ بفكرة لوقت لاحق. وحين تكون جاهزًا، حوّلها إلى مسودة للقنوات التي تختارها."
 
 #. js-lingui-explicit-id
+msgid "ai.usage.keep_on"
+msgstr "إبقاؤه مفعّلًا"
+
+#. js-lingui-explicit-id
 msgid "connected_apps.edit.keep_one"
 msgstr "أبقِ صلاحية واحدة على الأقل، أو ألغِ الوصول."
 
@@ -7578,6 +7618,10 @@ msgid "admin.system.missing"
 msgstr "مفقود"
 
 #. js-lingui-explicit-id
+msgid "ai.usage.model"
+msgstr "النموذج"
+
+#. js-lingui-explicit-id
 msgid "admin.monitoring.title"
 msgstr "المراقبة"
 
@@ -8397,6 +8441,10 @@ msgid "avatar.empty.title"
 msgstr "لا توجد صور بعد"
 
 #. js-lingui-explicit-id
+msgid "ai.usage.provider_no_key"
+msgstr "لم يعد هناك مفتاح لـ{name}. أضف مفتاحًا أو اختر مزوّدًا آخر."
+
+#. js-lingui-explicit-id
 msgid "api_keys.create.not_confirmed.meaning"
 msgstr "لم يُنشأ أي مفتاح. اضغط «إنشاء المفتاح» مرة أخرى وأكّد عندما يُطلب منك ذلك."
 
@@ -8447,6 +8495,10 @@ msgstr "لم يربط أي عضو تطبيقًا."
 #. js-lingui-explicit-id
 msgid "webhooks.delete.impact"
 msgstr "لن تُرسل أحداث أخرى إلى <0>{address}</0>. لا يمكن التراجع عن ذلك."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.off_impact"
+msgstr "لن يُرسل أي طلب جديد للذكاء الاصطناعي من مساحة العمل هذه. تبقى المفاتيح وسجل الاستخدام، ولا يعيد تشغيله إلا المالك."
 
 #. js-lingui-explicit-id
 msgid "recurring.reason.approver"
@@ -9337,6 +9389,10 @@ msgid "comments.apply.denied"
 msgstr "يستطيع المحرّر فقط تطبيق اقتراح."
 
 #. js-lingui-explicit-id
+msgid "ai.usage.owner_only"
+msgstr "لا يعيد تشغيل الذكاء الاصطناعي إلا المالك."
+
+#. js-lingui-explicit-id
 msgid "archive.need_admin"
 msgstr "الأرشفة والاستعادة للمالك أو المدير فقط."
 
@@ -9387,6 +9443,10 @@ msgstr "الملّاك وحدهم يديرون تسجيل دخول الشركة.
 #. js-lingui-explicit-id
 msgid "ai.keys.denied"
 msgstr "لا يضيف مفاتيح الذكاء الاصطناعي أو يغيّرها إلا من يدير الإعدادات."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.denied"
+msgstr "لا يرى استخدام الذكاء الاصطناعي وحدوده إلا من يدير الإعدادات."
 
 #. js-lingui-explicit-id
 msgid "composer.upload.type"
@@ -9583,6 +9643,10 @@ msgstr "افتح المراجعة"
 #. js-lingui-explicit-id
 msgid "audit.verify.open"
 msgstr "مفتوح، لم يُوقَّع بعد"
+
+#. js-lingui-explicit-id
+msgid "ai.usage.server"
+msgstr "خادم متوافق مع OpenAI"
 
 #. js-lingui-explicit-id
 msgid "client_links.status.opened"
@@ -10365,6 +10429,10 @@ msgstr "تطبيقات المزوّدين"
 #. js-lingui-explicit-id
 msgid "admin.nav.providers"
 msgstr "تطبيقات المزوّدين"
+
+#. js-lingui-explicit-id
+msgid "ai.usage.provider"
+msgstr "مزوّد مزايا الذكاء الاصطناعي"
 
 #. js-lingui-explicit-id
 #. placeholder {0}: data.provider.issuer
@@ -11743,6 +11811,10 @@ msgid "org.sso.hours_save"
 msgstr "حفظ المدة"
 
 #. js-lingui-explicit-id
+msgid "ai.usage.save_cap"
+msgstr "حفظ الحد"
+
+#. js-lingui-explicit-id
 msgid "org.sso.mapping_add"
 msgstr "حفظ الربط"
 
@@ -11761,6 +11833,10 @@ msgstr "حفظ الصلاحيات"
 #. js-lingui-explicit-id
 msgid "evergreen.save"
 msgstr "حفظ المجموعة"
+
+#. js-lingui-explicit-id
+msgid "ai.usage.save"
+msgstr "حفظ المزوّد والنموذج"
 
 #. js-lingui-explicit-id
 msgid "queues.editor.save"
@@ -13799,6 +13875,10 @@ msgid "audit.verify.rows_missing"
 msgstr "لليوم رأس موقّع لكن لا توجد له سجلات. أُزيلت السجلات: احتفظ بهذه النتيجة واطلب من مشغّل نسختك استعادتها من نسخة احتياطية."
 
 #. js-lingui-explicit-id
+msgid "ai.usage.day_zone"
+msgstr "يبدأ اليوم عند منتصف الليل بتوقيت {zone}."
+
+#. js-lingui-explicit-id
 msgid "recurring.reason.template"
 msgstr "لم تعد المسودة مسودة، أو رُفضت وسائطها."
 
@@ -14650,6 +14730,14 @@ msgstr "هذه الألوان باهتة جدًا ولا تُقرأ"
 #. js-lingui-explicit-id
 msgid "admin.monitoring.unchecked"
 msgstr "تعذّر فحص ما يلي: {list}."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.estimate"
+msgstr "هذه الأرقام تقديرية، وما تدفعه تحدده {name}."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.estimate_no_key"
+msgstr "هذه الأرقام تقديرية، وما تدفعه يحدده مزوّدك."
 
 #. js-lingui-explicit-id
 msgid "connected_apps.edit.changed.what"
@@ -15638,6 +15726,14 @@ msgid "auth.copy.deletion_requested.what"
 msgstr "مساحة العمل هذه قيد الحذف"
 
 #. js-lingui-explicit-id
+msgid "ai.usage.key_workspace"
+msgstr "تستخدم مساحة العمل هذه مفتاحها الخاص لدى {name}."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.key_org"
+msgstr "تستخدم مساحة العمل هذه مفتاح المؤسسة لدى {name}."
+
+#. js-lingui-explicit-id
 msgid "composer.parts.title"
 msgstr "أجزاء السلسلة"
 
@@ -15749,6 +15845,10 @@ msgstr "لإزالة هذا الوصول لاحقًا، افتح:"
 #. js-lingui-explicit-id
 msgid "calendar.today"
 msgstr "اليوم"
+
+#. js-lingui-explicit-id
+msgid "ai.usage.at_cap"
+msgstr "استُنفد حد اليوم. تعود مزايا الذكاء الاصطناعي غدًا، أو ارفع الحد."
 
 #. js-lingui-explicit-id
 msgid "auth.copy.too_many.what"
@@ -15901,6 +16001,14 @@ msgstr "جرّب كلمات أخرى أو كلمات أقل."
 #. js-lingui-explicit-id
 msgid "auth.copy.unconfirmed_link.meaning"
 msgstr "جرّب تسجيل الدخول قبل أن تستخدم الرابط مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.turn_off"
+msgstr "إيقاف الذكاء الاصطناعي"
+
+#. js-lingui-explicit-id
+msgid "ai.usage.turn_on"
+msgstr "تشغيل الذكاء الاصطناعي"
 
 #. js-lingui-explicit-id
 msgid "approval.off"
@@ -18005,6 +18113,10 @@ msgstr "أنت غير متصل بالإنترنت."
 #. js-lingui-explicit-id
 msgid "shell.offline.banner"
 msgstr "أنت غير متصل بالإنترنت. التغييرات التي تجريها هنا لم تُحفظ على الخادم بعد."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.offline"
+msgstr "أنت غير متصل بالإنترنت. لم يتغير شيء."
 
 #. js-lingui-explicit-id
 msgid "ai.keys.offline"

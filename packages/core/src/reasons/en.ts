@@ -1165,6 +1165,34 @@ export const TEXTS: EnglishTexts = {
     next_step: "Look at the webhook again to see its state.",
     agent_next_step: "Call list_webhooks to see its state.",
   },
+  ai_busy: {
+    message: "You have two AI requests still running here.",
+    next_step: "Wait for one to finish, then try again.",
+  },
+  ai_credit_cap_reached: {
+    message: "Today's limit for AI is used up.",
+    next_step: "AI features start again tomorrow, or raise the limit.",
+  },
+  ai_key_gone: {
+    message: "The AI key for this request can no longer be used.",
+    next_step: "Try again, or add a key.",
+  },
+  ai_key_not_granted: {
+    message: "The organization's AI key no longer serves this workspace.",
+    next_step: "Add a key here, or ask an organization Owner or Admin to share one.",
+  },
+  ai_no_key: {
+    message: "No AI key serves the chosen provider.",
+    next_step: "Add a key, or choose another provider.",
+  },
+  ai_not_chosen: {
+    message: "No provider and model are chosen for this request.",
+    next_step: "Choose a provider and a model, then try again.",
+  },
+  ai_off: {
+    message: "AI is off in this workspace.",
+    next_step: "Ask an Owner to turn it on.",
+  },
   rank_too_low: {
     message: "Your role does not allow this change.",
     next_step: "Ask an Owner to make it.",

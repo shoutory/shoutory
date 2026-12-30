@@ -26,6 +26,7 @@ import { STOP_WAIT_MS } from "../shutdown.js";
 import type { S3Multipart } from "../storage/s3-driver.js";
 import type { WebhookEgress } from "../webhooks/address.js";
 import { accessLedgerHandler } from "./access-ledger.js";
+import { sweepAiCalls } from "./ai-call-sweep.js";
 import { auditExportHandler, sweepAuditExports } from "./audit-export.js";
 import { closeAuditHeads } from "./audit-head-close.js";
 import { createBoss } from "./boss.js";
@@ -222,6 +223,7 @@ function contentUpkeep({ pool, logger, media, limits, closing }: UpkeepDeps): Up
       run: partsRoot === undefined ? null : () => sweepUploadParts(partsRoot, logger),
     },
     { queue: "import_sweep", run: () => sweepImports(pool) },
+    { queue: "ai_call_sweep", run: () => sweepAiCalls({ pool, logger, now: Date.now, closing }) },
   ];
 }
 

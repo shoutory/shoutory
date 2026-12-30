@@ -589,6 +589,15 @@ SHOUTORY_EGRESS_ALLOW_CIDRS=172.20.0.0/16
 The first names the exact origin (scheme, host, port) and the second the range its address lies in. Restart the server
 after changing them, then add `http://ollama:11434/v1` as a server.
 
+### AI usage and limits
+
+On the same Agents and AI page, whoever may manage a workspace's settings chooses the provider and model that AI features
+use; nothing is chosen for them. The models are asked of the provider with the key that serves the workspace, at most three
+times in a minute. A daily limit in US dollars, $5 until changed and from $1 to $10,000, applies to the workspace's day in
+its time zone. The figures are estimates from list prices: each call is counted before it leaves, a call that is cut off
+counts in full, and the provider alone decides what is billed. Anyone with that right can turn AI off; only the
+workspace's Owner turns it on again, after confirming it is them. This version has no AI feature a person runs yet.
+
 ### Mail
 
 A `worker` or `all` process sends the queued mail over `SHOUTORY_SMTP_URL` from `SHOUTORY_MAIL_FROM`. Both are optional

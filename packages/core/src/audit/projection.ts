@@ -30,6 +30,8 @@ export const AUDIT_METADATA_KEYS: Readonly<Record<AuditAction, readonly string[]
   "ai_key.revoked": ["provider"],
   "ai_key.rotated": ["provider"],
   "ai_key.ungranted": ["workspace_id"],
+  "ai_settings.saved": ["provider", "model", "daily_credit_cap"],
+  "ai_settings.switched": ["enabled"],
   // The address itself carries a query that may hold a token, so only the list of events and what changed are shown.
   "webhook_endpoint.created": ["event_types"],
   "webhook_endpoint.changed": ["event_types", "url_changed", "version"],
