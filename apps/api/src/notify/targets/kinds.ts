@@ -15,6 +15,7 @@ export const EVENT_GROUPS = [
   "channel_access",
   "feed_stopped",
   "webhooks",
+  "ai_key",
 ] as const;
 export type EventGroup = (typeof EVENT_GROUPS)[number];
 
@@ -77,6 +78,7 @@ const SENTENCES: Record<EventGroup | "test", { en: string; ar: string }> = {
   channel_access: { en: "A channel needs attention.", ar: "قناة تحتاج إلى انتباه." },
   feed_stopped: { en: "A feed stopped.", ar: "توقف مصدر." },
   webhooks: { en: "A webhook endpoint was turned off.", ar: "أُوقفت إحدى نقاط استقبال الويبهوك." },
+  ai_key: { en: "An AI key was refused.", ar: "رُفض أحد مفاتيح الذكاء الاصطناعي." },
   test: { en: "Test message from Shoutory.", ar: "رسالة اختبار من شاوتوري." },
 };
 

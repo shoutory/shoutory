@@ -11,6 +11,7 @@ const ASKS_A_DECISION = new Set([
 const LISTS: Readonly<Record<string, string>> = {
   feed_failing: "rss",
   target_failing: "settings/notifications",
+  ai_key_failing: "settings/agents#ai-keys",
 };
 const id = z.uuid().optional();
 const ids = z.object({

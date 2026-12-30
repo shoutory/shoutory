@@ -38,6 +38,7 @@ export const approvalRow = z.object({
   stale: z.boolean(),
   preview: z.string(),
   channels: z.array(z.string()),
+  ai_assisted: z.literal(true).optional(),
 });
 export type ApprovalRow = z.infer<typeof approvalRow>;
 

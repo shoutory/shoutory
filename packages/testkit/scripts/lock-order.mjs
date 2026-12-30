@@ -22,10 +22,14 @@ export const RANKS = new Map([
   ...["api_keys", "api_key_workspaces", "oauth_workspace_grants"].map((table) => [table, 1.55]),
   // The policy of an agent is saved under the key it belongs to; only the decision on a budget request holds it shared.
   ["agent_policies", 1.56],
+  // The row of one writing request: held first by whoever takes it, starts its call or writes its answer.
+  ["ai_generations", 1.565],
   // A customer's model server, then the keys that use it, then the workspaces an organization key serves.
   ["ai_host_allowlist", 1.57],
   ["ai_credentials", 1.58],
   ["ai_credential_workspaces", 1.59],
+  // What was told about a refused key is written after the key and its grant are held.
+  ["ai_key_notices", 1.592],
   // A start of a call holds the workspace's AI settings after its key, and counts under that lock.
   ["workspace_ai_settings", 1.595],
   ["sso_providers", 1.6],

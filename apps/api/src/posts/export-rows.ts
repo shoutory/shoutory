@@ -32,17 +32,19 @@ const ROWS = `
           CROSS JOIN LATERAL jsonb_array_elements(v.snapshot -> 'draft' -> 'variants') AS e (value)
         WHERE v.workspace_id = l.workspace_id AND v.id = x.version_id
           AND lower(e.value ->> 'channel_id') = s.channel_id::text
-          AND e.value ->> 'locale' IS NOT DISTINCT FROM s.locale LIMIT 1) AS body
+          AND e.value ->> 'locale' IS NOT DISTINCT FROM s.locale LIMIT 1) AS element
     FROM listed AS l
     JOIN app.post_variants AS s ON s.workspace_id = l.workspace_id AND s.post_id = l.id
     -- Worked out apart: with a subquery inside the comparison, row security keeps it off the version's key.
     CROSS JOIN LATERAL (SELECT ${GOES_OUT} AS version_id OFFSET 0) AS x),
-  grouped AS (SELECT post_id, updated_at, due, zone, fold, body,
-      array_agg(DISTINCT channel_id ORDER BY channel_id) AS channels, bool_or(locale IS NOT NULL) AS localised
-    FROM sent WHERE body IS NOT NULL
-    GROUP BY post_id, updated_at, due, zone, fold, body
+  -- The file holds no AI mark, so the mark does not part two channels; a row only says that one had it.
+  grouped AS (SELECT post_id, updated_at, due, zone, fold, element - 'ai_assisted' AS body,
+      array_agg(DISTINCT channel_id ORDER BY channel_id) AS channels, bool_or(locale IS NOT NULL) AS localised,
+      bool_or(element ? 'ai_assisted') AS marked
+    FROM sent WHERE element IS NOT NULL
+    GROUP BY post_id, updated_at, due, zone, fold, element - 'ai_assisted'
     ORDER BY updated_at DESC, post_id, channels LIMIT $2)
-  SELECT g.post_id, g.channels, g.localised, g.body, g.fold, g.zone,
+  SELECT g.post_id, g.channels, g.localised, g.marked, g.body, g.fold, g.zone,
     to_char(g.due, 'YYYY-MM-DD') AS local_date, to_char(g.due, 'HH24:MI') AS local_time,
     (SELECT c.name FROM app.campaigns AS c WHERE c.workspace_id = $1 AND c.id = l.campaign_id) AS campaign,
     ARRAY(SELECT b.name FROM app.post_labels AS j
@@ -56,6 +58,7 @@ export interface ExportRow {
   post_id: string;
   channels: string[];
   localised: boolean;
+  marked: boolean;
   body: unknown;
   fold: string | null;
   zone: string | null;

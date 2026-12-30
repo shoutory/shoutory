@@ -1,12 +1,14 @@
+import { flags } from "@shoutory/core/flags";
 import type { ReasonCode } from "@shoutory/core/reasons/catalog";
 import { zoneIsKnown } from "@shoutory/core/time";
 import type { TenantTx } from "@shoutory/db/context";
-import { coveredOrigins } from "@shoutory/db/context/scope";
+import { coveredOrigins, reachListed } from "@shoutory/db/context/scope";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
 import { callDefiner, definerRefusal } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
+import { loadFlags } from "../../flags/load.js";
 import { type App, type AppEnv, defineRoute, type InUserTx } from "../../http/define-route.js";
 import { createdAnswer, createKey, nameSchema, pageAnswer, pageQuery } from "../../http/input.js";
 
@@ -236,6 +238,23 @@ async function withAppOrigins<Row extends { id: string; needs_approval: boolean 
   }));
 }
 
+// Whether the writing features are on, for each row. An organization's override is read only within that organization,
+// so the flags are read once for each organization of the list, never once a row.
+async function withWriting<Row extends { id: string; organization_id: string }>(tx: TenantTx, rows: Row[]) {
+  const organizations = Map.groupBy(rows, (row) => row.organization_id);
+  const on = new Set<string>();
+  for (const [organizationId, held] of organizations) {
+    const ids = held.map((row) => row.id);
+    await reachListed(tx, organizationId, ids);
+    const { snapshot } = await loadFlags(tx);
+    for (const workspaceId of ids) {
+      const reach = { snapshot, organizationId, workspaceId };
+      if (flags.isOn(reach, "ai-writing")) on.add(workspaceId);
+    }
+  }
+  return rows.map((row) => ({ ...row, ai_writing: on.has(row.id) }));
+}
+
 export function registerWorkspaces(app: App, auth: Pick<AuthService, "ipHmac" | "bucketKey">): void {
   defineRoute(app, {
     method: "get",
@@ -245,13 +264,13 @@ export function registerWorkspaces(app: App, auth: Pick<AuthService, "ipHmac" | 
     query: pageQuery,
     handler: async ({ c, query, inUserTx }) => {
       const rows = await inUserTx(async (tx) => {
-        const found = await tx.query<{ id: string; needs_approval: boolean }>(
+        const found = await tx.query<{ id: string; organization_id: string; needs_approval: boolean }>(
           `SELECT workspace_id AS id, organization_id, name, slug, role_key AS role, role_name, permissions,
                   archived_at, avatar, organization_type, needs_approval, restore_hold_at
              FROM app.my_workspaces($1, $2)`,
           [query.limit, query.cursor ?? null],
         );
-        return withAppOrigins(tx, found.rows);
+        return withWriting(tx, await withAppOrigins(tx, found.rows));
       });
       return pageAnswer(c, rows, query.limit);
     },

@@ -1,6 +1,6 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { click, closeApp, json, openApp, refusal, settle } from "../../test/support/app";
+import { click, closeApp, json, openApp, refusal, roleOf, settle } from "../../test/support/app";
 import { byId, type Call, callsOf, stubComposerApi } from "../../test/support/composer-api";
 
 // The notification settings (T-05): the matrix of event groups by route, each switch saving on its own and showing its
@@ -24,6 +24,7 @@ const GROUP_IDS = [
   "channel_access",
   "feed_stopped",
   "webhooks",
+  "ai_key",
 ];
 const preferences = (digest: Record<string, unknown> = {}) => ({
   groups: GROUP_IDS.map((event_group) => ({
@@ -49,9 +50,11 @@ const preferences = (digest: Record<string, unknown> = {}) => ({
 interface Setup {
   read?: () => Response | Promise<Response>;
   answer?: (call: Call) => Response | Promise<Response> | undefined;
+  writing?: boolean;
 }
 async function open(setup: Setup = {}, locale: "en" | "ar" = "en") {
   const stub = stubComposerApi({
+    workspaces: roleOf("owner", setup.writing ?? false),
     answer: (call) => {
       if (call.method === "GET" && call.path === "notification-preferences")
         return (setup.read ?? (() => json({ data: preferences() })))();
@@ -98,6 +101,17 @@ describe("the digest form shows an example zone", () => {
   it("names a time zone before anything is typed", async () => {
     await open();
     expect((byId("digest-zone") as HTMLInputElement).placeholder).toBe("Asia/Riyadh");
+  });
+});
+
+describe("the row of AI key problems", () => {
+  it.each([
+    [true, true],
+    [false, false],
+  ])("with the writing features %s, is shown: %s", async (writing, shown) => {
+    await open({ writing });
+    expect(byId("group-webhooks")).not.toBeNull();
+    expect(byId("group-ai_key") !== null).toBe(shown);
   });
 });
 

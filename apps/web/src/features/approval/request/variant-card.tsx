@@ -9,6 +9,7 @@ import { MediaStill, Unshown } from "../../../ui/media-still";
 import { useSettingWords } from "../../../ui/setting-words";
 import { SelectionComment } from "../../comments/comment-compose";
 import { useMediaFacts, useStateWord } from "../../composer/media-state";
+import { AiMark } from "../ai-mark";
 import { humaniseKey, useLanguageName, usePostTypeWord } from "../approval-words";
 
 // One target exactly as it will go out: the text as the network is sent it, every setting with the defaults marked,
@@ -218,6 +219,7 @@ export function VariantCard({
           <span className="text-sm text-text-muted">{languageName(view.locale)}</span>
         )}
       </header>
+      {view.ai_assisted ? <AiMark level={view.ai_assisted} /> : null}
       <Warning text={warned} />
       <p ref={words} dir="auto" className="whitespace-pre-wrap" data-testid="approval-text">
         {view.text}

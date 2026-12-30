@@ -23,6 +23,7 @@ const SCAN_SPEC = "secret-scan.spec.ts";
 const FOUNDER_JOURNEYS = [
   "ai-keys-journey.spec.ts",
   "ai-usage-journey.spec.ts",
+  "ai-writing-journey.spec.ts",
   "api-keys-journey.spec.ts",
   "audit-journey.spec.ts",
   "branding-journey.spec.ts",

@@ -31,8 +31,8 @@ export interface ResolvedAiKey {
   readonly client: AiProvider;
 }
 
-// A short transaction of its own: the provider is called outside it.
-const heldKey = (deps: AiKeyDeps, wanted: AiKeyWanted): Promise<KeyRow | undefined> =>
+/** The stored key's row, still sealed. A short transaction of its own: the provider is called outside it. */
+export const heldKey = (deps: Pick<AiKeyDeps, "pool">, wanted: AiKeyWanted): Promise<KeyRow | undefined> =>
   withTenant(deps.pool, wanted.principal, async (tx) => {
     const found = await tx.query("SELECT * FROM app.ai_key_for_use($1, $2, $3)", [
       wanted.workspaceId,

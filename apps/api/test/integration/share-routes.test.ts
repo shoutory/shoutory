@@ -139,6 +139,38 @@ describe("what a share answer carries", () => {
   });
 });
 
+describe("what a share answer says of AI", () => {
+  it.each(["calendar", "preview"] as const)("a %s answer does not carry the AI mark", async (kind) => {
+    const { content, share } = await shown(kind);
+    const mark = { level: "full", generation_ids: [randomUUID()] };
+    await fx.admin(async (client) => {
+      await client.query(
+        `UPDATE app.post_versions SET snapshot = jsonb_set(snapshot, '{draft,variants,0,ai_assisted}', $2::jsonb)
+         WHERE id = $1`,
+        [content.version, JSON.stringify(mark)],
+      );
+      await client.query("UPDATE app.post_variants SET ai_assisted = $2::jsonb WHERE id = $1", [
+        content.variant,
+        JSON.stringify(mark),
+      ]);
+    });
+    // A member sees the mark, so the answer below has it to leave out.
+    const member = await signedUser(fx, "share-mark-reader");
+    await addWorkspaceMember(fx, content.ws, member.id, "admin");
+    const seen = await fx.request(`/api/v1/workspaces/${content.ws}/posts/${content.post}`, {
+      headers: { cookie: member.cookie },
+    });
+    expect(await seen.json()).toMatchObject({ data: { variants: [{ ai_assisted: mark }] } });
+    const cookie = await opened(share);
+    const answer = await shareCall(fx, cookie, "GET", kind === "calendar" ? RANGE() : SHARE_PREVIEW);
+    expect(answer.status).toBe(200);
+    const text = await answer.text();
+    expect(text).toContain("hello dispatch");
+    expect(text).not.toContain("ai_assisted");
+    expect(text).not.toContain(mark.generation_ids[0]);
+  });
+});
+
 describe("a post that changed after it was shared", () => {
   it("a preview still answers after a channel was added to the post, and shows only the pinned channel", async () => {
     const { content, share } = await shown("preview");

@@ -94,6 +94,18 @@ export async function coveredOrigins(
   return new Map(found.rows.map((row) => [row.workspace_id, row.origins]));
 }
 
+/**
+ * Sets the reach to workspaces of one organization with no write workspace. The ids are the caller's own, from its list
+ * of workspaces and never from input.
+ */
+export async function reachListed(
+  tx: TenantTx,
+  organizationId: string,
+  workspaceIds: readonly string[],
+): Promise<void> {
+  await setReach(tx, organizationId, workspaceIds, "");
+}
+
 /** The reachable, active workspaces of one organization with the role the caller holds in each. */
 export interface OrganizationScope {
   readonly principalId: string;

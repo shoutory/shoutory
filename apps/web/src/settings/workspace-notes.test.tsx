@@ -23,6 +23,17 @@ const saveNotes = (host: ParentNode) => byText<HTMLButtonElement>(host, "button"
 const puts = (stub: ReturnType<typeof stubApi>) => callsTo(stub, "PUT", "/api/v1/workspaces/w1/notes");
 const saved = (text: string, version: number) => () => json({ data: { text, version } });
 
+describe("the line about the writing assistant", () => {
+  it.each([true, false])("says it follows the notes only while it is on: %s", async (writing) => {
+    const stub = stubApi({ workspaces: roleOf("owner", writing) });
+    const { host } = await openApp(PATH);
+    expect(
+      host.textContent?.includes("The writing assistant follows the writing style described here."),
+    ).toBe(writing);
+    expect(callsTo(stub, "GET", "/api/v1/workspaces/w1/brand-kit")).toHaveLength(0);
+  });
+});
+
 describe("the workspace notes field in General settings", () => {
   it("shows the saved text and sends an edit with the version it read, then shows Saved and the new version", async () => {
     let version = 4;

@@ -117,6 +117,24 @@ describe("posts that need a person: the post state and an operation are each eno
   });
 });
 
+describe("the words to avoid and the team's notes", () => {
+  it("gives the workspace's words as data and leaves the notes as the one record of its voice", async () => {
+    const { workspace } = await fresh();
+    await w.fx.admin(async (client) => {
+      await client.query("INSERT INTO app.brand_kits (workspace_id, banned_words) VALUES ($1, '{cheap}')", [
+        workspace,
+      ]);
+      await client.query(
+        "INSERT INTO app.workspace_notes (workspace_id, body, version) VALUES ($1, 'Write warmly.', 2)",
+        [workspace],
+      );
+    });
+    const context = await read(workspace, new Set(["notes", "brand_kit"]));
+    expect(context.brand_kit).toEqual({ banned_words: ["cheap"], version: 1 });
+    expect(context.notes).toEqual({ text: "Write warmly.", version: 2 });
+  });
+});
+
 describe("the send that speaks for a target", () => {
   it("passes over a later send that was stopped because the post is already out", async () => {
     const { workspace, channel } = await fresh();

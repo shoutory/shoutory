@@ -29,6 +29,8 @@ const workspace = z.object({
   // Set after a backup is restored, until someone has checked the coming posts: nothing is posted while it is.
   restore_hold_at: z.string().nullable().default(null),
   avatar: z.string().nullable(),
+  // Whether the writing features are on here: every screen that shows a part of them reads this.
+  ai_writing: z.boolean().default(false),
   // Carried on the workspace because a member of only this workspace never sees its organization.
   organization_type: z.enum(["agency", "team", "personal"]),
 });
@@ -102,6 +104,11 @@ export function useCan(workspace: string, permission: string): boolean {
   const data = useShellData();
   const held = "error" in data ? undefined : data.workspaces.find((one) => one.id === workspace)?.permissions;
   return held?.includes(permission) ?? false;
+}
+
+export function useAiWriting(workspace: string): boolean {
+  const data = useShellData();
+  return !("error" in data) && data.workspaces.some((one) => one.id === workspace && one.ai_writing);
 }
 
 /** The share links page holds the review links and the client links, each with its own permission. */

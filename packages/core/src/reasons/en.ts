@@ -1165,6 +1165,16 @@ export const TEXTS: EnglishTexts = {
     next_step: "Look at the webhook again to see its state.",
     agent_next_step: "Call list_webhooks to see its state.",
   },
+  ai_generation_unknown: {
+    message: "This post names an AI answer that is not one of this workspace's.",
+    next_step: "Open the post again, then make your change.",
+    agent_next_step: "Send the draft without the AI mark, and the post keeps the one it has.",
+  },
+  ai_mark_needs_person: {
+    message: "Only a signed-in person can take the AI mark off a post.",
+    next_step: "Ask a person to remove it in Shoutory.",
+    agent_next_step: "Send the draft without the AI mark, and the post keeps the one it has.",
+  },
   ai_busy: {
     message: "You have two AI requests still running here.",
     next_step: "Wait for one to finish, then try again.",
@@ -1192,6 +1202,38 @@ export const TEXTS: EnglishTexts = {
   ai_off: {
     message: "AI is off in this workspace.",
     next_step: "Ask an Owner to turn it on.",
+  },
+  ai_answer_lost: {
+    message: "The answer was lost, and the request was counted.",
+    next_step: "Trying again is a new request.",
+  },
+  ai_key_refused: {
+    message: "The AI provider refused the key. Nothing in your post changed.",
+    next_step: "Ask whoever manages the AI key to check it.",
+  },
+  ai_no_answer: {
+    message: "The AI provider did not answer. Nothing in your post changed.",
+    next_step: "Try again in a moment.",
+  },
+  ai_request_reused: {
+    message: "This request id was already used for another text.",
+    next_step: "Ask again as a new request.",
+  },
+  ai_still_running: {
+    message: "Your request is still running.",
+    next_step: "Try again in a moment.",
+  },
+  ai_price_changed: {
+    message: "The cost has changed, so nothing was sent.",
+    next_step: "Check the new figure above, then try again.",
+  },
+  ai_text_too_long: {
+    message: "This text is too long for the assistant.",
+    next_step: "Shorten it, then try again.",
+  },
+  ai_writing_off: {
+    message: "The writing assistant is not on for this workspace.",
+    next_step: "Write the text yourself.",
   },
   rank_too_low: {
     message: "Your role does not allow this change.",

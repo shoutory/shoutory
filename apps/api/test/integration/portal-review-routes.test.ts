@@ -342,6 +342,41 @@ describe("a portal answer holds only what the allow-list names", () => {
   });
 });
 
+describe("a portal answer says nothing of AI", () => {
+  it("does not carry the AI mark of a version that has one", async () => {
+    const r = await reviewer();
+    const mark = { level: "full", generation_ids: [randomUUID()] };
+    await fx.admin(async (client) => {
+      for (const path of ["{draft,variants,0,ai_assisted}", "{resolved,variants,0,ai_assisted}"]) {
+        await client.query(
+          "UPDATE app.post_versions SET snapshot = jsonb_set(snapshot, $2::text[], $3::jsonb) WHERE id = $1",
+          [r.version, path, JSON.stringify(mark)],
+        );
+      }
+      await client.query("UPDATE app.post_variants SET ai_assisted = $2::jsonb WHERE id = $1", [
+        r.variant,
+        JSON.stringify(mark),
+      ]);
+    });
+    // A member sees the mark, so the answers below have it to leave out.
+    const member = await signedUser(fx, "portal-mark-reader");
+    await addWorkspaceMember(fx, r.world.ws, member.id, "admin");
+    const seen = await call(member, "GET", `/api/v1/workspaces/${r.world.ws}/approval-requests/${r.request}`);
+    expect(await seen.json()).toMatchObject({ data: { variants: [{ ai_assisted: "full" }] } });
+    const answers = await Promise.all(
+      ["/api/portal/review", `/api/portal/review/${r.request}`].map(async (path) => {
+        const answer = await call(r, "GET", path);
+        return { status: answer.status, text: await answer.text() };
+      }),
+    );
+    expect(answers.map((answer) => answer.status)).toEqual([200, 200]);
+    const all = answers.map((answer) => answer.text).join("");
+    expect(all).toContain(r.request);
+    expect(all).not.toContain("ai_assisted");
+    expect(all).not.toContain(mark.generation_ids[0]);
+  });
+});
+
 type Read = (r: Reviewer) => Promise<unknown>;
 function pageOfAHold(
   approved: () => Promise<Reviewer>,

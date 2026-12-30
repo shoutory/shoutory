@@ -22,6 +22,7 @@ const rowSchema = z.strictObject({
   stale: z.boolean(),
   preview: z.string(),
   channels: z.array(z.string()),
+  ai_assisted: z.literal(true).optional(),
   created_key: z.string(),
 });
 
@@ -36,7 +37,8 @@ const CONTENT = `
   SELECT v.workspace_id, v.id, left(v.snapshot -> 'draft' -> 'variants' -> 0 ->> 'text', 140) AS preview,
     (SELECT coalesce(jsonb_agg(c.display_name ORDER BY c.display_name), '[]'::jsonb) FROM app.channels AS c
       WHERE c.workspace_id = v.workspace_id AND c.id IN (SELECT (e ->> 'channel_id')::uuid
-        FROM jsonb_array_elements(v.snapshot -> 'draft' -> 'variants') AS e)) AS channels
+        FROM jsonb_array_elements(v.snapshot -> 'draft' -> 'variants') AS e)) AS channels,
+    jsonb_path_exists(v.snapshot, '$.draft.variants[*].ai_assisted') AS marked
   FROM unnest($1::uuid[], $2::uuid[]) AS k (ws, version) JOIN app.post_versions AS v
     ON v.workspace_id = k.ws AND v.id = k.version`;
 
@@ -55,6 +57,7 @@ async function openRows(tx: TenantTx, after: unknown, limit: number) {
     id: string;
     preview: string | null;
     channels: string[];
+    marked: boolean;
   }>(CONTENT, [rows.map((row) => row.workspace_id), rows.map((row) => row.version_id)]);
   const workspace = new Map(names.rows.map((row) => [row.id, row]));
   const shown = new Map(content.rows.map((row) => [`${row.workspace_id}/${row.id}`, row]));
@@ -68,6 +71,7 @@ async function openRows(tx: TenantTx, after: unknown, limit: number) {
       workspace_colour: home?.colour ?? null,
       preview: seen?.preview ?? "",
       channels: seen?.channels ?? [],
+      ...(seen?.marked ? { ai_assisted: true as const } : {}),
     });
   });
 }

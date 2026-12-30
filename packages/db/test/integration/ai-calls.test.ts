@@ -208,6 +208,31 @@ describe("what the settings screen reads", () => {
     });
   });
 
+  it("today's credits by feature add up to the total, without yesterday's or another workspace's", async () => {
+    const s = await scene();
+    const zone = (name: string) =>
+      t.rows("UPDATE app.workspaces SET default_tz = $2 WHERE id = $1", [s.ws, name]);
+    const call = async (purpose: string, reserve: number, who = s.ada) => {
+      const id = randomUUID();
+      expect((await run(s, who, startCall(s, reserve, id, purpose))).error).toBeUndefined();
+      return id;
+    };
+    // The two zones are more than a day apart, so the first call stays on a day that is past.
+    await zone("Etc/GMT+12");
+    await run(s, s.ada, book(await call("rewrite", 5_000), 5_000));
+    await zone("Pacific/Kiritimati");
+    const other = await scene();
+    await started(other, 9_000);
+    await run(s, s.ada, book(await call("rewrite", 1_000), 400));
+    await run(s, s.ada, book(await call("translate", 1_000), 1_500));
+    await run(s, s.ada, release(await call("shorten", 700)));
+    await call("adapt", 300, s.ben);
+    await call("rewrite", 200);
+    const view = (await viewOf(s)).rows[0]?.view as { used_credits: number; by_feature: object };
+    expect(view.by_feature).toEqual({ rewrite: 600, translate: 1_500, adapt: 300 });
+    expect(view.used_credits).toBe(2_400);
+  });
+
   it("the key for the model list is the workspace's live key, and none after it is revoked", async () => {
     const s = await scene();
     expect((await run(s, s.admin, listKey(s))).rows).toEqual([{ id: s.key }]);

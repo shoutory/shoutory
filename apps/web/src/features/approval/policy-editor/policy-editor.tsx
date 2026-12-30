@@ -1,8 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { APPROVAL_ORIGINS, approvalPolicyAnswer } from "@shoutory/core/approval/policy";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Checkbox } from "react-aria-components";
-import { useBlocker, useParams } from "react-router";
+import { useParams } from "react-router";
 import { useLoad } from "../../../account/use-load";
 import { ApiError, request, requestPages } from "../../../http/client";
 import { NotFoundPage } from "../../../pages/system-pages";
@@ -12,9 +12,9 @@ import { useOnline } from "../../../shell/offline-banner";
 import { isUnknownWorkspace, useCan, useSharesWithClients, useShellData } from "../../../shell/shell-data";
 import { Box } from "../../../ui/box";
 import { Button } from "../../../ui/button";
-import { Dialog } from "../../../ui/dialog";
 import { EmptyState } from "../../../ui/empty-state";
 import { ErrorPanel } from "../../../ui/error-panel";
+import { LeaveGuard } from "../../../ui/leave-guard";
 import { LoadingStatus } from "../../../ui/loading-status";
 import { Switch } from "../../../ui/switch";
 import {
@@ -95,40 +95,7 @@ function Toggles({ draft, onChange }: { draft: Draft; onChange: (draft: Draft) =
   );
 }
 
-// A change that is not saved stays on screen until the person chooses: the browser asks on a reload, and a move inside the
-// app asks here.
-function LeaveGuard({ dirty }: { dirty: boolean }) {
-  const blocker = useBlocker(dirty);
-  useEffect(() => {
-    if (!dirty) return;
-    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
-  }, [dirty]);
-  if (blocker.state !== "blocked") return null;
-  return (
-    <Dialog
-      isOpen
-      role="alertdialog"
-      onOpenChange={(open) => !open && blocker.reset()}
-      title={<Trans id="approval.leave.title">Leave without saving?</Trans>}
-    >
-      <div className="flex flex-col gap-4" data-testid="approval-leave-dialog">
-        <p>
-          <Trans id="approval.leave.body">Your changes to the approval rules are not saved.</Trans>
-        </p>
-        <div className="flex flex-wrap justify-end gap-3">
-          <Button data-testid="approval-leave-stay" onPress={() => blocker.reset()}>
-            <Trans id="approval.leave.stay">Keep editing</Trans>
-          </Button>
-          <Button data-testid="approval-leave-go" onPress={() => blocker.proceed()}>
-            <Trans id="approval.leave.go">Leave</Trans>
-          </Button>
-        </div>
-      </div>
-    </Dialog>
-  );
-}
+const LEAVE_BODY = <Trans id="approval.leave.body">Your changes to the approval rules are not saved.</Trans>;
 
 function Refusal({ error, onReload }: { error: ApiError; onReload: () => void }) {
   const reason = error.details?.reason;
@@ -227,7 +194,7 @@ function PolicyForm({
   };
   return (
     <div className="flex flex-col gap-6" data-testid="approval-form">
-      <LeaveGuard dirty={dirty} />
+      <LeaveGuard dirty={dirty} testId="approval-leave" body={LEAVE_BODY} />
       <Toggles draft={draft} onChange={edit} />
       <Origins draft={draft} onChange={(origins) => edit({ ...draft, origins })} />
       <StepList

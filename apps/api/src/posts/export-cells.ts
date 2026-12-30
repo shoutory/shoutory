@@ -35,6 +35,7 @@ function lostOf(body: Stored, row: ExportRow): Lost[] {
     [has("thread_reply"), "thread"],
     [has("first_comment"), "first_comment"],
     [row.localised, "language"],
+    [row.marked, "ai_mark"],
     [body.media.some((one) => one.crop != null), "crop"],
     [altTexts(body).length > 1, "descriptions"],
     [body.card != null, "card"],

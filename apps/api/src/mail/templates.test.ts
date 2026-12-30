@@ -94,6 +94,43 @@ describe("the withdrawn approval mail", () => {
   });
 });
 
+describe("the refused AI key mail", () => {
+  it.each([
+    [
+      "en",
+      "workspace",
+      "refused this workspace's key",
+      "AI features that use it do not work. Replace the key.",
+    ],
+    [
+      "en",
+      "org",
+      "refused the organization key this workspace uses",
+      "AI features that use it do not work. Ask an organization Owner or Admin to replace it.",
+    ],
+    [
+      "ar",
+      "workspace",
+      "مفتاح مساحة العمل هذه",
+      "لا تعمل مزايا الذكاء الاصطناعي التي تستخدم هذا المفتاح. استبدله.",
+    ],
+    [
+      "ar",
+      "org",
+      "مفتاح المؤسسة الذي تستخدمه مساحة العمل هذه",
+      "لا تعمل مزايا الذكاء الاصطناعي التي تستخدم هذا المفتاح. اطلب من أحد مالكي المؤسسة أو مديريها استبداله.",
+    ],
+  ] as const)("%s says whose key it is and what to do, for the %s key", (locale, source, title, body) => {
+    const vars = { level: "attention", provider: "openai", key_source: source };
+    const { subject, text } = TEMPLATES.ai_key_failing.render(locale, "", vars);
+    expect(subject).toContain("OpenAI");
+    expect(subject).toContain(title);
+    // The verb of a provider's name is masculine in Arabic.
+    if (locale === "ar") expect(subject).toMatch(/^رفض /);
+    expect(text).toContain(body);
+  });
+});
+
 describe("the digest mail", () => {
   const vars = { total: 5, groups: { post_failed: 2, approval_requests: 3 } };
 

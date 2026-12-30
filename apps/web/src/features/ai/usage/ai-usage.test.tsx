@@ -123,7 +123,40 @@ describe("what the section says", () => {
     expect(byId("ai-at-cap")).toBeNull();
     expect(limit().value).toBe("5.00");
   });
+});
 
+describe("today's spend by feature", () => {
+  it("lists it below the meter, and only the features that spent", async () => {
+    const by_feature = { translate: 340_000, rewrite: 900_000 };
+    await open({ usage: { ...READY, used_credits: 1_240_000, by_feature } });
+    const parts = byId("ai-usage-by-feature");
+    expect([...parts.querySelectorAll("dt")].map((one) => one.textContent)).toEqual(["Rewrite", "Translate"]);
+    expect(plain(byId("ai-used-rewrite"))).toContain("$0.90");
+    expect(plain(byId("ai-used-translate"))).toContain("$0.34");
+    expect(parts.textContent).not.toContain("No AI use today.");
+    const meter = byId("ai-usage").querySelector("meter") as Element;
+    expect(meter.compareDocumentPosition(parts) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+  });
+
+  it("names both tones, and shows a feature it has no name for by its code", async () => {
+    const by_feature = { casual: 20_000, formal: 10_000, later_task: 30_000 };
+    await open({ usage: { ...READY, used_credits: 60_000, by_feature } });
+    const parts = byId("ai-usage-by-feature");
+    expect([...parts.querySelectorAll("dt")].map(plain)).toEqual([
+      "More formal",
+      "More casual",
+      "later_task",
+    ]);
+    expect(plain(byId("ai-used-later_task"))).toContain("$0.03");
+  });
+
+  it("says that nothing was used today", async () => {
+    await open({ usage: READY });
+    expect(plain(byId("ai-usage-by-feature"))).toContain("No AI use today.");
+  });
+});
+
+describe("what the section says about the key", () => {
   it("says whose key is in use below the provider and model", async () => {
     await open({ usage: READY });
     const order = byId("ai-choice-save").compareDocumentPosition(byId("ai-choice-status"));

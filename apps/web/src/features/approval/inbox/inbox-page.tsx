@@ -36,6 +36,7 @@ import { keepPlace } from "../../../ui/keep-place";
 import { LoadingStatus } from "../../../ui/loading-status";
 import { DATE_CELL, LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
 import { MediaStill } from "../../../ui/media-still";
+import { AiMark } from "../ai-mark";
 import { useKindWord } from "../approval-words";
 import { BulkDialog } from "./bulk-dialog";
 
@@ -140,6 +141,7 @@ function PostCell({ ws, item, why }: { ws: string; item: InboxItem; why: Why | n
             </Link>
           </Pressable>
           <span className="text-sm text-text-muted">{nameList(item.channels)}</span>
+          {item.ai_assisted ? <AiMark level="some" /> : null}
           {why === null ? null : (
             <span data-testid="approval-why" data-why={why} className="text-sm text-text-muted">
               {words[why]}

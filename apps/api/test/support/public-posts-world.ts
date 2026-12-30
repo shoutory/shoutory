@@ -3,7 +3,7 @@ import { permissionsOfScopes, type Scope } from "@shoutory/core/authz/scopes";
 import { SealedSecret } from "@shoutory/core/crypto";
 import type { StorageDriver } from "@shoutory/core/storage";
 import { withUser } from "@shoutory/db/context/scope";
-import { manifestSchema } from "@shoutory/provider-sdk/manifest";
+import { type Manifest, manifestSchema } from "@shoutory/provider-sdk/manifest";
 import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
 import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
 import { generateApiKey, keyDigest } from "../../src/auth/api-key.js";
@@ -34,6 +34,23 @@ export interface World {
   foreign: User;
 }
 
+type MoreNetworks = Readonly<Record<string, { counting: object; limits: object }>>;
+
+/** The fixture network, and each other one as what its manifest counts and limits otherwise. */
+function networks(first: Manifest, more: MoreNetworks = {}) {
+  const of = (manifest: Manifest) => ({
+    adapter: createFixtureAdapter({ baseUrl: "http://127.0.0.1:1", clientId: "c" }),
+    manifest,
+  });
+  const others = Object.entries(more).map(([id, stated]) => {
+    // A limit named as undefined is one this network does not state.
+    const merged = Object.entries({ ...first.limits, ...stated.limits });
+    const limits = Object.fromEntries(merged.filter(([, value]) => value !== undefined));
+    return [id, of(manifestSchema.parse({ ...first, id, counting: stated.counting, limits }))];
+  });
+  return { fixture_oauth: of(first), ...Object.fromEntries(others) };
+}
+
 export async function startWorld(
   o: {
     storage?: StorageDriver;
@@ -51,6 +68,8 @@ export async function startWorld(
     mediaImportFetch?: FixtureOptions["mediaImportFetch"];
     presigner?: FixtureOptions["presigner"];
     mcpDeadlineMs?: FixtureOptions["mcpDeadlineMs"];
+    ai?: FixtureOptions["ai"];
+    moreNetworks?: MoreNetworks;
   } = {},
 ): Promise<World> {
   const channelManifest = manifestSchema.parse({
@@ -69,13 +88,9 @@ export async function startWorld(
     ...(o.mediaImportFetch ? { mediaImportFetch: o.mediaImportFetch } : {}),
     ...(o.presigner ? { presigner: o.presigner } : {}),
     ...(o.mcpDeadlineMs ? { mcpDeadlineMs: o.mcpDeadlineMs } : {}),
+    ...(o.ai ? { ai: o.ai } : {}),
     channels: {
-      providers: {
-        fixture_oauth: {
-          adapter: createFixtureAdapter({ baseUrl: "http://127.0.0.1:1", clientId: "c" }),
-          manifest: channelManifest,
-        },
-      },
+      providers: networks(channelManifest, o.moreNetworks),
       fetch,
       pepper: new SealedSecret(PEPPER),
     },

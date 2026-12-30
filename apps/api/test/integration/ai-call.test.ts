@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createServer, type Server as HttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { inspect } from "node:util";
@@ -289,6 +290,24 @@ describe("a call that fails before it leaves", () => {
 
 const printed = (error: unknown) =>
   `${String(error)}\n${JSON.stringify(error)}\n${inspect(error, { depth: 8 })}`;
+
+describe("a call with an id its caller chose", () => {
+  it.each([
+    { purpose: "shorten", limit: 100 },
+    { purpose: "adapt", limit: 100 },
+    { purpose: "formal" },
+    { purpose: "casual" },
+  ] as const)("is counted under that id as a $purpose", async ({ purpose, ...bounded }) => {
+    status = 200;
+    const w = await plantCallWorld(sql, local(port), KEY);
+    const callId = randomUUID();
+    const data = [{ source: "user" as const, text: "a text to fit" }];
+    const made = call(w, local(port), { purpose, ...bounded, callId, data });
+    await expect(made).resolves.toMatchObject({ callId });
+    const counted = await sql("SELECT id, purpose, state FROM app.ai_calls WHERE workspace_id = $1", [w.ws]);
+    expect(counted).toEqual([{ id: callId, purpose, state: "booked" }]);
+  });
+});
 
 describe("the prompt, the answer and the key of a call", () => {
   it("are in no log line, error, span or ai_calls row", async () => {

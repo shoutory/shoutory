@@ -10,6 +10,7 @@ import { useLoad } from "../../account/use-load";
 import { useStepUp } from "../../auth/step-up";
 import { AiKeysSection } from "../../features/ai/keys/workspace-section";
 import { AiUsageSection } from "../../features/ai/usage/usage-section";
+import { WordsSection } from "../../features/ai/words/words-section";
 import { prefixOf } from "../../features/developers/api-keys/api-keys-data";
 import { useOriginSplit } from "../../features/developers/app-origins";
 import { request, requestPages } from "../../http/client";
@@ -494,6 +495,19 @@ function Agents({ workspace, onSaved }: { workspace: Workspace; onSaved: () => v
   );
 }
 
+const NeedPermission = () => (
+  <p>
+    <Trans id="agents.policy.need_permission">
+      You need the permission to manage developer settings to see this. Ask an owner or admin of this
+      workspace.
+    </Trans>
+  </p>
+);
+
+// The words to avoid are for every reader of the workspace, while the writing features are on.
+const showsWords = (workspace: Workspace) =>
+  workspace.ai_writing && workspace.permissions.includes("posts.view");
+
 // The usage section says whose key is in use, so it reads again after each change the keys section reports.
 function AiParts({ workspace }: { workspace: Workspace }) {
   const [keyChanges, setKeyChanges] = useState(0);
@@ -501,27 +515,22 @@ function AiParts({ workspace }: { workspace: Workspace }) {
     <>
       <AiUsageSection workspace={workspace} keyChanges={keyChanges} />
       <AiKeysSection workspace={workspace} changed={() => setKeyChanges((now) => now + 1)} />
+      {showsWords(workspace) ? <WordsSection workspace={workspace} /> : null}
     </>
   );
 }
 
-// Each part of the page keeps its own permission: the agents' policies, and AI usage and keys.
+// Each part of the page keeps its own permission: the agents' policies, AI usage and keys, and the words to avoid.
 function Parts({ workspace }: { workspace: Workspace }) {
   const heading = useHeadingFocus();
-  const develops = workspace.permissions.includes("developers.manage");
-  const manages = workspace.permissions.includes("settings.manage");
+  const { permissions } = workspace;
+  const develops = permissions.includes("developers.manage");
+  const reachesNothing = !develops && !permissions.includes("settings.manage") && !showsWords(workspace);
   return (
     <>
       <Heading ref={heading.ref} />
       {develops ? <Agents workspace={workspace} onSaved={heading.move} /> : null}
-      {!develops && !manages ? (
-        <p>
-          <Trans id="agents.policy.need_permission">
-            You need the permission to manage developer settings to see this. Ask an owner or admin of this
-            workspace.
-          </Trans>
-        </p>
-      ) : null}
+      {reachesNothing ? <NeedPermission /> : null}
       {develops ? null : <AiParts workspace={workspace} />}
     </>
   );

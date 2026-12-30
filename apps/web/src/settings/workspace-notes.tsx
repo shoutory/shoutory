@@ -188,7 +188,15 @@ function NotesForm({ workspace, first, canEdit }: { workspace: string; first: No
   );
 }
 
-export function WorkspaceNotes({ workspace, canEdit }: { workspace: string; canEdit: boolean }) {
+export function WorkspaceNotes({
+  workspace,
+  canEdit,
+  writing,
+}: {
+  workspace: string;
+  canEdit: boolean;
+  writing: boolean;
+}) {
   const { state, reload } = useLoad(notesSchema, `/api/v1/workspaces/${workspace}/notes`);
   return (
     <section className="flex flex-col gap-3">
@@ -200,6 +208,11 @@ export function WorkspaceNotes({ workspace, canEdit }: { workspace: string; canE
       ) : null}
       {state.status === "failed" ? (
         <ErrorPanel focusOnMount error={state.error} onRetry={reload} {...shellCopy("link", state.error)} />
+      ) : null}
+      {writing && state.status !== "loading" ? (
+        <p data-testid="workspace-notes-writing">
+          <Trans id="ai.words.notes">The writing assistant follows the writing style described here.</Trans>
+        </p>
       ) : null}
       {state.status === "done" ? (
         <NotesForm workspace={workspace} first={state.data} canEdit={canEdit} />

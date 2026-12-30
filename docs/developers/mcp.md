@@ -45,6 +45,15 @@ expired. Nothing was shared. In the app, remove Shoutory and add it again, then 
 Under Connected apps, "Check connection" reads the list again and says which app is connected, when it last called
 and what it may do.
 
+## The AI mark
+
+A version of a post records, for each channel, whether AI wrote its text wholly (`full`) or in part (`some`). In the
+public API it is `ai_assisted` on a variant: `level` and `generation_ids`. The server works the level out; a sent level
+is ignored. Sending a variant without `ai_assisted` keeps the ids it has. An app or an API key cannot take the mark off:
+an empty `generation_ids` list is refused with `ai_mark_needs_person`. An id the workspace did not make, and that the
+post does not already carry, is refused with `ai_generation_unknown`. The CSV export does not hold the mark; its errors
+column says when a post had one.
+
 ## Files
 
 An app that cannot send a file itself asks for an upload link (`create_upload_link`). Open the link while signed in

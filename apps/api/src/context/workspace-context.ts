@@ -18,6 +18,7 @@ export type ContextPart =
   | "campaigns"
   | "outcomes"
   | "notes"
+  | "brand_kit"
   | "attention";
 
 type Providers = Readonly<Record<string, Pick<HealthProvider, "manifest">>>;
@@ -59,6 +60,7 @@ export interface WorkspaceContext {
   campaigns?: { id: string; name: string }[];
   outcomes?: OutcomeEntry[];
   notes?: { text: string; version: number };
+  brand_kit?: BrandKit;
   attention?: AttentionItem[];
   /** The lists that held more than their bound; each shows its first entries only. */
   truncated?: string[];
@@ -242,6 +244,20 @@ async function readNotes(reader: Reader) {
   return { text: row?.body ?? "", version: row?.version ?? 1 };
 }
 
+export interface BrandKit {
+  banned_words: string[];
+  version: number;
+}
+
+/** The workspace's words to avoid; a workspace that has saved none reads as version 1. */
+export async function readBrandKit(tx: TenantTx, workspace: string): Promise<BrandKit> {
+  const found = await tx.query<{ banned_words: string[]; version: number }>(
+    "SELECT banned_words, version FROM app.brand_kits WHERE workspace_id = $1",
+    [workspace],
+  );
+  return found.rows[0] ?? { banned_words: [], version: 1 };
+}
+
 const slotsOfRow = (queue: QueueRow): Slot[] => slotsOf(queue.slots);
 
 /**
@@ -332,6 +348,7 @@ async function shownParts(
   if (parts.has("campaigns")) result.campaigns = await readNamed(reader, "campaigns");
   if (parts.has("outcomes")) result.outcomes = await readOutcomes(reader);
   if (parts.has("notes")) result.notes = await readNotes(reader);
+  if (parts.has("brand_kit")) result.brand_kit = await readBrandKit(reader.tx, reader.workspace);
   return result;
 }
 

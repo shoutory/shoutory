@@ -92,6 +92,27 @@ describe("a purge removes the workspace's own rows and salt and nothing of anoth
     const b = await t.admin((client) => plantScene(client, "purge-b"));
     await t.admin((client) => plantDecisions(client, a));
     await t.admin((client) => plantDecisions(client, b));
+    await t.rows("INSERT INTO app.brand_kits (workspace_id) VALUES ($1), ($2)", [a.ws, b.ws]);
+    await t.rows(
+      `INSERT INTO app.ai_generations (workspace_id, ai_call_id, purpose, client_request_id, prompt_hash)
+       SELECT id, uuidv7(), 'rewrite', uuidv7(), sha256('prompt') FROM app.workspaces WHERE id = ANY ($1)`,
+      [[a.ws, b.ws]],
+    );
+    // A refused key in each workspace, and what was told about it.
+    for (const scene of [a, b]) {
+      await t.rows(
+        `WITH made AS (
+           INSERT INTO app.ai_credentials (scope, organization_id, workspace_id, provider_kind, label, last4,
+             generation, key_format_version, key_key_id, key_iv, key_ciphertext, key_auth_tag, key_wrap_iv,
+             key_wrap_tag, key_wrapped_dek, created_by)
+           SELECT 'workspace', organization_id, id, 'openai', 'told', '0001', 1, 1, 'k1', '\\x00', '\\x00',
+             '\\x00', '\\x00', '\\x00', '\\x00', $2 FROM app.workspaces WHERE id = $1
+           RETURNING id, organization_id, workspace_id)
+         INSERT INTO app.ai_key_notices (organization_id, workspace_id, credential_id, generation)
+         SELECT organization_id, workspace_id, id, 1 FROM made`,
+        [scene.ws, scene.owner],
+      );
+    }
     const catalog = (await t.admin(readCatalog)).filter((row) => row.scope === "workspace");
     const purged = catalog.filter((row) => row.purged).map((row) => row.table_name);
     expect(purged).toEqual(
@@ -106,6 +127,14 @@ describe("a purge removes the workspace's own rows and salt and nothing of anoth
 
     expect(await t.admin((client) => rowsLeft(client, tables, a.ws))).toEqual({});
     expect(await t.rows("SELECT id FROM app.workspaces WHERE id = $1", [a.ws])).toEqual([]);
+    expect(
+      await t.rows("SELECT workspace_id FROM app.brand_kits WHERE workspace_id = ANY ($1)", [[a.ws, b.ws]]),
+    ).toEqual([{ workspace_id: b.ws }]);
+    expect(
+      await t.rows("SELECT workspace_id FROM app.ai_generations WHERE workspace_id = ANY ($1)", [
+        [a.ws, b.ws],
+      ]),
+    ).toEqual([{ workspace_id: b.ws }]);
     expect(await t.admin((client) => fingerprint(client, tables, "workspace_id", b.ws))).toEqual(beforeB);
     expect(
       await t.rows("SELECT workspace_id FROM app.workspace_key_salts WHERE workspace_id = $1", [b.ws]),

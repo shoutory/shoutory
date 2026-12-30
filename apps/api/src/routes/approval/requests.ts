@@ -81,7 +81,8 @@ const CONTENT = `
       WHERE c.workspace_id = v.workspace_id AND c.id IN (SELECT (e ->> 'channel_id')::uuid
         FROM jsonb_array_elements(v.snapshot -> 'draft' -> 'variants') AS e)) AS channels,
     (SELECT (m ->> 'media_id')::uuid FROM jsonb_array_elements(v.snapshot -> 'draft' -> 'variants' -> 0 -> 'media') AS m
-      LIMIT 1) AS thumb_media_id
+      LIMIT 1) AS thumb_media_id,
+    jsonb_path_exists(v.snapshot, '$.draft.variants[*].ai_assisted') AS marked
   FROM app.post_versions AS v WHERE v.workspace_id = $1 AND v.id = ANY ($2::uuid[])`;
 
 async function inboxItems(tx: TenantTx, workspace: string, rows: InboxRow[]): Promise<InboxItem[]> {
@@ -90,6 +91,7 @@ async function inboxItems(tx: TenantTx, workspace: string, rows: InboxRow[]): Pr
     preview: string | null;
     channels: string[];
     thumb_media_id: string | null;
+    marked: boolean;
   }>(CONTENT, [workspace, rows.map((row) => row.version_id)]);
   const byVersion = new Map(content.rows.map((row) => [row.id, row]));
   return rows.map((row) => {
@@ -107,6 +109,7 @@ async function inboxItems(tx: TenantTx, workspace: string, rows: InboxRow[]): Pr
       preview: shown?.preview ?? "",
       channels: shown?.channels ?? [],
       thumb_media_id: shown?.thumb_media_id ?? null,
+      ...(shown?.marked ? { ai_assisted: true as const } : {}),
     };
   });
 }
@@ -179,7 +182,7 @@ async function readRequest(tx: TenantTx, workspace: string, request: string, may
     ...view,
     can_withdraw: view.can_withdraw && mayEdit,
     successor_version_no: successor?.rows[0]?.version_no ?? null,
-    variants: buildVariantViews(snapshot.rows[0]?.snapshot, view.targets, facts),
+    variants: buildVariantViews(snapshot.rows[0]?.snapshot, view.targets, facts, true),
   });
 }
 

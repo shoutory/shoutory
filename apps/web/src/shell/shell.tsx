@@ -32,7 +32,14 @@ import { lastWorkspace, rememberWorkspace } from "./last-workspace";
 import { type MoreLink, MoreMenu } from "./more-menu";
 import { NoticeLine, NoticeProvider } from "./notice";
 import { OfflineBanner } from "./offline-banner";
-import { type ShellData, useCan, useCanEditPosts, useCanOpenShareLinks, useShellData } from "./shell-data";
+import {
+  type ShellData,
+  useAiWriting,
+  useCan,
+  useCanEditPosts,
+  useCanOpenShareLinks,
+  useShellData,
+} from "./shell-data";
 import { Switchers } from "./switcher";
 import { TodayCard } from "./today-cards";
 
@@ -204,8 +211,11 @@ function useWorkspaceTailLinks(ws: string | undefined): RailLink[] {
   const canExport = useCan(ws ?? "", "data.export");
   const canDelete = useCan(ws ?? "", "workspace.danger");
   const canDevelop = useCan(ws ?? "", "developers.manage");
-  // The agents page also holds the AI keys, which settings.manage opens.
+  // The agents page also holds the AI keys, which settings.manage opens, and, while the writing features are on, the
+  // words to avoid, which every reader of the workspace sees.
   const canManageAi = useCan(ws ?? "", "settings.manage");
+  const canRead = useCan(ws ?? "", "posts.view");
+  const writes = useAiWriting(ws ?? "");
   if (!ws) return [];
   return [
     ...(canDevelop
@@ -220,7 +230,7 @@ function useWorkspaceTailLinks(ws: string | undefined): RailLink[] {
           own(`/w/${ws}/settings/webhooks`, "webhooks", t({ id: "webhooks.title", message: "Webhooks" })),
         ]
       : []),
-    ...(canDevelop || canManageAi
+    ...(canDevelop || canManageAi || (canRead && writes)
       ? [
           own(
             `/w/${ws}/settings/agents`,
@@ -375,7 +385,7 @@ function Rail() {
   return (
     <nav
       aria-label={t({ id: "shell.nav_label", message: "Main navigation" })}
-      className="fixed inset-x-0 bottom-0 z-30 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border bg-surface px-5 py-3 md:static md:flex-col md:items-stretch md:border-t-0 md:border-e"
+      className="fixed inset-x-0 bottom-0 z-30 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border bg-surface px-5 py-3 max-md:min-h-(--bottom-bar) md:static md:flex-col md:items-stretch md:border-t-0 md:border-e"
     >
       {links.map((link) => (
         <NavLink

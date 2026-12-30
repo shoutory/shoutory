@@ -154,12 +154,18 @@ export async function revokeKey(writer: Writer, owner: KeyOwner, keyId: string):
 }
 
 // The bucket is named by a digest, so the throttle table holds no tenant id. A key test and a list of models cost a
-// provider the same request, so they share a rate and count apart.
-export async function spendAiToken(tx: TenantTx, what: string, ownerId: string): Promise<void> {
+// provider the same request, so they share a rate and count apart. The writing assistant's price question and its
+// run each have a rate of their own.
+export async function spendAiToken(
+  tx: TenantTx,
+  what: string,
+  ownerId: string,
+  rate: "ai_key_test" | "ai_writing_estimate" | "ai_writing_run" = "ai_key_test",
+): Promise<void> {
   const bucket = createHash("sha256").update(`${what}\0${ownerId}`).digest("hex");
   const taken = await tx.query<{ allowed: boolean; retry_after_seconds: number }>(
-    "SELECT * FROM app.bucket_take($1, 'ai_key_test', 1)",
-    [bucket],
+    "SELECT * FROM app.bucket_take($1, $2, 1)",
+    [bucket, rate],
   );
   const row = taken.rows[0];
   if (row?.allowed !== true) {

@@ -1,3 +1,4 @@
+import { createOperatorPolicy } from "@shoutory/provider-sdk/egress/policy";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { registeredRoutes } from "../../src/http/define-route.js";
 import { addWorkspaceMember, seedOrganization, seedWorkspace, signedUser } from "../support/tenancy.js";
@@ -5,7 +6,10 @@ import { type Fixture, startFixture } from "./auth/harness.js";
 
 let fx: Fixture;
 beforeAll(async () => {
-  fx = await startFixture();
+  // The AI routes are registered only where AI has its road out; nothing here takes it.
+  const egress = () => Promise.reject(new Error("a route list asks nothing"));
+  const operator = createOperatorPolicy({ allowCidrs: [] });
+  fx = await startFixture({ ai: { egress, operator, localServers: [] } });
 });
 afterAll(() => fx.close());
 
@@ -28,6 +32,9 @@ const WANTED: [
   // Split, so the read scope passes an archived workspace: restoring one is the point of the route.
   ["POST", `${WS}/archive`, { ...code("settings.manage"), split: true }],
   ["POST", `${WS}/unarchive`, { ...code("settings.manage"), split: true }],
+  ["POST", `${WS}/ai/writing/estimate`, { ...code("posts.edit"), split: true }],
+  ["POST", `${WS}/ai/writing/run`, { ...code("posts.edit"), split: true }],
+  ["POST", `${WS}/ai/writing/:generation_id/accept`, code("posts.edit")],
 ];
 
 describe("route access declarations", () => {

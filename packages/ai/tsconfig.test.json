@@ -1,6 +1,11 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "composite": false, "declaration": false, "noEmit": true },
+  "compilerOptions": {
+    "composite": false,
+    "declaration": false,
+    "noEmit": true,
+    "allowImportingTsExtensions": true
+  },
   "include": ["src/**/*.test.ts", "test/**/*.ts", "testing/**/*.ts"],
   "references": [{ "path": "./tsconfig.json" }, { "path": "../provider-sdk" }, { "path": "../testkit" }]
 }

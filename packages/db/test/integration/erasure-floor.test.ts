@@ -73,7 +73,38 @@ describe("erasing a member deletes their identity and nothing a decision or the 
     expect(after.audit.startsWith(before.audit)).toBe(true);
     expect(await t.admin((client) => brokenAuditRows(client, s.ws))).toEqual([]);
   });
+});
 
+describe("erasing a person and the AI answers", () => {
+  it("keeps their AI answers for their 30 days, naming nobody", async () => {
+    const s = await t.admin((client) => plantScene(client, "erase-ai-person"));
+    const answers = "FROM app.ai_generations WHERE workspace_id = $1";
+    // One of their own that they used, and one of another person that they used.
+    await t.rows(
+      `INSERT INTO app.ai_generations (workspace_id, principal_id, ai_call_id, purpose, client_request_id,
+         prompt_hash, output, accepted, accepted_by)
+       SELECT $1, a.person, uuidv7(), 'rewrite', uuidv7(), sha256('prompt'), a.output, true, $2::uuid
+         FROM (VALUES ($2::uuid, 'theirs'), ($3::uuid, 'another one''s')) AS a (person, output)`,
+      [s.ws, s.admin, s.editor],
+    );
+    const asked = await ask(s, s.admin, "user", s.admin);
+    expect((await apply(asked.rows[0]?.id)).error).toBeUndefined();
+    const purged = await t.exec(
+      { principalKind: "job", jobPurpose: "maintenance" },
+      "SELECT removed FROM app.purge_expired('app.ai_generations')",
+      [],
+      "worker",
+    );
+    expect(purged.error).toBeUndefined();
+    const kept = await t.rows(`SELECT output, principal_id, accepted_by ${answers} ORDER BY output`, [s.ws]);
+    expect(kept).toEqual([
+      { output: "another one's", principal_id: s.editor, accepted_by: null },
+      { output: "theirs", principal_id: null, accepted_by: null },
+    ]);
+  });
+});
+
+describe("erasing a member and what names them", () => {
   it("removes the records that name them as the person behind an agent, and no other", async () => {
     const s = await t.admin((client) => plantScene(client, "erase-agent-person"));
     for (const person of [s.admin, s.editor])

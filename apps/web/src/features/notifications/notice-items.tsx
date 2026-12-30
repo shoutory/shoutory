@@ -7,6 +7,7 @@ import { formatNumber } from "../../i18n/i18n";
 import { Button } from "../../ui/button";
 import { isolate } from "../../ui/dir-text";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
+import { useProviderName } from "../ai/usage/words";
 
 const noticeSchema = z.object({
   id: z.string(),
@@ -23,6 +24,8 @@ const noticeSchema = z.object({
       replacement_stopped: z.boolean().optional(),
       operation_kind: z.enum(["edit", "delete"]).optional(),
       reason: z.string().optional(),
+      provider: z.string().optional(),
+      key_source: z.enum(["workspace", "org"]).optional(),
     })
     .catch({}),
   created_at: z.string(),
@@ -305,6 +308,27 @@ function usePostSentence() {
   };
 }
 
+/** A refused AI key: whose key it is, then what stops and what to do. */
+function useKeySentence() {
+  const { t } = useLingui();
+  const providerName = useProviderName();
+  return (notice: Notice): string | undefined => {
+    if (notice.kind !== "ai_key_failing") return undefined;
+    const name = providerName(notice.vars.provider ?? "openai_compatible", null);
+    const org = notice.vars.key_source === "org";
+    const title = org
+      ? t({ id: "ai.usage.notice_org", message: `${name} refused the organization key this workspace uses` })
+      : t({ id: "ai.usage.notice_workspace", message: `${name} refused this workspace's key` });
+    const body = org
+      ? t({
+          id: "ai.usage.notice_body_org",
+          message: "AI features that use it do not work. Ask an organization Owner or Admin to replace it.",
+        })
+      : t({ id: "ai.usage.notice_body", message: "AI features that use it do not work. Replace the key." });
+    return `${title}. ${body}`;
+  };
+}
+
 /** What a notification says: the words of its kind, with the channel named only where the notice carries it. */
 export function useSentence(): (notice: Notice) => string {
   const { t } = useLingui();
@@ -313,9 +337,16 @@ export function useSentence(): (notice: Notice) => string {
   const request = useRequestSentence();
   const post = usePostSentence();
   const sweep = useSweepSentence();
+  const key = useKeySentence();
   const unknown = t({ id: "notices.unknown", message: "Something needs your attention." });
   return (notice) =>
-    channel(notice) ?? sweep(notice) ?? scan(notice) ?? request(notice) ?? post(notice) ?? unknown;
+    channel(notice) ??
+    sweep(notice) ??
+    scan(notice) ??
+    request(notice) ??
+    post(notice) ??
+    key(notice) ??
+    unknown;
 }
 
 /** What marking everything read answers: how many items it changed, or nothing before it has been asked. */
@@ -351,7 +382,7 @@ export function useMarkAllState(unread: number | null, shown: Shown | undefined)
   return { unavailable: false, reason: undefined };
 }
 
-type StepLabel = "channels" | "posts" | "post" | "feeds" | "request" | "chat" | "webhooks";
+type StepLabel = "channels" | "posts" | "post" | "feeds" | "request" | "chat" | "webhooks" | "ai_keys";
 
 // The subject of a token or reconnect notice is a credential and of a post notice an operation or a variant, so a link to
 // one post comes only from a notice that names its post.
@@ -378,6 +409,8 @@ function nextStep(notice: Notice, ws: string): { to: string; label: StepLabel } 
       return { to: `/w/${ws}/settings/notifications`, label: "chat" };
     case "webhook_disabled":
       return { to: `/w/${ws}/settings/webhooks`, label: "webhooks" };
+    case "ai_key_failing":
+      return { to: `/w/${ws}/settings/agents#ai-keys`, label: "ai_keys" };
     case "approval_requested":
     case "approval_reminder":
     case "agent_budget_request":
@@ -408,6 +441,7 @@ const STEP_WORDS: Record<StepLabel, React.ReactNode> = {
   request: <Trans id="notices.open_request">Open the request</Trans>,
   chat: <Trans id="notices.open_chat_settings">Open the notification settings</Trans>,
   webhooks: <Trans id="notices.open_webhooks">Open webhooks</Trans>,
+  ai_keys: <Trans id="ai.keys.title">AI keys</Trans>,
 };
 
 /** One notification: its words, its time, whether it is unread, its next step and, when it is unread, the way to mark it read. */

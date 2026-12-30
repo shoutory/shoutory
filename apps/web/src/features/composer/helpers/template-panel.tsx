@@ -154,7 +154,13 @@ function useTemplates(
     const label_ids = filing?.labels.map((label) => label.id) ?? [];
     await request(savedAnswer, base, {
       method: "POST",
-      body: { name, draft, label_ids },
+      // The post is named so that the server can keep its AI marks on the template.
+      body: {
+        name,
+        draft,
+        label_ids,
+        ...(postId !== undefined && draft.variants.some((one) => one.ai_assisted) ? { post_id: postId } : {}),
+      },
       idempotencyKey: uuidv7(),
     });
     changed();

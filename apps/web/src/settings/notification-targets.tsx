@@ -7,6 +7,7 @@ import { useStepUp } from "../auth/step-up";
 import { ImpactDialog } from "../features/labels/impact-dialog";
 import { ApiError, request } from "../http/client";
 import { useOnline } from "../shell/offline-banner";
+import { useAiWriting } from "../shell/shell-data";
 import { Box } from "../ui/box";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
@@ -15,7 +16,7 @@ import { LoadingStatus } from "../ui/loading-status";
 import { LocalizedDateTime } from "../ui/localized";
 import { Select } from "../ui/select";
 import { TextField } from "../ui/text-field";
-import { GROUPS, type Group, type Preferences, TARGET_GROUPS } from "./notification-data";
+import { GROUPS, type Group, offered, type Preferences, TARGET_GROUPS } from "./notification-data";
 import { useGroupNames } from "./notification-names";
 
 // T-05, the part for Owners and Admins: the team chats of the workspace. The address of a chat is write-only: it is
@@ -44,8 +45,18 @@ interface Fields {
 }
 type Kinds = Preferences["target_kinds"];
 
-function GroupChoices({ value, onChange }: { value: Group[]; onChange: (groups: Group[]) => void }) {
+function GroupChoices({
+  workspace,
+  value,
+  onChange,
+}: {
+  workspace: string;
+  value: Group[];
+  onChange: (groups: Group[]) => void;
+}) {
   const names = useGroupNames();
+  // A group that is not offered has no box, and a target that already takes it keeps it.
+  const aiWriting = useAiWriting(workspace);
   return (
     <CheckboxGroup
       value={value}
@@ -55,7 +66,7 @@ function GroupChoices({ value, onChange }: { value: Group[]; onChange: (groups: 
       <Label className="text-sm font-medium">
         <Trans id="settings.notifications.target.groups">Events it receives</Trans>
       </Label>
-      {TARGET_GROUPS.map((group) => (
+      {TARGET_GROUPS.filter((group) => offered(group, aiWriting)).map((group) => (
         <Checkbox
           key={group}
           value={group}
@@ -247,7 +258,7 @@ function TargetDialog({
             The address is stored sealed and is never shown again.
           </Trans>
         </p>
-        <GroupChoices value={form.groups} onChange={(groups) => set({ groups })} />
+        <GroupChoices workspace={workspace} value={form.groups} onChange={(groups) => set({ groups })} />
         {failure === null ? null : <SaveFailure error={failure} kind={form.kind} />}
         <div className="flex flex-wrap justify-end gap-3">
           <Button onPress={onClose} aria-disabled={busy}>

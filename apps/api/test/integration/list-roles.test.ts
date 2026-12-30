@@ -61,6 +61,7 @@ describe("the list routes answer the caller's own role", () => {
     expect(rows.some((row) => row.id === foreign)).toBe(false);
     for (const row of rows) {
       expect(Object.keys(row).sort()).toEqual([
+        "ai_writing",
         "app_approval_origins",
         "archived_at",
         "avatar",
@@ -75,5 +76,33 @@ describe("the list routes answer the caller's own role", () => {
         "slug",
       ]);
     }
+  });
+});
+
+describe("the list of workspaces says where the writing features are on", () => {
+  const override = (scope: "workspace" | "organization", id: string) =>
+    fx.admin((client) =>
+      client.query(
+        `INSERT INTO app.feature_flag_overrides (flag_key, scope, scope_id, "on") VALUES ('ai-writing', $1, $2, true)`,
+        [scope, id],
+      ),
+    );
+
+  it("gives each row its own answer, by a workspace's override and by an organization's", async () => {
+    const caller = await signedUser(fx, "writing-rows");
+    const first = await seedOrganization(fx, caller.id);
+    const on = await seedWorkspace(fx, first);
+    const off = await seedWorkspace(fx, first);
+    const second = await seedOrganization(fx, caller.id);
+    const covered = await seedWorkspace(fx, second);
+    await override("workspace", on);
+    await override("organization", second);
+    const answer = await fx.request("/api/v1/workspaces?limit=100", { headers: { cookie: caller.cookie } });
+    const { data } = (await answer.json()) as { data: { id: string; ai_writing: boolean }[] };
+    expect(Object.fromEntries(data.map((row) => [row.id, row.ai_writing]))).toEqual({
+      [on]: true,
+      [off]: false,
+      [covered]: true,
+    });
   });
 });

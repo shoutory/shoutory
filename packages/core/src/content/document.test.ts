@@ -188,6 +188,34 @@ const UNSTORABLE: [string, unknown][] = [
   ["a lone surrogate in a crop key", draft(variant({ media: [medium({ crop: { [LONE]: 1 } })] }))],
 ];
 
+describe("the answers a variant names", () => {
+  const named = (count: number) => ({
+    variants: [
+      {
+        channel_id: "0190a000-0000-7000-8000-000000000009",
+        locale: null,
+        post_type: "text",
+        text: "hello",
+        parts: [],
+        settings: {},
+        media: [],
+        ai_assisted: {
+          generation_ids: Array.from(
+            { length: count },
+            (_, at) => `0190A000-0000-7000-8000-${String(at).padStart(12, "0")}`,
+          ),
+        },
+      },
+    ],
+  });
+
+  it("takes 100 of them, written in lower case, and refuses 101", () => {
+    const taken = draftSchema.parse(named(100));
+    expect(taken.variants[0]?.ai_assisted?.generation_ids[0]).toBe("0190a000-0000-7000-8000-000000000000");
+    expect(draftSchema.safeParse(named(101)).success).toBe(false);
+  });
+});
+
 describe("strings the database cannot store", () => {
   it.each(UNSTORABLE)("refuses %s", (_what, value) => {
     expect(draftSchema.safeParse(value).success).toBe(false);

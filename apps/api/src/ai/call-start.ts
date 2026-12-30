@@ -1,5 +1,6 @@
 import { AI_PROVIDER_KINDS, type AiProviderKind } from "@shoutory/core/ai";
 import type { ModelProfile } from "@shoutory/core/ai/estimate";
+import type { ErrorCode } from "@shoutory/core/errors";
 import type { ReasonCode } from "@shoutory/core/reasons/catalog";
 import { type TenantCtx, type TenantTx, withTenant } from "@shoutory/db/context";
 import type { AppPool } from "@shoutory/db/pool";
@@ -8,7 +9,11 @@ import { definerRefusal } from "../errors/definer-refusal.js";
 
 /** A call refused before anything left: nothing is booked. */
 export class AiCallRefused extends Error {
-  constructor(readonly code: ReasonCode) {
+  constructor(
+    readonly code: ReasonCode,
+    /** The kind of answer a route gives for it. */
+    readonly answer: ErrorCode = "conflict",
+  ) {
     super(`ai call refused: ${code}`);
     this.name = "AiCallRefused";
   }
@@ -20,7 +25,7 @@ async function inTenant<T>(pool: AppPool, ctx: TenantCtx, run: (tx: TenantTx) =>
   } catch (error) {
     const refusal = definerRefusal(error);
     const reason = refusal?.details?.reason;
-    throw reason ? new AiCallRefused(reason as ReasonCode) : (refusal ?? error);
+    throw refusal && reason ? new AiCallRefused(reason as ReasonCode, refusal.code) : (refusal ?? error);
   }
 }
 
@@ -84,13 +89,15 @@ export interface CallToStart {
   readonly purpose: string;
   readonly profileId: string;
   readonly reserve: number;
+  /** The writing request the call is for; the start is refused when another call holds it. */
+  readonly requestId: string | null;
 }
 
 /** Counts the call and takes its reserve from the day's cap, or refuses it. */
 export async function startCall(pool: AppPool, ctx: TenantCtx, call: CallToStart): Promise<void> {
   const { choice } = call;
   await inTenant(pool, ctx, (tx) =>
-    tx.query("SELECT app.ai_call_start($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)", [
+    tx.query("SELECT app.ai_call_start($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)", [
       call.callId,
       call.workspaceId,
       call.credentialId,
@@ -101,6 +108,7 @@ export async function startCall(pool: AppPool, ctx: TenantCtx, call: CallToStart
       call.purpose,
       call.profileId,
       call.reserve,
+      call.requestId,
     ]),
   );
 }

@@ -264,6 +264,10 @@ msgid "admin.monitoring.cause.reconcile_overdue"
 msgstr "{count, plural, zero {تأخر فحص {shown} عملية نشر غير واضحة.} one {تأخر فحص عملية نشر واحدة غير واضحة.} two {تأخر فحص عمليتي نشر غير واضحتين.} few {تأخر فحص {shown} عمليات نشر غير واضحة.} many {تأخر فحص {shown} عملية نشر غير واضحة.} other {تأخر فحص {shown} عملية نشر غير واضحة.}}"
 
 #. js-lingui-explicit-id
+msgid "ai.write.over"
+msgstr "يتجاوز النص حد {name} بمقدار {count, plural, zero {صفر حرف} one {حرف واحد} two {حرفين} few {# أحرف} many {# حرفًا} other {# حرف}}."
+
+#. js-lingui-explicit-id
 #. placeholder {0}: formatNumber(count, prefs)
 msgid "client_links.days"
 msgstr "{count, plural, zero {{0} يوم} one {يوم واحد} two {يومان} few {{0} أيام} many {{0} يومًا} other {{0} يوم}}"
@@ -401,6 +405,14 @@ msgid "admin.password_link.lifetime"
 msgstr "{minutes, plural, zero {يعمل لمدة # دقيقة.} one {يعمل لمدة دقيقة واحدة.} two {يعمل لمدة دقيقتين.} few {يعمل لمدة # دقائق.} many {يعمل لمدة # دقيقة.} other {يعمل لمدة # دقيقة.}}"
 
 #. js-lingui-explicit-id
+msgid "ai.write.key_org"
+msgstr "{model}، بمفتاح المؤسسة"
+
+#. js-lingui-explicit-id
+msgid "ai.write.key_workspace"
+msgstr "{model}، بمفتاح مساحة العمل هذه"
+
+#. js-lingui-explicit-id
 msgid "posts.summary"
 msgstr "نُشر {n} من {m}"
 
@@ -430,6 +442,10 @@ msgid "ai.keys.terms"
 msgstr "شروط البيانات لدى {name}"
 
 #. js-lingui-explicit-id
+msgid "ai.write.no_answer"
+msgstr "لم يصل رد من {name}. لم يتغير شيء في منشورك."
+
+#. js-lingui-explicit-id
 msgid "ai.usage.models_unavailable"
 msgstr "لم ترسل {name} قائمة نماذجها. حاول مرة أخرى."
 
@@ -442,8 +458,20 @@ msgid "composer.media.fitted"
 msgstr "تُرسل إلى {name} نسخة أصغر من هذه الصورة."
 
 #. js-lingui-explicit-id
+msgid "ai.write.refused_key"
+msgstr "رفض {name} المفتاح. لم يتغير شيء في منشورك."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.notice_org"
+msgstr "رفض {name} مفتاح المؤسسة الذي تستخدمه مساحة العمل هذه"
+
+#. js-lingui-explicit-id
 msgid "ai.keys.rejected_key"
 msgstr "رفض {name} هذا المفتاح. تأكد من أنك نسخته كاملًا."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.notice_workspace"
+msgstr "رفض {name} مفتاح مساحة العمل هذه"
 
 #. js-lingui-explicit-id
 msgid "ai.keys.redirect"
@@ -1643,6 +1671,10 @@ msgid "composer.helpers.add"
 msgstr "إضافة"
 
 #. js-lingui-explicit-id
+msgid "ai.words.add"
+msgstr "إضافة"
+
+#. js-lingui-explicit-id
 msgid "share_links.add_title"
 msgstr "إضافة جهة اتصال"
 
@@ -1967,12 +1999,28 @@ msgid "agents.policy.title"
 msgstr "الوكلاء والذكاء الاصطناعي"
 
 #. js-lingui-explicit-id
+msgid "ai.usage.notice_body_org"
+msgstr "لا تعمل مزايا الذكاء الاصطناعي التي تستخدم هذا المفتاح. اطلب من أحد مالكي المؤسسة أو مديريها استبداله."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.notice_body"
+msgstr "لا تعمل مزايا الذكاء الاصطناعي التي تستخدم هذا المفتاح. استبدله."
+
+#. js-lingui-explicit-id
 msgid "ai.usage.off"
 msgstr "الذكاء الاصطناعي متوقف في مساحة العمل هذه."
 
 #. js-lingui-explicit-id
+msgid "settings.notifications.group.ai_key"
+msgstr "مشاكل مفتاح الذكاء الاصطناعي"
+
+#. js-lingui-explicit-id
 msgid "ai.keys.title"
 msgstr "مفاتيح الذكاء الاصطناعي"
+
+#. js-lingui-explicit-id
+msgid "ai.words.help"
+msgstr "نميّز اقتراحات الذكاء الاصطناعي التي تحتوي على إحداها. لا نفحص ما تكتبه بنفسك."
 
 #. js-lingui-explicit-id
 msgid "ai.usage.title"
@@ -2555,6 +2603,10 @@ msgid "queues.move.reset_title"
 msgstr "طلب الموافقة؟"
 
 #. js-lingui-explicit-id
+msgid "ai.write.ask_manager"
+msgstr "اطلب ذلك ممن يدير الإعدادات."
+
+#. js-lingui-explicit-id
 msgid "auth.invite.ask"
 msgstr "اطلب من الشخص الذي دعاك دعوة جديدة."
 
@@ -3091,6 +3143,10 @@ msgstr "إلغاء"
 
 #. js-lingui-explicit-id
 msgid "approval.bulk.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "ai.words.cancel"
 msgstr "إلغاء"
 
 #. js-lingui-explicit-id
@@ -3818,6 +3874,10 @@ msgstr "إغلاق"
 #. js-lingui-explicit-id
 msgid "activity.resolved.dismiss"
 msgstr "أغلق إرسالًا لم يتأكد"
+
+#. js-lingui-explicit-id
+msgid "ai.write.running"
+msgstr "إغلاق هذه اللوحة لا يوقف الطلب، ويظل محسوبًا."
 
 #. js-lingui-explicit-id
 msgid "device.code_label"
@@ -4934,6 +4994,10 @@ msgid "composer.restore.no"
 msgstr "تجاهل"
 
 #. js-lingui-explicit-id
+msgid "ai.write.discard"
+msgstr "تجاهل النص"
+
+#. js-lingui-explicit-id
 msgid "activity.post_discarded"
 msgstr "تخلص من المنشور"
 
@@ -4992,6 +5056,10 @@ msgstr "لاحقًا"
 #. js-lingui-explicit-id
 msgid "connect.result.first_post.later"
 msgstr "لاحقًا"
+
+#. js-lingui-explicit-id
+msgid "ai.mark.remove_help"
+msgstr "أزلها فقط إذا أعدت كتابة النص بنفسك."
 
 #. js-lingui-explicit-id
 msgid "approval.type.document"
@@ -5941,6 +6009,10 @@ msgid "composer.ph.variable"
 msgstr "first_name"
 
 #. js-lingui-explicit-id
+msgid "ai.write.adapt"
+msgstr "صياغة تناسب كل قناة"
+
+#. js-lingui-explicit-id
 msgid "media.fit.ok"
 msgstr "يناسب"
 
@@ -6762,6 +6834,10 @@ msgid "composer.conflict.mine"
 msgstr "الاحتفاظ بنسختي"
 
 #. js-lingui-explicit-id
+msgid "ai.words.keep"
+msgstr "إبقاء قائمتي"
+
+#. js-lingui-explicit-id
 msgid "rss.queue.drafts"
 msgstr "إبقاء العناصر الجديدة مسودات"
 
@@ -6998,16 +7074,16 @@ msgid "account.profile.digits_latin"
 msgstr "لاتينية"
 
 #. js-lingui-explicit-id
+msgid "approval.leave.go"
+msgstr "مغادرة"
+
+#. js-lingui-explicit-id
 msgid "members.leave_confirm"
 msgstr "مغادرة"
 
 #. js-lingui-explicit-id
 msgid "composer.upload.leave.go"
 msgstr "المغادرة"
-
-#. js-lingui-explicit-id
-msgid "approval.leave.go"
-msgstr "مغادرة"
 
 #. js-lingui-explicit-id
 msgid "members.leave_title"
@@ -7114,6 +7190,10 @@ msgid "calendar.view.list"
 msgstr "قائمة"
 
 #. js-lingui-explicit-id
+msgid "ai.words.saved"
+msgstr "حُفظت القائمة"
+
+#. js-lingui-explicit-id
 msgid "board.list_link"
 msgstr "عرض القائمة"
 
@@ -7147,6 +7227,10 @@ msgstr "تحميل المزيد"
 
 #. js-lingui-explicit-id
 msgid "settings.notes.latest"
+msgstr "تحميل الأحدث"
+
+#. js-lingui-explicit-id
+msgid "ai.words.latest"
 msgstr "تحميل الأحدث"
 
 #. js-lingui-explicit-id
@@ -7638,8 +7722,16 @@ msgid "shell.nav.more"
 msgstr "المزيد"
 
 #. js-lingui-explicit-id
+msgid "ai.write.casual"
+msgstr "نبرة أقل رسمية"
+
+#. js-lingui-explicit-id
 msgid "admin.grow.connections"
 msgstr "اتصالات أكثر بقاعدة البيانات"
+
+#. js-lingui-explicit-id
+msgid "ai.write.formal"
+msgstr "نبرة أكثر رسمية"
 
 #. js-lingui-explicit-id
 msgid "shell.nav.more_label"
@@ -8217,6 +8309,10 @@ msgid "ai.keys.empty"
 msgstr "لا مفاتيح للذكاء الاصطناعي بعد. أضف مفتاح المزوّد لاستخدام مزايا الذكاء الاصطناعي في مساحة العمل هذه."
 
 #. js-lingui-explicit-id
+msgid "ai.usage.empty"
+msgstr "لم يُستخدم الذكاء الاصطناعي اليوم."
+
+#. js-lingui-explicit-id
 msgid "approval.media.no_alt"
 msgstr "بلا نص بديل"
 
@@ -8675,6 +8771,10 @@ msgstr "لا توجد إعدادات UTM جاهزة بعد"
 #. js-lingui-explicit-id
 msgid "channels.defaults.no_utm"
 msgstr "لا توجد إعدادات UTM جاهزة بعد. <0>أنشئ إعدادًا</0>."
+
+#. js-lingui-explicit-id
+msgid "ai.words.empty"
+msgstr "لا توجد كلمات بعد."
 
 #. js-lingui-explicit-id
 msgid "admin.monitoring.cause.no_worker"
@@ -9445,6 +9545,10 @@ msgid "ai.keys.denied"
 msgstr "لا يضيف مفاتيح الذكاء الاصطناعي أو يغيّرها إلا من يدير الإعدادات."
 
 #. js-lingui-explicit-id
+msgid "ai.words.denied"
+msgstr "لا يغيّر هذه القائمة إلا من يدير الإعدادات."
+
+#. js-lingui-explicit-id
 msgid "ai.usage.denied"
 msgstr "لا يرى استخدام الذكاء الاصطناعي وحدوده إلا من يدير الإعدادات."
 
@@ -9814,6 +9918,7 @@ msgstr "الصفحة غير موجودة"
 
 #. js-lingui-explicit-id
 #. placeholder {0}: at + 1
+#. placeholder {0}: box.index + 1
 msgid "composer.parts.label"
 msgstr "الجزء {0}"
 
@@ -11042,6 +11147,10 @@ msgid "import.edit.media_remove_named"
 msgstr "إزالة {name}"
 
 #. js-lingui-explicit-id
+msgid "ai.words.remove"
+msgstr "حذف {word}"
+
+#. js-lingui-explicit-id
 msgid "admin.social.clear_title"
 msgstr "إزالة بيانات <0>{name}</0>"
 
@@ -11140,6 +11249,10 @@ msgstr "إزالة الملف"
 #. js-lingui-explicit-id
 msgid "org.branding.logo_remove"
 msgstr "إزالة الشعار"
+
+#. js-lingui-explicit-id
+msgid "ai.mark.remove"
+msgstr "إزالة العلامة"
 
 #. js-lingui-explicit-id
 msgid "admin.notice.remove"
@@ -11258,6 +11371,10 @@ msgid "ai.keys.replace"
 msgstr "استبدال المفتاح"
 
 #. js-lingui-explicit-id
+msgid "ai.words.replace"
+msgstr "استبدال قائمتي"
+
+#. js-lingui-explicit-id
 msgid "settings.notes.replace"
 msgstr "استبدال نصي"
 
@@ -11268,6 +11385,10 @@ msgstr "استبدال العنوان"
 #. js-lingui-explicit-id
 msgid "settings.notes.replace_ask"
 msgstr "هل تستبدل النص الذي كتبته بآخر نص محفوظ؟"
+
+#. js-lingui-explicit-id
+msgid "ai.words.replace_ask"
+msgstr "هل تستبدل قائمتك بآخر قائمة محفوظة؟"
 
 #. js-lingui-explicit-id
 msgid "activity.resolved.supersede"
@@ -11611,6 +11732,10 @@ msgid "ai.keys.revoked"
 msgstr "ملغى"
 
 #. js-lingui-explicit-id
+msgid "ai.write.rewrite"
+msgstr "إعادة الصياغة"
+
+#. js-lingui-explicit-id
 msgid "members.col_role"
 msgstr "الدور"
 
@@ -11857,6 +11982,10 @@ msgstr "حفظ الجدول"
 #. js-lingui-explicit-id
 msgid "settings.notifications.target.save"
 msgstr "حفظ الوجهة"
+
+#. js-lingui-explicit-id
+msgid "ai.words.save"
+msgstr "حفظ القائمة"
 
 #. js-lingui-explicit-id
 msgid "calendar.reschedule.save"
@@ -12592,6 +12721,10 @@ msgid "client_links.heading"
 msgstr "الروابط المشاركة"
 
 #. js-lingui-explicit-id
+msgid "ai.write.shorten"
+msgstr "اختصار النص ليناسب الحد"
+
+#. js-lingui-explicit-id
 msgid "links.shortener.endpoint"
 msgstr "عنوان المقصِّر (https)"
 
@@ -13274,6 +13407,10 @@ msgid "admin.numbers.success_rate"
 msgstr "نسبة النجاح"
 
 #. js-lingui-explicit-id
+msgid "ai.write.suggestion"
+msgstr "النص المقترح"
+
+#. js-lingui-explicit-id
 msgid "comments.replacement.label"
 msgstr "النص المقترح (اختياري)"
 
@@ -13457,6 +13594,10 @@ msgstr "النص على اللون الأساسي في المظهر الداكن
 #. js-lingui-explicit-id
 msgid "org.branding.pair.light_on_primary"
 msgstr "النص على اللون الأساسي في المظهر الفاتح"
+
+#. js-lingui-explicit-id
+msgid "ai.write.used"
+msgstr "استُبدل النص."
 
 #. js-lingui-explicit-id
 msgid "import.help.setting_text_free"
@@ -13649,6 +13790,14 @@ msgstr "لم يصل الرد. قرأنا القائمة من جديد، فتحق
 #. js-lingui-explicit-id
 msgid "links.shortener.test.bad_path"
 msgstr "لا يوجد رابط في موضع الرد المحدد. راجع الحقل وموضع الرد."
+
+#. js-lingui-explicit-id
+msgid "ai.write.cut"
+msgstr "انقطع النص المقترح قبل نهايته."
+
+#. js-lingui-explicit-id
+msgid "ai.write.lost_counted"
+msgstr "ضاع الرد واحتُسب الطلب. المحاولة مرة أخرى طلب جديد."
 
 #. js-lingui-explicit-id
 msgid "webhooks.test.too_large"
@@ -13853,6 +14002,10 @@ msgstr "النسخة المحفوظة خارج قاعدة البيانات تخ�
 #. js-lingui-explicit-id
 msgid "audit.verify.object_missing"
 msgstr "النسخة المحفوظة خارج قاعدة البيانات مفقودة. ما زالت السجلات تطابق توقيعها؛ اطلب من مشغّل نسختك استعادة النسخة من نسخة احتياطية للتخزين."
+
+#. js-lingui-explicit-id
+msgid "ai.write.price_changed"
+msgstr "تغيّرت التكلفة، لذلك لم نرسل شيئًا. راجع الرقم الجديد أعلاه، ثم حاول مرة أخرى."
 
 #. js-lingui-explicit-id
 msgid "agents.policy.meter.at_cap"
@@ -14125,6 +14278,14 @@ msgstr "أُنشئ الرابط من قبل. عُرض مرة واحدة فقط: 
 #. js-lingui-explicit-id
 msgid "client_links.expires"
 msgstr "مدة صلاحية الرابط"
+
+#. js-lingui-explicit-id
+msgid "ai.words.full"
+msgstr "القائمة ممتلئة. احذف كلمة لتضيف أخرى."
+
+#. js-lingui-explicit-id
+msgid "ai.words.conflict.what"
+msgstr "غيّر شخص آخر القائمة"
 
 #. js-lingui-explicit-id
 msgid "settings.brand.logo_waiting"
@@ -14515,6 +14676,10 @@ msgid "admin.monitoring.cause.ledger_unreadable"
 msgstr "تعذّرت قراءة التخزين الذي يحفظ سجلات الاستعادة."
 
 #. js-lingui-explicit-id
+msgid "ai.write.ready"
+msgstr "النص المقترح جاهز."
+
+#. js-lingui-explicit-id
 msgid "notices.target_failing"
 msgstr "دردشة الفريق {who} تفشل باستمرار. افتح إعدادات الإشعارات لترى السبب."
 
@@ -14529,6 +14694,10 @@ msgstr "لم يعطِ الاختبار رابطًا قصيرًا"
 #. js-lingui-explicit-id
 msgid "settings.notifications.target.test.failed"
 msgstr "لم تصل رسالة الاختبار"
+
+#. js-lingui-explicit-id
+msgid "ai.write.fits"
+msgstr "النص ضمن الحد في كل القنوات المختارة."
 
 #. js-lingui-explicit-id
 msgid "composer.issue.variable_unresolved"
@@ -14606,6 +14775,10 @@ msgstr "تصبح مساحة العمل للقراءة فقط ولا يُنشر �
 #. js-lingui-explicit-id
 msgid "import.row.storage_full"
 msgstr "لا توجد مساحة كافية في مساحة العمل للملفات المرتبطة."
+
+#. js-lingui-explicit-id
+msgid "ai.words.notes"
+msgstr "يتبع مساعد الكتابة أسلوب الكتابة الموصوف هنا."
 
 #. js-lingui-explicit-id
 msgid "share_links.contact.disable_body"
@@ -15165,6 +15338,10 @@ msgid "connect.result.wrong_account.headline"
 msgstr "هذا حساب مختلف"
 
 #. js-lingui-explicit-id
+msgid "ai.words.duplicate"
+msgstr "هذه الكلمة موجودة في القائمة."
+
+#. js-lingui-explicit-id
 msgid "import.file.malformed.what"
 msgstr "هذا ليس ملف CSV صالحًا"
 
@@ -15602,6 +15779,18 @@ msgid "approval.reason.not_in_step"
 msgstr "هذه الخطوة لمعتمِدين آخرين."
 
 #. js-lingui-explicit-id
+msgid "ai.write.new_links"
+msgstr "يضيف هذا النص روابط لم تكن في نصك:"
+
+#. js-lingui-explicit-id
+msgid "ai.write.banned"
+msgstr "في هذا النص كلمات تتجنبها مساحة العمل: {words}"
+
+#. js-lingui-explicit-id
+msgid "ai.write.too_long"
+msgstr "النص أطول مما يقبله مساعد الكتابة."
+
+#. js-lingui-explicit-id
 msgid "composer.schedule.gap"
 msgstr "هذا الوقت غير موجود في {date}. اختر وقتًا آخر"
 
@@ -15835,6 +16024,10 @@ msgid "audit.verify.to"
 msgstr "إلى (تاريخ UTC)"
 
 #. js-lingui-explicit-id
+msgid "ai.write.shorten_to"
+msgstr "إلى {count, plural, zero {صفر حرف} one {حرف واحد} two {حرفين} few {# أحرف} many {# حرفًا} other {# حرف}} كحد أقصى، لقناة {name}"
+
+#. js-lingui-explicit-id
 msgid "admin.grow.worker.one_more"
 msgstr "لإضافة عامل، زِد {variable} في ملف {file} على هذا الجهاز بمقدار واحد، ثم شغّل هذا في المجلد {folder}:"
 
@@ -15845,6 +16038,10 @@ msgstr "لإزالة هذا الوصول لاحقًا، افتح:"
 #. js-lingui-explicit-id
 msgid "calendar.today"
 msgstr "اليوم"
+
+#. js-lingui-explicit-id
+msgid "ai.usage.by_feature"
+msgstr "استخدام اليوم حسب الميزة"
 
 #. js-lingui-explicit-id
 msgid "ai.usage.at_cap"
@@ -15931,6 +16128,18 @@ msgid "request_log.tool"
 msgstr "الأداة"
 
 #. js-lingui-explicit-id
+msgid "ai.write.translate"
+msgstr "الترجمة"
+
+#. js-lingui-explicit-id
+msgid "ai.write.to_arabic"
+msgstr "الترجمة إلى العربية"
+
+#. js-lingui-explicit-id
+msgid "ai.write.to_english"
+msgstr "الترجمة إلى الإنجليزية"
+
+#. js-lingui-explicit-id
 msgid "import.help.setting_boolean"
 msgstr "true أو false. الافتراضي: {fallback}"
 
@@ -15960,6 +16169,10 @@ msgstr "حاول مرة أخرى"
 
 #. js-lingui-explicit-id
 msgid "composer.upload.retry"
+msgstr "حاول مرة أخرى"
+
+#. js-lingui-explicit-id
+msgid "ai.write.retry"
 msgstr "حاول مرة أخرى"
 
 #. js-lingui-explicit-id
@@ -16135,6 +16348,10 @@ msgid "composer.language.undo"
 msgstr "تراجع"
 
 #. js-lingui-explicit-id
+msgid "ai.write.undo"
+msgstr "تراجع"
+
+#. js-lingui-explicit-id
 msgid "composer.publish.undo"
 msgstr "تراجع (حتى يبدأ الإرسال)"
 
@@ -16213,6 +16430,14 @@ msgstr "غير موقّع: لم يكن هناك مفتاح توقيع عند إ�
 #. js-lingui-explicit-id
 msgid "admin.monitoring.up_since"
 msgstr "يعمل منذ <0/>"
+
+#. js-lingui-explicit-id
+msgid "ai.write.cost"
+msgstr "حتى {cost} في كل مرة"
+
+#. js-lingui-explicit-id
+msgid "ai.write.cost_channels"
+msgstr "حتى {cost} {count, plural, zero {دون قنوات} one {لقناة واحدة} two {لقناتين} few {لـ# قنوات} many {لـ# قناة} other {لـ# قناة}}"
 
 #. js-lingui-explicit-id
 msgid "billing.up_to"
@@ -16357,6 +16582,10 @@ msgid "settings.notes.too_long"
 msgstr "استخدم 2,000 حرف على الأكثر."
 
 #. js-lingui-explicit-id
+msgid "ai.words.too_long"
+msgstr "استخدم 60 حرفًا على الأكثر."
+
+#. js-lingui-explicit-id
 msgid "media.edit.tag_invalid"
 msgstr "اكتب وسمًا لا يزيد على 64 حرفًا، في سطر واحد."
 
@@ -16407,6 +16636,10 @@ msgstr "استخدام الشعار المحفوظ"
 #. js-lingui-explicit-id
 msgid "composer.conflict.theirs"
 msgstr "استخدام نسختهم"
+
+#. js-lingui-explicit-id
+msgid "ai.write.use"
+msgstr "استخدام هذا النص"
 
 #. js-lingui-explicit-id
 msgid "admin.users.col_user"
@@ -16664,6 +16897,10 @@ msgstr "انتظر نصف ساعة، ثم شغّل أمر تسجيل الدخو�
 
 #. js-lingui-explicit-id
 msgid "webhooks.log.waiting"
+msgstr "في الانتظار"
+
+#. js-lingui-explicit-id
+msgid "ai.write.waiting"
 msgstr "في الانتظار"
 
 #. js-lingui-explicit-id
@@ -17069,6 +17306,10 @@ msgstr "تعذّر تحميل التسميات والحملة"
 #. js-lingui-explicit-id
 msgid "today.recent.failed"
 msgstr "تعذر تحميل آخر النتائج"
+
+#. js-lingui-explicit-id
+msgid "ai.words.latest_failed"
+msgstr "تعذّر علينا تحميل أحدث قائمة"
 
 #. js-lingui-explicit-id
 msgid "settings.notes.latest_failed"
@@ -17519,6 +17760,10 @@ msgid "audit.verify.failed.what"
 msgstr "تعذّر التحقق من السجل"
 
 #. js-lingui-explicit-id
+msgid "ai.write.lost"
+msgstr "لم يصلنا الرد. حاول مرة أخرى، ولن يُحتسب الطلب مرتين."
+
+#. js-lingui-explicit-id
 msgid "device.unknown.what"
 msgstr "لا نعرف هل حدث ذلك"
 
@@ -17875,8 +18120,16 @@ msgid "agents.policy.meter.within"
 msgstr "ضمن الحد اليومي."
 
 #. js-lingui-explicit-id
+msgid "ai.words.field"
+msgstr "كلمة أو عبارة"
+
+#. js-lingui-explicit-id
 msgid "admin.notice.text"
 msgstr "نص التنويه"
+
+#. js-lingui-explicit-id
+msgid "ai.words.title"
+msgstr "كلمات نتجنبها"
 
 #. js-lingui-explicit-id
 msgid "admin.monitoring.role.worker"
@@ -18033,6 +18286,18 @@ msgstr "اكتب منشورك أولًا."
 #. js-lingui-explicit-id
 msgid "admin.system.storage_intro"
 msgstr "يكتب كائنًا صغيرًا ويقرأه ثم يحذفه."
+
+#. js-lingui-explicit-id
+msgid "ai.write.title"
+msgstr "مساعد الكتابة"
+
+#. js-lingui-explicit-id
+msgid "ai.mark.full"
+msgstr "كتبه الذكاء الاصطناعي"
+
+#. js-lingui-explicit-id
+msgid "ai.mark.some"
+msgstr "كُتب بمساعدة الذكاء الاصطناعي"
 
 #. js-lingui-explicit-id
 msgid "posts.settings.yes"
@@ -18530,6 +18795,10 @@ msgid "approval.leave.body"
 msgstr "تغييراتك على قواعد الموافقة غير محفوظة."
 
 #. js-lingui-explicit-id
+msgid "ai.words.leave"
+msgstr "تغييراتك على القائمة غير محفوظة."
+
+#. js-lingui-explicit-id
 msgid "import.help.channels_title"
 msgstr "قنواتك"
 
@@ -18630,6 +18899,10 @@ msgid "share.heading.link"
 msgstr "رابطك"
 
 #. js-lingui-explicit-id
+msgid "ai.words.conflict.meaning"
+msgstr "قائمتك محفوظة هنا. حمّل أحدث قائمة لترى ما تغيّر، ثم احفظ مرة أخرى."
+
+#. js-lingui-explicit-id
 msgid "share.comment.name"
 msgstr "اسمك"
 
@@ -18692,6 +18965,10 @@ msgstr "رُفض منشورك."
 #. js-lingui-explicit-id
 msgid "account.data.erasure.queued"
 msgstr "وصل طلبك. يُمحى الحساب خلال دقيقة، وعندها يُسجَّل خروجك."
+
+#. js-lingui-explicit-id
+msgid "ai.write.still_running"
+msgstr "لا يزال طلبك قيد التنفيذ. حاول مرة أخرى بعد قليل."
 
 #. js-lingui-explicit-id
 msgid "portal.nav.label"
@@ -18768,6 +19045,10 @@ msgstr "انتهت صلاحية تسجيل دخولك"
 #. js-lingui-explicit-id
 msgid "onboarding.helper_team"
 msgstr "يعمل فريقك معًا في مساحة عمل واحدة بقنوات وموافقات مشتركة."
+
+#. js-lingui-explicit-id
+msgid "ai.write.changed"
+msgstr "تغيّر نصك بعد إعداد هذا الاقتراح."
 
 #. js-lingui-explicit-id
 msgid "settings.notes.conflict.meaning"

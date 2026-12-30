@@ -152,7 +152,9 @@ function plantFlags(project: string, env: NodeJS.ProcessEnv): void {
     (flag) =>
       `('${flag.key}', 'planted by the e2e stack', '${flag.owner}', date '${flag.removeBy}', ${flag.defaultOn})`,
   );
-  const sql = `INSERT INTO app.feature_flags (key, description, owner, remove_by, default_on) VALUES ${rows.join(", ")};`;
+  // The writing features are off as shipped; this instance turns them on for the journeys that read them.
+  const writing = `INSERT INTO app.feature_flag_overrides (flag_key, scope, scope_id, "on") VALUES ('ai-writing', 'instance', NULL, true);`;
+  const sql = `INSERT INTO app.feature_flags (key, description, owner, remove_by, default_on) VALUES ${rows.join(", ")}; ${writing}`;
   const asSuperuser = ["psql", "-U", "postgres", "-d", "shoutory", "-v", "ON_ERROR_STOP=1"];
   compose(project, env, ["exec", "-T", "postgres", ...asSuperuser, "-c", sql]);
 }

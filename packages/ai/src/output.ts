@@ -1,3 +1,4 @@
+import { bannedWordsIn } from "@shoutory/core/ai/banned-words";
 import { type CountingRule, countText } from "@shoutory/core/counting";
 import { newLinksOf } from "./links.js";
 
@@ -7,8 +8,10 @@ export interface CleanedOutput {
   readonly text: string;
   /** Links that the person's own text does not hold: to be shown before they reach a post. */
   readonly newLinks: readonly string[];
-  /** No check of the content runs, and none is claimed. */
-  readonly moderation: "none";
+  /** The words to avoid that the text holds. The text is never changed or held back for them. */
+  readonly bannedWords: readonly string[];
+  /** Only the workspace's own word list is checked, here: no provider is asked about the content. */
+  readonly moderation: "local";
 }
 
 // Controls but tab and line breaks, lone surrogates, bidi embeddings, overrides and isolates, the zero-width
@@ -39,13 +42,22 @@ const onePass = (text: string): string =>
     .replace(IMAGE_MARK, "[");
 
 /** The answer as it may be shown, cleaned until nothing changes, with the links the person did not write. */
-export function cleanOutput(answer: string, personText: string): CleanedOutput {
+export function cleanOutput(
+  answer: string,
+  personText: string,
+  avoided: readonly string[] = [],
+): CleanedOutput {
   let text = answer;
   for (let before = ""; before !== text; ) {
     before = text;
     text = onePass(text);
   }
-  return { text, newLinks: newLinksOf(text, personText), moderation: "none" };
+  return {
+    text,
+    newLinks: newLinksOf(text, personText),
+    bannedWords: bannedWordsIn(text, avoided),
+    moderation: "local",
+  };
 }
 
 export interface OutputTarget {
@@ -62,6 +74,13 @@ export function outputState(
   targets: readonly OutputTarget[],
 ): OutputState {
   if (finishReason !== "stop") return "cut";
-  const over = targets.some((target) => countText(target.counting, text) > target.maxLength);
+  // Many channels count the same way, and the text is read once for each way.
+  const counts = new Map<string, number>();
+  const over = targets.some(({ counting, maxLength }) => {
+    const key = JSON.stringify(counting);
+    const count = counts.get(key) ?? countText(counting, text);
+    counts.set(key, count);
+    return count > maxLength;
+  });
   return over ? "too_long" : "complete";
 }

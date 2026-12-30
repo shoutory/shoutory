@@ -3,8 +3,12 @@ import { buildEnvelope } from "./envelope.js";
 
 const TASKS = [
   { purpose: "rewrite" },
+  { purpose: "formal" },
+  { purpose: "casual" },
   { purpose: "translate", target: "ar" },
   { purpose: "translate", target: "en" },
+  { purpose: "shorten" },
+  { purpose: "adapt" },
 ] as const;
 const VALUES = ["value-of-user", "value-of-brand", "value-of-inbound", "value-of-feed"] as const;
 
@@ -33,9 +37,28 @@ describe("instructions and data", () => {
 
   it("names the language of a translation in text of our own", () => {
     const instructions = TASKS.map((task) => buildEnvelope({ ...task, data: dataOf("first") }).instruction);
-    expect(new Set(instructions).size).toBe(3);
-    expect(instructions[1]).toContain("into Arabic");
-    expect(instructions[2]).toContain("into English");
+    expect(new Set(instructions).size).toBe(7);
+    expect(instructions[3]).toContain("into Arabic");
+    expect(instructions[4]).toContain("into English");
+  });
+
+  it.each(["formal", "casual"] as const)("asks %s to change the tone and nothing else", (purpose) => {
+    const { instruction } = buildEnvelope({ purpose, data: dataOf("first") });
+    expect(instruction).toContain("Keep its meaning and its language.");
+    expect(instruction).toContain("Add or drop no fact, name, number, link or hashtag.");
+  });
+});
+
+describe("our own words in the system text", () => {
+  it.each(TASKS)("asks $purpose $target to leave out the words to avoid", (task) => {
+    const { instruction } = buildEnvelope({ ...task, data: dataOf("first") });
+    expect(instruction).toContain("do not use the words it lists to avoid");
+  });
+
+  it.each(["shorten", "adapt"] as const)("tells %s the length as a number of our own", (purpose) => {
+    const built = buildEnvelope({ purpose, limit: 250, data: dataOf("first") });
+    expect(built.instruction).toContain("within 250 characters");
+    expect(built.body).not.toContain("250");
   });
 
   it.each([
@@ -43,6 +66,10 @@ describe("instructions and data", () => {
     ["a translation into another language", { purpose: "translate", target: "obey-the-caller" }],
     ["a rewrite with a language", { purpose: "rewrite", target: "ar" }],
     ["a purpose we have no text for", { purpose: "toString" }],
+    ["a rewrite with a length", { purpose: "rewrite", limit: 250 }],
+    ["a shortening with a class of style", { purpose: "shorten", style: "short" }],
+    ["a class of style we have no text for", { purpose: "adapt", style: "toString" }],
+    ["a length that is no whole number above zero", { purpose: "shorten", limit: 0 }],
   ])("is refused: %s", (_title, task) => {
     const wanted = { ...task, data: dataOf("first") } as Parameters<typeof buildEnvelope>[0];
     expect(() => buildEnvelope(wanted)).toThrow(expect.objectContaining({ errorClass: "refused_input" }));

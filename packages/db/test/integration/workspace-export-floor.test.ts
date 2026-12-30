@@ -54,6 +54,17 @@ async function exportedText(s: Scene, who: string): Promise<{ text: string; tabl
 }
 
 describe("a workspace export is a per-column allowlist of the workspace's own rows", () => {
+  it("carries the workspace's words to avoid and nobody else's", async () => {
+    await t.rows(
+      "INSERT INTO app.brand_kits (workspace_id, banned_words) VALUES ($1, '{word-of-a}'), ($2, '{word-of-b}')",
+      [a.ws, b.ws],
+    );
+    const { text, tables } = await exportedText(a, a.owner);
+    expect(tables).toContain("brand_kits");
+    expect(text).toContain("word-of-a");
+    expect(text).not.toContain("word-of-b");
+  });
+
   const forms = () =>
     Object.entries(canaryForms(a.canary)).flatMap(([encoding, found]) =>
       found.map((form) => [encoding, form] as const),
@@ -91,6 +102,21 @@ describe("a workspace export is a per-column allowlist of the workspace's own ro
       .filter(([, form]) => text.includes(form))
       .map(([encoding]) => encoding);
     expect(found).toEqual([]);
+  });
+});
+
+describe("the kept AI answers in a workspace export", () => {
+  it("carries the workspace's own and nobody else's", async () => {
+    await t.rows(
+      `INSERT INTO app.ai_generations (workspace_id, ai_call_id, purpose, client_request_id, prompt_hash, output)
+       SELECT w.id, uuidv7(), 'rewrite', uuidv7(), sha256('prompt'), w.answer
+         FROM (VALUES ($1::uuid, 'answer-of-a'), ($2::uuid, 'answer-of-b')) AS w (id, answer)`,
+      [a.ws, b.ws],
+    );
+    const { text, tables } = await exportedText(a, a.owner);
+    expect(tables).toContain("ai_generations");
+    expect(text).toContain("answer-of-a");
+    expect(text).not.toContain("answer-of-b");
   });
 });
 

@@ -67,7 +67,7 @@ function violations(keys: ForeignKey[]): string[] {
       // An AI key, its server and its grants belong to an organization in the same way: every key among them runs
       // through organization_id.
       const aiReach =
-        ["ai_credentials", "ai_credential_workspaces", "ai_calls"].includes(key.child) &&
+        ["ai_credentials", "ai_credential_workspaces", "ai_calls", "ai_key_notices"].includes(key.child) &&
         key.childColumns.includes("organization_id") &&
         key.parentColumns.includes("organization_id");
       return !(composite || toTenantRoot || memberRole || avatar || orgLogo || keyReach || aiReach);

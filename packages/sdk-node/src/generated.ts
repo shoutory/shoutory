@@ -370,6 +370,7 @@ export type ListPostsAnswer = {
 export type CreatePostBody = {
   draft: {
     variants: Array<{
+      ai_assisted?: { generation_ids: Array<string>; level?: "some" | "full" };
       card?: {
         description: string;
         image?: { media_id: string; sha256: string };
@@ -421,6 +422,7 @@ export type CreatePostAnswer = {
 export type ValidatePostBody = {
   draft: {
     variants: Array<{
+      ai_assisted?: { generation_ids: Array<string>; level?: "some" | "full" };
       card?: {
         description: string;
         image?: { media_id: string; sha256: string };
@@ -653,6 +655,7 @@ export type GetPostAnswer = {
     }>;
     updated_at: string;
     variants: Array<{
+      ai_assisted?: { generation_ids: Array<string>; level: "some" | "full" | (string & {}) };
       card?: {
         description: string;
         image?: { media_id: string; sha256: string };
@@ -679,6 +682,7 @@ export type GetPostAnswer = {
 export type UpdatePostBody = {
   draft: {
     variants: Array<{
+      ai_assisted?: { generation_ids: Array<string>; level?: "some" | "full" };
       card?: {
         description: string;
         image?: { media_id: string; sha256: string };
@@ -711,6 +715,7 @@ export type UpdatePostAnswer = { data: { id: string; pending_changes: Array<stri
 export type EditPublishedPostBody = {
   draft: {
     variants: Array<{
+      ai_assisted?: { generation_ids: Array<string>; level?: "some" | "full" };
       card?: {
         description: string;
         image?: { media_id: string; sha256: string };

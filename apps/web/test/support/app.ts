@@ -35,6 +35,7 @@ export interface Workspace {
   archived_at: string | null;
   avatar: string | null;
   organization_type: "agency" | "team" | "personal";
+  ai_writing?: boolean;
 }
 
 const ACTIVE = { archived_at: null, avatar: null } as const;
@@ -334,6 +335,8 @@ export interface Api {
   attention?: Answer;
   /** The workspace notes: a read answers the saved text, a save answers what was saved. */
   notes?: (method: string, body: unknown, ifMatch: string | null) => Response | Promise<Response>;
+  /** The words to avoid, in the same way; absent, the writing features are off. */
+  brandKit?: (method: string, body: unknown, ifMatch: string | null) => Response | Promise<Response>;
 }
 type MediumAnswer = (id: string, body: unknown) => Response | Promise<Response>;
 
@@ -581,10 +584,14 @@ function contextAnswers(
   if (request.method === "GET" && rest === "attention") {
     return api.attention ?? (() => json({ data: { items: [] } }));
   }
-  if (rest !== "notes") return undefined;
+  if (rest !== "notes" && rest !== "brand-kit") return undefined;
   const body = request.init?.body;
   const sent: unknown = typeof body === "string" ? JSON.parse(body) : undefined;
   const ifMatch = new Headers(request.init?.headers).get("if-match");
+  if (rest === "brand-kit") {
+    const none = () => json({ data: { banned_words: [], version: 1 } });
+    return () => (api.brandKit ? api.brandKit(request.method, sent, ifMatch) : none());
+  }
   return () =>
     api.notes
       ? api.notes(request.method, sent, ifMatch)
@@ -1438,8 +1445,13 @@ export const press = (element: Element, key: string, modifiers: KeyboardEventIni
 
 export const click = (element: HTMLElement) => act(() => element.click());
 
-export const roleOf = (role: string) =>
-  pageOf(WORKSPACES.map((workspace) => (workspace.id === "w1" ? { ...workspace, role } : workspace)));
+/** The workspaces with `w1` held by that role, and the writing features on for it or not. */
+export const roleOf = (role: string, writing = false) =>
+  pageOf(
+    WORKSPACES.map((workspace) =>
+      workspace.id === "w1" ? { ...workspace, role, ai_writing: writing } : workspace,
+    ),
+  );
 
 export function rowOf(host: ParentNode, text: string) {
   const row = [...host.querySelectorAll<HTMLElement>("tr")].find((candidate) =>

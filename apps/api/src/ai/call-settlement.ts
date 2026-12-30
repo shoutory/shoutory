@@ -10,6 +10,13 @@ export interface OpenCall {
   readonly logger: Logger;
   readonly principal: TenantCtx;
   readonly callId: string;
+  /** The writing request whose answer is kept with the booking. */
+  readonly claim?: { readonly workspaceId: string; readonly requestId: string } | undefined;
+}
+
+export interface KeptAnswer {
+  readonly output: string;
+  readonly finishReason: string;
 }
 
 export type Settlement =
@@ -55,17 +62,31 @@ const writeOf = (callId: string, settlement: Settlement): [string, unknown[]] =>
 const ATTEMPTS = 3;
 
 /**
- * Settles the call, a few times over. A call that stays open is booked by the sweeper, so this never fails: the person
- * keeps an answer that was paid for.
+ * Settles the call, a few times over, and never fails: a call that stays open is booked by the sweeper. An answer to
+ * keep is written in the booking's own transaction, so there is no booked call whose answer was dropped. False: that
+ * answer was not kept, so it may not be handed out; its id would name nothing a post could be saved with.
  */
-export async function settle(call: OpenCall, settlement: Settlement): Promise<void> {
+export async function settle(call: OpenCall, settlement: Settlement, kept?: KeptAnswer): Promise<boolean> {
   const [sql, params] = writeOf(call.callId, settlement);
+  const { claim, callId } = call;
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     try {
-      await withTenant(call.pool, call.principal, (tx) => tx.query(sql, params));
-      return;
+      return await withTenant(call.pool, call.principal, async (tx) => {
+        let written = true;
+        // The request's row before the call's, as the start takes them.
+        if (claim && kept) {
+          const found = await tx.query<{ written: boolean }>(
+            "SELECT app.ai_generation_settle($1, $2, $3, $4, $5) AS written",
+            [claim.workspaceId, claim.requestId, callId, kept.output, kept.finishReason],
+          );
+          written = found.rows[0]?.written === true;
+        }
+        await tx.query(sql, params);
+        return written;
+      });
     } catch {
       if (attempt === ATTEMPTS) call.logger.error({ callId: call.callId }, "ai_call_not_settled");
     }
   }
+  return !(claim && kept);
 }

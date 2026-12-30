@@ -9,6 +9,7 @@ import {
   markAsked,
   markNeedsApproval,
   plantChannel,
+  plantGrant,
   plantPolicy,
   plantPost,
   plantRequest,
@@ -345,6 +346,108 @@ describe("a covered delete needs a delete grant when deletes_need_approval is on
     expect([done?.outcome, done?.approval_request_id]).toEqual(["ok", null]);
     const [operation] = await operationsOf(p, "delete");
     expect([operation?.approval_grant_id, await grantsOf(p)]).toEqual([null, []]);
+  });
+});
+
+const MARK = { level: "full", generation_ids: ["0190a000-0000-7000-8000-000000000001"] };
+const markedElement = (channel: string, text = "") => ({ ...element(channel, text), ai_assisted: MARK });
+const columnOf = async (variant: string) =>
+  (
+    await t.rows("SELECT to_jsonb(v) -> 'ai_assisted' AS mark FROM app.post_variants AS v WHERE id = $1", [
+      variant,
+    ])
+  )[0]?.mark;
+
+describe("a published post edited in nothing but its mark", () => {
+  it.each(["without approval", "with approval"])(
+    "writes the mark, sends nothing and leaves no grant, %s",
+    async (how) => {
+      const p = await publishedPost(false, 1, how === "with approval");
+      const args = editArgs(p, "", FACTS);
+      args[3] = JSON.stringify({ draft: { variants: [markedElement(p.channel)] } });
+      const asked = await t.exec(seat(U.editor, p.ws), EDIT, args);
+      expect(asked.error?.message).toBeUndefined();
+      const request = asked.rows[0]?.approval_request_id as string | null;
+      if (request) expect((await approve(p, request)).error?.message).toBeUndefined();
+      const sent = await t.rows("SELECT app.variant_sent_body($1, $2) AS body", [p.ws, p.variant]);
+      expect([await operationsOf(p, "edit"), await grantsOf(p), sent[0]?.body]).toEqual([[], [], null]);
+      expect(await columnOf(p.variant)).toEqual(MARK);
+    },
+  );
+});
+
+describe("a change of the mark alone behaves as a change of text does", () => {
+  // The variants a new version leaves behind the text that was scheduled or asked about.
+  async function pendingAfter(state: "scheduled" | "needs_approval", change: "text" | "mark") {
+    const made = await t.admin(async (client: Client) => {
+      const ws = await freshWorkspace(client);
+      const planted = await plantPost(client, ws, { state });
+      return {
+        ws,
+        post: planted.post,
+        version: planted.version,
+        channel: planted.channels[0] as string,
+      };
+    });
+    await t.rows("UPDATE app.post_versions SET snapshot = $2::jsonb WHERE id = $1", [
+      made.version,
+      JSON.stringify({ draft: { variants: [element(made.channel, "")] } }),
+    ]);
+    const next = change === "text" ? element(made.channel, "new words") : markedElement(made.channel);
+    const saved = await t.exec(
+      seat(U.editor, made.ws),
+      "SELECT * FROM app.post_autosave($1, $2, $3, $4::jsonb, $5)",
+      [made.ws, made.post, made.version, JSON.stringify({ draft: { variants: [next] } }), randomBytes(32)],
+    );
+    expect(saved.error?.message).toBeUndefined();
+    return (saved.rows[0]?.pending_changes as string[] | undefined)?.length;
+  }
+
+  it.each(["scheduled", "needs_approval"] as const)("on a %s post", async (state) => {
+    expect([await pendingAfter(state, "text"), await pendingAfter(state, "mark")]).toEqual([1, 1]);
+  });
+});
+
+describe("a grant no longer covers a post whose mark alone changed after it was approved", () => {
+  // A held post of a marked person with a real grant: release sends the approved version only while nothing changed.
+  async function releaseAfter(change: "nothing" | "text" | "mark") {
+    const made = await t.admin(async (client: Client) => {
+      const ws = await freshWorkspace(client);
+      const { policy, plan } = await plantPolicy(client, ws, {});
+      await markNeedsApproval(client, ws, U.editor);
+      const planted = await plantPost(client, ws, { state: "scheduled" });
+      await client.query("UPDATE app.post_versions SET snapshot = $2::jsonb WHERE id = $1", [
+        planted.version,
+        JSON.stringify({ draft: { variants: [element(planted.channels[0] as string, "")] } }),
+      ]);
+      const request = await plantRequest(client, ws, { planted, policy, plan, state: "approved" });
+      const variant = planted.variants[0] as string;
+      await plantGrant(client, ws, { request, variant });
+      await client.query("UPDATE app.post_variants SET held_at = now() WHERE id = $1", [variant]);
+      return { ws, post: planted.post, version: planted.version, channel: planted.channels[0] as string };
+    });
+    if (change !== "nothing") {
+      const next = change === "text" ? element(made.channel, "new words") : markedElement(made.channel);
+      const saved = await t.exec(
+        seat(U.editor, made.ws),
+        "SELECT * FROM app.post_autosave($1, $2, $3, $4::jsonb, $5)",
+        [made.ws, made.post, made.version, JSON.stringify({ draft: { variants: [next] } }), randomBytes(32)],
+      );
+      expect(saved.error?.message).toBeUndefined();
+    }
+    const released = await t.exec(seat(U.editor, made.ws), "SELECT app.post_release($1, $2)", [
+      made.ws,
+      made.post,
+    ]);
+    return released.error?.message ?? "released";
+  }
+
+  it("refuses the release after a change of the mark as after a change of text", async () => {
+    expect([await releaseAfter("nothing"), await releaseAfter("text"), await releaseAfter("mark")]).toEqual([
+      "released",
+      "post: held_has_changes",
+      "post: held_has_changes",
+    ]);
   });
 });
 

@@ -1928,6 +1928,24 @@ describe("the words of the errors column", () => {
     expect(textOf(await exported(space.id, query))).toContain(words);
   });
 
+  it.each([
+    ["", "Not here: the AI mark"],
+    ["?language=ar", "غير موجود هنا: علامة الذكاء الاصطناعي"],
+  ])("name the AI mark, which does not part two channels of one text (%s)", async (query, words) => {
+    const space = await newSpace();
+    await written(space, "helped", [], [...space.channels]);
+    await fx.admin((client) =>
+      client.query(
+        `UPDATE app.post_versions SET snapshot = jsonb_set(snapshot, '{draft,variants,0,ai_assisted}',
+           '{"level": "some", "generation_ids": []}') WHERE workspace_id = $1`,
+        [space.id],
+      ),
+    );
+    const bytes = await exported(space.id, query);
+    expect(cellsOf(bytes)).toHaveLength(1);
+    expect(textOf(bytes)).toContain(words);
+  });
+
   it("say that the import will refuse a row too long for it, which is written whole", async () => {
     const space = await newSpace();
     const long = "x".repeat(IMPORT_LIMITS.recordChars + 10);

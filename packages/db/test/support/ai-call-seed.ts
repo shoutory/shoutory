@@ -94,9 +94,14 @@ export const removeServer = (s: CallScene): Write => [
 
 export type Write = readonly [string, unknown[]];
 
-export const startCall = (s: CallScene, reserve = 1_000, call: string = randomUUID()): Write => [
-  "SELECT app.ai_call_start($1, $2, $3, 1, $5, $6, 'model-a', 'rewrite', NULL, $4)",
-  [call, s.ws, s.key, reserve, kindOf(s), s.server ?? null],
+export const startCall = (
+  s: CallScene,
+  reserve = 1_000,
+  call: string = randomUUID(),
+  purpose = "rewrite",
+): Write => [
+  "SELECT app.ai_call_start($1, $2, $3, 1, $5, $6, 'model-a', $7, NULL, $4)",
+  [call, s.ws, s.key, reserve, kindOf(s), s.server ?? null, purpose],
 ];
 export const switchAi = (s: CallScene, on: boolean): Write => [
   "SELECT app.ai_settings_switch($1, $2, $3, $4)",

@@ -16,6 +16,7 @@ const EN = {
   kind: "the kind of post",
   settings: "some channel settings",
   label: "a label whose name holds a semicolon",
+  ai_mark: "the AI mark",
 };
 
 const AR: typeof EN = {
@@ -31,6 +32,7 @@ const AR: typeof EN = {
   kind: "نوع المنشور",
   settings: "بعض إعدادات القناة",
   label: "وسم في اسمه فاصلة منقوطة",
+  ai_mark: "علامة الذكاء الاصطناعي",
 };
 
 export const EXPORT_WORDS: Record<ExportLanguage, typeof EN> = { en: EN, ar: AR };

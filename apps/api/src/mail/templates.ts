@@ -1,3 +1,4 @@
+import { AI_PROVIDER_KINDS, type AiProviderKind } from "@shoutory/core/ai";
 import { cutByCodePoint } from "@shoutory/core/names/clean-name";
 import { TEXTS as ARABIC } from "@shoutory/core/reasons/ar";
 import { TEXTS as ENGLISH } from "@shoutory/core/reasons/en";
@@ -140,6 +141,9 @@ const noticeVars = z.strictObject({
   // Ids the sender builds the link from.
   channel_id: z.string().min(1).max(64).optional(),
   endpoint_id: z.string().min(1).max(64).optional(),
+  // A refused AI key: the kind of its provider, and whose key it is.
+  provider: z.enum(AI_PROVIDER_KINDS).optional(),
+  key_source: z.enum(["workspace", "org"]).optional(),
   workspace_name: z.string().max(1000).optional(),
 });
 type NoticeVars = z.infer<typeof noticeVars>;
@@ -380,7 +384,40 @@ function lateProof(): MailTemplate {
   return notice({ en: of("en"), ar: of("ar") });
 }
 
+// A customer's own server has no name of its own here: its address is not in the mail.
+const AI_PROVIDER_NAMES: Record<AiProviderKind, Record<MailLocale, string>> = {
+  openai: { en: "OpenAI", ar: "OpenAI" },
+  anthropic: { en: "Anthropic", ar: "Anthropic" },
+  groq: { en: "Groq", ar: "Groq" },
+  deepseek: { en: "DeepSeek", ar: "DeepSeek" },
+  openai_compatible: { en: "OpenAI-compatible server", ar: "خادم متوافق مع OpenAI" },
+};
+
+function refusedAiKey(locale: MailLocale) {
+  const of = (vars: NoticeVars) => isolate(AI_PROVIDER_NAMES[vars.provider ?? "openai_compatible"][locale]);
+  const words = {
+    en: {
+      workspace: (name: string) => `${name} refused this workspace's key`,
+      org: (name: string) => `${name} refused the organization key this workspace uses`,
+      body: "AI features that use it do not work. Replace the key.",
+      bodyOrg: "AI features that use it do not work. Ask an organization Owner or Admin to replace it.",
+    },
+    ar: {
+      workspace: (name: string) => `رفض ${name} مفتاح مساحة العمل هذه`,
+      org: (name: string) => `رفض ${name} مفتاح المؤسسة الذي تستخدمه مساحة العمل هذه`,
+      body: "لا تعمل مزايا الذكاء الاصطناعي التي تستخدم هذا المفتاح. استبدله.",
+      bodyOrg:
+        "لا تعمل مزايا الذكاء الاصطناعي التي تستخدم هذا المفتاح. اطلب من أحد مالكي المؤسسة أو مديريها استبداله.",
+    },
+  }[locale];
+  return {
+    subject: (vars: NoticeVars) => words[vars.key_source === "org" ? "org" : "workspace"](of(vars)),
+    text: (vars: NoticeVars) => (vars.key_source === "org" ? words.bodyOrg : words.body),
+  };
+}
+
 const EVENT_TEMPLATES = {
+  ai_key_failing: notice({ en: refusedAiKey("en"), ar: refusedAiKey("ar") }),
   approval_requested: event(
     ["A post needs your approval", "A post is waiting for your decision. Open Approvals to review it."],
     ["منشور ينتظر موافقتك", "ينتظر منشور قرارك. افتح صفحة الموافقات لمراجعته."],
@@ -927,6 +964,7 @@ const DIGEST_GROUPS: Record<MailLocale, ReadonlyArray<readonly [string, string]>
     ["channel_access", "Channel access"],
     ["feed_stopped", "Feeds that stopped"],
     ["webhooks", "Webhooks"],
+    ["ai_key", "AI key problems"],
   ],
   ar: [
     ["approval_requests", "طلبات الموافقة"],
@@ -939,6 +977,7 @@ const DIGEST_GROUPS: Record<MailLocale, ReadonlyArray<readonly [string, string]>
     ["channel_access", "الوصول إلى القنوات"],
     ["feed_stopped", "مصادر توقفت"],
     ["webhooks", "الويبهوك"],
+    ["ai_key", "مشاكل مفتاح الذكاء الاصطناعي"],
   ],
 };
 

@@ -575,6 +575,11 @@ A key is sealed under the active key, moved by `shoutory secrets reseal`, and ne
 characters. Test key asks the provider for its list of models and sends none of your content; it runs at most three times
 in a minute for each workspace or organization. Revoking a key erases it.
 
+When a provider rejects a stored key (status 401) while a writing request is being made, the people who may manage that
+workspace's settings are told once, in the app and by email, and again only after the key has been replaced and rejected
+anew. The notice names the provider and whether the key is the workspace's or the organization's, never the key itself.
+It is the "AI key problems" group of the notification settings, which a team chat can take too.
+
 A server of your own is added by an Owner or an Admin of the organization, on the AI keys page, by its base address (for an
 OpenAI-compatible API usually ending in `/v1`); an organization holds at most 20. A server must be `https` on port 443, and
 an address on a private network must lie in `SHOUTORY_EGRESS_ALLOW_CIDRS`. Removing a server revokes every key that uses it.
@@ -595,8 +600,20 @@ On the same Agents and AI page, whoever may manage a workspace's settings choose
 use; nothing is chosen for them. The models are asked of the provider with the key that serves the workspace, at most three
 times in a minute. A daily limit in US dollars, $5 until changed and from $1 to $10,000, applies to the workspace's day in
 its time zone. The figures are estimates from list prices: each call is counted before it leaves, a call that is cut off
-counts in full, and the provider alone decides what is billed. Anyone with that right can turn AI off; only the
-workspace's Owner turns it on again, after confirming it is them. This version has no AI feature a person runs yet.
+counts in full, and the provider alone decides what is billed. Below the day's total the page lists what it went to by
+feature. Anyone with that right can turn AI off; only the
+workspace's Owner turns it on again, after confirming it is them.
+
+### Writing assistant
+
+Whoever may edit a post opens the assistant beside the text being written and asks for a rewrite, a more formal or more
+casual tone, a shorter version, a translation to Arabic or English, or a post fitted to each channel, one request a
+channel. It first names the model, whose key pays and the most the request can cost. The answer comes in a box of its
+own, and the post changes only when the person uses it; Undo puts the earlier text back. A text that holds a used answer
+is marked as written by AI or with AI help, and whoever wrote it again in their own words can remove the mark. The
+assistant and the list of words to avoid sit behind the `ai-writing` feature switch of the installation, which is off as
+shipped; marks already made stay. Before you turn it on, check the model you chose with
+[the quality set](docs/self-host/ai-quality.md).
 
 ### Mail
 

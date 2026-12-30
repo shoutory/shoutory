@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { cardSchema, draftSchema, targetOf } from "../content/document.js";
+import { AI_LEVELS } from "../provenance.js";
 
 // What an approver sees of a request and what the routes answer to a decision. The database function reads the
 // request; this file turns the frozen snapshot into what will publish and holds the one schema of every answer.
@@ -100,6 +101,8 @@ export const variantView = z.object({
   // What would keep this target from being sent even once approved.
   // Said to the people who approve only; the portal and share views carry no such field.
   held: z.enum(["held_restore", "held_client", "held_queue_paused", "held_media"]).nullable().optional(),
+  // What AI wrote of the text, for the people of the workspace only, like `held`.
+  ai_assisted: z.enum(AI_LEVELS).optional(),
 });
 export type VariantView = z.infer<typeof variantView>;
 
@@ -130,11 +133,15 @@ function settingsOf(
   }));
 }
 
-/** One view per target, in the order of the targets. A target the snapshot does not hold is a defect, so it throws. */
+/**
+ * One view per target, in the order of the targets. A target the snapshot does not hold is a defect, so it throws. The AI
+ * mark is shown only where the caller says the reader is one of the workspace's own people.
+ */
 export function buildVariantViews(
   snapshot: unknown,
   targets: readonly ViewTarget[],
   channels: Readonly<Record<string, ChannelFacts>>,
+  forTeam = false,
 ): VariantView[] {
   const frozen = frozenSnapshot.parse(snapshot);
   const drafts = new Map(frozen.draft.variants.map((variant) => [targetOf(variant), variant]));
@@ -166,6 +173,7 @@ export function buildVariantViews(
       ...(draft.card ? { card: draft.card } : {}),
       schedule: scheduleOf(target),
       ...(target.held === undefined ? {} : { held: target.held }),
+      ...(forTeam && draft.ai_assisted?.level ? { ai_assisted: draft.ai_assisted.level } : {}),
     };
   });
 }
@@ -244,6 +252,8 @@ export const inboxItem = z.object({
   preview: z.string(),
   channels: z.array(z.string()),
   thumb_media_id: z.uuid().nullable(),
+  // Present when AI wrote some of any variant.
+  ai_assisted: z.literal(true).optional(),
 });
 export type InboxItem = z.infer<typeof inboxItem>;
 

@@ -23,6 +23,7 @@ import {
   type RejectReason,
 } from "@shoutory/core/media";
 import { type Issue, type IssueCode, issue, validatePostRequest } from "@shoutory/core/posts/validate";
+import { provenanceOf } from "@shoutory/core/provenance";
 import type { ReasonCode } from "@shoutory/core/reasons/catalog";
 import { resolveLocal } from "@shoutory/core/time";
 import type { TenantTx } from "@shoutory/db/context";
@@ -31,6 +32,7 @@ import { z } from "zod";
 import type { HealthProvider } from "../channels/health.js";
 import { channelManifest, type StoredLimits, storedLimitsOf } from "../channels/stored-limits.js";
 import { isPast, zoneOf } from "../context/workspace-time.js";
+import { callDefiner } from "../errors/definer-refusal.js";
 import { Refusal } from "../errors/refusal.js";
 import { withAltText } from "./alt-text.js";
 
@@ -581,17 +583,111 @@ function fitsOf(
   return fits.length === 0 ? {} : { fit: Object.fromEntries(fits) };
 }
 
+// A person may take the AI mark off a text; a key, an app and an agent may not.
+async function refuseMachineClearing(tx: TenantTx, draft: Draft): Promise<void> {
+  if (!draft.variants.some((variant) => variant.ai_assisted?.generation_ids.length === 0)) return;
+  const found = await tx.query<{ kind: string }>("SELECT app.principal_kind() AS kind");
+  if (found.rows[0]?.kind === "user") return;
+  throw new Refusal("forbidden", "draft refused: a machine may not take the AI mark off", {
+    details: { reason: "ai_mark_needs_person" },
+  });
+}
+
+// The answers a variant names. Where it names none, it keeps those of the channel's version it comes from; a version
+// whose language is new there takes those of the channel.
+function namedIds(variant: Variant, source: readonly Variant[]): string[] {
+  if (variant.ai_assisted) return [...new Set(variant.ai_assisted.generation_ids)];
+  const same = source.filter((one) => targetOf(one) === targetOf(variant));
+  const channel = variant.channel_id.toLowerCase();
+  const from = same.length > 0 ? same : source.filter((one) => one.channel_id.toLowerCase() === channel);
+  const ids = from.flatMap((one) => one.ai_assisted?.generation_ids ?? []);
+  // A variant holds at most 100.
+  return [...new Set(ids)].slice(0, 100);
+}
+
+const textsOf = (variant: Variant) => [variant.text, ...variant.parts.map((part) => part.text)];
+
+// The marked variant of the source that holds exactly these texts, the same channel's before another's.
+function unchangedFrom(variant: Variant, source: readonly Variant[]) {
+  const texts = JSON.stringify(textsOf(variant));
+  const same = source.filter((one) => one.ai_assisted && JSON.stringify(textsOf(one)) === texts);
+  const found = same.find((one) => targetOf(one) === targetOf(variant)) ?? same[0];
+  return found?.ai_assisted;
+}
+
+async function markedVariant(
+  tx: TenantTx,
+  workspaceId: string,
+  variant: Variant,
+  source: readonly Variant[],
+  trusted: ReadonlySet<string>,
+): Promise<Variant> {
+  const { ai_assisted: _sent, ...plain } = variant;
+  const ids = namedIds(variant, source);
+  if (ids.length === 0) return plain;
+  const facts = await callDefiner<{ known: string[]; every_part: boolean }>(
+    tx,
+    "SELECT * FROM app.ai_generation_facts($1, $2::text[], $3::uuid[])",
+    [workspaceId, textsOf(variant), ids],
+  );
+  if (!ids.every((id) => trusted.has(id) || facts.known.includes(id))) {
+    throw unprocessable("ai_generation_unknown");
+  }
+  const before = unchangedFrom(variant, source);
+  const mark = provenanceOf({
+    ids,
+    everyPart: facts.every_part,
+    unchanged: before !== undefined,
+    source: before && { level: before.level ?? "some", generation_ids: before.generation_ids },
+  });
+  return mark ? { ...plain, ai_assisted: mark } : plain;
+}
+
+/**
+ * The draft with the AI mark of each variant worked out again, whatever level was sent. An id is taken where `source`,
+ * the version or template the draft comes from, holds it, or where the workspace still keeps the answer.
+ */
+export async function withAiMarks(
+  tx: TenantTx,
+  workspaceId: string,
+  draft: Draft,
+  source?: Draft,
+): Promise<Draft> {
+  await refuseMachineClearing(tx, draft);
+  const from = source?.variants ?? [];
+  const trusted = new Set(from.flatMap((variant) => variant.ai_assisted?.generation_ids ?? []));
+  const variants: Variant[] = [];
+  for (const variant of draft.variants) {
+    variants.push(await markedVariant(tx, workspaceId, variant, from, trusted));
+  }
+  return { ...draft, variants };
+}
+
+// The draft of the version a post is at. One the document check no longer takes gives nothing to trust.
+async function currentDraft(tx: TenantTx, workspaceId: string, postId: string): Promise<Draft | undefined> {
+  const found = await tx.query<{ draft: unknown }>(
+    `SELECT v.snapshot -> 'draft' AS draft FROM app.posts AS p
+       JOIN app.post_versions AS v ON v.workspace_id = p.workspace_id AND v.id = p.current_version_id
+     WHERE p.workspace_id = $1 AND p.id = $2`,
+    [workspaceId, postId],
+  );
+  return draftSchema.safeParse(found.rows[0]?.draft).data;
+}
+
 export async function resolveDraft(
   tx: TenantTx,
   workspaceId: string,
   given: Draft,
   providers: Providers,
   now: Date,
-  // `postId` is the post the draft is written over, whose uses keep a left-out alt text.
-  { shortUrls, postId }: { shortUrls?: ShortUrls; postId?: string } = {},
+  // `postId` is the post the draft is written over, whose uses keep a left-out alt text. `source` is where the draft
+  // comes from when that is not the post's present version, so its AI marks are trusted.
+  { shortUrls, postId, source }: { shortUrls?: ShortUrls; postId?: string; source?: Draft } = {},
 ) {
   const channels = await providersOfChannels(tx, workspaceId, given, providers);
-  const draft = await withAltText(tx, workspaceId, given, postId);
+  const from = source ?? (postId === undefined ? undefined : await currentDraft(tx, workspaceId, postId));
+  const marked = await withAiMarks(tx, workspaceId, given, from);
+  const draft = await withAltText(tx, workspaceId, marked, postId);
   // A provider that declares no capability at all (its publishing has not shipped) can take no post.
   if ([...channels.values()].some((provider) => provider.manifest.capabilities.length === 0)) {
     throw unprocessable("capability_missing");
@@ -627,6 +723,7 @@ export async function resolveDraft(
         ...(partsDiffer ? { parts } : {}),
         ...fitsOf(variant, ready, manifest),
         ...(variant.card ? { card: variant.card } : {}),
+        ...(variant.ai_assisted ? { ai_assisted: variant.ai_assisted } : {}),
       };
     }),
     media,

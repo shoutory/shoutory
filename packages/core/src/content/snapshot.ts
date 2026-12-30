@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { cardSchema, type Draft, jsonbBytes, targetOf } from "./document.js";
+import { aiAssistedSchema, cardSchema, type Draft, jsonbBytes, targetOf } from "./document.js";
 
 // The hash is taken over canonical JSON and never from the `jsonb` text, which reorders keys.
 
@@ -21,6 +21,8 @@ const resolvedSchema = z.strictObject({
       fit: z.record(z.guid(), z.string().regex(/^fit-\d+-\d+$/)).optional(),
       // The link card as approved, where the variant has one.
       card: cardSchema.optional(),
+      // What AI wrote of the variant, where it wrote any.
+      ai_assisted: aiAssistedSchema.optional(),
     }),
   ),
   media: z.record(z.guid(), z.string().regex(/^[0-9a-f]{64}$/)),

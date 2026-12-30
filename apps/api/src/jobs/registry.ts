@@ -83,6 +83,7 @@ export const RETENTION_CLASSES = [
   "app.api_keys",
   "app.agent_budget_counters",
   "app.ai_calls",
+  "app.ai_generations",
   "app.ai_workspace_counters",
   "app.post_versions_autosave",
   "app.posts_discarded",

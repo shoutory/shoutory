@@ -26,6 +26,8 @@ interface SettingsView {
   readonly ai_enabled: boolean;
   readonly daily_credit_cap: number;
   readonly used_credits: number;
+  /** The same credits by the feature that spent them; a feature that spent none is absent. */
+  readonly by_feature: Readonly<Record<string, number>>;
   readonly day: string;
   readonly zone: string;
   readonly provider_kind: AiProviderKind | null;

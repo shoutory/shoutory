@@ -5,6 +5,10 @@
   "type": "module",
   "license": "AGPL-3.0-only",
   "exports": {
+    "./ai/banned-words": {
+      "@shoutory/source": "./src/ai/banned-words.ts",
+      "default": "./dist/ai/banned-words.js"
+    },
     "./ai": {
       "@shoutory/source": "./src/ai/provider.ts",
       "default": "./dist/ai/provider.js"
@@ -304,6 +308,10 @@
     "./posts/validate": {
       "@shoutory/source": "./src/posts/validate.ts",
       "default": "./dist/posts/validate.js"
+    },
+    "./provenance": {
+      "@shoutory/source": "./src/provenance.ts",
+      "default": "./dist/provenance.js"
     },
     "./media": {
       "@shoutory/source": "./src/media/media.ts",

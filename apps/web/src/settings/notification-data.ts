@@ -13,8 +13,11 @@ export const GROUPS = [
   "channel_access",
   "feed_stopped",
   "webhooks",
+  "ai_key",
 ] as const;
 export type Group = (typeof GROUPS)[number];
+// Only the writing features raise the AI key group, so it is offered only where they are on.
+export const offered = (group: Group, aiWriting: boolean): boolean => aiWriting || group !== "ai_key";
 // A published post is told to its author alone, so a team chat cannot take that group.
 export const TARGET_GROUPS = GROUPS.filter((group) => group !== "published");
 export type Channel = "in_app" | "email" | "digest";

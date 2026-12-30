@@ -66,7 +66,7 @@ const person = async (tenant: { org: string; ws: string }, role: Parameters<type
 describe("usage and settings", () => {
   it("reads the defaults, then what was saved, each save leaving the rest as it was", async () => {
     const { ws } = await freshTenant(w);
-    const unset = { ai_enabled: true, daily_credit_cap: 5_000_000, used_credits: 0 };
+    const unset = { ai_enabled: true, daily_credit_cap: 5_000_000, used_credits: 0, by_feature: {} };
     expect(await usage(ws)).toMatchObject({ ...unset, provider: null, model: null, providers: [] });
     await saveKey(ws);
     expect((await chooseModel(ws)).status).toBe(204);

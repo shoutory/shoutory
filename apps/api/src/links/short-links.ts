@@ -248,8 +248,8 @@ async function shortenedVersion(
   const shorts = shortUrlsOf(plan, outcome, new Map(targets.rows.map((row) => [row.id, targetOf(row)])));
   if (shorts.size === 0) return plan.version;
   const args = [scope.workspaceId, plan.draft, input.providers, input.now()] as const;
-  const plain = await resolveDraft(tx, ...args);
-  const short = await resolveDraft(tx, ...args, { shortUrls: shorts });
+  const plain = await resolveDraft(tx, ...args, { postId: input.postId });
+  const short = await resolveDraft(tx, ...args, { postId: input.postId, shortUrls: shorts });
   const stored = await storedHash(tx, scope, input.postId, plan.version);
   if (short.hash.equals(plain.hash) || (stored !== undefined && short.hash.equals(stored)))
     return plan.version;

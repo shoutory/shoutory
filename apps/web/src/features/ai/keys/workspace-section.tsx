@@ -1,4 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useEffect, useRef } from "react";
+import { useLocation } from "react-router";
 import { useLoad } from "../../../account/use-load";
 import type { Workspace } from "../../../shell/shell-data";
 import { Listed } from "../../../ui/change-actions";
@@ -65,15 +67,21 @@ const Heading = () => (
 
 /** The "AI keys" part of the workspace's agent settings, for whoever holds settings.manage. */
 export function AiKeysSection({ workspace, changed }: { workspace: Workspace; changed: () => void }) {
+  // A notice links to this part of the page, which the router does not move to by itself.
+  const asked = useLocation().hash === "#ai-keys";
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (asked) section.current?.focus();
+  }, [asked]);
   if (workspace.permissions.includes("settings.manage"))
     return (
       // The usage section links here, so the section can take the focus.
-      <section className="flex flex-col gap-3" data-testid="ai-keys" id="ai-keys" tabIndex={-1}>
+      <section ref={section} className="flex flex-col gap-3" data-testid="ai-keys" id="ai-keys" tabIndex={-1}>
         <Keys workspace={workspace} changed={changed} />
       </section>
     );
   return (
-    <section className="flex flex-col gap-3" data-testid="ai-keys" id="ai-keys" tabIndex={-1}>
+    <section ref={section} className="flex flex-col gap-3" data-testid="ai-keys" id="ai-keys" tabIndex={-1}>
       <Heading />
       <p>
         <Trans id="ai.keys.denied">Only people who manage settings can add or change AI keys.</Trans>

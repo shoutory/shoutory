@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { type CountingRule, countText } from "../counting/count-text.js";
+import { AI_LEVELS } from "../provenance.js";
 
 // Checked in full before it reaches the database: Postgres would drop an unknown key, and `jsonb` takes a float. Text
 // bounds count code points like `char_length`; byte bounds count the UTF-8 bytes of the text Postgres renders for the
@@ -165,6 +166,17 @@ export const cardSchema = z.strictObject({
 });
 export type Card = z.infer<typeof cardSchema>;
 
+/** The answers of the AI a variant's text used. More than this in one text is beyond any real post. */
+export const aiAssistedSchema = z.strictObject({
+  level: z.enum(AI_LEVELS).optional().describe("Worked out by the server; a sent value is ignored."),
+  generation_ids: z
+    .array(z.guid().toLowerCase())
+    .max(100)
+    .describe(
+      "Left out, the variant keeps the ids it has. An empty list takes the AI mark off, for a signed-in person only.",
+    ),
+});
+
 const variantShape = z.strictObject({
   channel_id: z.guid(),
   locale: languageTag.nullable(),
@@ -174,6 +186,7 @@ const variantShape = z.strictObject({
   settings: settingsSchema,
   media: z.array(mediumSchema).max(32),
   card: cardSchema.optional(),
+  ai_assisted: aiAssistedSchema.optional(),
 });
 const variantSchema = variantShape.refine((variant) => !variant.card || variant.media.length === 0, {
   message: "a link card goes without files",

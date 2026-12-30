@@ -66,6 +66,7 @@ const EXACT: Record<string, Record<string, string[]>> = {
   queue_slots: { shoutory_app: READ, shoutory_worker: READ },
   queue_slot_claims: { shoutory_app: READ, shoutory_worker: READ },
   workspace_notes: { shoutory_app: READ },
+  brand_kits: { shoutory_app: READ },
   recurrence_rules: { shoutory_app: READ, shoutory_worker: READ },
   labels: { shoutory_app: READ, shoutory_worker: READ },
   campaigns: { shoutory_app: READ, shoutory_worker: READ },
@@ -123,6 +124,9 @@ const EXACT: Record<string, Record<string, string[]>> = {
   workspace_ai_settings: { shoutory_app: READ },
   ai_workspace_counters: { shoutory_app: READ },
   ai_calls: { shoutory_app: READ },
+  // An answer is read only through a definer.
+  ai_generations: {},
+  ai_key_notices: {},
 };
 const COLUMN_GRANTS = [
   "shoutory_app workspaces.name UPDATE",

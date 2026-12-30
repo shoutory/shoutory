@@ -125,6 +125,8 @@ export const EVENT_CATALOG: readonly EventEntry[] = [
   ...ATTENTION,
   // Told to people only: an endpoint never hears of one being switched off.
   row("webhook.disabled", "notice", ["endpoint_id"], { feeds: NOTIFY }),
+  // A stored AI key its provider refused; only people who manage settings hear of it.
+  row("ai.key_failing", "notice", ["credential_id"], { feeds: NOTIFY }),
   // Notices that a sweep finds by itself; no outbox row announces them.
   ...[
     "media.held",

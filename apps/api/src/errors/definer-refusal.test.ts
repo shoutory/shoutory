@@ -231,6 +231,13 @@ const MAPPED: [string, string, string | undefined, string, Record<string, string
     "conflict",
     { reason: "version_changed" },
   ],
+  [
+    "SH409",
+    "brand_kit_save: version_changed",
+    "current_version 4",
+    "conflict",
+    { reason: "version_changed", current_version: 4 },
+  ],
   ["SH403", "approval: one_decider", undefined, "forbidden", { reason: "one_decider" }],
   ["SH409", "approval: stale_version", undefined, "conflict", { reason: "stale_version" }],
   ["SH409", "notification_target: version_changed", undefined, "conflict", { reason: "version_changed" }],

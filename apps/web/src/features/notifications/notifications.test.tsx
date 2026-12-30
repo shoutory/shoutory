@@ -214,6 +214,20 @@ const SENTENCES: [string, string, Record<string, unknown>, RegExp, string][] = [
   ],
   ["webhook_disabled", "v5", {}, /webhook endpoint was turned off/, `${home}/settings/webhooks`],
   [
+    "ai_key_failing",
+    "attention",
+    { provider: "openai", key_source: "workspace" },
+    /^.?OpenAI.? refused this workspace's key\. AI features that use it do not work\. Replace the key\.$/,
+    `${home}/settings/agents#ai-keys`,
+  ],
+  [
+    "ai_key_failing",
+    "attention",
+    { provider: "openai_compatible", key_source: "org" },
+    /^.?OpenAI-compatible server.? refused the organization key this workspace uses\. AI features that use it do not work\. Ask an organization Owner or Admin to replace it\.$/,
+    `${home}/settings/agents#ai-keys`,
+  ],
+  [
     "client_hold",
     "held",
     { post_id: "p9" },
@@ -249,6 +263,21 @@ const SENTENCES: [string, string, Record<string, unknown>, RegExp, string][] = [
     `${home}/posts/p9`,
   ],
 ];
+
+describe("a refused AI key in Arabic", () => {
+  it.each([
+    [
+      "workspace",
+      /^رفض .?OpenAI.? مفتاح مساحة العمل هذه\. لا تعمل مزايا الذكاء الاصطناعي التي تستخدم هذا المفتاح\. استبدله\.$/,
+    ],
+    ["org", /مفتاح المؤسسة الذي تستخدمه مساحة العمل هذه\..*مالكي المؤسسة أو مديريها استبداله\.$/],
+  ] as const)("says whose key it is and what to do, for the %s key", async (key_source, words) => {
+    const vars = { provider: "openai", key_source };
+    const one = notice(1, { kind: "ai_key_failing", level: "attention", vars });
+    const { host } = await visit({ notices: () => page([one]) }, "ar");
+    expect(rows(host)[0]?.querySelector("p")?.textContent).toMatch(words);
+  });
+});
 
 describe("one sentence and one next step per kind", () => {
   it.each(SENTENCES)("%s at level %s", async (kind, level, vars, words, href) => {

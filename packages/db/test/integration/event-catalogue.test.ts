@@ -38,6 +38,7 @@ const NOTICE_KIND_EVENTS: Readonly<Record<string, string>> = {
   feed_failing: "feed.failing",
   target_failing: "notification_target.failing",
   webhook_disabled: "webhook.disabled",
+  ai_key_failing: "ai.key_failing",
   channel_at_risk: "channel.at_risk",
   post_published: "post.published_notice",
   approval_reminder: "approval.reminder",

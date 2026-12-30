@@ -3,6 +3,10 @@ import { z } from "zod";
 export const AI_PROVIDER_KINDS = ["openai", "anthropic", "groq", "deepseek", "openai_compatible"] as const;
 export type AiProviderKind = (typeof AI_PROVIDER_KINDS)[number];
 
+/** What the writing assistant asks a model to do. */
+export const AI_PURPOSES = ["rewrite", "formal", "casual", "translate", "shorten", "adapt"] as const;
+export type AiPurpose = (typeof AI_PURPOSES)[number];
+
 /** The most characters one request may carry. */
 export const AI_INPUT_LIMITS = { body: 20_000, instruction: 5_000 } as const;
 

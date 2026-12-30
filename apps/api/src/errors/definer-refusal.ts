@@ -42,7 +42,8 @@ function expiryOf(detail: unknown): string | undefined {
   return Number.isNaN(at.getTime()) ? undefined : at.toISOString();
 }
 
-// `workspace_notes_save` puts "current_version N" in DETAIL so a stale writer learns the version to reload.
+// A versioned save puts "current_version N" in DETAIL so a stale writer learns the version to reload.
+const VERSIONED_SAVE = /^(?:workspace_notes_save|brand_kit_save):/;
 function currentVersionOf(detail: unknown): number | undefined {
   const found = typeof detail === "string" ? /^current_version (\d{1,9})$/.exec(detail) : null;
   return found ? Number(found[1]) : undefined;
@@ -82,7 +83,7 @@ function detailsOf(state: string, message: string, detail: unknown): RefusalDeta
   if (reason === undefined) return undefined;
   const expires = state === "SH410" && reason === "expired" ? expiryOf(detail) : undefined;
   const actions = NEXT_ACTIONS[reason];
-  const current = message.startsWith("workspace_notes_save:") ? currentVersionOf(detail) : undefined;
+  const current = VERSIONED_SAVE.test(message) ? currentVersionOf(detail) : undefined;
   return {
     reason,
     ...clientHeldOf(reason, detail),

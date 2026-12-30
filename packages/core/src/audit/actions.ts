@@ -193,6 +193,7 @@ export const AUDIT_ACTIONS = [
   "webhook_endpoint.secret_rotated",
   "webhook_endpoint.tested",
   "workspace.archived",
+  "workspace.brand_kit_saved",
   "workspace.created",
   "workspace.deletion_requested",
   "workspace.deletion_restored",

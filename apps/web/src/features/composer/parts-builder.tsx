@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { useContext, useEffect, useRef, useState } from "react";
 import { Button } from "../../ui/button";
 import { TextArea } from "../../ui/text-area";
+import { AssistantButton } from "./assistant/assistant";
 import { countersOf, type Provider, type VariantDoc, variantKey } from "./composer-data";
 import { CounterLine } from "./counters";
 import { EditLocked } from "./edit-lock";
@@ -66,6 +67,18 @@ function usePartEdits(parts: readonly string[], set: (next: string[]) => void) {
   return { root, said, move, remove };
 }
 
+function PartAssistant(props: { variant: VariantDoc; at: number; text: string; readOnly: boolean }) {
+  const { variant, at, text, readOnly } = props;
+  return (
+    <AssistantButton
+      box={{ kind: "part", key: variantKey(variant), index: at }}
+      text={text}
+      readOnly={readOnly}
+      name={<Trans id="composer.parts.label">Part {at + 1}</Trans>}
+    />
+  );
+}
+
 /** Ordered parts of a thread; each one is its own field, so each reads in its own direction. */
 export function PartsBuilder(props: Props) {
   const { variant, provider, onChange, onBlur } = props;
@@ -115,6 +128,7 @@ export function PartsBuilder(props: Props) {
               testId={`part-counter-${at}`}
               counters={countersOf(provider, shown(text), { settings: variant.settings })}
             />
+            <PartAssistant variant={variant} at={at} text={text} readOnly={readOnly} />
             {readOnly ? null : (
               <div className="flex flex-wrap gap-2">
                 <Button data-testid="part-up" aria-disabled={at === 0} onPress={() => move(at, -1)}>

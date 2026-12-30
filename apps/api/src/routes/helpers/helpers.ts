@@ -1,5 +1,6 @@
 import type { AuditAction } from "@shoutory/core/audit/actions";
-import { draftSchema } from "@shoutory/core/content";
+import type { AuthorizedScope } from "@shoutory/core/authz/scope";
+import { type Draft, draftSchema } from "@shoutory/core/content";
 import { GROUP_LIMITS, hashtagTag } from "@shoutory/core/content/hashtags";
 import { VARIABLE_NAME } from "@shoutory/core/content/variables";
 import type { TenantTx } from "@shoutory/db/context";
@@ -9,7 +10,8 @@ import { Refusal } from "../../errors/refusal.js";
 import { type App, defineRoute, EDIT } from "../../http/define-route.js";
 import { requireIdempotencyKey } from "../../http/idempotency-key.js";
 import { boundSearch, foldedMatch, pageAnswer, pageQuery, searchText } from "../../http/input.js";
-import type { Providers } from "../../posts/resolve.js";
+import { livePost } from "../../posts/preconditions.js";
+import { type Providers, recordedDraft, withAiMarks } from "../../posts/resolve.js";
 import { audited, type IpHmac } from "../labels/labels.js";
 import { registerDrafts } from "./drafts.js";
 
@@ -46,15 +48,46 @@ const groupBody = z.strictObject({
   name,
   tags: z.array(hashtagTag).min(1).max(GROUP_LIMITS.tags),
 });
-const templateBody = z.strictObject({
+const templateFields = {
   name,
   draft: draftSchema,
   label_ids: z.array(uuid).max(10).default([]),
-});
+};
+// `post_id` names the post a new template is made from, so its AI marks can be kept.
+const templateBody = z.strictObject({ ...templateFields, post_id: uuid.optional() });
+const templateUpdate = z.strictObject({ ...templateFields, draft: draftSchema.optional(), version });
 const ideaBody = z.strictObject({
   title: z.string().trim().min(1).max(120),
   body: z.string().max(5000).default(""),
 });
+
+// The draft of the post a new template names, read by the person's own rights.
+async function postDraft(tx: TenantTx, scope: AuthorizedScope, postId: string) {
+  const post = await livePost(tx, scope, postId);
+  return recordedDraft(tx, scope.workspaceId, postId, post.current_version_id);
+}
+
+async function storedDraft(tx: TenantTx, workspaceId: string, templateId: string) {
+  const found = await tx.query<{ snapshot: unknown }>(
+    "SELECT snapshot FROM app.templates WHERE workspace_id = $1 AND id = $2",
+    [workspaceId, templateId],
+  );
+  return z.object({ variants: draftSchema.shape.variants }).safeParse(found.rows[0]?.snapshot).data;
+}
+
+// A template's marks are judged against the post it is made from, or against what it held before.
+async function markedTemplate<B extends { draft?: Draft | undefined; post_id?: string | undefined }>(
+  tx: TenantTx,
+  scope: AuthorizedScope,
+  target: string | null,
+  body: B,
+): Promise<B> {
+  if (body.draft === undefined) return body;
+  let source: Draft | undefined;
+  if (target !== null) source = await storedDraft(tx, scope.workspaceId, target);
+  else if (body.post_id !== undefined) source = await postDraft(tx, scope, body.post_id);
+  return { ...body, draft: await withAiMarks(tx, scope.workspaceId, body.draft, source) };
+}
 
 // What a template keeps of its draft: no media (and the text type where media went), and the label ids beside the variants.
 const snapshotOf = (draft: z.infer<typeof draftSchema>, labelIds: string[]) =>
@@ -93,6 +126,13 @@ interface Kind<B extends z.ZodType> {
   /** The expression a list search matches, already folded; a kind without one has no search. */
   readonly search?: string;
   readonly full: string;
+  /** What the server writes into a body before it is saved; `target` is null on a create. */
+  readonly prepare?: (
+    tx: TenantTx,
+    scope: AuthorizedScope,
+    target: string | null,
+    body: z.infer<B>,
+  ) => Promise<z.infer<B>>;
   readonly save: (
     workspaceId: string,
     target: string | null,
@@ -139,7 +179,8 @@ const KINDS = {
     idColumn: "template_id",
     body: templateBody,
     // A save with no draft only renames: the stored channels and labels are not looked at again.
-    update: templateBody.extend({ draft: draftSchema.optional(), version }),
+    update: templateUpdate,
+    prepare: markedTemplate,
     preview: `id, name, version, updated_at, jsonb_array_length(snapshot -> 'variants') AS variant_count,
       left(coalesce(snapshot #>> '{variants,0,text}', ''), 200) AS text_preview`,
     // The name, then each variant's text and the texts of its parts.
@@ -195,7 +236,9 @@ function registerWrites<B extends z.ZodType>(app: App, kind: Kind<B>, ipHmac: Ip
     status: 201,
     handler: async ({ c, tx, scope, body, clientAddress }) => {
       requireIdempotencyKey(c);
-      const id = await writer(tx, kind.save(scope.workspaceId, null, body as z.infer<B>, null));
+      const given = body as z.infer<B>;
+      const written = kind.prepare ? await kind.prepare(tx, scope, null, given) : given;
+      const id = await writer(tx, kind.save(scope.workspaceId, null, written, null));
       await audited(tx, { c, ipHmac, address: clientAddress }, [kind.noun, actionOf(kind, "created"), id]);
       return (await tx.query(rowSql(kind, kind.full), [scope.workspaceId, id])).rows[0];
     },
@@ -209,7 +252,9 @@ function registerWrites<B extends z.ZodType>(app: App, kind: Kind<B>, ipHmac: Ip
     body: kind.update as never,
     handler: async ({ c, tx, scope, params, body, clientAddress }) => {
       const { version: expected, ...rest } = body as { version: number } & z.infer<B>;
-      await writer(tx, kind.save(scope.workspaceId, params.id, rest as z.infer<B>, expected));
+      const given = rest as z.infer<B>;
+      const written = kind.prepare ? await kind.prepare(tx, scope, params.id, given) : given;
+      await writer(tx, kind.save(scope.workspaceId, params.id, written, expected));
       await audited(tx, { c, ipHmac, address: clientAddress }, [
         kind.noun,
         actionOf(kind, "updated"),

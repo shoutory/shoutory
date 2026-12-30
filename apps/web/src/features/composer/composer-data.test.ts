@@ -14,6 +14,7 @@ import {
   toDraft,
   type VariantDoc,
   variantKey,
+  withChannels,
   withLanguage,
 } from "./composer-data";
 
@@ -191,6 +192,18 @@ describe("the languages of one channel", () => {
   });
 });
 
+describe("a language added to a channel an answer marks", () => {
+  it("names the answers its channel is marked by, as the server would give it", () => {
+    const doc = docOf(
+      "Hi",
+      variant({ locale: "en", aiIds: ["one"] }),
+      variant({ locale: "fr", aiIds: ["two", "one"] }),
+      variant({ channelId: "c2", aiIds: ["three"] }),
+    );
+    expect(withLanguage(doc, "c1~en", "ar").variants.at(-1)?.aiIds).toEqual(["one", "two"]);
+  });
+});
+
 describe("the variants of one channel", () => {
   it("keeps two variants of one channel apart by language, and a variant with no language by the channel alone", () => {
     expect(variantKey(variant())).toBe("c1");
@@ -260,6 +273,32 @@ describe("a variant with a link card", () => {
     expect(draft.variants[0]?.card).toEqual(card);
     const doc = docOf("Hi", variant({ card, mediaOverride: files }));
     expect(toDraft(doc).variants[0]?.card).toEqual(sent);
+  });
+});
+
+describe("the AI mark of a channel's version", () => {
+  const mark = { level: "full", generation_ids: ["0190a000-0000-7000-8000-000000000001"] };
+  const opened = () => {
+    const stored = toDraft(docOf("Hi", variant())).variants[0];
+    return { variants: [{ ...stored, ai_assisted: mark }] } as unknown as Parameters<typeof fromDraft>[0];
+  };
+
+  it("keeps the ids of a draft it opened and saves back", () => {
+    const saved = toDraft(fromDraft(opened())).variants[0] as { ai_assisted?: { generation_ids: string[] } };
+    expect(saved.ai_assisted?.generation_ids).toEqual(mark.generation_ids);
+  });
+
+  it("gives the ids of the shared text to a channel that takes it", () => {
+    const other = "0190a000-0000-7000-8000-00000000000b";
+    const doc = withChannels(fromDraft(opened()), [fromDraft(opened()).variants[0]?.channelId ?? "", other]);
+    const added = toDraft(doc).variants[1] as { ai_assisted?: { generation_ids: string[] } };
+    expect(added.ai_assisted?.generation_ids).toEqual(mark.generation_ids);
+  });
+
+  it("keeps the ids through an edit of the text", () => {
+    const doc = { ...fromDraft(opened()), base: "Hi there" };
+    const saved = toDraft(doc).variants[0] as { ai_assisted?: { generation_ids: string[] } };
+    expect(saved.ai_assisted?.generation_ids).toEqual(mark.generation_ids);
   });
 });
 

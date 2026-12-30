@@ -9,6 +9,8 @@ import { DirText } from "../../ui/dir-text";
 import { Select } from "../../ui/select";
 import { Switch } from "../../ui/switch";
 import { TextArea } from "../../ui/text-area";
+import { AssistantButton } from "./assistant/assistant";
+import { BaseMark, VariantMark } from "./assistant/mark";
 import { CardEditor } from "./card-editor";
 import type { LayerOf } from "./channel-layer";
 import { ChannelSettings } from "./channel-settings";
@@ -29,6 +31,7 @@ import {
   textOf,
   type VariantDoc,
   variantKey,
+  withShared,
   withVariant,
 } from "./composer-data";
 import { CounterLine, useIssueWords } from "./counters";
@@ -121,6 +124,8 @@ function BaseTab(props: EditorProps) {
           .join(" ")}
         {...(error === "" ? {} : { errorMessage: error })}
       />
+      <AssistantButton box={{ kind: "base" }} text={doc.base} readOnly={readOnly} />
+      <BaseMark doc={doc} onDoc={onDoc} readOnly={readOnly} />
       <div className="flex flex-col gap-1 text-sm text-text-muted">
         {doc.variants.map((variant) => {
           const provider = channels.providerOf(variant.channelId);
@@ -314,13 +319,16 @@ function ChannelTab({ variant, props: shown }: { variant: VariantDoc; props: Edi
       {provider ? (
         <TextCounter testId="variant-counter" provider={provider} doc={doc} variant={variant} />
       ) : null}
+      <AssistantButton
+        box={{ kind: "channel", key: variantKey(variant) }}
+        text={textOf(doc, variant)}
+        readOnly={readOnly}
+      />
+      <VariantMark variant={variant} doc={doc} onDoc={onDoc} readOnly={readOnly} />
       {overridden ? null : <LayerSwitch variant={variant} props={props} />}
       {overridden && !readOnly ? (
         <div>
-          <Button
-            data-testid="variant-reset"
-            onPress={() => onDoc(withVariant(doc, variantKey(variant), { override: null }))}
-          >
+          <Button data-testid="variant-reset" onPress={() => onDoc(withShared(doc, variantKey(variant)))}>
             <Trans id="composer.variant.reset">Reset to base</Trans>
           </Button>
         </div>

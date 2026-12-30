@@ -18,5 +18,6 @@ export function useGroupNames(): Record<Group, string> {
     channel_access: t({ id: "settings.notifications.group.channel_access", message: "Channel access" }),
     feed_stopped: t({ id: "settings.notifications.group.feed_stopped", message: "Feeds that stopped" }),
     webhooks: t({ id: "settings.notifications.group.webhooks", message: "Webhooks" }),
+    ai_key: t({ id: "settings.notifications.group.ai_key", message: "AI key problems" }),
   };
 }

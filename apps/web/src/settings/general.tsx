@@ -392,7 +392,7 @@ function General({ workspace }: { workspace: Workspace }) {
       ) : null}
       {state.status === "done" ? <GeneralForm profile={state.data} canEdit={canEdit} /> : null}
       {workspace.permissions.includes("posts.view") ? (
-        <WorkspaceNotes workspace={workspace.id} canEdit={canEdit} />
+        <WorkspaceNotes workspace={workspace.id} canEdit={canEdit} writing={workspace.ai_writing} />
       ) : null}
       {workspace.archived_at ? null : <ArchiveControl workspace={workspace} />}
     </>

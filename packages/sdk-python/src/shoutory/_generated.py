@@ -683,6 +683,14 @@ ListPostsAnswer = TypedDict(
     },
 )
 
+CreatePostBodyDraftVariantsItemAiAssisted = TypedDict(
+    "CreatePostBodyDraftVariantsItemAiAssisted",
+    {
+        "generation_ids": list[str],
+        "level": NotRequired[Literal["some", "full"]],
+    },
+)
+
 CreatePostBodyDraftVariantsItemCardImage = TypedDict(
     "CreatePostBodyDraftVariantsItemCardImage",
     {
@@ -721,6 +729,7 @@ CreatePostBodyDraftVariantsItemPartsItem = TypedDict(
 CreatePostBodyDraftVariantsItem = TypedDict(
     "CreatePostBodyDraftVariantsItem",
     {
+        "ai_assisted": NotRequired[CreatePostBodyDraftVariantsItemAiAssisted],
         "card": NotRequired[CreatePostBodyDraftVariantsItemCard],
         "channel_id": str,
         "locale": str | None,
@@ -762,6 +771,14 @@ CreatePostAnswer = TypedDict(
     },
 )
 
+ValidatePostBodyDraftVariantsItemAiAssisted = TypedDict(
+    "ValidatePostBodyDraftVariantsItemAiAssisted",
+    {
+        "generation_ids": list[str],
+        "level": NotRequired[Literal["some", "full"]],
+    },
+)
+
 ValidatePostBodyDraftVariantsItemCardImage = TypedDict(
     "ValidatePostBodyDraftVariantsItemCardImage",
     {
@@ -800,6 +817,7 @@ ValidatePostBodyDraftVariantsItemPartsItem = TypedDict(
 ValidatePostBodyDraftVariantsItem = TypedDict(
     "ValidatePostBodyDraftVariantsItem",
     {
+        "ai_assisted": NotRequired[ValidatePostBodyDraftVariantsItemAiAssisted],
         "card": NotRequired[ValidatePostBodyDraftVariantsItemCard],
         "channel_id": str,
         "locale": str | None,
@@ -1058,6 +1076,14 @@ GetPostAnswerDataTargetsItem = TypedDict(
     },
 )
 
+GetPostAnswerDataVariantsItemAiAssisted = TypedDict(
+    "GetPostAnswerDataVariantsItemAiAssisted",
+    {
+        "generation_ids": list[str],
+        "level": Literal["some", "full"] | str,
+    },
+)
+
 GetPostAnswerDataVariantsItemCardImage = TypedDict(
     "GetPostAnswerDataVariantsItemCardImage",
     {
@@ -1097,6 +1123,7 @@ GetPostAnswerDataVariantsItemPartsItem = TypedDict(
 GetPostAnswerDataVariantsItem = TypedDict(
     "GetPostAnswerDataVariantsItem",
     {
+        "ai_assisted": NotRequired[GetPostAnswerDataVariantsItemAiAssisted],
         "card": NotRequired[GetPostAnswerDataVariantsItemCard],
         "channel_id": str,
         "id": str,
@@ -1141,6 +1168,14 @@ GetPostAnswer = TypedDict(
     },
 )
 
+UpdatePostBodyDraftVariantsItemAiAssisted = TypedDict(
+    "UpdatePostBodyDraftVariantsItemAiAssisted",
+    {
+        "generation_ids": list[str],
+        "level": NotRequired[Literal["some", "full"]],
+    },
+)
+
 UpdatePostBodyDraftVariantsItemCardImage = TypedDict(
     "UpdatePostBodyDraftVariantsItemCardImage",
     {
@@ -1179,6 +1214,7 @@ UpdatePostBodyDraftVariantsItemPartsItem = TypedDict(
 UpdatePostBodyDraftVariantsItem = TypedDict(
     "UpdatePostBodyDraftVariantsItem",
     {
+        "ai_assisted": NotRequired[UpdatePostBodyDraftVariantsItemAiAssisted],
         "card": NotRequired[UpdatePostBodyDraftVariantsItemCard],
         "channel_id": str,
         "locale": str | None,
@@ -1220,6 +1256,14 @@ UpdatePostAnswer = TypedDict(
     },
 )
 
+EditPublishedPostBodyDraftVariantsItemAiAssisted = TypedDict(
+    "EditPublishedPostBodyDraftVariantsItemAiAssisted",
+    {
+        "generation_ids": list[str],
+        "level": NotRequired[Literal["some", "full"]],
+    },
+)
+
 EditPublishedPostBodyDraftVariantsItemCardImage = TypedDict(
     "EditPublishedPostBodyDraftVariantsItemCardImage",
     {
@@ -1258,6 +1302,7 @@ EditPublishedPostBodyDraftVariantsItemPartsItem = TypedDict(
 EditPublishedPostBodyDraftVariantsItem = TypedDict(
     "EditPublishedPostBodyDraftVariantsItem",
     {
+        "ai_assisted": NotRequired[EditPublishedPostBodyDraftVariantsItemAiAssisted],
         "card": NotRequired[EditPublishedPostBodyDraftVariantsItemCard],
         "channel_id": str,
         "locale": str | None,

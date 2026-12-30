@@ -13,6 +13,8 @@ import type { Manifest } from "@shoutory/provider-sdk/manifest";
 import type { Context, ErrorHandler, MiddlewareHandler } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import type { z } from "zod";
+import { AI_CALL_LIMITS } from "./ai/call.js";
+import { aiFetchFor } from "./ai/egress.js";
 import type { AiOptions } from "./ai/options.js";
 import type { AuthService } from "./auth/auth.js";
 import { registerAuthRoutes } from "./auth/mount.js";
@@ -46,6 +48,7 @@ import { registerNotice } from "./routes/admin/notice.js";
 import { registerPlatformNumbers } from "./routes/admin/platform-numbers.js";
 import { registerStorageCheck } from "./routes/admin/storage-check.js";
 import { registerSystem } from "./routes/admin/system.js";
+import { registerAiWriting } from "./routes/ai/copilot.js";
 import { registerOrganizationAiKeys } from "./routes/ai/organization-keys.js";
 import { registerOrganizationAiServers } from "./routes/ai/organization-servers.js";
 import { registerWorkspaceAiKeys } from "./routes/ai/workspace-keys.js";
@@ -432,6 +435,11 @@ function registerAiRoutes(app: App, options: AppOptions): void {
   registerWorkspaceAiSettings(app, deps);
   registerOrganizationAiKeys(app, deps);
   registerOrganizationAiServers(app, deps);
+  const fetchFor = aiFetchFor(options.ai, AI_CALL_LIMITS);
+  registerAiWriting(app, {
+    call: { pool: options.pool, keys: options.keys, fetchFor, logger: options.logger },
+    networks: options.channels?.providers ?? {},
+  });
 }
 
 function registerStorageRoutes(

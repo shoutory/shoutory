@@ -221,6 +221,7 @@ export const AUDIT_METADATA_KEYS: Readonly<Record<AuditAction, readonly string[]
   "workspace.created": NONE,
   "workspace.deletion_requested": SINCE,
   "workspace.deletion_restored": NONE,
+  "workspace.brand_kit_saved": NONE,
   "workspace.notes_saved": NONE,
   "workspace.owner_set": NONE,
   "workspace.owner_transferred": FROM_TO,

@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate, useRouteLoaderData } from "react-router
 import { z } from "zod";
 import { ApiError, keyedPost, request } from "../../http/client";
 import { SESSION_ROUTE_ID, type Session } from "../../session/session";
-import type { Workspace } from "../../shell/shell-data";
+import { useAiWriting, type Workspace } from "../../shell/shell-data";
 import { Banner } from "../../ui/banner";
 import { Button } from "../../ui/button";
 import { nameList } from "../../ui/dir-text";
@@ -12,6 +12,7 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { type Channel, RECONNECTABLE } from "../channels/channel-facts";
 import { SavedPostFiling } from "../labels/post-filing";
 import { duplicated, leftOutOf } from "../posts/post-effects";
+import { AssistantProvider } from "./assistant/assistant";
 import { layersOf } from "./channel-layer";
 import { ChannelPicker } from "./channel-picker";
 import {
@@ -414,8 +415,15 @@ function Writing({
           onActed: () => heading.current?.focus(),
         }
       : null;
+  const assisted = useAiWriting(workspace) && !fields.readOnly;
   return (
-    <>
+    <AssistantProvider
+      on={assisted}
+      workspace={workspace}
+      doc={doc}
+      onUpdate={fields.onUpdate}
+      channels={channels}
+    >
       <SaveSurface saver={saver} workspace={workspace} doc={doc} channels={channels} />
       <Fields
         {...fields}
@@ -434,7 +442,7 @@ function Writing({
           />
         }
       />
-    </>
+    </AssistantProvider>
   );
 }
 

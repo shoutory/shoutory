@@ -3,6 +3,7 @@ import type { Permission } from "@shoutory/core/authz";
 import { POST_STATUSES } from "@shoutory/core/board";
 import { draftSchema, OBJECT_OR_NULL, settingsSchema } from "@shoutory/core/content";
 import { LABEL_LIMITS } from "@shoutory/core/content/labels";
+import { AI_LEVELS } from "@shoutory/core/provenance";
 import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
 import { z } from "zod";
@@ -98,9 +99,10 @@ function registerValidate(app: App, providers: Providers): void {
 // the content shown, whatever a concurrent autosave does between two reads.
 const READ_POST = `
   SELECT p.id, p.status, p.current_version_id, p.author_kind, p.author_id, p.created_at, p.updated_at,
-    coalesce((SELECT jsonb_agg(CASE WHEN v.card IS NULL THEN to_jsonb(v) - 'card' ELSE to_jsonb(v) END
+    coalesce((SELECT jsonb_agg(to_jsonb(v) - array_remove(ARRAY[CASE WHEN v.card IS NULL THEN 'card' END,
+          CASE WHEN v.ai_assisted IS NULL THEN 'ai_assisted' END], NULL)
         ORDER BY v.id) FROM (
-      SELECT s.id, s.channel_id, s.locale, s.post_type, s.text, s.parts, s.settings, s.card,
+      SELECT s.id, s.channel_id, s.locale, s.post_type, s.text, s.parts, s.settings, s.card, s.ai_assisted,
         coalesce((SELECT json_agg(json_build_object('position', m.position, 'media_id', m.media_id,
             'alt_text', m.alt_text, 'crop', m.crop) ORDER BY m.position)
           FROM app.post_media AS m WHERE m.workspace_id = p.workspace_id AND m.variant_id = s.id
@@ -386,6 +388,7 @@ const variantOutput = z.object({
       image: z.object({ media_id: z.string(), sha256: z.string() }).optional(),
     })
     .optional(),
+  ai_assisted: z.object({ level: z.enum(AI_LEVELS), generation_ids: z.array(z.string()) }).optional(),
 });
 const postOutput = z.object({
   id: z.string(),
@@ -609,7 +612,7 @@ function registerRestore(app: App, providers: Providers, now: () => Date): void 
     handler: async ({ c, tx, scope, params }) => {
       const expected = expectedVersion(c);
       const draft = await recordedDraft(tx, scope.workspaceId, params.post_id, params.version_id);
-      await resolveDraft(tx, scope.workspaceId, draft, providers, now());
+      await resolveDraft(tx, scope.workspaceId, draft, providers, now(), { source: draft });
       const outcome = await callDefiner(tx, "SELECT * FROM app.post_restore($1, $2, $3, $4)", [
         scope.workspaceId,
         params.post_id,

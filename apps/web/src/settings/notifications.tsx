@@ -7,7 +7,7 @@ import { useInstanceMode } from "../auth/instance-mode";
 import { ApiError, request } from "../http/client";
 import { NotFoundPage } from "../pages/system-pages";
 import { useNeedsServer, useOnline } from "../shell/offline-banner";
-import { isUnknownWorkspace, useShellData } from "../shell/shell-data";
+import { isUnknownWorkspace, useAiWriting, useShellData } from "../shell/shell-data";
 import { Banner } from "../ui/banner";
 import { Button } from "../ui/button";
 import { ErrorPanel } from "../ui/error-panel";
@@ -18,6 +18,7 @@ import { TextField } from "../ui/text-field";
 import {
   type Channel,
   type Group,
+  offered,
   type Preferences,
   preferencesPath,
   preferencesSchema,
@@ -104,6 +105,7 @@ function Matrix({ workspace, initial }: { workspace: string; initial: Preference
   const needsServer = useNeedsServer();
   const offlineReason = "reason" in needsServer ? needsServer.reason : undefined;
   const [rows, setRows] = useState(initial);
+  const aiWriting = useAiWriting(workspace);
   const [failure, setFailure] = useState<ApiError | null>(null);
   const channels: [Channel, string][] = [
     ["in_app", t({ id: "settings.notifications.channel.in_app", message: "In the app" })],
@@ -142,35 +144,37 @@ function Matrix({ workspace, initial }: { workspace: string; initial: Preference
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
-              <tr
-                key={row.event_group}
-                data-testid={`group-${row.event_group}`}
-                className="border-t border-border"
-              >
-                <th scope="row" className="py-2 pe-4 text-start font-normal">
-                  {names[row.event_group]}
-                </th>
-                {channels.map(([channel, name]) => (
-                  <td key={channel} className="py-2 pe-4">
-                    <ChannelSwitch
-                      workspace={workspace}
-                      group={row.event_group}
-                      channel={channel}
-                      label={`${names[row.event_group]}: ${name}`}
-                      value={row[channel]}
-                      fallback={row[`default_${channel}`]}
-                      offlineReasonId={offlineReason === undefined ? undefined : reasonId}
-                      onSaved={saved(row.event_group, channel)}
-                      onFailed={setFailure}
-                    />
+            {rows
+              .filter((row) => offered(row.event_group, aiWriting))
+              .map((row) => (
+                <tr
+                  key={row.event_group}
+                  data-testid={`group-${row.event_group}`}
+                  className="border-t border-border"
+                >
+                  <th scope="row" className="py-2 pe-4 text-start font-normal">
+                    {names[row.event_group]}
+                  </th>
+                  {channels.map(([channel, name]) => (
+                    <td key={channel} className="py-2 pe-4">
+                      <ChannelSwitch
+                        workspace={workspace}
+                        group={row.event_group}
+                        channel={channel}
+                        label={`${names[row.event_group]}: ${name}`}
+                        value={row[channel]}
+                        fallback={row[`default_${channel}`]}
+                        offlineReasonId={offlineReason === undefined ? undefined : reasonId}
+                        onSaved={saved(row.event_group, channel)}
+                        onFailed={setFailure}
+                      />
+                    </td>
+                  ))}
+                  <td className="py-2 text-sm text-text-muted">
+                    <Trans id="settings.notifications.push.later">Coming later</Trans>
                   </td>
-                ))}
-                <td className="py-2 text-sm text-text-muted">
-                  <Trans id="settings.notifications.push.later">Coming later</Trans>
-                </td>
-              </tr>
-            ))}
+                </tr>
+              ))}
           </tbody>
         </table>
       </div>

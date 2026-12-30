@@ -201,6 +201,7 @@ export const AUDIT_ACCESS = {
   "webhook_endpoint.secret_rotated": "replay",
   "webhook_endpoint.tested": "none",
   "workspace.archived": "replay",
+  "workspace.brand_kit_saved": "none",
   "workspace.created": "none",
   "workspace.deletion_requested": "replay",
   "workspace.deletion_restored": "replay",

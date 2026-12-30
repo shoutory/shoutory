@@ -14,6 +14,7 @@ import { Button } from "../../../ui/button";
 import { DirText, nameList } from "../../../ui/dir-text";
 import { EmptyState } from "../../../ui/empty-state";
 import { LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
+import { AiMark } from "../../approval/ai-mark";
 import { useKindWord } from "../../approval/approval-words";
 import { BulkDialog } from "../../approval/inbox/bulk-dialog";
 import { type ApprovalRow, approvalRow, pageOf, usePagedList } from "../all-clients-data";
@@ -99,6 +100,7 @@ function Request({
           {" · "}
           <LocalizedDateTime value={new Date(row.created_at)} timeZone={readZone()} />
         </span>
+        {row.ai_assisted ? <AiMark level="some" /> : null}
         {why === null ? null : (
           <span data-testid="all-approvals-why" data-why={why} className="text-sm text-text-muted">
             {words[why]}

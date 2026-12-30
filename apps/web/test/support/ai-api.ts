@@ -59,6 +59,7 @@ export const UNSET_USAGE = {
   ai_enabled: true,
   daily_credit_cap: 5_000_000,
   used_credits: 0,
+  by_feature: {},
   day: "2026-12-30",
   zone: "Africa/Cairo",
   provider: null,

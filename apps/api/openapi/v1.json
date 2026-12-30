@@ -4887,6 +4887,27 @@
                         "items": {
                           "additionalProperties": false,
                           "properties": {
+                            "ai_assisted": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "generation_ids": {
+                                  "description": "Left out, the variant keeps the ids it has. An empty list takes the AI mark off, for a signed-in person only.",
+                                  "items": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  },
+                                  "maxItems": 100,
+                                  "type": "array"
+                                },
+                                "level": {
+                                  "description": "Worked out by the server; a sent value is ignored.",
+                                  "enum": ["some", "full"],
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["generation_ids"],
+                              "type": "object"
+                            },
                             "card": {
                               "additionalProperties": false,
                               "properties": {
@@ -5221,6 +5242,27 @@
                         "items": {
                           "additionalProperties": false,
                           "properties": {
+                            "ai_assisted": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "generation_ids": {
+                                  "description": "Left out, the variant keeps the ids it has. An empty list takes the AI mark off, for a signed-in person only.",
+                                  "items": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  },
+                                  "maxItems": 100,
+                                  "type": "array"
+                                },
+                                "level": {
+                                  "description": "Worked out by the server; a sent value is ignored.",
+                                  "enum": ["some", "full"],
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["generation_ids"],
+                              "type": "object"
+                            },
                             "card": {
                               "additionalProperties": false,
                               "properties": {
@@ -6331,6 +6373,22 @@
                         "variants": {
                           "items": {
                             "properties": {
+                              "ai_assisted": {
+                                "properties": {
+                                  "generation_ids": {
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "level": {
+                                    "enum": ["some", "full"],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["level", "generation_ids"],
+                                "type": "object"
+                              },
                               "card": {
                                 "properties": {
                                   "description": {
@@ -6638,6 +6696,27 @@
                         "items": {
                           "additionalProperties": false,
                           "properties": {
+                            "ai_assisted": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "generation_ids": {
+                                  "description": "Left out, the variant keeps the ids it has. An empty list takes the AI mark off, for a signed-in person only.",
+                                  "items": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  },
+                                  "maxItems": 100,
+                                  "type": "array"
+                                },
+                                "level": {
+                                  "description": "Worked out by the server; a sent value is ignored.",
+                                  "enum": ["some", "full"],
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["generation_ids"],
+                              "type": "object"
+                            },
                             "card": {
                               "additionalProperties": false,
                               "properties": {
@@ -6985,6 +7064,27 @@
                         "items": {
                           "additionalProperties": false,
                           "properties": {
+                            "ai_assisted": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "generation_ids": {
+                                  "description": "Left out, the variant keeps the ids it has. An empty list takes the AI mark off, for a signed-in person only.",
+                                  "items": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  },
+                                  "maxItems": 100,
+                                  "type": "array"
+                                },
+                                "level": {
+                                  "description": "Worked out by the server; a sent value is ignored.",
+                                  "enum": ["some", "full"],
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["generation_ids"],
+                              "type": "object"
+                            },
                             "card": {
                               "additionalProperties": false,
                               "properties": {

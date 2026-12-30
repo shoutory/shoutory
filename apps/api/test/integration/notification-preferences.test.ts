@@ -85,6 +85,7 @@ const GROUPS = [
   "channel_access",
   "feed_stopped",
   "webhooks",
+  "ai_key",
 ];
 
 // Bell, mail and digest as a member who chose nothing gets them.

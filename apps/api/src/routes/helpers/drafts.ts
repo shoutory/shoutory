@@ -26,14 +26,28 @@ interface Made {
   dropped: string[];
 }
 
-async function create(tx: TenantTx, workspaceId: string, draft: Draft, providers: Providers, now: Date) {
+interface Start {
+  readonly draft: Draft;
+  /** Set where the draft is a stored one, whose AI marks are trusted. */
+  readonly source?: Draft;
+}
+
+async function create(tx: TenantTx, workspaceId: string, start: Start, providers: Providers, now: Date) {
+  const { draft, source } = start;
   const { kept, dropped } = await withoutUnreachable(tx, workspaceId, draft);
   if (kept.variants.length === 0) {
     throw new Refusal("unprocessable_content", "every channel of the draft is unreachable", {
       details: { reason: "no_channel_left" },
     });
   }
-  const { snapshot, hash } = await resolveDraft(tx, workspaceId, kept, providers, now);
+  const { snapshot, hash } = await resolveDraft(
+    tx,
+    workspaceId,
+    kept,
+    providers,
+    now,
+    source ? { source } : {},
+  );
   const made = await callDefiner<{ post_id: string; version_id: string }>(
     tx,
     "SELECT * FROM app.post_create($1, $2::jsonb, $3)",
@@ -106,7 +120,9 @@ function registerApply(app: App, providers: Providers, ipHmac: IpHmac, now: () =
       const stored = templateSnapshot.safeParse(row.rows[0]?.snapshot);
       if (!row.rows[0]) throw new Refusal("not_found", "template row not visible");
       if (!stored.success) throw new Refusal("unprocessable_content", "the template is unreadable");
-      const made = await create(tx, scope.workspaceId, { variants: stored.data.variants }, providers, now());
+      const template = { variants: stored.data.variants };
+      const start = { draft: template, source: template };
+      const made = await create(tx, scope.workspaceId, start, providers, now());
       const labels = await liveLabels(tx, scope.workspaceId, stored.data.label_ids);
       await setLabels(tx, scope.workspaceId, made.post, labels);
       const result = { id: made.post, version_id: made.version, dropped: made.dropped };
@@ -149,7 +165,7 @@ function registerConvert(app: App, providers: Providers, ipHmac: IpHmac, now: ()
           media: [],
         })),
       };
-      const made = await create(tx, scope.workspaceId, draft, providers, now());
+      const made = await create(tx, scope.workspaceId, { draft }, providers, now());
       await callDefiner(tx, "SELECT app.idea_link($1, $2, $3)", [scope.workspaceId, path.idea_id, made.post]);
       const result = { id: made.post, version_id: made.version, dropped: made.dropped };
       const source = ["idea", "idea.converted", path.idea_id] as const;

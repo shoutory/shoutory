@@ -264,6 +264,10 @@ msgid "admin.monitoring.cause.reconcile_overdue"
 msgstr "{count, plural, one {{shown} unclear publish is late for its check.} other {{shown} unclear publishes are late for their check.}}"
 
 #. js-lingui-explicit-id
+msgid "ai.write.over"
+msgstr "{count, plural, one {# character} other {# characters}} over the limit for {name}."
+
+#. js-lingui-explicit-id
 #. placeholder {0}: formatNumber(count, prefs)
 msgid "client_links.days"
 msgstr "{count, plural, one {1 day} other {{0} days}}"
@@ -401,6 +405,14 @@ msgid "admin.password_link.lifetime"
 msgstr "{minutes, plural, one {It works for # minute.} other {It works for # minutes.}}"
 
 #. js-lingui-explicit-id
+msgid "ai.write.key_org"
+msgstr "{model}, with the organization's key"
+
+#. js-lingui-explicit-id
+msgid "ai.write.key_workspace"
+msgstr "{model}, with this workspace's key"
+
+#. js-lingui-explicit-id
 msgid "posts.summary"
 msgstr "{n} of {m} published"
 
@@ -430,6 +442,10 @@ msgid "ai.keys.terms"
 msgstr "{name} data terms"
 
 #. js-lingui-explicit-id
+msgid "ai.write.no_answer"
+msgstr "{name} did not answer. Nothing in your post changed."
+
+#. js-lingui-explicit-id
 msgid "ai.usage.models_unavailable"
 msgstr "{name} did not send its list of models. Try again."
 
@@ -442,8 +458,20 @@ msgid "composer.media.fitted"
 msgstr "{name} is sent a smaller copy of this picture."
 
 #. js-lingui-explicit-id
+msgid "ai.write.refused_key"
+msgstr "{name} refused the key. Nothing in your post changed."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.notice_org"
+msgstr "{name} refused the organization key this workspace uses"
+
+#. js-lingui-explicit-id
 msgid "ai.keys.rejected_key"
 msgstr "{name} refused this key. Check that you copied all of it."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.notice_workspace"
+msgstr "{name} refused this workspace's key"
 
 #. js-lingui-explicit-id
 msgid "ai.keys.redirect"
@@ -1643,6 +1671,10 @@ msgid "composer.helpers.add"
 msgstr "Add"
 
 #. js-lingui-explicit-id
+msgid "ai.words.add"
+msgstr "Add"
+
+#. js-lingui-explicit-id
 msgid "share_links.add_title"
 msgstr "Add a contact"
 
@@ -1967,12 +1999,28 @@ msgid "agents.policy.title"
 msgstr "Agents and AI"
 
 #. js-lingui-explicit-id
+msgid "ai.usage.notice_body_org"
+msgstr "AI features that use it do not work. Ask an organization Owner or Admin to replace it."
+
+#. js-lingui-explicit-id
+msgid "ai.usage.notice_body"
+msgstr "AI features that use it do not work. Replace the key."
+
+#. js-lingui-explicit-id
 msgid "ai.usage.off"
 msgstr "AI is off in this workspace."
 
 #. js-lingui-explicit-id
+msgid "settings.notifications.group.ai_key"
+msgstr "AI key problems"
+
+#. js-lingui-explicit-id
 msgid "ai.keys.title"
 msgstr "AI keys"
+
+#. js-lingui-explicit-id
+msgid "ai.words.help"
+msgstr "AI suggestions that hold one of these are marked. Your own posts are not checked."
 
 #. js-lingui-explicit-id
 msgid "ai.usage.title"
@@ -2555,6 +2603,10 @@ msgid "queues.move.reset_title"
 msgstr "Ask for approval?"
 
 #. js-lingui-explicit-id
+msgid "ai.write.ask_manager"
+msgstr "Ask someone who manages settings."
+
+#. js-lingui-explicit-id
 msgid "auth.invite.ask"
 msgstr "Ask the person who invited you for a new invitation."
 
@@ -3091,6 +3143,10 @@ msgstr "Cancel"
 
 #. js-lingui-explicit-id
 msgid "approval.bulk.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "ai.words.cancel"
 msgstr "Cancel"
 
 #. js-lingui-explicit-id
@@ -3818,6 +3874,10 @@ msgstr "Close"
 #. js-lingui-explicit-id
 msgid "activity.resolved.dismiss"
 msgstr "Closed a send that was not confirmed"
+
+#. js-lingui-explicit-id
+msgid "ai.write.running"
+msgstr "Closing this does not stop the request. It still counts."
 
 #. js-lingui-explicit-id
 msgid "device.code_label"
@@ -4934,6 +4994,10 @@ msgid "composer.restore.no"
 msgstr "Discard"
 
 #. js-lingui-explicit-id
+msgid "ai.write.discard"
+msgstr "Discard"
+
+#. js-lingui-explicit-id
 msgid "activity.post_discarded"
 msgstr "Discarded the post"
 
@@ -4992,6 +5056,10 @@ msgstr "Do this later"
 #. js-lingui-explicit-id
 msgid "connect.result.first_post.later"
 msgstr "Do this later"
+
+#. js-lingui-explicit-id
+msgid "ai.mark.remove_help"
+msgstr "Do this only when the text is your own again."
 
 #. js-lingui-explicit-id
 msgid "approval.type.document"
@@ -5941,6 +6009,10 @@ msgid "composer.ph.variable"
 msgstr "first_name"
 
 #. js-lingui-explicit-id
+msgid "ai.write.adapt"
+msgstr "Fit each channel"
+
+#. js-lingui-explicit-id
 msgid "media.fit.ok"
 msgstr "Fits"
 
@@ -6762,6 +6834,10 @@ msgid "composer.conflict.mine"
 msgstr "Keep mine"
 
 #. js-lingui-explicit-id
+msgid "ai.words.keep"
+msgstr "Keep mine"
+
+#. js-lingui-explicit-id
 msgid "rss.queue.drafts"
 msgstr "Keep new items as drafts"
 
@@ -6998,15 +7074,15 @@ msgid "account.profile.digits_latin"
 msgstr "Latin"
 
 #. js-lingui-explicit-id
+msgid "approval.leave.go"
+msgstr "Leave"
+
+#. js-lingui-explicit-id
 msgid "members.leave_confirm"
 msgstr "Leave"
 
 #. js-lingui-explicit-id
 msgid "composer.upload.leave.go"
-msgstr "Leave"
-
-#. js-lingui-explicit-id
-msgid "approval.leave.go"
 msgstr "Leave"
 
 #. js-lingui-explicit-id
@@ -7114,6 +7190,10 @@ msgid "calendar.view.list"
 msgstr "List"
 
 #. js-lingui-explicit-id
+msgid "ai.words.saved"
+msgstr "List saved"
+
+#. js-lingui-explicit-id
 msgid "board.list_link"
 msgstr "List view"
 
@@ -7147,6 +7227,10 @@ msgstr "Load more"
 
 #. js-lingui-explicit-id
 msgid "settings.notes.latest"
+msgstr "Load the latest"
+
+#. js-lingui-explicit-id
+msgid "ai.words.latest"
 msgstr "Load the latest"
 
 #. js-lingui-explicit-id
@@ -7638,8 +7722,16 @@ msgid "shell.nav.more"
 msgstr "More"
 
 #. js-lingui-explicit-id
+msgid "ai.write.casual"
+msgstr "More casual"
+
+#. js-lingui-explicit-id
 msgid "admin.grow.connections"
 msgstr "More database connections"
+
+#. js-lingui-explicit-id
+msgid "ai.write.formal"
+msgstr "More formal"
 
 #. js-lingui-explicit-id
 msgid "shell.nav.more_label"
@@ -8217,6 +8309,10 @@ msgid "ai.keys.empty"
 msgstr "No AI keys yet. Add your provider key to use AI features in this workspace."
 
 #. js-lingui-explicit-id
+msgid "ai.usage.empty"
+msgstr "No AI use today."
+
+#. js-lingui-explicit-id
 msgid "approval.media.no_alt"
 msgstr "No alt text"
 
@@ -8675,6 +8771,10 @@ msgstr "No UTM presets yet"
 #. js-lingui-explicit-id
 msgid "channels.defaults.no_utm"
 msgstr "No UTM presets yet. <0>Make one</0>."
+
+#. js-lingui-explicit-id
+msgid "ai.words.empty"
+msgstr "No words yet."
 
 #. js-lingui-explicit-id
 msgid "admin.monitoring.cause.no_worker"
@@ -9445,6 +9545,10 @@ msgid "ai.keys.denied"
 msgstr "Only people who manage settings can add or change AI keys."
 
 #. js-lingui-explicit-id
+msgid "ai.words.denied"
+msgstr "Only people who manage settings can change this list."
+
+#. js-lingui-explicit-id
 msgid "ai.usage.denied"
 msgstr "Only people who manage settings can see AI usage and limits."
 
@@ -9814,6 +9918,7 @@ msgstr "Page not found"
 
 #. js-lingui-explicit-id
 #. placeholder {0}: at + 1
+#. placeholder {0}: box.index + 1
 msgid "composer.parts.label"
 msgstr "Part {0}"
 
@@ -11042,6 +11147,10 @@ msgid "import.edit.media_remove_named"
 msgstr "Remove {name}"
 
 #. js-lingui-explicit-id
+msgid "ai.words.remove"
+msgstr "Remove {word}"
+
+#. js-lingui-explicit-id
 msgid "admin.social.clear_title"
 msgstr "Remove <0>{name}</0> credentials"
 
@@ -11140,6 +11249,10 @@ msgstr "Remove the file"
 #. js-lingui-explicit-id
 msgid "org.branding.logo_remove"
 msgstr "Remove the logo"
+
+#. js-lingui-explicit-id
+msgid "ai.mark.remove"
+msgstr "Remove the mark"
 
 #. js-lingui-explicit-id
 msgid "admin.notice.remove"
@@ -11258,6 +11371,10 @@ msgid "ai.keys.replace"
 msgstr "Replace key"
 
 #. js-lingui-explicit-id
+msgid "ai.words.replace"
+msgstr "Replace my list"
+
+#. js-lingui-explicit-id
 msgid "settings.notes.replace"
 msgstr "Replace my text"
 
@@ -11268,6 +11385,10 @@ msgstr "Replace the address"
 #. js-lingui-explicit-id
 msgid "settings.notes.replace_ask"
 msgstr "Replace the text you typed with the latest saved text?"
+
+#. js-lingui-explicit-id
+msgid "ai.words.replace_ask"
+msgstr "Replace your list with the latest saved list?"
 
 #. js-lingui-explicit-id
 msgid "activity.resolved.supersede"
@@ -11611,6 +11732,10 @@ msgid "ai.keys.revoked"
 msgstr "Revoked"
 
 #. js-lingui-explicit-id
+msgid "ai.write.rewrite"
+msgstr "Rewrite"
+
+#. js-lingui-explicit-id
 msgid "members.col_role"
 msgstr "Role"
 
@@ -11857,6 +11982,10 @@ msgstr "Save schedule"
 #. js-lingui-explicit-id
 msgid "settings.notifications.target.save"
 msgstr "Save target"
+
+#. js-lingui-explicit-id
+msgid "ai.words.save"
+msgstr "Save the list"
 
 #. js-lingui-explicit-id
 msgid "calendar.reschedule.save"
@@ -12592,6 +12721,10 @@ msgid "client_links.heading"
 msgstr "Shared links"
 
 #. js-lingui-explicit-id
+msgid "ai.write.shorten"
+msgstr "Shorten to fit"
+
+#. js-lingui-explicit-id
 msgid "links.shortener.endpoint"
 msgstr "Shortener address (https)"
 
@@ -13274,6 +13407,10 @@ msgid "admin.numbers.success_rate"
 msgstr "Success rate"
 
 #. js-lingui-explicit-id
+msgid "ai.write.suggestion"
+msgstr "Suggested text"
+
+#. js-lingui-explicit-id
 msgid "comments.replacement.label"
 msgstr "Suggested text (optional)"
 
@@ -13457,6 +13594,10 @@ msgstr "Text on the primary colour in the dark theme"
 #. js-lingui-explicit-id
 msgid "org.branding.pair.light_on_primary"
 msgstr "Text on the primary colour in the light theme"
+
+#. js-lingui-explicit-id
+msgid "ai.write.used"
+msgstr "Text replaced."
 
 #. js-lingui-explicit-id
 msgid "import.help.setting_text_free"
@@ -13649,6 +13790,14 @@ msgstr "The answer did not arrive. The list has been read again, so check what t
 #. js-lingui-explicit-id
 msgid "links.shortener.test.bad_path"
 msgstr "The answer had no link at the answer path. Check the field and the answer path."
+
+#. js-lingui-explicit-id
+msgid "ai.write.cut"
+msgstr "The answer stopped before its end."
+
+#. js-lingui-explicit-id
+msgid "ai.write.lost_counted"
+msgstr "The answer was lost, and the request was counted. Trying again is a new request."
 
 #. js-lingui-explicit-id
 msgid "webhooks.test.too_large"
@@ -13853,6 +14002,10 @@ msgstr "The copy kept outside the database differs from the head in the database
 #. js-lingui-explicit-id
 msgid "audit.verify.object_missing"
 msgstr "The copy kept outside the database is missing. The entries still match their signature; ask your instance operator to restore the copy from a backup of the storage."
+
+#. js-lingui-explicit-id
+msgid "ai.write.price_changed"
+msgstr "The cost has changed, so nothing was sent. Check the new figure above, then try again."
 
 #. js-lingui-explicit-id
 msgid "agents.policy.meter.at_cap"
@@ -14125,6 +14278,14 @@ msgstr "The link was already made. It was shown only once: show a new one if you
 #. js-lingui-explicit-id
 msgid "client_links.expires"
 msgstr "The link works for"
+
+#. js-lingui-explicit-id
+msgid "ai.words.full"
+msgstr "The list is full. Remove one to add another."
+
+#. js-lingui-explicit-id
+msgid "ai.words.conflict.what"
+msgstr "The list was changed by someone else"
 
 #. js-lingui-explicit-id
 msgid "settings.brand.logo_waiting"
@@ -14515,6 +14676,10 @@ msgid "admin.monitoring.cause.ledger_unreadable"
 msgstr "The storage that holds the restore records cannot be read."
 
 #. js-lingui-explicit-id
+msgid "ai.write.ready"
+msgstr "The suggested text is ready."
+
+#. js-lingui-explicit-id
 msgid "notices.target_failing"
 msgstr "The team chat {who} keeps failing. Open the notification settings to see why."
 
@@ -14529,6 +14694,10 @@ msgstr "The test did not get a short link"
 #. js-lingui-explicit-id
 msgid "settings.notifications.target.test.failed"
 msgstr "The test message was not delivered"
+
+#. js-lingui-explicit-id
+msgid "ai.write.fits"
+msgstr "The text already fits every selected channel."
 
 #. js-lingui-explicit-id
 msgid "composer.issue.variable_unresolved"
@@ -14606,6 +14775,10 @@ msgstr "The workspace becomes read-only and nothing in it is published while it 
 #. js-lingui-explicit-id
 msgid "import.row.storage_full"
 msgstr "The workspace has no room left for the linked files."
+
+#. js-lingui-explicit-id
+msgid "ai.words.notes"
+msgstr "The writing assistant follows the writing style described here."
 
 #. js-lingui-explicit-id
 msgid "share_links.contact.disable_body"
@@ -15165,6 +15338,10 @@ msgid "connect.result.wrong_account.headline"
 msgstr "This is a different account"
 
 #. js-lingui-explicit-id
+msgid "ai.words.duplicate"
+msgstr "This is already in the list."
+
+#. js-lingui-explicit-id
 msgid "import.file.malformed.what"
 msgstr "This is not a valid CSV file"
 
@@ -15602,6 +15779,18 @@ msgid "approval.reason.not_in_step"
 msgstr "This step is for other approvers."
 
 #. js-lingui-explicit-id
+msgid "ai.write.new_links"
+msgstr "This text adds links that were not in yours:"
+
+#. js-lingui-explicit-id
+msgid "ai.write.banned"
+msgstr "This text has words your workspace does not use: {words}"
+
+#. js-lingui-explicit-id
+msgid "ai.write.too_long"
+msgstr "This text is too long for the assistant."
+
+#. js-lingui-explicit-id
 msgid "composer.schedule.gap"
 msgstr "This time does not exist on {date}. Pick another time"
 
@@ -15835,6 +16024,10 @@ msgid "audit.verify.to"
 msgstr "To (UTC date)"
 
 #. js-lingui-explicit-id
+msgid "ai.write.shorten_to"
+msgstr "To {count, plural, one {# character} other {# characters}}, for {name}"
+
+#. js-lingui-explicit-id
 msgid "admin.grow.worker.one_more"
 msgstr "To add one, raise {variable} in this machine's {file} by one, then run this in the {folder} folder:"
 
@@ -15845,6 +16038,10 @@ msgstr "To remove this access later, open:"
 #. js-lingui-explicit-id
 msgid "calendar.today"
 msgstr "Today"
+
+#. js-lingui-explicit-id
+msgid "ai.usage.by_feature"
+msgstr "Today by feature"
 
 #. js-lingui-explicit-id
 msgid "ai.usage.at_cap"
@@ -15931,6 +16128,18 @@ msgid "request_log.tool"
 msgstr "Tool"
 
 #. js-lingui-explicit-id
+msgid "ai.write.translate"
+msgstr "Translate"
+
+#. js-lingui-explicit-id
+msgid "ai.write.to_arabic"
+msgstr "Translate to Arabic"
+
+#. js-lingui-explicit-id
+msgid "ai.write.to_english"
+msgstr "Translate to English"
+
+#. js-lingui-explicit-id
 msgid "import.help.setting_boolean"
 msgstr "true or false. Default: {fallback}"
 
@@ -15960,6 +16169,10 @@ msgstr "Try again"
 
 #. js-lingui-explicit-id
 msgid "composer.upload.retry"
+msgstr "Try again"
+
+#. js-lingui-explicit-id
+msgid "ai.write.retry"
 msgstr "Try again"
 
 #. js-lingui-explicit-id
@@ -16135,6 +16348,10 @@ msgid "composer.language.undo"
 msgstr "Undo"
 
 #. js-lingui-explicit-id
+msgid "ai.write.undo"
+msgstr "Undo"
+
+#. js-lingui-explicit-id
 msgid "composer.publish.undo"
 msgstr "Undo (until sending starts)"
 
@@ -16213,6 +16430,14 @@ msgstr "Unsigned: no signing key was set when the day closed"
 #. js-lingui-explicit-id
 msgid "admin.monitoring.up_since"
 msgstr "Up since <0/>"
+
+#. js-lingui-explicit-id
+msgid "ai.write.cost"
+msgstr "Up to {cost} each time"
+
+#. js-lingui-explicit-id
+msgid "ai.write.cost_channels"
+msgstr "Up to {cost} for {count, plural, one {# channel} other {# channels}}"
 
 #. js-lingui-explicit-id
 msgid "billing.up_to"
@@ -16357,6 +16582,10 @@ msgid "settings.notes.too_long"
 msgstr "Use at most 2,000 characters."
 
 #. js-lingui-explicit-id
+msgid "ai.words.too_long"
+msgstr "Use at most 60 characters."
+
+#. js-lingui-explicit-id
 msgid "media.edit.tag_invalid"
 msgstr "Use at most 64 characters, on one line."
 
@@ -16407,6 +16636,10 @@ msgstr "Use the saved logo"
 #. js-lingui-explicit-id
 msgid "composer.conflict.theirs"
 msgstr "Use theirs"
+
+#. js-lingui-explicit-id
+msgid "ai.write.use"
+msgstr "Use this text"
 
 #. js-lingui-explicit-id
 msgid "admin.users.col_user"
@@ -16664,6 +16897,10 @@ msgstr "Wait half an hour, then run the login command again."
 
 #. js-lingui-explicit-id
 msgid "webhooks.log.waiting"
+msgstr "Waiting"
+
+#. js-lingui-explicit-id
+msgid "ai.write.waiting"
 msgstr "Waiting"
 
 #. js-lingui-explicit-id
@@ -17069,6 +17306,10 @@ msgstr "We could not load the labels and campaign"
 #. js-lingui-explicit-id
 msgid "today.recent.failed"
 msgstr "We could not load the last results"
+
+#. js-lingui-explicit-id
+msgid "ai.words.latest_failed"
+msgstr "We could not load the latest list"
 
 #. js-lingui-explicit-id
 msgid "settings.notes.latest_failed"
@@ -17519,6 +17760,10 @@ msgid "audit.verify.failed.what"
 msgstr "We could not verify the log"
 
 #. js-lingui-explicit-id
+msgid "ai.write.lost"
+msgstr "We did not get the answer. Try again; it is not counted twice."
+
+#. js-lingui-explicit-id
 msgid "device.unknown.what"
 msgstr "We do not know whether that was done"
 
@@ -17875,8 +18120,16 @@ msgid "agents.policy.meter.within"
 msgstr "Within the daily limit."
 
 #. js-lingui-explicit-id
+msgid "ai.words.field"
+msgstr "Word or phrase"
+
+#. js-lingui-explicit-id
 msgid "admin.notice.text"
 msgstr "Words of the notice"
+
+#. js-lingui-explicit-id
+msgid "ai.words.title"
+msgstr "Words to avoid"
 
 #. js-lingui-explicit-id
 msgid "admin.monitoring.role.worker"
@@ -18033,6 +18286,18 @@ msgstr "Write your post first."
 #. js-lingui-explicit-id
 msgid "admin.system.storage_intro"
 msgstr "Writes a small object, reads it back and deletes it."
+
+#. js-lingui-explicit-id
+msgid "ai.write.title"
+msgstr "Writing assistant"
+
+#. js-lingui-explicit-id
+msgid "ai.mark.full"
+msgstr "Written by AI"
+
+#. js-lingui-explicit-id
+msgid "ai.mark.some"
+msgstr "Written with AI help"
 
 #. js-lingui-explicit-id
 msgid "posts.settings.yes"
@@ -18530,6 +18795,10 @@ msgid "approval.leave.body"
 msgstr "Your changes to the approval rules are not saved."
 
 #. js-lingui-explicit-id
+msgid "ai.words.leave"
+msgstr "Your changes to the list are not saved."
+
+#. js-lingui-explicit-id
 msgid "import.help.channels_title"
 msgstr "Your channels"
 
@@ -18630,6 +18899,10 @@ msgid "share.heading.link"
 msgstr "Your link"
 
 #. js-lingui-explicit-id
+msgid "ai.words.conflict.meaning"
+msgstr "Your list is kept here. Load the latest list to see what changed, then save again."
+
+#. js-lingui-explicit-id
 msgid "share.comment.name"
 msgstr "Your name"
 
@@ -18692,6 +18965,10 @@ msgstr "Your post was rejected."
 #. js-lingui-explicit-id
 msgid "account.data.erasure.queued"
 msgstr "Your request is in. The account is erased within a minute, and you are signed out then."
+
+#. js-lingui-explicit-id
+msgid "ai.write.still_running"
+msgstr "Your request is still running. Try again in a moment."
 
 #. js-lingui-explicit-id
 msgid "portal.nav.label"
@@ -18768,6 +19045,10 @@ msgstr "Your sign-in expired"
 #. js-lingui-explicit-id
 msgid "onboarding.helper_team"
 msgstr "Your team works together in one workspace with shared channels and approvals."
+
+#. js-lingui-explicit-id
+msgid "ai.write.changed"
+msgstr "Your text changed after this suggestion was made."
 
 #. js-lingui-explicit-id
 msgid "settings.notes.conflict.meaning"

@@ -1,5 +1,6 @@
 import { reviewerSteps } from "@shoutory/core/approval/view-model";
 import {
+  aiAssistedSchema,
   cardSchema,
   type Draft,
   draftSchema,
@@ -81,6 +82,7 @@ const detailVariant = z.object({
     }),
   ),
   card: cardSchema.optional(),
+  ai_assisted: aiAssistedSchema.optional(),
 });
 
 const target = z.object({
@@ -201,12 +203,25 @@ export interface VariantDoc {
   card?: Variant["card"];
   /** The channel's signature and UTM values, laid over the shared text while the variant follows it. */
   layer?: TextDefaults | undefined;
+  /** The AI answers behind the variant's text; an empty list takes the mark off. */
+  aiIds?: string[] | undefined;
+  [PARTS_READ]?: symbol;
 }
+
+/**
+ * Marks a list of parts read from the server, so that one brought back or settled over another is told apart. A copy of
+ * the variant keeps it; it is never sent or stored.
+ */
+export const PARTS_READ: unique symbol = Symbol("parts read");
 
 export interface Doc {
   base: string;
+  /** The AI answers behind the shared text, for a channel that takes it. */
+  baseIds?: string[] | undefined;
   baseMedia: Medium[];
   variants: VariantDoc[];
+  /** The texts known to be an AI answer word for word, which the mark is worded by; never sent. */
+  aiExact?: string[] | undefined;
 }
 
 /**
@@ -275,6 +290,7 @@ export function toDraft(doc: Doc): Draft {
       settings: variant.settings,
       media: mediaOf(doc, variant),
       ...(variant.card && mediaOf(doc, variant).length === 0 ? { card: variant.card } : {}),
+      ...(variant.aiIds ? { ai_assisted: { generation_ids: variant.aiIds } } : {}),
     })),
   };
 }
@@ -304,8 +320,21 @@ export function fromDraft(draft: Draft, layerOf: LayerOf = NO_LAYER): Doc {
   const base = mostCommon(read, (one) => one.shared)?.shared ?? "";
   const mediaKey = (media: Medium[]) => JSON.stringify(media);
   const baseMedia = mostCommon(draft.variants, (variant) => mediaKey(variant.media))?.media ?? [];
+  const baseIds = [
+    ...new Set(
+      read
+        .filter((one) => one.under === base || one.variant.text === base)
+        .flatMap((one) => one.variant.ai_assisted?.generation_ids ?? []),
+    ),
+  ];
+  // A text stored as wholly AI's stays so until it is edited.
+  const aiExact = draft.variants
+    .filter((variant) => variant.ai_assisted?.level === "full")
+    .flatMap((variant) => [variant.text, ...variant.parts.map((part) => part.text)]);
   return {
     base,
+    ...(baseIds.length > 0 ? { baseIds } : {}),
+    ...(aiExact.length > 0 ? { aiExact } : {}),
     baseMedia,
     variants: read.map(({ variant, layer, under }) => ({
       channelId: variant.channel_id.toLowerCase(),
@@ -318,6 +347,8 @@ export function fromDraft(draft: Draft, layerOf: LayerOf = NO_LAYER): Doc {
       mediaOverride: mediaKey(variant.media) === mediaKey(baseMedia) ? null : variant.media,
       settings: variant.settings,
       ...(variant.card ? { card: variant.card } : {}),
+      ...(variant.ai_assisted ? { aiIds: variant.ai_assisted.generation_ids } : {}),
+      ...(variant.parts.length > 0 ? { [PARTS_READ]: Symbol() } : {}),
     })),
   };
 }
@@ -352,9 +383,17 @@ export function withChannels(doc: Doc, channelIds: readonly string[], layerOf: L
   const kept = doc.variants.filter((variant) => channelIds.includes(variant.channelId));
   const added = channelIds
     .filter((id) => !kept.some((variant) => variant.channelId === id))
-    .map((id) => ({ ...newVariant(id), layer: layerOf(id) }));
+    .map((id) => ({
+      ...newVariant(id),
+      layer: layerOf(id),
+      ...(doc.baseIds ? { aiIds: doc.baseIds } : {}),
+    }));
   return { ...doc, variants: [...kept, ...added] };
 }
+
+/** The channel goes back to the shared text, and to what is known of where that text came from. */
+export const withShared = (doc: Doc, key: string): Doc =>
+  withVariant(doc, key, { override: null, ...(doc.baseIds ? { aiIds: doc.baseIds } : {}) });
 
 /** The most variants a post holds, the same cap the server applies. */
 export const MAX_VARIANTS = 100;
@@ -376,7 +415,16 @@ export function canonicalLocale(text: string): string | undefined {
 export function withLanguage(doc: Doc, key: string, locale: string): Doc {
   const source = doc.variants.find((variant) => variantKey(variant) === key);
   if (!source || doc.variants.length >= MAX_VARIANTS) return doc;
-  const added: VariantDoc = { ...newVariant(source.channelId), locale, override: "", mediaOverride: [] };
+  // The server gives a new language the answers of its channel; named here, so that they are not taken off by mistake.
+  const marked = doc.variants.filter((one) => one.channelId === source.channelId);
+  const aiIds = [...new Set(marked.flatMap((one) => one.aiIds ?? []))].slice(0, 100);
+  const added: VariantDoc = {
+    ...newVariant(source.channelId),
+    locale,
+    override: "",
+    mediaOverride: [],
+    ...(aiIds.length > 0 ? { aiIds } : {}),
+  };
   return doc.variants.some((one) => variantKey(one) === variantKey(added))
     ? doc
     : { ...doc, variants: [...doc.variants, added] };

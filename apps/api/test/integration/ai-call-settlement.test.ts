@@ -110,10 +110,11 @@ const ANSWER_BYTES = Buffer.byteLength(ANSWER, "utf8");
 describe("an answered call", () => {
   it("books what was measured, keeps the response id and sends the purpose's output limit", async () => {
     const w = await world();
-    await expect(call(w)).resolves.toMatchObject({
+    await expect(call(w, { bannedWords: [ANSWER] })).resolves.toMatchObject({
       text: ANSWER,
       state: "complete",
-      moderation: "none",
+      bannedWords: [ANSWER],
+      moderation: "local",
       keySource: "workspace",
       providerResponseId: "chatcmpl-1",
     });

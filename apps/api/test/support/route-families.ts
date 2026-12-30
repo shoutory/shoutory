@@ -34,10 +34,15 @@ export const APP_ONLY: readonly Family[] = [
   },
   { name: "running the server", reason: "the operator's own screens", match: under("/api/v1/admin") },
   {
+    name: "writing assistant",
+    reason: "asked for by a person while writing; an agent brings a model of its own",
+    match: under(`${WS}/ai/writing`),
+  },
+  {
     name: "administration",
     reason: "who and what a workspace works with, set up by a person",
     match: new RegExp(
-      `^[A-Z]+ (/api/v1/api-keys|/api/v1/oauth-apps|${ORG}|${WS}/(ai|approval-policy|archive|unarchive|branding|channels|` +
+      `^[A-Z]+ (/api/v1/api-keys|/api/v1/oauth-apps|${ORG}|${WS}/(ai(?!/writing)|approval-policy|archive|unarchive|brand-kit|branding|channels|` +
         `connect|invitations|link-shortener|members(?!/me/)|notes|notification-targets|oauth-apps|portal|restore-hold|` +
         `share-links))(/|$)|^PATCH ${WS}$`,
     ),

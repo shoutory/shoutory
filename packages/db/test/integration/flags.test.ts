@@ -119,7 +119,8 @@ describe("flags_read", () => {
         "SELECT flag_key, scope, scope_id, override_on FROM app.flags_read()",
       );
       expect(result.error).toBeUndefined();
-      expect(ids(result.rows ?? [])).toEqual([...expected].sort());
+      // The flag the migrations seed has no override, so every caller gets its one row.
+      expect(ids(result.rows ?? [])).toEqual([...expected, "ai-writing||"].sort());
     },
   );
 });

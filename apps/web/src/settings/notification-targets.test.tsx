@@ -1,6 +1,15 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { click, closeApp, json, press as keyboard, openApp, refusal, settle } from "../../test/support/app";
+import {
+  click,
+  closeApp,
+  json,
+  press as keyboard,
+  openApp,
+  refusal,
+  roleOf,
+  settle,
+} from "../../test/support/app";
 import { byId, type Call, stubComposerApi, typeInto } from "../../test/support/composer-api";
 
 // The team chat targets of the notification settings (T-05): an Editor is told who manages them, an Admin sees the list
@@ -44,9 +53,11 @@ const target = (change: Record<string, unknown> = {}) => ({
 interface Setup {
   targets?: () => Response | Promise<Response>;
   answer?: (call: Call) => Response | Promise<Response> | undefined;
+  writing?: boolean;
 }
 async function open(setup: Setup = {}) {
   const stub = stubComposerApi({
+    workspaces: roleOf("owner", setup.writing ?? false),
     answer: (call) => {
       if (call.method === "GET" && call.path === "notification-preferences")
         return json({ data: PREFERENCES });
@@ -140,6 +151,33 @@ describe("the test message", () => {
     expect(byId("target-test-failed")?.textContent).not.toContain(cause);
     expect(byId("target-test-failed")?.querySelectorAll("p")).toHaveLength(2);
     expect(byId("target-test-ok")).toBeNull();
+  });
+});
+
+describe("the AI key group of a target", () => {
+  it.each([
+    [true, true],
+    [false, false],
+  ])("with the writing features %s, offers the AI key group: %s", async (writing, shown) => {
+    await open({ writing, targets: () => json({ data: [] }) });
+    await press("target-add");
+    expect(document.querySelector('[data-testid="target-group-ai_key"]') !== null).toBe(shown);
+  });
+
+  it("keeps the AI key group of a target that has it while the writing features are off", async () => {
+    let sent: { event_groups?: string[] } = {};
+    await open({
+      targets: () => json({ data: [target({ event_groups: ["post_failed", "ai_key"] })] }),
+      answer: (call) => {
+        if (call.method !== "PUT") return undefined;
+        sent = call.body as typeof sent;
+        return json({ data: { id: "target-1" } });
+      },
+    });
+    await press("target-rotate");
+    typeInto(byId("target-url") as HTMLInputElement, "https://hooks.example.test/services/a/b/c");
+    await press("target-save");
+    expect(sent.event_groups).toEqual(["post_failed", "ai_key"]);
   });
 });
 

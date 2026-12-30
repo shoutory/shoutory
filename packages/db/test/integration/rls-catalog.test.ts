@@ -437,12 +437,24 @@ const DEFINERS: Definer[] = [
   },
   { name: "ai_call_key", args: "p_ws uuid, p_key uuid, p_generation integer", callers: [], helper: true },
   { name: "ai_call_own", args: "p_call uuid", callers: [], helper: true },
+  { name: "ai_key_failing", args: "p_ws uuid, p_key uuid, p_generation integer", callers: ["shoutory_app"] },
   { name: "ai_choice", args: "p_ws uuid", callers: ["shoutory_app"] },
   {
     name: "ai_call_start",
-    args: "p_call uuid, p_ws uuid, p_key uuid, p_generation integer, p_provider_kind text, p_host_entry uuid, p_model text, p_purpose text, p_profile uuid, p_reserve bigint",
+    args: "p_call uuid, p_ws uuid, p_key uuid, p_generation integer, p_provider_kind text, p_host_entry uuid, p_model text, p_purpose text, p_profile uuid, p_reserve bigint, p_request uuid",
     callers: ["shoutory_app"],
   },
+  {
+    name: "ai_generation_claim",
+    args: "p_ws uuid, p_request uuid, p_call uuid, p_purpose text, p_hash bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "ai_generation_settle",
+    args: "p_ws uuid, p_request uuid, p_call uuid, p_output text, p_finish text",
+    callers: ["shoutory_app"],
+  },
+  { name: "ai_generation_accept", args: "p_ws uuid, p_id uuid", callers: ["shoutory_app"] },
   {
     name: "ai_call_book",
     args: "p_call uuid, p_booked bigint, p_input integer, p_output integer, p_response_id text",
@@ -450,6 +462,7 @@ const DEFINERS: Definer[] = [
   },
   { name: "ai_call_release", args: "p_call uuid, p_error_class text", callers: ["shoutory_app"] },
   { name: "ai_call_expire", args: "p_now timestamp with time zone", callers: ["shoutory_worker"] },
+  { name: "ai_generation_facts", args: "p_ws uuid, p_texts text[], p_ids uuid[]", callers: ["shoutory_app"] },
   { name: "ai_key_sealed", args: "p_org uuid, p_ws uuid, p_key uuid", callers: ["shoutory_app"] },
   {
     name: "ai_credentials_reseal_batch",
@@ -1613,6 +1626,11 @@ const DEFINERS: Definer[] = [
   {
     name: "workspace_channels_expiring",
     args: "p_ws uuid, p_now timestamp with time zone, p_days integer",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "brand_kit_save",
+    args: "p_ws uuid, p_words text[], p_expected integer",
     callers: ["shoutory_app"],
   },
   {

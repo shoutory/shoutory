@@ -852,6 +852,8 @@ function revised(
       media,
       // A link card stands only where there are no files; new files take its place.
       ...(variant.card && media.length === 0 ? { card: variant.card } : {}),
+      // The server works the level out again from the new text.
+      ...(variant.ai_assisted ? { ai_assisted: variant.ai_assisted } : {}),
     };
   });
 }

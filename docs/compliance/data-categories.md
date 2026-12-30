@@ -31,6 +31,9 @@ removed when a workspace or a user is erased; they stay until their retention en
 The delivery log of webhooks (`app.webhook_deliveries`) keeps up to 2 KiB of what the customer's own server answered,
 for 30 days, with credential patterns removed.
 
+The AI writing assistant keeps each answer (`app.ai_generations`), how the answer ended and whether the person used
+it, for 30 days. It does not keep the text that was sent, only a digest that tells a repeated request from another.
+
 ## Tables
 
 | table | category |
@@ -114,6 +117,7 @@ for 30 days, with credential patterns removed.
 | `app.organization_branding` | `tenancy` |
 | `app.workspace_branding` | `tenancy` |
 | `app.workspace_notes` | `content` |
+| `app.brand_kits` | `content` |
 | `app.organization_sso_domains` | `tenancy` |
 | `app.sso_group_mappings` | `tenancy` |
 | `app.sso_identity` | `account` |
@@ -150,6 +154,8 @@ for 30 days, with credential patterns removed.
 | `app.workspace_ai_settings` | `none` |
 | `app.ai_workspace_counters` | `none` |
 | `app.ai_calls` | `account` |
+| `app.ai_generations` | `content` |
+| `app.ai_key_notices` | `none` |
 | `app.agent_policies` | `none` |
 | `app.agent_budget_counters` | `none` |
 | `app.agent_post_units` | `none` |

@@ -1119,6 +1119,13 @@ REGISTRY["app.workspace_notes"] = {
   ],
   insertForB: () => `INSERT INTO app.workspace_notes (workspace_id, body) VALUES ('${WB}', 'notes-b2')`,
 };
+REGISTRY["app.brand_kits"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [`INSERT INTO app.brand_kits (workspace_id) VALUES ('${WA}'), ('${WB}')`],
+  insertForB: () => `INSERT INTO app.brand_kits (workspace_id) VALUES ('${WB}')`,
+};
 REGISTRY["app.utm_presets"] = {
   key: "workspace_id",
   a: WA,
@@ -1290,6 +1297,20 @@ REGISTRY["app.ai_workspace_counters"] = {
   seed: [aiCounterRow(WA, "2026-01-01"), aiCounterRow(WB, "2026-01-01")],
   insertForB: () => aiCounterRow(WB, "2026-01-02"),
 };
+const aiKeyNoticeRow = (organization: string, workspace: string) =>
+  `INSERT INTO app.ai_key_notices (organization_id, workspace_id, credential_id, generation)
+   SELECT organization_id, '${workspace}', id, 1 FROM app.ai_credentials
+    WHERE organization_id = '${organization}' AND scope = 'org'`;
+REGISTRY["app.ai_key_notices"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [aiKeyNoticeRow(OA, WA), aiKeyNoticeRow(OB, WB)],
+  // The other side's key is hidden from a caller, so the row names one that no policy has to show.
+  insertForB: () =>
+    `INSERT INTO app.ai_key_notices (organization_id, workspace_id, credential_id, generation)
+     VALUES ('${OB}', '${WB}', gen_random_uuid(), 1)`,
+};
 const aiCallRow = (organization: string, workspace: string) =>
   `INSERT INTO app.ai_calls (id, organization_id, workspace_id, key_source, purpose, provider_kind, model, day,
      reserved_credits, lease_until)
@@ -1301,6 +1322,16 @@ REGISTRY["app.ai_calls"] = {
   b: WB,
   seed: [aiCallRow(OA, WA), aiCallRow(OB, WB)],
   insertForB: () => aiCallRow(OB, WB),
+};
+const aiGenerationRow = (workspace: string) =>
+  `INSERT INTO app.ai_generations (workspace_id, ai_call_id, purpose, client_request_id, prompt_hash)
+   VALUES ('${workspace}', gen_random_uuid(), 'rewrite', gen_random_uuid(), sha256('matrix'))`;
+REGISTRY["app.ai_generations"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [aiGenerationRow(WA), aiGenerationRow(WB)],
+  insertForB: () => aiGenerationRow(WB),
 };
 const LEDGER_PARENTS = new Set(["app.channels", "app.posts", "app.post_variants", "app.media_assets"]);
 const TABLES = Object.keys(REGISTRY);
@@ -1367,6 +1398,7 @@ const SEED_ORDER = [
   "app.organization_branding",
   "app.workspace_branding",
   "app.workspace_notes",
+  "app.brand_kits",
   "app.roles",
   "app.workspace_members",
   "app.invitations",
@@ -1446,6 +1478,8 @@ const SEED_ORDER = [
   "app.workspace_ai_settings",
   "app.ai_workspace_counters",
   "app.ai_calls",
+  "app.ai_generations",
+  "app.ai_key_notices",
   "app.idempotency_keys",
   "app.operations",
   "app.operation_media",
@@ -1473,12 +1507,13 @@ beforeAll(async () => {
     const db = await cloneTemplate(env, inject("shoutoryTemplate"));
     await withAdminClient(env, db.name, async (admin) => {
       await seed(admin);
-      // The idempotency keys, decision addresses, company identities, group mappings and upload links carry no runtime
-      // read grant (runtime-grants.test.ts, sso-isolation.test.ts); the matrix plants the read so its policies are the
-      // thing under test.
+      // The idempotency keys, decision addresses, company identities, group mappings, upload links, AI answers and what
+      // was told about a refused AI key carry no runtime read grant (runtime-grants.test.ts, sso-isolation.test.ts); the
+      // matrix plants the read so its policies are the thing under test.
       await admin.query(
         `GRANT SELECT ON app.idempotency_keys, app.portal_decision_ips, app.share_link_devices,
-           app.sso_identity, app.sso_group_mappings, app.media_upload_links, app.agent_people TO shoutory_app`,
+           app.sso_identity, app.sso_group_mappings, app.media_upload_links, app.agent_people,
+           app.ai_generations, app.ai_key_notices TO shoutory_app`,
       );
       if (withGrants)
         await admin.query(`GRANT INSERT, UPDATE, DELETE ON ${TABLES.join(", ")} TO shoutory_app`);

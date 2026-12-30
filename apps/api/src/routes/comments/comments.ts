@@ -217,7 +217,9 @@ function registerApply(app: App, providers: Providers, now: () => Date): void {
         [scope.workspaceId, expected],
       );
       const draft = spliced(draftSchema.parse(raw.rows[0]?.draft), row.anchor, row.suggestion.replacement);
-      const { snapshot, hash } = await resolveDraft(tx, scope.workspaceId, draft, providers, now());
+      const { snapshot, hash } = await resolveDraft(tx, scope.workspaceId, draft, providers, now(), {
+        postId: row.post,
+      });
       const outcome = await callDefiner(tx, "SELECT * FROM app.apply_suggestion($1, $2, $3, $4::jsonb, $5)", [
         scope.workspaceId,
         params.comment_id,

@@ -1,7 +1,10 @@
 import { type APIRequestContext, type Browser, expect, type Page, test } from "@playwright/test";
 import { asMember, type Member, memberId, requireApproval, signedIn } from "../support/approval";
+import { ledgerRows } from "../support/control";
 import { createClient, createMember, loadFounder } from "../support/journey";
 import { CONNECTORS, localWhen, pickerRow } from "../support/publishing";
+import { axeViolations } from "../support/quality";
+import { setPreferences } from "../support/screens";
 import { APP_ORIGIN } from "../support/stack";
 
 // The approver's side of a covered post, on the real API: the request waits in the inbox, is approved from its own screen
@@ -16,6 +19,7 @@ const SECOND = "A post its author changes after submitting";
 const BELL_POST = "A post that reaches the bell";
 
 interface World {
+  organization: string;
   workspace: string;
   channel: string;
   editor: Member;
@@ -54,7 +58,8 @@ function world(page: Page, browser: Browser, request: APIRequestContext): Promis
       },
     });
     expect(saved.status()).toBe(200);
-    return { workspace: client.id, channel: await CONNECTORS.mastodon(page, client.id), editor, approver };
+    const channel = await CONNECTORS.mastodon(page, client.id);
+    return { organization: client.organization, workspace: client.id, channel, editor, approver };
   })();
   return made;
 }
@@ -135,6 +140,48 @@ test("a post its author changes and submits again replaces the request and offer
     await expect(approver.getByTestId("approval-stale")).toHaveCount(0);
     await expect(approver.getByTestId("approval-approve")).not.toHaveAttribute("aria-disabled", "true");
   });
+});
+
+const MARKED_POST = "A post AI helped to write";
+const MARK_WORDS = { en: "Written with AI help", ar: "كُتب بمساعدة الذكاء الاصطناعي" };
+
+// The stack has no AI provider, so the mark is written into the version as the server records it.
+const markVersion = (postId: string) =>
+  ledgerRows(
+    `UPDATE app.post_versions AS v SET snapshot = jsonb_set(v.snapshot, '{draft,variants,0,ai_assisted}',
+       '{"level": "some", "generation_ids": []}') FROM app.posts AS p
+     WHERE p.id = '${postId}' AND v.id = p.current_version_id`,
+  );
+
+test("an approver reads in words that AI helped to write a post, in both languages", async ({
+  browser,
+  page,
+  request,
+}) => {
+  const place = await world(page, browser, request);
+  await asMember(browser, place.editor, (editing) => submit(editing, place, MARKED_POST));
+  await asMember(browser, place.approver, async (approver) => {
+    const listed = await approver.request.get(`/api/v1/workspaces/${place.workspace}/approval-requests`);
+    const items = (
+      (await listed.json()) as { data: { items: { post_id: string; request_id: string; preview: string }[] } }
+    ).data.items;
+    const made = items.find((item) => item.preview.includes(MARKED_POST));
+    if (made === undefined) throw new Error("the marked post's request is not in the approver's inbox");
+    markVersion(made.post_id);
+    for (const language of ["en", "ar"] as const) {
+      await setPreferences(approver, language, "light");
+      await approver.goto(`/w/${place.workspace}/approvals`);
+      await expect(rowOf(approver, MARKED_POST).getByTestId("ai-mark")).toHaveText(MARK_WORDS[language]);
+      expect(await axeViolations(approver)).toEqual([]);
+      await approver.goto(`/w/${place.workspace}/approvals/${made.request_id}`);
+      await expect(approver.getByTestId("ai-mark")).toHaveText(MARK_WORDS[language]);
+      expect(await axeViolations(approver)).toEqual([]);
+    }
+  });
+  await page.goto(`/o/${place.organization}/approvals`);
+  await expect(page.getByTestId("all-approvals-row").filter({ hasText: MARKED_POST })).toContainText(
+    MARK_WORDS.en,
+  );
 });
 
 test("the bell of an approver shows a new approval request without a reload and marks it read", async ({

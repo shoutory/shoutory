@@ -140,8 +140,11 @@ describe("output cleaning", () => {
     expect(cleanOutput("known.example/A", "read known.example/a").newLinks).toEqual(["known.example/A"]);
   });
 
-  it("claims no moderation", () => {
-    expect(cleanOutput("ok", "a post").moderation).toBe("none");
+  it("names the listed words the answer holds, leaves the text as it is and claims only a local check", () => {
+    const cleaned = cleanOutput("a cheap offer", "a post", ["cheap", "free"]);
+    expect(cleaned.text).toBe("a cheap offer");
+    expect(cleaned.bannedWords).toEqual(["cheap"]);
+    expect(cleaned.moderation).toBe("local");
   });
 
   // Each of these costs a pattern that backtracks, or a cleaning that needs a pass for each, the square of its size.
@@ -158,6 +161,14 @@ describe("output cleaning", () => {
       expect(performance.now() - started).toBeLessThan(5_000);
     },
   );
+
+  it("reads one letter and then 1 MiB of accent marks against a full list in linear time", () => {
+    const answer = `a${at(0x301).repeat(1_048_576)}`;
+    const avoided = Array.from({ length: 200 }, (_, index) => `word ${index}`);
+    const started = performance.now();
+    cleanOutput(answer, "a post", avoided);
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
 });
 
 const SHORT = { counting: { unit: "codepoints" }, maxLength: 5 } as const;

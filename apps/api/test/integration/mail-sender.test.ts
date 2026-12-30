@@ -124,6 +124,7 @@ describe("a notice mail on its way out", () => {
     ["channel_at_risk", "channel_id", "channels/{id}"],
     ["feed_failing", "name", "rss"],
     ["webhook_disabled", "endpoint_id", "settings/webhooks/{id}"],
+    ["ai_key_failing", "name", "settings/agents#ai-keys"],
   ] as const)("%s gets the workspace name and its link from the sender", async (template, key, page) => {
     const target = randomUUID();
     const ws = await withAdminClient(env, db.name, async (admin) => {

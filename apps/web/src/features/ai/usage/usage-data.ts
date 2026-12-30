@@ -21,6 +21,7 @@ export const usageSchema = z.object({
   ai_enabled: z.boolean(),
   daily_credit_cap: z.number().int(),
   used_credits: z.number().int(),
+  by_feature: z.record(z.string(), z.number().int()),
   day: z.string(),
   zone: z.string(),
   provider: z.string().nullable(),

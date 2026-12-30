@@ -1,6 +1,6 @@
 // Only type imports, so the repository's invariant can load this file with Node and check it against the app's routes.
 import { readFileSync } from "node:fs";
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import type { linked } from "../../apps/web/src/account/linked-accounts.js";
 import type { monitoringSchema } from "../../apps/web/src/admin/monitoring-answer.js";
 import type { platformNumbersSchema } from "../../apps/web/src/admin/platform-numbers-answer.js";
@@ -19,6 +19,7 @@ import type {
   modelsSchema as aiModels,
   usageSchema as aiUsage,
 } from "../../apps/web/src/features/ai/usage/usage-data.js";
+import type { kitSchema as brandKit } from "../../apps/web/src/features/ai/words/kit-data.js";
 import type {
   calendarAnswer as allClientsCalendar,
   channelRow as allClientsChannel,
@@ -38,6 +39,10 @@ import type { detailSchema as channelDetail } from "../../apps/web/src/features/
 import type { pageSchema as channelPage } from "../../apps/web/src/features/channels/channels-hub.js";
 import type { platformSchema } from "../../apps/web/src/features/channels/connect-wizard.js";
 import type { commentList } from "../../apps/web/src/features/comments/comment-data.js";
+import type {
+  estimateSchema,
+  answerSchema as writingAnswer,
+} from "../../apps/web/src/features/composer/assistant/writing-api.js";
 import type { detailOrNone, providerList } from "../../apps/web/src/features/composer/composer.js";
 import type { snippetList } from "../../apps/web/src/features/composer/helpers/helpers-data.js";
 import type { listSchema as apiKeyList } from "../../apps/web/src/features/developers/api-keys/api-keys-page.js";
@@ -996,6 +1001,7 @@ const AI_USAGE_VIEW = {
   ai_enabled: true,
   daily_credit_cap: 5_000_000,
   used_credits: 1_240_000,
+  by_feature: { rewrite: 900_000, translate: 340_000 },
   day: "2026-12-30",
   zone: "Africa/Cairo",
   provider: "openai",
@@ -1009,6 +1015,10 @@ const AI_MODELS = {
   verdict: "ok",
   models: ["example-model"],
 } satisfies Sent<typeof aiModels>;
+const AI_BRAND_KIT = {
+  banned_words: ["guaranteed", "عرض خاص"],
+  version: 3,
+} satisfies Sent<typeof brandKit>;
 const AI_ORGANIZATION_KEYS = {
   keys: [{ ...AI_KEY, workspace_ids: [] }],
 } satisfies Sent<typeof organizationKeys>;
@@ -2555,6 +2565,58 @@ async function fulfilDraft(
   );
 }
 
+// The stack reaches no model, so the writing routes are answered here.
+export const SUGGESTION_TEXT = "Join us on Saturday: the doors open at nine.";
+const WRITING_ESTIMATE = {
+  each: 12_345,
+  fitted: 30_000,
+  provider: "openai",
+  model: "example-model",
+  key_source: "workspace",
+} satisfies Sent<typeof estimateSchema>;
+const WRITING_ANSWER = {
+  id: "0190a000-0000-7000-8000-0000000003d1",
+  text: SUGGESTION_TEXT,
+  state: "complete",
+  new_links: [],
+  banned_words: [],
+} satisfies Sent<typeof writingAnswer>;
+export const WRITING_NO_ANSWER = {
+  status: 503,
+  contentType: "application/json",
+  body: JSON.stringify({
+    error: {
+      code: "service_unavailable",
+      message: "no answer",
+      requestId: "e2e",
+      details: { reason: "ai_no_answer" },
+    },
+  }),
+};
+
+export async function fulfilWriting(
+  page: Page,
+  workspace: string,
+  run: Parameters<Route["fulfill"]>[0] = reply({ data: WRITING_ANSWER }),
+): Promise<void> {
+  const base = `**/api/v1/workspaces/${workspace}/ai/writing`;
+  await page.route(`${base}/estimate`, (route) => route.fulfill(reply({ data: WRITING_ESTIMATE })));
+  await page.route(`${base}/run`, (route) => route.fulfill(run));
+  await page.route(`${base}/*/accept`, (route) => route.fulfill({ status: 204 }));
+}
+
+async function openAssistant(
+  page: Page,
+  context: Context,
+  run?: Parameters<Route["fulfill"]>[0],
+): Promise<void> {
+  await fulfilComposer(page, context.workspace, true);
+  await fulfilWriting(page, context.workspace, run);
+  await visit((c) => `/w/${c.workspace}/posts/${DRAFT_ID}/edit`)(page, context);
+  await page.getByTestId("ai-open").first().click();
+  await page.getByTestId("ai-action-rewrite").click();
+}
+
 // A draft on a network with a link card and a content warning, so the card editor and the preview's cover are shown.
 async function fulfilCard(page: Page, workspace: string): Promise<void> {
   await fulfilComposer(page, workspace, true);
@@ -2648,6 +2710,23 @@ function allClientsScreens(): Screen[] {
     screen("all-clients-approvals", "/approvals", ["all-clients-approvals-scroll"]),
     screen("all-clients-channels", "/channels", ["all-clients-channels-scroll"]),
   ];
+}
+
+async function openAgents(page: Page, context: Context): Promise<void> {
+  const answers = {
+    "agent-policies": { data: AGENT_POLICIES, meta: { next_cursor: null } },
+    "ai/keys": { data: AI_WORKSPACE_VIEW },
+    "ai/usage": { data: AI_USAGE_VIEW },
+    "ai/models": { data: AI_MODELS },
+    "brand-kit": { data: AI_BRAND_KIT },
+  };
+  for (const [path, json] of Object.entries(answers)) {
+    await page.route(
+      (url) => url.pathname === `/api/v1/workspaces/${context.workspace}/${path}`,
+      (route) => route.fulfill({ json }),
+    );
+  }
+  await visit((c) => `/w/${c.workspace}/settings/agents`)(page, context);
 }
 
 export const SCREENS: readonly Screen[] = [
@@ -2975,24 +3054,18 @@ export const SCREENS: readonly Screen[] = [
     pattern: "/w/:ws/settings/agents",
     audience: "founder",
     scrollRegions: ["ai-keys-scroll"],
+    open: openAgents,
+  },
+  {
+    id: "agents-ai",
+    pattern: "/w/:ws/settings/agents",
+    audience: "founder",
+    scrollRegions: ["ai-keys-scroll"],
+    // A picture holds only what is in view, so this one is opened at the AI part.
     open: async (page, context) => {
-      await page.route(
-        (url) => url.pathname === `/api/v1/workspaces/${context.workspace}/agent-policies`,
-        (route) => route.fulfill({ json: { data: AGENT_POLICIES, meta: { next_cursor: null } } }),
-      );
-      await page.route(
-        (url) => url.pathname === `/api/v1/workspaces/${context.workspace}/ai/keys`,
-        (route) => route.fulfill({ json: { data: AI_WORKSPACE_VIEW } }),
-      );
-      await page.route(
-        (url) => url.pathname === `/api/v1/workspaces/${context.workspace}/ai/usage`,
-        (route) => route.fulfill({ json: { data: AI_USAGE_VIEW } }),
-      );
-      await page.route(
-        (url) => url.pathname === `/api/v1/workspaces/${context.workspace}/ai/models`,
-        (route) => route.fulfill({ json: { data: AI_MODELS } }),
-      );
-      await visit((c) => `/w/${c.workspace}/settings/agents`)(page, context);
+      await openAgents(page, context);
+      await page.getByTestId("ai-words-item").first().waitFor();
+      await page.getByTestId("ai-words-save").scrollIntoViewIfNeeded();
     },
   },
   {
@@ -3164,6 +3237,24 @@ export const SCREENS: readonly Screen[] = [
     open: async (page, context) => {
       await fulfilComposer(page, context.workspace, true);
       await visit((c) => `/w/${c.workspace}/posts/${DRAFT_ID}/edit`)(page, context);
+    },
+  },
+  {
+    id: "composer-assistant",
+    pattern: "/w/:ws/posts/:postId/edit",
+    audience: "founder",
+    open: async (page, context) => {
+      await openAssistant(page, context);
+      await page.getByTestId("ai-suggestion").scrollIntoViewIfNeeded();
+    },
+  },
+  {
+    id: "composer-assistant-refused",
+    pattern: "/w/:ws/posts/:postId/edit",
+    audience: "founder",
+    open: async (page, context) => {
+      await openAssistant(page, context, WRITING_NO_ANSWER);
+      await page.getByTestId("ai-failure").scrollIntoViewIfNeeded();
     },
   },
   {
