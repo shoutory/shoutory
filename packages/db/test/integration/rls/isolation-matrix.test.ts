@@ -7,6 +7,7 @@ import {
   type TestDatabase,
   withAdminClient,
 } from "../../../src/testing/template.js";
+import { plantAiKey, plantEntry, plantGrant } from "../../support/ai-seed.js";
 
 const env = readTestEnv();
 
@@ -1227,6 +1228,49 @@ REGISTRY["app.notification_deliveries"] = {
   seed: [deliveryRow(WA, TA), deliveryRow(WB, TB)],
   insertForB: () => deliveryRow(WB, TB),
 };
+const hostRow = (organization: string, user: string, host = "matrix.example.test") =>
+  `INSERT INTO app.ai_host_allowlist (organization_id, provider_kind, scheme, host, port, base_path, created_by)
+   VALUES ('${organization}', 'openai_compatible', 'https', '${host}', 443, '/v1', '${user}')`;
+REGISTRY["app.ai_host_allowlist"] = {
+  key: "organization_id",
+  a: OA,
+  b: OB,
+  seed: [hostRow(OA, UA), hostRow(OB, UB)],
+  insertForB: () => hostRow(OB, UB, "matrix-new.example.test"),
+};
+const aiKeyRow = (organization: string, workspace: string | null, user: string, kind: string) =>
+  `INSERT INTO app.ai_credentials (scope, organization_id, workspace_id, provider_kind, label, last4, generation,
+     key_format_version, key_key_id, key_iv, key_ciphertext, key_auth_tag, key_wrap_iv, key_wrap_tag,
+     key_wrapped_dek, created_by)
+   VALUES (${workspace ? `'workspace', '${organization}', '${workspace}'` : `'org', '${organization}', NULL`},
+     '${kind}', 'matrix', '0001', 1, 1, 'k1', '\\x00', '\\x00', '\\x00', '\\x00', '\\x00', '\\x00', '${user}')`;
+REGISTRY["app.ai_credentials"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [
+    aiKeyRow(OA, WA, UA, "openai"),
+    aiKeyRow(OB, WB, UB, "openai"),
+    aiKeyRow(OA, null, UA, "anthropic"),
+    aiKeyRow(OB, null, UB, "anthropic"),
+  ],
+  insertForB: () => aiKeyRow(OB, WB, UB, "groq"),
+};
+// A link names the organization's shared key.
+const aiLinkRow = (organization: string, workspace: string, user: string) =>
+  `INSERT INTO app.ai_credential_workspaces (organization_id, credential_id, workspace_id, granted_by)
+   SELECT organization_id, id, '${workspace}', '${user}' FROM app.ai_credentials
+   WHERE organization_id = '${organization}' AND scope = 'org'`;
+REGISTRY["app.ai_credential_workspaces"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [aiLinkRow(OA, WA, UA), aiLinkRow(OB, WB, UB)],
+  // Given as values: a select of B's key returns nothing to A, and nothing inserted is no refusal.
+  insertForB:
+    () => `INSERT INTO app.ai_credential_workspaces (organization_id, credential_id, workspace_id, granted_by)
+                 VALUES ('${OB}', gen_random_uuid(), '${WB}', '${UB}')`,
+};
 const LEDGER_PARENTS = new Set(["app.channels", "app.posts", "app.post_variants", "app.media_assets"]);
 const TABLES = Object.keys(REGISTRY);
 const WRITABLE = TABLES.filter((table) => REGISTRY[table]?.write);
@@ -1365,6 +1409,9 @@ const SEED_ORDER = [
   "app.webhook_endpoint_sequences",
   "app.webhook_deliveries",
   "app.notification_deliveries",
+  "app.ai_host_allowlist",
+  "app.ai_credentials",
+  "app.ai_credential_workspaces",
   "app.idempotency_keys",
   "app.operations",
   "app.operation_media",
@@ -1539,6 +1586,128 @@ describe("planted write grants: built-in roles and hostile contexts", () => {
       expect((await inTransaction(plantedApp(), settings ?? {}, `DELETE FROM ${table}`)).rowCount).toBe(0);
     },
   );
+});
+
+// A database of its own, so a seed that fails here fails this row alone.
+async function seedAiKeys(admin: Client): Promise<void> {
+  await seed(admin);
+  for (const [organization, workspace, user] of [
+    [OA, WA, UA],
+    [OB, WB, UB],
+  ] as const) {
+    const entry = await plantEntry(admin, organization, user);
+    const own = { organization, user, kind: "openai_compatible", entry };
+    await plantAiKey(admin, { ...own, scope: "workspace", workspace });
+    const shared = await plantAiKey(admin, { ...own, scope: "org" });
+    await plantGrant(admin, { organization, key: shared, workspace, user });
+  }
+}
+
+const AI_TABLES = [
+  { table: "app.ai_credentials", key: "organization_id", own: "workspace_id" },
+  { table: "app.ai_credential_workspaces", key: "workspace_id", own: "workspace_id" },
+  { table: "app.ai_host_allowlist", key: "organization_id", own: "organization_id" },
+] as const;
+
+/** A database with both organizations' keys, with write grants added, so the policies alone must hold. */
+async function withAiKeys(
+  prepare: (admin: Client) => Promise<void>,
+  check: (app: Pool) => Promise<void>,
+): Promise<void> {
+  const db = await cloneTemplate(env, inject("shoutoryTemplate"));
+  try {
+    await withAdminClient(env, db.name, async (admin) => {
+      await seedAiKeys(admin);
+      await prepare(admin);
+      await admin.query(
+        `GRANT INSERT, UPDATE, DELETE ON ${AI_TABLES.map((one) => one.table).join(", ")} TO shoutory_app`,
+      );
+    });
+    await check(db.pool("app"));
+  } finally {
+    await db.drop();
+  }
+}
+
+// A second workspace of organization A, held by a person with no role in the organization.
+const WA2 = randomUUID();
+const PERSON = randomUUID();
+const besideContext: Settings = {
+  "app.organization_id": OA,
+  "app.workspace_ids": `{${WA2}}`,
+  "app.write_workspace_id": WA2,
+  "app.principal_kind": "user",
+  "app.principal_id": PERSON,
+};
+
+async function seedBeside(admin: Client): Promise<void> {
+  await admin.query(
+    `INSERT INTO auth."user" (id, name, email) VALUES ($1, 'beside', 'beside@example.test')`,
+    [PERSON],
+  );
+  await admin.query("INSERT INTO app.workspaces (id, organization_id, name, slug) VALUES ($1, $2, $3, $3)", [
+    WA2,
+    OA,
+    "matrix-beside",
+  ]);
+  await admin.query(
+    `INSERT INTO app.workspace_members (workspace_id, user_id, role_id) VALUES ($1, $2, ${BUILTIN("owner")})`,
+    [WA2, PERSON],
+  );
+  await plantAiKey(admin, { scope: "workspace", organization: OA, workspace: WA2, user: PERSON });
+}
+
+const BESIDE_WRITES = [
+  `INSERT INTO app.ai_credentials (scope, organization_id, workspace_id, provider_kind, label, last4, generation,
+     key_format_version, key_key_id, key_iv, key_ciphertext, key_auth_tag, key_wrap_iv, key_wrap_tag,
+     key_wrapped_dek, created_by)
+   VALUES ('workspace', '${OA}', '${WA}', 'groq', 'x', '0001', 1, 1, 'k1', '\\x00', '\\x00', '\\x00', '\\x00', '\\x00',
+     '\\x00', '${PERSON}')`,
+  `INSERT INTO app.ai_credential_workspaces (organization_id, credential_id, workspace_id, granted_by)
+   SELECT organization_id, id, '${WA}', '${PERSON}' FROM app.ai_credentials WHERE workspace_id = '${WA2}'`,
+];
+
+describe("two workspaces of one organization and their keys", () => {
+  it("a person with no organization role reads and writes nothing of the other workspace's keys and links", async () => {
+    await withAiKeys(seedBeside, async (app) => {
+      const run = (sql: string) => inTransaction(app, besideContext, sql);
+      expect((await run("SELECT workspace_id FROM app.ai_credentials")).rows).toEqual([
+        { workspace_id: WA2 },
+      ]);
+      expect((await run("SELECT 1 FROM app.ai_credential_workspaces")).rows).toEqual([]);
+      for (const table of ["app.ai_credentials", "app.ai_credential_workspaces"]) {
+        const theirs = `WHERE workspace_id = '${WA}'`;
+        expect((await run(`UPDATE ${table} SET workspace_id = workspace_id ${theirs}`)).rowCount, table).toBe(
+          0,
+        );
+        expect((await run(`DELETE FROM ${table} ${theirs}`)).rowCount, table).toBe(0);
+      }
+      for (const write of BESIDE_WRITES) await expect(run(write)).rejects.toMatchObject({ code: "42501" });
+    });
+  });
+});
+
+describe("the AI key tables", () => {
+  it("another workspace and another organization read and write nothing of keys, links, entries", async () => {
+    await withAiKeys(
+      async () => undefined,
+      async (app) => {
+        const ids = { organization_id: [OA, OB], workspace_id: [WA, WB] } as const;
+        for (const { table, key, own } of AI_TABLES) {
+          const theirs = `${key} = '${ids[key][1]}'`;
+          const mine = `${own} = '${ids[own][0]}'`;
+          const run = (sql: string) => inTransaction(app, contextA, sql);
+          expect((await run(`SELECT 1 FROM ${table} WHERE ${theirs}`)).rows, table).toEqual([]);
+          expect((await run(`SELECT 1 FROM ${table} WHERE ${mine}`)).rows.length, table).toBeGreaterThan(0);
+          expect((await run(`UPDATE ${table} SET ${key} = ${key} WHERE ${theirs}`)).rowCount, table).toBe(0);
+          expect((await run(`DELETE FROM ${table} WHERE ${theirs}`)).rowCount, table).toBe(0);
+        }
+        const stolen = `INSERT INTO app.ai_host_allowlist (organization_id, provider_kind, scheme, host, port, base_path,
+         created_by) VALUES ('${OB}', 'openai_compatible', 'https', 'other.example.test', 443, '/v1', '${UA}')`;
+        await expect(inTransaction(app, contextA, stolen)).rejects.toMatchObject({ code: "42501" });
+      },
+    );
+  });
 });
 
 describe("empty, forged and missing context reads nothing", () => {

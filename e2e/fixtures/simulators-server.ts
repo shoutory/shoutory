@@ -13,6 +13,7 @@ import { startBlueskySimulator } from "../../packages/providers/bluesky/src/simu
 import { startDiscordSimulator } from "../../packages/providers/discord/src/simulator";
 import { startMastodonSimulator } from "../../packages/providers/mastodon/src/simulator";
 import { startTelegramSimulator } from "../../packages/providers/telegram/src/simulator";
+import { startAiSimulator } from "../../packages/testkit/src/simulator/ai";
 import { startOidcSimulator } from "./oidc-simulator";
 import { controlHandler, createGate, type Gate } from "./simulators-control";
 import { noteBrokenConnections } from "./simulators-front";
@@ -123,7 +124,7 @@ async function main(): Promise<void> {
   const targets = new Map<string, URL>([[APP_HOST, new URL(APP_TARGET)]]);
   const behind = { telegram, discord, mastodon, bluesky };
   const receiver = await startReceiver();
-  const served = { receiver, agent: await startAgentDocument() };
+  const served = { receiver, agent: await startAgentDocument(), ai: await startAiSimulator() };
   const upstreams = {
     ...behind,
     ...served,

@@ -18,9 +18,18 @@ const ROLE_ID = ["role_id"] as const;
 // When the deletion was asked for.
 const SINCE = ["since"] as const;
 const FROM_TO = ["from", "to"] as const;
+// Which server; never its path or a query.
+const HOST = ["host", "port"] as const;
 const PORTAL_GRANT = ["portal_contact_id", "scope", "expires_at"] as const;
 export const AUDIT_METADATA_KEYS: Readonly<Record<AuditAction, readonly string[]>> = {
   "agent_policy.saved": ["mode", "daily_post_cap", "allowed_kinds"],
+  "ai_host.added": HOST,
+  "ai_host.removed": HOST,
+  "ai_key.created": ["provider"],
+  "ai_key.granted": ["workspace_id"],
+  "ai_key.revoked": ["provider"],
+  "ai_key.rotated": ["provider"],
+  "ai_key.ungranted": ["workspace_id"],
   // The address itself carries a query that may hold a token, so only the list of events and what changed are shown.
   "webhook_endpoint.created": ["event_types"],
   "webhook_endpoint.changed": ["event_types", "url_changed", "version"],

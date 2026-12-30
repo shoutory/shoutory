@@ -1,5 +1,6 @@
 import { tmpdir } from "node:os";
 import { SealedSecret } from "@shoutory/core/crypto";
+import { createOperatorPolicy } from "@shoutory/provider-sdk/egress/policy";
 import { type RegisteredRoute, registeredRoutes } from "../../src/http/define-route.js";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
 import { offlineApp } from "./offline-app.js";
@@ -18,6 +19,7 @@ export function everyRoute(): readonly RegisteredRoute[] {
     feedFetch: unused,
     shortenerFetch: unused,
     targetFetch: () => unused,
+    ai: { egress: unused, operator: createOperatorPolicy({ allowCidrs: [] }), localServers: [] },
     webhooks: { fetch: unused, lookup: unused },
     channels: { providers: {}, fetch: unused, pepper: new SealedSecret("pepper-for-the-route-list-1") },
     events: { subscribe: unused } as never,

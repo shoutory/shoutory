@@ -96,6 +96,7 @@ services:
           - idp.test
           - receiver.test
           - agent.test
+          - ai.test
           - api.telegram.org
           - discord.com
           - social.test

@@ -6,7 +6,14 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
-const ROOTS = ["apps/api/src", "apps/web/src/messages", "packages/core/src", "packages/db/src"];
+const ROOTS = [
+  "apps/api/src",
+  "apps/web/src/features/ai",
+  "apps/web/src/messages",
+  "packages/ai",
+  "packages/core/src",
+  "packages/db/src",
+];
 const SKIPPED = new Set(["node_modules", "dist", ".git", ".artifacts", ".turbo"]);
 const EXTENSIONS = ["ts", "tsx", "mts", "js", "cjs", "mjs", "json", "po", "md"];
 
@@ -72,6 +79,8 @@ const FLAGGED = [
   ["lower case", "packages/db/src/low.ts", `const a = "${NAME.toLowerCase()}";\n`],
   ["inside a message file", "apps/web/src/messages/en.po", `msgstr "Post to ${NAMES[1]}"\n`],
   ["a test file in a root", "packages/core/src/x.test.ts", `it("${NAMES[2]} fails", () => {});\n`],
+  ["the AI package", "packages/ai/testing/planted.ts", `// ${NAME}\n`],
+  ["the AI screens", "apps/web/src/features/ai/planted.tsx", `// ${NAME}\n`],
   ...[
     ["camel case prefix", "const blueskyClient = 1;"],
     ["camel case suffix", "const isBluesky = true;"],

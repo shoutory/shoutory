@@ -2,6 +2,13 @@
 // compile: it would write a row no reader of the audit log knows how to describe.
 export const AUDIT_ACTIONS = [
   "agent_policy.saved",
+  "ai_host.added",
+  "ai_host.removed",
+  "ai_key.created",
+  "ai_key.granted",
+  "ai_key.revoked",
+  "ai_key.rotated",
+  "ai_key.ungranted",
   "api_key.created",
   "api_key.reassigned",
   "api_key.revoked",

@@ -126,6 +126,23 @@ describe("fetchOf causes", () => {
     expect(((error as Error).cause as { code?: string }).code).toBe(seen);
   });
 
+  // A caller that must tell an oversize answer from a lost connection reads the class; the code stays.
+  it.each([
+    ["size_exceeded", "possible"],
+    ["network", "possible"],
+    ["redirect_refused", "possible"],
+  ] as const)(
+    "an egress %s keeps its class on the reset, and is no policy refusal",
+    async (klass, effect) => {
+      const send = fetchOf(async () => {
+        throw new EgressError({ class: klass, host: "api.fixture.example", effect });
+      });
+      const error = await send("https://api.fixture.example/v1/posts").catch((e: unknown) => e);
+      expect((error as Error).cause).toEqual({ code: "ECONNRESET", egress: klass });
+      expect(isPolicyRefusal(error)).toBe(false);
+    },
+  );
+
   // The one thing besides the code that travels on: whether the operator policy refused the address, so a connect can
   // answer "address not allowed" for it and nothing more specific than that for an unreachable host.
   it.each([

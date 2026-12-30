@@ -3,6 +3,7 @@ import { inspect } from "node:util";
 import { deriveKey, type KeyProvider } from "./keys.js";
 
 export const CREDENTIAL_KINDS = [
+  "ai_key",
   "bot_token",
   "channel_token",
   "email_link",
@@ -21,6 +22,7 @@ export type CredentialKind = (typeof CREDENTIAL_KINDS)[number];
 // Without the workspace salt no row of a salted kind opens. A database copy made before the salt was deleted still
 // holds it.
 export const CREDENTIAL_SALT_POLICY: Readonly<Record<CredentialKind, "salted" | "unsalted">> = {
+  ai_key: "salted",
   bot_token: "salted",
   channel_token: "salted",
   email_link: "unsalted",

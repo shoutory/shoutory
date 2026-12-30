@@ -1,13 +1,14 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ROLE_PERMISSIONS } from "@shoutory/core/authz";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, type Ref, useRef, useState } from "react";
 import { Checkbox, CheckboxGroup, Label } from "react-aria-components";
 import { useParams } from "react-router";
 import { z } from "zod";
 import { readZone } from "../../account/prefs";
 import { useLoad } from "../../account/use-load";
 import { useStepUp } from "../../auth/step-up";
+import { AiKeysSection } from "../../features/ai/keys/workspace-section";
 import { prefixOf } from "../../features/developers/api-keys/api-keys-data";
 import { useOriginSplit } from "../../features/developers/app-origins";
 import { request, requestPages } from "../../http/client";
@@ -19,6 +20,7 @@ import { Button } from "../../ui/button";
 import { ConfirmChange, Listed, useHeadingFocus } from "../../ui/change-actions";
 import { DirText, isolate } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
+import { useFirstSettled } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
 import { Switch } from "../../ui/switch";
 import { TextField } from "../../ui/text-field";
@@ -430,8 +432,17 @@ function ConfirmSave({
   );
 }
 
-function Agents({ workspace }: { workspace: Workspace }) {
-  const heading = useHeadingFocus();
+const Title = () => <Trans id="agents.policy.title">Agents and AI</Trans>;
+
+function Heading({ ref }: { ref?: Ref<HTMLHeadingElement> }) {
+  return (
+    <h1 ref={ref} tabIndex={-1} className="font-heading text-2xl outline-none">
+      <Title />
+    </h1>
+  );
+}
+
+function Agents({ workspace, onSaved }: { workspace: Workspace; onSaved: () => void }) {
   const { state, reload, refresh } = useLoad(
     listSchema,
     `${policiesPath(workspace.id)}?limit=100`,
@@ -439,11 +450,10 @@ function Agents({ workspace }: { workspace: Workspace }) {
     requestPages,
   );
   const canEdit = ROLE_PERMISSIONS.admin.every((code) => workspace.permissions.includes(code));
+  // The part below comes only once this list has its place, so nothing moves when the agents arrive.
+  const settled = useFirstSettled([state.status]);
   return (
     <>
-      <h1 ref={heading.ref} tabIndex={-1} className="font-heading text-2xl outline-none">
-        <Trans id="agents.policy.title">Agents</Trans>
-      </h1>
       <p className="text-text-muted">
         <Trans id="agents.policy.intro">
           Each API key and connected app that writes for you has a daily limit. Past it, a post waits for an
@@ -470,7 +480,7 @@ function Agents({ workspace }: { workspace: Workspace }) {
                   reread={refresh}
                   onSaved={() => {
                     refresh();
-                    heading.move();
+                    onSaved();
                   }}
                 />
               ))}
@@ -478,6 +488,29 @@ function Agents({ workspace }: { workspace: Workspace }) {
           )
         }
       </Listed>
+      {settled ? <AiKeysSection workspace={workspace} /> : null}
+    </>
+  );
+}
+
+// Each part of the page keeps its own permission: the agents' policies and the AI keys.
+function Parts({ workspace }: { workspace: Workspace }) {
+  const heading = useHeadingFocus();
+  const develops = workspace.permissions.includes("developers.manage");
+  const manages = workspace.permissions.includes("settings.manage");
+  return (
+    <>
+      <Heading ref={heading.ref} />
+      {develops ? <Agents workspace={workspace} onSaved={heading.move} /> : null}
+      {!develops && !manages ? (
+        <p>
+          <Trans id="agents.policy.need_permission">
+            You need the permission to manage developer settings to see this. Ask an owner or admin of this
+            workspace.
+          </Trans>
+        </p>
+      ) : null}
+      {develops ? null : <AiKeysSection workspace={workspace} />}
     </>
   );
 }
@@ -485,27 +518,8 @@ function Agents({ workspace }: { workspace: Workspace }) {
 export function AgentsPage() {
   const { ws } = useParams();
   const data = useShellData();
-  if ("error" in data)
-    return (
-      <h1 className="font-heading text-2xl">
-        <Trans id="agents.policy.title">Agents</Trans>
-      </h1>
-    );
+  if ("error" in data) return <Heading />;
   const workspace = data.workspaces.find((candidate) => candidate.id === ws);
   if (!workspace) return <NotFoundPage />;
-  if (!workspace.permissions.includes("developers.manage"))
-    return (
-      <>
-        <h1 className="font-heading text-2xl">
-          <Trans id="agents.policy.title">Agents</Trans>
-        </h1>
-        <p>
-          <Trans id="agents.policy.need_permission">
-            You need the permission to manage developer settings to see this. Ask an owner or admin of this
-            workspace.
-          </Trans>
-        </p>
-      </>
-    );
-  return <Agents workspace={workspace} />;
+  return <Parts workspace={workspace} />;
 }

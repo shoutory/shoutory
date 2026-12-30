@@ -134,6 +134,25 @@ describe.each(CREDENTIAL_KINDS)("envelope open fails when any AAD field of kind 
   );
 });
 
+describe("the kind of a customer's AI key", () => {
+  const kind = "ai_key" as CredentialKind;
+  const base: Aad = { ...aad, credentialKind: kind };
+
+  it.each([
+    ["formatVersion", { ...base, formatVersion: 2 }],
+    ["scopeId", { ...base, scopeId: NIL_SCOPE }],
+    ["ownerId", { ...base, ownerId: NIL_SCOPE }],
+    ["credentialKind", { ...base, credentialKind: "shortener_key" as const }],
+    ["generation", { ...base, generation: 2 }],
+  ])("a stored AI key opens only with its AAD, each wrong field fails: %s", (_name, wrong) => {
+    expect(CREDENTIAL_KINDS).toContain(kind);
+    expect(CREDENTIAL_SALT_POLICY[kind]).toBe("salted");
+    const stored = seal(CANARY, base, ring, SALT);
+    expect(open(stored, base, ring, SALT).expose()).toBe(CANARY);
+    opens(() => open(stored, wrong, ring, SALT));
+  });
+});
+
 describe("the salt of a kind", () => {
   const salted = CREDENTIAL_KINDS.filter((kind) => CREDENTIAL_SALT_POLICY[kind] === "salted");
   const unsalted = CREDENTIAL_KINDS.filter((kind) => CREDENTIAL_SALT_POLICY[kind] === "unsalted");

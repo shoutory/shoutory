@@ -1,3 +1,4 @@
+import type { AiHostPort } from "@shoutory/core/ai/host-port";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
 import { type App, defineRoute } from "../../http/define-route.js";
@@ -5,7 +6,23 @@ import { createdAnswer, createKey, nameSchema, pageAnswer, pageQuery } from "../
 
 const create = z.strictObject({ name: nameSchema, type: z.enum(["agency", "team", "personal"]) });
 
-export function registerOrganizations(app: App, auth: Pick<AuthService, "ipHmac" | "bucketKey">): void {
+interface Listed {
+  readonly id: string;
+  readonly org_role: string;
+}
+
+/** Whether the person may add a model server to each listed organization; a build with no AI routes has no port. */
+function withServerRoom(rows: readonly Listed[], hosts: AiHostPort | undefined) {
+  return Promise.all(
+    rows.map(async (row) => ({
+      ...row,
+      can_add_ai_servers:
+        (row.org_role === "owner" || row.org_role === "admin") && ((await hosts?.mayAdd(row.id)) ?? false),
+    })),
+  );
+}
+
+function registerList(app: App, hosts: AiHostPort | undefined): void {
   defineRoute(app, {
     method: "get",
     path: "/api/v1/organizations",
@@ -14,15 +31,24 @@ export function registerOrganizations(app: App, auth: Pick<AuthService, "ipHmac"
     query: pageQuery,
     handler: async ({ c, query, inUserTx }) => {
       const rows = await inUserTx(async (tx) => {
-        const found = await tx.query<{ id: string }>(
+        const found = await tx.query<Listed>(
           "SELECT organization_id AS id, name, slug, type, org_role FROM app.my_organizations($1, $2)",
           [query.limit, query.cursor ?? null],
         );
         return found.rows;
       });
-      return pageAnswer(c, rows, query.limit);
+      // The port is asked after the transaction has ended.
+      return pageAnswer(c, await withServerRoom(rows, hosts), query.limit);
     },
   });
+}
+
+export function registerOrganizations(
+  app: App,
+  auth: Pick<AuthService, "ipHmac" | "bucketKey">,
+  hosts?: AiHostPort,
+): void {
+  registerList(app, hosts);
   defineRoute(app, {
     method: "post",
     path: "/api/v1/organizations",

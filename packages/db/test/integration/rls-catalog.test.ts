@@ -156,6 +156,8 @@ const SEALED_FIELDS =
   "format_version integer, key_id text, iv bytea, ciphertext bytea, auth_tag bytea, wrap_iv bytea, wrap_tag bytea, wrapped_dek bytea";
 const RESEAL_WRITE =
   "p_id uuid, p_generation integer, p_ciphertext bytea, p_iv bytea, p_auth_tag bytea, p_wrap_iv bytea, p_wrap_tag bytea, p_wrapped_dek bytea, p_key_id text, p_format_version integer";
+const AI_SEALED =
+  "p_format_version integer, p_key_id text, p_iv bytea, p_ciphertext bytea, p_auth_tag bytea, p_wrap_iv bytea, p_wrap_tag bytea, p_wrapped_dek bytea";
 const DEFINERS: Definer[] = [
   { name: "bucket_take", args: "key text, scope text, cost integer", callers: AUTH_APP_WORKER },
   { name: "bucket_policy", args: "scope text", callers: ["shoutory_auth"] },
@@ -359,6 +361,62 @@ const DEFINERS: Definer[] = [
     callers: ["shoutory_auth", "shoutory_app"],
   },
   { name: "sealed_key_ids", args: "", callers: ["shoutory_app", "shoutory_worker"] },
+  { name: "settings_salt_ensure", args: "p_ws uuid, p_salt bytea", callers: ["shoutory_app"] },
+  { name: "ai_admin_guard", args: "fname text, p_org uuid", callers: [], helper: true },
+  { name: "ai_org_guard", args: "fname text, p_org uuid", callers: [], helper: true },
+  { name: "ai_key_owner", args: "fname text, p_org uuid, p_ws uuid", callers: [], helper: true },
+  {
+    name: "ai_key_destroy",
+    args: "p_key uuid",
+    callers: [],
+    helper: true,
+  },
+  {
+    name: "ai_host_add",
+    args: "p_org uuid, p_id uuid, p_scheme text, p_host text, p_port integer, p_base_path text, p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "ai_host_remove",
+    args: "p_org uuid, p_id uuid, p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
+  { name: "ai_org_view", args: "p_org uuid", callers: ["shoutory_app"] },
+  { name: "ai_workspace_view", args: "p_ws uuid", callers: ["shoutory_app"] },
+  { name: "ai_org_salt_ensure", args: "p_org uuid, p_salt bytea", callers: ["shoutory_app"] },
+  {
+    name: "ai_key_create",
+    args: `p_org uuid, p_ws uuid, p_id uuid, p_provider_kind text, p_host_entry uuid, p_label text, p_last4 text, ${AI_SEALED}, p_request_id text, p_ip bytea`,
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "ai_key_rotate",
+    args: `p_org uuid, p_ws uuid, p_key uuid, p_generation integer, p_last4 text, ${AI_SEALED}, p_request_id text, p_ip bytea`,
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "ai_key_revoke",
+    args: "p_org uuid, p_ws uuid, p_key uuid, p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "ai_key_grant",
+    args: "p_org uuid, p_key uuid, p_ws uuid, p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "ai_key_ungrant",
+    args: "p_org uuid, p_key uuid, p_ws uuid, p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
+  { name: "ai_key_for_use", args: "p_ws uuid, p_provider_kind text, p_host_entry uuid", callers: APP_WORKER },
+  { name: "ai_key_sealed", args: "p_org uuid, p_ws uuid, p_key uuid", callers: ["shoutory_app"] },
+  {
+    name: "ai_credentials_reseal_batch",
+    args: "lim integer, active_key_id text, after_id uuid",
+    callers: ["shoutory_worker"],
+  },
+  { name: "ai_credentials_reseal_write", args: RESEAL_WRITE, callers: ["shoutory_worker"] },
   {
     name: "email_outbox_reseal_batch",
     args: "lim integer, active_key_id text, after_id uuid",

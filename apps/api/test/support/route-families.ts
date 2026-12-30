@@ -37,7 +37,7 @@ export const APP_ONLY: readonly Family[] = [
     name: "administration",
     reason: "who and what a workspace works with, set up by a person",
     match: new RegExp(
-      `^[A-Z]+ (/api/v1/api-keys|/api/v1/oauth-apps|${ORG}|${WS}/(approval-policy|archive|unarchive|branding|channels|` +
+      `^[A-Z]+ (/api/v1/api-keys|/api/v1/oauth-apps|${ORG}|${WS}/(ai|approval-policy|archive|unarchive|branding|channels|` +
         `connect|invitations|link-shortener|members(?!/me/)|notes|notification-targets|oauth-apps|portal|restore-hold|` +
         `share-links))(/|$)|^PATCH ${WS}$`,
     ),

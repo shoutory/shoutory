@@ -233,6 +233,15 @@ export async function ensureSalt(tx: TenantTx, workspaceId: string): Promise<Buf
   return saltSchema.parse(salted.rows[0]).salt;
 }
 
+/** The same salt for a secret of the workspace's settings, whose writer may hold no channel permission. */
+export async function ensureSettingsSalt(tx: TenantTx, workspaceId: string): Promise<Buffer> {
+  const salted = await tx.query("SELECT app.settings_salt_ensure($1, $2) AS salt", [
+    workspaceId,
+    randomBytes(SALT_BYTES),
+  ]);
+  return saltSchema.parse(salted.rows[0]).salt;
+}
+
 export const expiryOf = (now: Date, seconds: number | undefined): Date | null =>
   seconds === undefined ? null : new Date(now.getTime() + seconds * 1000);
 

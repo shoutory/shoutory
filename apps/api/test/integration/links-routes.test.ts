@@ -379,6 +379,27 @@ describe("the key never leaves the server", () => {
   });
 });
 
+describe("a custom role holding only settings.manage", () => {
+  it("saves the shortener key", async () => {
+    const member = await signedUser(fx, "links-settings-only");
+    // Not their organization: its Owner or Admin would hold every permission.
+    const space = await seedWorkspace(fx, await seedOrganization(fx, user("owner").id));
+    await addWorkspaceMember(fx, space, user("owner").id, "owner");
+    await fx.admin(async (client) => {
+      const role = await client.query(
+        `INSERT INTO app.roles (workspace_id, key, name, permissions)
+         VALUES ($1, 'custom_settings_only', 'Settings only', ARRAY['posts.view', 'settings.manage']) RETURNING id`,
+        [space],
+      );
+      await client.query(
+        "INSERT INTO app.workspace_members (workspace_id, user_id, role_id) VALUES ($1, $2, $3)",
+        [space, member.id, role.rows[0].id],
+      );
+    });
+    await configure(ENDPOINT, KEY_CANARY, member, space);
+  });
+});
+
 describe("the step-up of the key save", () => {
   it("a save without a recent step-up is 403 step_up_required and stores nothing", async () => {
     const owner = user("owner");

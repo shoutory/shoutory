@@ -87,8 +87,8 @@ async function bundleSimulators(simDir: string): Promise<void> {
     root: ROOT,
     configFile: false,
     logLevel: "warn",
-    resolve: { conditions: ["source"] },
-    ssr: { noExternal: true, resolve: { conditions: ["source"] } },
+    resolve: { conditions: ["@shoutory/source"] },
+    ssr: { noExternal: true, resolve: { conditions: ["@shoutory/source"] } },
     build: {
       ssr: join(ROOT, "e2e/fixtures/simulators-server.ts"),
       outDir: simDir,

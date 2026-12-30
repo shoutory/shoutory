@@ -119,6 +119,9 @@ export function definerRefusal(error: unknown): Refusal | undefined {
 // (it carries the failing row, which a 500 would log), a duplicate and a channel or medium removed meanwhile.
 function databaseRefusal(error: unknown): Refusal | undefined {
   const { code, table, message } = error as { code?: unknown; table?: unknown; message?: unknown };
+  // One live key of an owner, a provider and a server: the index is the rule, two saves at once included.
+  if (code === "23505" && table === "ai_credentials")
+    return new Refusal("conflict", "a live key is already saved for this provider", { cause: error });
   const ours =
     (typeof table === "string" && table.startsWith("post_")) ||
     (typeof message === "string" && message.startsWith("post:"));

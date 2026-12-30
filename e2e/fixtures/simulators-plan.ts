@@ -19,6 +19,9 @@ export const OIDC_CLIENT_SECRET = `${OIDC_CLIENT_ID}-value`;
 export const OIDC_COMPANY_DOMAIN = `corp.${OIDC_HOST}`;
 export const OIDC_PERSON = { sub: "e2e-company-person", email: `person@${OIDC_COMPANY_DOMAIN}` } as const;
 
+// A model server of an organization's own, which answers as an OpenAI-compatible API does.
+export const AI_HOST = "ai.test";
+
 // Where webhooks are delivered to the sample receiver.
 const RECEIVER_HOST = "receiver.test";
 
@@ -34,6 +37,7 @@ export const SIMULATOR_HOSTS = {
   oidc: [OIDC_HOST],
   receiver: [RECEIVER_HOST],
   agent: [AGENT_HOST],
+  ai: [AI_HOST],
   telegram: ["api.telegram.org"],
   discord: ["discord.com"],
   mastodon: [MASTODON_HOST],

@@ -9,7 +9,7 @@
   },
   "exports": {
     ".": {
-      "source": "./src/index.ts",
+      "@shoutory/source": "./src/index.ts",
       "default": "./dist/index.js"
     }
   }

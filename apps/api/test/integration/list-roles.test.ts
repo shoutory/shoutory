@@ -24,6 +24,8 @@ const list = async (cookie: string, path: string): Promise<Row[]> => {
   return ((await answer.json()) as { data: Row[] }).data;
 };
 
+const ORGANIZATION_KEYS = ["can_add_ai_servers", "id", "name", "org_role", "slug", "type"];
+
 describe("the list routes answer the caller's own role", () => {
   it("organizations carry org_role for the caller's rows only, with the same keys on every row", async () => {
     const caller = await signedUser(fx, "roles-org");
@@ -38,8 +40,7 @@ describe("the list routes answer the caller's own role", () => {
       [joined]: "member",
     });
     expect(rows.some((row) => row.id === foreign)).toBe(false);
-    for (const row of rows)
-      expect(Object.keys(row).sort()).toEqual(["id", "name", "org_role", "slug", "type"]);
+    for (const row of rows) expect(Object.keys(row).sort()).toEqual(ORGANIZATION_KEYS);
   });
 
   it("workspaces carry role for the caller's rows only: a viewer shows viewer, an implicit organization admin admin", async () => {

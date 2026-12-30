@@ -331,7 +331,7 @@ export function manifestOf(network) {
   const manifest = new URL(`../../packages/providers/${network}/src/manifest.ts`, import.meta.url);
   const read = `const found = await import("${manifest}");
     process.stdout.write(JSON.stringify(Object.values(found)[0]));`;
-  const flags = ["--conditions=source", "--input-type=module", "-e", read];
+  const flags = ["--conditions=@shoutory/source", "--input-type=module", "-e", read];
   return JSON.parse(execFileSync(process.execPath, flags, { encoding: "utf8" }));
 }
 

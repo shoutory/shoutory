@@ -39,7 +39,10 @@ describe("POST /api/v1/organizations", () => {
         ).rows[0]?.org_role,
     );
     expect(role).toBe("owner");
-    expect((await fetchList(user.cookie)).body.data).toEqual([{ ...data, org_role: "owner" }]);
+    // This app registers no AI route, so no server can be added.
+    expect((await fetchList(user.cookie)).body.data).toEqual([
+      { ...data, org_role: "owner", can_add_ai_servers: false },
+    ]);
   });
 
   it.each([

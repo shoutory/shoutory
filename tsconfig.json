@@ -11,6 +11,8 @@
     { "path": "packages/db/tsconfig.test.json" },
     { "path": "packages/provider-sdk" },
     { "path": "packages/provider-sdk/tsconfig.test.json" },
+    { "path": "packages/ai" },
+    { "path": "packages/ai/tsconfig.test.json" },
     { "path": "packages/providers/bluesky" },
     { "path": "packages/providers/bluesky/tsconfig.test.json" },
     { "path": "packages/providers/discord" },

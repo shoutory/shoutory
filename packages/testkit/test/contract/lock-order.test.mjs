@@ -419,6 +419,19 @@ FIXTURES.push(
   ],
   ["a marker lock after a post lock", `${LOCK("posts")} ${LOCK("import_media")}`, [], true],
   ["an import job lock after the outbox claim", `${LOCK("outbox")} ${LOCK("import_jobs")}`, [], true],
+  [
+    "an AI server, then a key on it, then its link to a workspace",
+    `${LOCK("ai_host_allowlist", "FOR SHARE")} ${LOCK("ai_credentials")} ${LOCK("ai_credential_workspaces")}`,
+    [],
+    false,
+  ],
+  ["an AI server locked after a key", `${LOCK("ai_credentials")} ${LOCK("ai_host_allowlist")}`, [], true],
+  [
+    "an AI key locked after its link",
+    `${LOCK("ai_credential_workspaces")} ${LOCK("ai_credentials")}`,
+    [],
+    true,
+  ],
 );
 for (const [title, body, files, flagged] of FIXTURES) {
   test(`the lock-order check ${flagged ? "flags" : "passes"} ${title}`, () => {

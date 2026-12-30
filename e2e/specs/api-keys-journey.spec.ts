@@ -64,7 +64,6 @@ test("a failed create keeps the form open and shows no key", async ({ page }) =>
   );
   await openDialog(page, founder.workspace.id);
   await page.getByTestId("key-name").fill("never made");
-  await refreshStepUp(page, founder.secret);
   await page.getByTestId("key-create").click();
   await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
   await expect(page.getByTestId("key-secret")).toHaveCount(0);

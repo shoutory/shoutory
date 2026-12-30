@@ -38,9 +38,14 @@
               "hono/serve-static": "Hono's serveStatic is banned; use the in-house static handler.",
               "@hono/node-server/serve-static": "serveStatic is banned; use the in-house static handler.",
               "hono/aws-lambda": "The ALB adapter is banned.",
-              "better-auth/plugins": "Import an allowed plugin from its own subpath."
+              "better-auth/plugins": "Import an allowed plugin from its own subpath.",
+              "ai": "Only the AI adapter imports the AI libraries."
             },
             "patterns": [
+              {
+                "group": ["@ai-sdk/*", "ai/test", "ai/internal"],
+                "message": "Only the AI adapter imports the AI libraries."
+              },
               {
                 "group": [
                   "better-auth/client",
@@ -143,9 +148,14 @@
                   "hono/serve-static": "Hono's serveStatic is banned; use the in-house static handler.",
                   "@hono/node-server/serve-static": "serveStatic is banned; use the in-house static handler.",
                   "hono/aws-lambda": "The ALB adapter is banned.",
-                  "better-auth/plugins": "Import an allowed plugin from its own subpath."
+                  "better-auth/plugins": "Import an allowed plugin from its own subpath.",
+                  "ai": "Only the AI adapter imports the AI libraries."
                 },
                 "patterns": [
+                  {
+                    "group": ["@ai-sdk/*", "ai/test", "ai/internal"],
+                    "message": "Only the AI adapter imports the AI libraries."
+                  },
                   {
                     "group": [
                       "better-auth/client",
@@ -195,6 +205,10 @@
           }
         }
       }
+    },
+    {
+      "includes": ["packages/ai/src/vercel-adapter.ts"],
+      "linter": { "rules": { "style": { "noRestrictedImports": "off" } } }
     },
     {
       "includes": ["perf/measure/k6/**"],

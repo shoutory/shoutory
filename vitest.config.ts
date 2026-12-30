@@ -1,7 +1,6 @@
-import { globSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { defineConfig, type Plugin } from "vitest/config";
 import { RERUN_TRIGGERS } from "./scripts/verify.mjs";
@@ -19,29 +18,13 @@ const unit = ["{apps,packages}/*/src/**/*.test.ts", "packages/providers/*/src/**
 const web = ["apps/web/src/**/*.test.{ts,tsx}"];
 const nodeExclude = [...exclude, "apps/web/**"];
 
-const ssr = { resolve: { conditions: ["source"], externalConditions: ["source"] } };
-// A global `source` condition would also pick the dangling `source` export of third-party packages
-// (react-aria-components ships none), so only the workspace packages' own `source` targets are aliased.
-const root = import.meta.dirname;
-const workspaceSources = globSync("{apps,packages,packages/providers}/*/package.json", { cwd: root }).flatMap(
-  (file) => {
-    const pkg = JSON.parse(readFileSync(join(root, file), "utf8")) as {
-      name?: string;
-      exports?: Record<string, { source?: string } | string>;
-    };
-    return Object.entries(pkg.exports ?? {}).flatMap(([subpath, target]) =>
-      pkg.name && typeof target === "object" && target.source
-        ? [
-            {
-              find: new RegExp(`^${pkg.name}${subpath.slice(1)}$`),
-              replacement: join(root, dirname(file), target.source),
-            },
-          ]
-        : [],
-    );
-  },
-);
-const webResolve = { alias: workspaceSources };
+const { defaultClientConditions } = (await import(
+  pathToFileURL(createRequire(join(webDir, "package.json")).resolve("vite")).href
+)) as { defaultClientConditions: string[] };
+const SOURCE = "@shoutory/source";
+const ssr = { resolve: { conditions: [SOURCE], externalConditions: [SOURCE] } };
+// The browser conditions, which a list of our own would otherwise replace.
+const webResolve = { conditions: [...defaultClientConditions, SOURCE] };
 
 // Each worker of these projects loads and renders the app in its own thread. With one worker per core, as Vitest
 // starts them on a large machine, a test of 1.4 s alone took over 5 s and met its limit. Three is what a CI runner of

@@ -22,6 +22,10 @@ export const RANKS = new Map([
   ...["api_keys", "api_key_workspaces", "oauth_workspace_grants"].map((table) => [table, 1.55]),
   // The policy of an agent is saved under the key it belongs to; only the decision on a budget request holds it shared.
   ["agent_policies", 1.56],
+  // A customer's model server, then the keys that use it, then the workspaces an organization key serves.
+  ["ai_host_allowlist", 1.57],
+  ["ai_credentials", 1.58],
+  ["ai_credential_workspaces", 1.59],
   ["sso_providers", 1.6],
   ["bot_claims", 1.7],
   ["recurrence_rules", 1.8],

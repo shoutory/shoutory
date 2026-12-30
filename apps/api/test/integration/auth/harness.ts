@@ -390,6 +390,10 @@ export interface FixtureOptions {
   readonly feedFetch?: AppOptions["feedFetch"];
   /** The egress fetch the link shortener is called with; absent, the app has no shortener routes. */
   readonly shortenerFetch?: AppOptions["shortenerFetch"];
+  /** What AI calls leave through; absent, the app has no AI routes. */
+  readonly ai?: AppOptions["ai"];
+  /** Whether an organization may add a server; absent, every one may. */
+  readonly aiHosts?: AppOptions["aiHosts"];
   /** The egress fetch of the team-chat targets, bound to the host of each kind; absent, the app has no target routes. */
   readonly targetFetch?: (kind: string) => (request: EgressRequest) => Promise<EgressResponse>;
   /** The egress of the webhook endpoints: the one client and the save-time lookup; absent, the app has no webhook routes. */
@@ -522,6 +526,8 @@ function egressOptions(options: FixtureOptions) {
     ...(options.shortenerFetch ? { shortenerFetch: options.shortenerFetch } : {}),
     ...(options.targetFetch ? { targetFetch: options.targetFetch } : {}),
     ...(options.webhooks ? { webhooks: options.webhooks } : {}),
+    ...(options.ai ? { ai: options.ai } : {}),
+    ...(options.aiHosts ? { aiHosts: options.aiHosts } : {}),
     ...(options.mail ? { mail: options.mail } : {}),
     ...(options.originPolicy ? { originPolicy: options.originPolicy } : {}),
     ...(options.requests ? { requests: options.requests } : {}),

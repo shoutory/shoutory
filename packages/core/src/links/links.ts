@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { type CountingRule, countText, findUrls } from "../counting/count-text.js";
+import { headerKey } from "../crypto/header-key.js";
 
 export interface UtmValues {
   readonly source: string;
@@ -109,11 +110,7 @@ export const shortenerEndpoint = z
     return parsed !== null && parsed.username === "" && parsed.password === "" && parsed.hostname !== "";
   }, "the endpoint is an https address with no credentials, query or fragment");
 
-/** The key goes into one header value: printable ASCII with no space at either end. */
-export const shortenerKey = z
-  .string()
-  .max(512)
-  .regex(/^[\x21-\x7e]([\x20-\x7e]*[\x21-\x7e])?$/);
+export const shortenerKey = headerKey;
 
 export const shortenerUrlField = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
 export const shortenerAuthHeader = z.enum(SHORTENER_AUTH_HEADERS);

@@ -168,3 +168,11 @@ for (const dir of ["apps/api", "packages/core", "packages/db", "packages/provide
     assert.ok(existsSync(join(root, dir, "tsconfig.json")));
   });
 }
+
+test("the layout of AGENTS.md names every package", () => {
+  const layout = /^## Layout$([\s\S]*?)^## /m.exec(read("AGENTS.md").replaceAll("\r", ""))?.[1] ?? "";
+  const unnamed = globSync("packages/*", { cwd: root })
+    .map((dir) => dir.replaceAll("\\", "/"))
+    .filter((dir) => !layout.includes(`\`${dir}\``));
+  assert.deepEqual(unnamed, []);
+});

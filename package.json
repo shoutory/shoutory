@@ -39,9 +39,9 @@
       "gzip": true
     },
     {
-      "name": "all scripts, gzip (1022 kB at the time of writing, as many small page files; a round limit just above)",
+      "name": "all scripts, gzip (1060 kB at the time of writing, as many small page files; a round limit just above)",
       "path": "apps/web/dist/client/assets/*.js",
-      "limit": "1060 kB",
+      "limit": "1100 kB",
       "gzip": true
     },
     {

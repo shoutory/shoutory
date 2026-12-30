@@ -665,6 +665,31 @@ describe("database URLs per process role", () => {
   });
 });
 
+describe("SHOUTORY_AI_LOCAL_SERVERS (the operator's own model servers)", () => {
+  const name = "SHOUTORY_AI_LOCAL_SERVERS";
+
+  it("is empty by default and parses a comma list of exact origins", () => {
+    expect(parseEnv(valid).aiLocalServers).toEqual([]);
+    expect(
+      parseEnv(withValue(name, "http://ollama:11434, https://models.example.test:8443")).aiLocalServers,
+    ).toEqual(["http://ollama:11434", "https://models.example.test:8443"]);
+  });
+
+  it.each([
+    "ollama:11434",
+    "http://ollama:11434/",
+    "http://ollama:11434/v1",
+    "http://user@ollama:11434",
+    "http://ollama:11434?x=1",
+    "http://OLLAMA:11434",
+    "http://ollama:80",
+    "ftp://ollama",
+    "*",
+  ])("stops the start for a value that is not an exact origin: %s", (value) => {
+    expect(() => parseEnv(withValue(name, value))).toThrow(new RegExp(name));
+  });
+});
+
 describe("SHOUTORY_EGRESS_ALLOW_CIDRS (the operator egress allowlist)", () => {
   const name = "SHOUTORY_EGRESS_ALLOW_CIDRS";
 

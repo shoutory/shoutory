@@ -326,6 +326,22 @@ const COLUMN_GRANTS = [
   ...["session_id", "organization_id", "created_at"].map(
     (column) => `shoutory_app sso_session_tokens.${column} SELECT`,
   ),
+  // The sealed key of an AI provider is the set of columns the app role never reads.
+  ...[
+    "id",
+    "scope",
+    "organization_id",
+    "workspace_id",
+    "provider_kind",
+    "host_entry_id",
+    "label",
+    "last4",
+    "generation",
+    "created_by",
+    "created_at",
+    "updated_at",
+    "revoked_at",
+  ].map((column) => `shoutory_app ai_credentials.${column} SELECT`),
 ];
 
 interface Held {

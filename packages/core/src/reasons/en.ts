@@ -1313,6 +1313,10 @@ export const TEXTS: EnglishTexts = {
     message: "Your personal organization cannot be deleted by itself.",
     next_step: "Delete your account instead.",
   },
+  team_organization_only: {
+    message: "A personal organization has no organization keys.",
+    next_step: "Add the key in a workspace instead.",
+  },
   new_owner_not_member: {
     message: "The person you chose is not in every workspace this key reaches.",
     next_step: "Choose someone who is.",

@@ -8,6 +8,7 @@ Working rules for anyone, human or tool, who changes this repository. Read `CONT
 - `apps/web`: the single-page web app.
 - `packages/core`: contracts and domain rules. No I/O.
 - `packages/db`: Drizzle schema, hand-written SQL migrations, row security and tenant context.
+- `packages/ai`: the one road to a customer's AI provider: the models offered and the text call.
 - `packages/provider-sdk`: the contract a network adapter is written against.
 - `packages/providers`: one adapter for each network.
 - `packages/provider-registry`: the list of adapters the server loads.

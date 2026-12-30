@@ -9,6 +9,14 @@ export type AccessAnswer = "replay" | "name" | "none";
 // Every action has an answer: a new one does not compile until it has its own.
 export const AUDIT_ACCESS = {
   "agent_policy.saved": "replay",
+  // A restore of an older backup does nothing about a customer's AI keys and servers.
+  "ai_host.added": "none",
+  "ai_host.removed": "none",
+  "ai_key.created": "none",
+  "ai_key.granted": "none",
+  "ai_key.revoked": "none",
+  "ai_key.rotated": "none",
+  "ai_key.ungranted": "none",
   "api_key.created": "none",
   "api_key.reassigned": "replay",
   "api_key.revoked": "replay",

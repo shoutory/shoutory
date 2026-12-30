@@ -5,288 +5,308 @@
   "type": "module",
   "license": "AGPL-3.0-only",
   "exports": {
+    "./ai": {
+      "@shoutory/source": "./src/ai/provider.ts",
+      "default": "./dist/ai/provider.js"
+    },
+    "./ai/host-port": {
+      "@shoutory/source": "./src/ai/host-port.ts",
+      "default": "./dist/ai/host-port.js"
+    },
+    "./ai/key-aad": {
+      "@shoutory/source": "./src/ai/key-aad.ts",
+      "default": "./dist/ai/key-aad.js"
+    },
+    "./ai/key-source": {
+      "@shoutory/source": "./src/ai/key-source.ts",
+      "default": "./dist/ai/key-source.js"
+    },
     "./names/clean-name": {
-      "source": "./src/names/clean-name.ts",
+      "@shoutory/source": "./src/names/clean-name.ts",
       "default": "./dist/names/clean-name.js"
     },
     "./authz": {
-      "source": "./src/authz/matrix.ts",
+      "@shoutory/source": "./src/authz/matrix.ts",
       "default": "./dist/authz/matrix.js"
     },
     "./approval/policy": {
-      "source": "./src/approval/policy.ts",
+      "@shoutory/source": "./src/approval/policy.ts",
       "default": "./dist/approval/policy.js"
     },
     "./approval/view-model": {
-      "source": "./src/approval/view-model.ts",
+      "@shoutory/source": "./src/approval/view-model.ts",
       "default": "./dist/approval/view-model.js"
     },
     "./portal/sanitize": {
-      "source": "./src/portal/sanitize.ts",
+      "@shoutory/source": "./src/portal/sanitize.ts",
       "default": "./dist/portal/sanitize.js"
     },
     "./portal/share-view": {
-      "source": "./src/portal/share-view.ts",
+      "@shoutory/source": "./src/portal/share-view.ts",
       "default": "./dist/portal/share-view.js"
     },
     "./portal/shown-extras": {
-      "source": "./src/portal/shown-extras.ts",
+      "@shoutory/source": "./src/portal/shown-extras.ts",
       "default": "./dist/portal/shown-extras.js"
     },
     "./portal/view-model": {
-      "source": "./src/portal/view-model.ts",
+      "@shoutory/source": "./src/portal/view-model.ts",
       "default": "./dist/portal/view-model.js"
     },
     "./comments": {
-      "source": "./src/comments/anchor.ts",
+      "@shoutory/source": "./src/comments/anchor.ts",
       "default": "./dist/comments/anchor.js"
     },
     "./audit/access": {
-      "source": "./src/audit/access.ts",
+      "@shoutory/source": "./src/audit/access.ts",
       "default": "./dist/audit/access.js"
     },
     "./audit/actions": {
-      "source": "./src/audit/actions.ts",
+      "@shoutory/source": "./src/audit/actions.ts",
       "default": "./dist/audit/actions.js"
     },
     "./audit/export": {
-      "source": "./src/audit/export.ts",
+      "@shoutory/source": "./src/audit/export.ts",
       "default": "./dist/audit/export.js"
     },
     "./events/catalog": {
-      "source": "./src/events/catalog.ts",
+      "@shoutory/source": "./src/events/catalog.ts",
       "default": "./dist/events/catalog.js"
     },
     "./events/payloads": {
-      "source": "./src/events/payloads.ts",
+      "@shoutory/source": "./src/events/payloads.ts",
       "default": "./dist/events/payloads.js"
     },
     "./reasons/catalog": {
-      "source": "./src/reasons/catalog.ts",
+      "@shoutory/source": "./src/reasons/catalog.ts",
       "default": "./dist/reasons/catalog.js"
     },
     "./reasons/en": {
-      "source": "./src/reasons/en.ts",
+      "@shoutory/source": "./src/reasons/en.ts",
       "default": "./dist/reasons/en.js"
     },
     "./reasons/ar": {
-      "source": "./src/reasons/ar.ts",
+      "@shoutory/source": "./src/reasons/ar.ts",
       "default": "./dist/reasons/ar.js"
     },
     "./audit/projection": {
-      "source": "./src/audit/projection.ts",
+      "@shoutory/source": "./src/audit/projection.ts",
       "default": "./dist/audit/projection.js"
     },
     "./audit/signing": {
-      "source": "./src/audit/signing.ts",
+      "@shoutory/source": "./src/audit/signing.ts",
       "default": "./dist/audit/signing.js"
     },
     "./branding/contrast": {
-      "source": "./src/branding/contrast.ts",
+      "@shoutory/source": "./src/branding/contrast.ts",
       "default": "./dist/branding/contrast.js"
     },
     "./authz/scope": {
-      "source": "./src/authz/scope.ts",
+      "@shoutory/source": "./src/authz/scope.ts",
       "default": "./dist/authz/scope.js"
     },
     "./authz/scopes": {
-      "source": "./src/authz/scopes.ts",
+      "@shoutory/source": "./src/authz/scopes.ts",
       "default": "./dist/authz/scopes.js"
     },
     "./board": {
-      "source": "./src/board/columns.ts",
+      "@shoutory/source": "./src/board/columns.ts",
       "default": "./dist/board/columns.js"
     },
     "./calendar": {
-      "source": "./src/calendar/states.ts",
+      "@shoutory/source": "./src/calendar/states.ts",
       "default": "./dist/calendar/states.js"
     },
     "./channels": {
-      "source": "./src/channels/credential.ts",
+      "@shoutory/source": "./src/channels/credential.ts",
       "default": "./dist/channels/credential.js"
     },
     "./channels/state": {
-      "source": "./src/channels/state.ts",
+      "@shoutory/source": "./src/channels/state.ts",
       "default": "./dist/channels/state.js"
     },
     "./channels/disconnect": {
-      "source": "./src/channels/disconnect.ts",
+      "@shoutory/source": "./src/channels/disconnect.ts",
       "default": "./dist/channels/disconnect.js"
     },
     "./channels/health": {
-      "source": "./src/channels/health.ts",
+      "@shoutory/source": "./src/channels/health.ts",
       "default": "./dist/channels/health.js"
     },
     "./config": {
-      "source": "./src/config/env.ts",
+      "@shoutory/source": "./src/config/env.ts",
       "default": "./dist/config/env.js"
     },
     "./connect/flow": {
-      "source": "./src/connect/flow.ts",
+      "@shoutory/source": "./src/connect/flow.ts",
       "default": "./dist/connect/flow.js"
     },
     "./connect/host": {
-      "source": "./src/connect/host.ts",
+      "@shoutory/source": "./src/connect/host.ts",
       "default": "./dist/connect/host.js"
     },
     "./content": {
-      "source": "./src/content/document.ts",
+      "@shoutory/source": "./src/content/document.ts",
       "default": "./dist/content/document.js"
     },
     "./content/defaults": {
-      "source": "./src/content/defaults.ts",
+      "@shoutory/source": "./src/content/defaults.ts",
       "default": "./dist/content/defaults.js"
     },
     "./content/labels": {
-      "source": "./src/content/labels.ts",
+      "@shoutory/source": "./src/content/labels.ts",
       "default": "./dist/content/labels.js"
     },
     "./idempotency/request-hash": {
-      "source": "./src/idempotency/request-hash.ts",
+      "@shoutory/source": "./src/idempotency/request-hash.ts",
       "default": "./dist/idempotency/request-hash.js"
     },
     "./content/snapshot": {
-      "source": "./src/content/snapshot.ts",
+      "@shoutory/source": "./src/content/snapshot.ts",
       "default": "./dist/content/snapshot.js"
     },
     "./content/hashtags": {
-      "source": "./src/content/hashtags.ts",
+      "@shoutory/source": "./src/content/hashtags.ts",
       "default": "./dist/content/hashtags.js"
     },
     "./content/mentions": {
-      "source": "./src/content/mentions.ts",
+      "@shoutory/source": "./src/content/mentions.ts",
       "default": "./dist/content/mentions.js"
     },
     "./content/variables": {
-      "source": "./src/content/variables.ts",
+      "@shoutory/source": "./src/content/variables.ts",
       "default": "./dist/content/variables.js"
     },
     "./links": {
-      "source": "./src/links/links.ts",
+      "@shoutory/source": "./src/links/links.ts",
       "default": "./dist/links/links.js"
     },
     "./counting": {
-      "source": "./src/counting/count-text.ts",
+      "@shoutory/source": "./src/counting/count-text.ts",
       "default": "./dist/counting/count-text.js"
     },
     "./crypto": {
-      "source": "./src/crypto/envelope.ts",
+      "@shoutory/source": "./src/crypto/envelope.ts",
       "default": "./dist/crypto/envelope.js"
     },
+    "./crypto/header-key": {
+      "@shoutory/source": "./src/crypto/header-key.ts",
+      "default": "./dist/crypto/header-key.js"
+    },
     "./crypto/digest": {
-      "source": "./src/crypto/digest.ts",
+      "@shoutory/source": "./src/crypto/digest.ts",
       "default": "./dist/crypto/digest.js"
     },
     "./entitlements": {
-      "source": "./src/entitlements/entitlements.ts",
+      "@shoutory/source": "./src/entitlements/entitlements.ts",
       "default": "./dist/entitlements/entitlements.js"
     },
     "./flags": {
-      "source": "./src/flags/flags.ts",
+      "@shoutory/source": "./src/flags/flags.ts",
       "default": "./dist/flags/flags.js"
     },
     "./errors": {
-      "source": "./src/errors/codes.ts",
+      "@shoutory/source": "./src/errors/codes.ts",
       "default": "./dist/errors/codes.js"
     },
     "./http/origin-policy": {
-      "source": "./src/http/origin-policy.ts",
+      "@shoutory/source": "./src/http/origin-policy.ts",
       "default": "./dist/http/origin-policy.js"
     },
     "./import/columns": {
-      "source": "./src/import/columns.ts",
+      "@shoutory/source": "./src/import/columns.ts",
       "default": "./dist/import/columns.js"
     },
     "./import/csv": {
-      "source": "./src/import/csv.ts",
+      "@shoutory/source": "./src/import/csv.ts",
       "default": "./dist/import/csv.js"
     },
     "./import/row": {
-      "source": "./src/import/row.ts",
+      "@shoutory/source": "./src/import/row.ts",
       "default": "./dist/import/row.js"
     },
     "./rss/parse": {
-      "source": "./src/rss/parse.ts",
+      "@shoutory/source": "./src/rss/parse.ts",
       "default": "./dist/rss/parse.js"
     },
     "./rss/item": {
-      "source": "./src/rss/item.ts",
+      "@shoutory/source": "./src/rss/item.ts",
       "default": "./dist/rss/item.js"
     },
     "./rss/schedule": {
-      "source": "./src/rss/schedule.ts",
+      "@shoutory/source": "./src/rss/schedule.ts",
       "default": "./dist/rss/schedule.js"
     },
     "./export/csv": {
-      "source": "./src/export/csv.ts",
+      "@shoutory/source": "./src/export/csv.ts",
       "default": "./dist/export/csv.js"
     },
     "./ledger/client": {
-      "source": "./src/ledger/client.ts",
+      "@shoutory/source": "./src/ledger/client.ts",
       "default": "./dist/ledger/client.js"
     },
     "./ledger/dispatch": {
-      "source": "./src/ledger/dispatch.ts",
+      "@shoutory/source": "./src/ledger/dispatch.ts",
       "default": "./dist/ledger/dispatch.js"
     },
     "./ledger/reconcile": {
-      "source": "./src/ledger/reconcile.ts",
+      "@shoutory/source": "./src/ledger/reconcile.ts",
       "default": "./dist/ledger/reconcile.js"
     },
     "./ledger/states": {
-      "source": "./src/ledger/states.ts",
+      "@shoutory/source": "./src/ledger/states.ts",
       "default": "./dist/ledger/states.js"
     },
     "./net": {
-      "source": "./src/net/address.ts",
+      "@shoutory/source": "./src/net/address.ts",
       "default": "./dist/net/address.js"
     },
     "./net/url-fields": {
-      "source": "./src/net/url-fields.ts",
+      "@shoutory/source": "./src/net/url-fields.ts",
       "default": "./dist/net/url-fields.js"
     },
     "./password-limits": {
-      "source": "./src/password/limits.ts",
+      "@shoutory/source": "./src/password/limits.ts",
       "default": "./dist/password/limits.js"
     },
     "./password": {
-      "source": "./src/password/policy.ts",
+      "@shoutory/source": "./src/password/policy.ts",
       "default": "./dist/password/policy.js"
     },
     "./evergreen/pick": {
-      "source": "./src/evergreen/pick.ts",
+      "@shoutory/source": "./src/evergreen/pick.ts",
       "default": "./dist/evergreen/pick.js"
     },
     "./queue": {
-      "source": "./src/queue/queue.ts",
+      "@shoutory/source": "./src/queue/queue.ts",
       "default": "./dist/queue/queue.js"
     },
     "./time": {
-      "source": "./src/time/resolve-local.ts",
+      "@shoutory/source": "./src/time/resolve-local.ts",
       "default": "./dist/time/resolve-local.js"
     },
     "./time/digest-period": {
-      "source": "./src/time/digest-period.ts",
+      "@shoutory/source": "./src/time/digest-period.ts",
       "default": "./dist/time/digest-period.js"
     },
     "./time/rrule": {
-      "source": "./src/time/rrule.ts",
+      "@shoutory/source": "./src/time/rrule.ts",
       "default": "./dist/time/rrule.js"
     },
     "./storage": {
-      "source": "./src/storage/storage.ts",
+      "@shoutory/source": "./src/storage/storage.ts",
       "default": "./dist/storage/storage.js"
     },
     "./posts/validate": {
-      "source": "./src/posts/validate.ts",
+      "@shoutory/source": "./src/posts/validate.ts",
       "default": "./dist/posts/validate.js"
     },
     "./media": {
-      "source": "./src/media/media.ts",
+      "@shoutory/source": "./src/media/media.ts",
       "default": "./dist/media/media.js"
     },
     "./keys": {
-      "source": "./src/crypto/keys.ts",
+      "@shoutory/source": "./src/crypto/keys.ts",
       "default": "./dist/crypto/keys.js"
     }
   },

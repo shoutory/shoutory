@@ -835,6 +835,49 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Advisories: the vulnerability scan of the lock file reads both.
 - Rejected: tables alone (a person picks the rows, so they miss the inputs nobody thought of); a generator of our own.
 
+## ai 7.1.7
+
+- Used for: the one text call to a customer's AI provider, in `packages/ai/src/vercel-adapter.ts`, the only file that
+  imports it or an `@ai-sdk` package. Server only, about 24 MB installed with the rest of the set; no install script.
+- Licence: Apache-2.0. More than 14 days old at adoption (2026-12-30): the workspace's minimum release age took it.
+- How it is held: it reads keys and addresses from the environment, retries, downloads file addresses itself, records
+  telemetry and prints warnings unless told otherwise. The adapter always passes the key, the address and the `fetch`,
+  sets no retry, telemetry off and warnings off, takes files as bytes only, and turns every error into its own, because
+  the library's error holds the request and the answer. `packages/ai/test/contract/providers.test.ts` checks the calls.
+- Advisories: the ones listed for `vercel/ai` name harness packages only; `pnpm audit --prod` reported none at adoption.
+- Rejected: each provider's own SDK (four clients and four error shapes to hold); requests of our own for the text call.
+
+## @ai-sdk/openai 4.0.136
+
+- Used for: the request and answer shapes of OpenAI, in `packages/ai`.
+- Licence: Apache-2.0. More than 14 days old at adoption.
+- Advisories: none recorded at adoption (to be re-read at each upgrade).
+- Rejected: OpenAI's own SDK (another client and error shape to hold).
+
+## @ai-sdk/anthropic 4.0.121
+
+- Used for: the request and answer shapes of Anthropic, in `packages/ai`.
+- Licence: Apache-2.0. More than 14 days old at adoption.
+- Advisories: none recorded at adoption (to be re-read at each upgrade).
+- Rejected: Anthropic's own SDK (another client and error shape to hold).
+
+## @ai-sdk/openai-compatible 3.0.106
+
+- Used for: the request and answer shapes of the two providers that speak OpenAI's shape and of a customer's own server,
+  in `packages/ai`.
+- Licence: Apache-2.0. More than 14 days old at adoption.
+- Advisories: none recorded at adoption (to be re-read at each upgrade).
+- Rejected: the vendor packages for those two providers (two more trees for the same call).
+
+## The dependencies of those four
+
+- `@ai-sdk/gateway` 4.0.169, `@ai-sdk/provider` 4.0.41, `@ai-sdk/provider-utils` 5.0.93 (all Apache-2.0, published
+  2026-12-15), `@vercel/oidc` 3.2.0 and `@workflow/serde` 4.1.0 (Apache-2.0), `eventsource-parser` 3.1.1 and
+  `@standard-schema/spec` 1.1.0 (MIT), `json-schema` 0.4.0 (AFL-2.1 or BSD-3-Clause; taken as BSD-3-Clause). All more
+  than 14 days old at adoption.
+- The gateway client is installed and never used: the adapter passes a model object, so no name is resolved through it.
+- Advisories: `provider-utils` GHSA-866g-f22w-33x8 is closed from 5.0.1; `pnpm audit --prod` reported none at adoption.
+
 ## flit_core 4.2.0 (a Python package, not an npm package)
 
 - Used for: building the wheel and the source archive of the Python client. Pinned with its hashes in

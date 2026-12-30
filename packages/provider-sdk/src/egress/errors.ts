@@ -91,9 +91,12 @@ const POLICY_REFUSALS: ReadonlySet<EgressErrorClass> = new Set([
 
 /** Whether an error an adapter's `fetch` threw is the egress policy refusing the address (see `fetchOf`). */
 export function isPolicyRefusal(error: unknown): boolean {
-  const egress =
-    error instanceof Error ? (error.cause as { egress?: EgressErrorClass } | undefined)?.egress : undefined;
-  return egress !== undefined && POLICY_REFUSALS.has(egress);
+  const cause =
+    error instanceof Error
+      ? (error.cause as { code?: string; egress?: EgressErrorClass } | undefined)
+      : undefined;
+  // A reset carries the class too, and a redirect refused after sending is not "nothing was sent".
+  return cause?.code === "ECONNREFUSED" && cause.egress !== undefined && POLICY_REFUSALS.has(cause.egress);
 }
 
 // Linux also reports these on a connection that is already open, so they say "nothing was sent" only when the connect

@@ -1,0 +1,29 @@
+{
+  "name": "@shoutory/ai",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "exports": {
+    "./key-use": {
+      "@shoutory/source": "./src/key-use.ts",
+      "default": "./dist/key-use.js"
+    },
+    "./provider": {
+      "@shoutory/source": "./src/vercel-adapter.ts",
+      "default": "./dist/vercel-adapter.js"
+    }
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "4.0.121",
+    "@ai-sdk/openai": "4.0.136",
+    "@ai-sdk/openai-compatible": "3.0.106",
+    "@shoutory/core": "workspace:*",
+    "ai": "7.1.7",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@shoutory/provider-sdk": "workspace:*",
+    "@shoutory/testkit": "workspace:*"
+  }
+}

@@ -12,7 +12,7 @@ import {
 } from "@shoutory/core/links";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
-import { ensureSalt, sealedParams } from "../../channels/credentials.js";
+import { ensureSettingsSalt, sealedParams } from "../../channels/credentials.js";
 import { callDefiner } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
 import { type App, defineRoute } from "../../http/define-route.js";
@@ -69,7 +69,7 @@ function registerSave(app: App, keys: KeyProvider, ipHmac: IpHmac): void {
     body: putBody,
     handler: async ({ c, tx, scope, body, clientAddress }) => {
       const workspaceId = scope.workspaceId;
-      const salt = await ensureSalt(tx, workspaceId);
+      const salt = await ensureSettingsSalt(tx, workspaceId);
       const held = (await tx.query(SUMMARY, [workspaceId])).rows[0] as
         | { id: string; generation: number }
         | undefined;

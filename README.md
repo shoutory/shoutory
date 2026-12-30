@@ -279,6 +279,7 @@ requires `TZ=UTC`.
 | `SHOUTORY_PORT`                                                             | The port the API listens on, 1-65535; default 3000                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `SHOUTORY_TRUSTED_PROXIES`                                                  | Comma-separated CIDR ranges of the reverse proxies whose `X-Forwarded-For` is believed; empty (the default) trusts none                                                                                                                                                                                                                                                                                                                                                                                     |
 | `SHOUTORY_EGRESS_ALLOW_CIDRS`                                               | Comma-separated CIDR ranges of private addresses that user-supplied URLs may reach (self-host only); metadata and link-local ranges are always refused and a listed one stops the start; empty (the default) allows none. A name is asked of the name server, so a line in `/etc/hosts` no longer overrides a name DNS knows; with a range listed, a name DNS does not know is still looked up by the system, `/etc/hosts` included                                                                         |
+| `SHOUTORY_AI_LOCAL_SERVERS`                                                 | Comma-separated exact origins of your own model servers (scheme, host, port, as in `http://ollama:11434`); anything else stops the start. A server an organization adds with exactly such an origin may use that port and `http`, and its address must then lie inside `SHOUTORY_EGRESS_ALLOW_CIDRS`; metadata and link-local addresses stay refused, and `http` to a public address is refused. Only AI calls are affected. Empty (the default) lists none                                                 |
 | `SHOUTORY_HOST`                                                             | The IPv4 or IPv6 address to listen on; unset (the default) listens on all interfaces                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `SHOUTORY_ROLE`                                                             | `api` (HTTP only), `worker` (background jobs, no API) or `all` (both, default)                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `SHOUTORY_WORKER_HEALTH_PORT`                                               | The port a process with the role `worker` answers `/healthz` and `/readyz` on, 1-65535; default 3001. Compose publishes it nowhere                                                                                                                                                                                                                                                                                                                                                                          |
@@ -562,6 +563,32 @@ Egress: the provider's documents, keys and token endpoint are fetched over https
 redirect. An identity provider on a private address (an on-premises one) is reachable only when the operator lists its range
 in `SHOUTORY_EGRESS_ALLOW_CIDRS`; a cloud instance never allows one.
 
+### AI keys and model servers
+
+A customer brings their own key of OpenAI, Anthropic, Groq, DeepSeek or an OpenAI-compatible server. Whoever may manage a
+workspace's settings opens Agents and AI and adds the workspace's keys there, one live key for each provider and server. An
+Owner or an Admin of an organization opens AI keys to add keys for the organization and choose the workspaces each one
+serves; a workspace then learns only that such a key serves it, and of which provider. A personal organization has no
+organization keys.
+
+A key is sealed under the active key, moved by `shoutory secrets reseal`, and never shown again beyond its last four
+characters. Test key asks the provider for its list of models and sends none of your content; it runs at most three times
+in a minute for each workspace or organization. Revoking a key erases it.
+
+A server of your own is added by an Owner or an Admin of the organization, on the AI keys page, by its base address (for an
+OpenAI-compatible API usually ending in `/v1`); an organization holds at most 20. A server must be `https` on port 443, and
+an address on a private network must lie in `SHOUTORY_EGRESS_ALLOW_CIDRS`. Removing a server revokes every key that uses it.
+
+A local model server on `http` or another port, such as Ollama, needs both settings, for example:
+
+```
+SHOUTORY_AI_LOCAL_SERVERS=http://ollama:11434
+SHOUTORY_EGRESS_ALLOW_CIDRS=172.20.0.0/16
+```
+
+The first names the exact origin (scheme, host, port) and the second the range its address lies in. Restart the server
+after changing them, then add `http://ollama:11434/v1` as a server.
+
 ### Mail
 
 A `worker` or `all` process sends the queued mail over `SHOUTORY_SMTP_URL` from `SHOUTORY_MAIL_FROM`. Both are optional
@@ -776,6 +803,7 @@ collector address; query strings and userinfo are removed from URL attributes be
 - `apps/web`: the web application
 - `packages/core`: contracts and domain rules, no I/O
 - `packages/db`: schema, migrations and database access
+- `packages/ai`: calls to a customer's AI provider
 - `packages/testkit`: repository-wide contract tests and shared test helpers
 - `e2e`: browser tests
 - `docs/developers`: the pages for people and tools that call the API

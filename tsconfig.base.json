@@ -4,7 +4,7 @@
     "lib": ["ES2024"],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "customConditions": ["source"],
+    "customConditions": ["@shoutory/source"],
     "types": ["node"],
     "strict": true,
     "noUncheckedIndexedAccess": true,

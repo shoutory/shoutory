@@ -403,6 +403,7 @@ export const REASONS = {
   logo_unsuitable: { kind: "reason", fix: "settings/branding" },
   typed_name_mismatch: { kind: "reason", fix: "settings/danger" },
   personal_organization: { kind: "reason", fix: null },
+  team_organization_only: { kind: "reason", fix: null },
   new_owner_not_member: { kind: "reason", fix: "settings/api-keys" },
   approver_not_eligible: { kind: "reason", fix: "settings/approval-policy" },
   template_not_draft: { kind: "reason", fix: "recurring" },

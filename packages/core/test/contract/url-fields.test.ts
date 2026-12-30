@@ -21,6 +21,7 @@ const FIELD_IDS = [
   "sso-issuer",
   "cimd-document",
   "webhook-endpoint-url",
+  "ai-base-url",
   "s3-endpoint",
   "s3-public-endpoint",
   "clamav-host",

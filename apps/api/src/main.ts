@@ -158,6 +158,11 @@ function apiEgress(config: Config) {
     feedFetch: importFetch(config),
     shortenerFetch: importFetch(config),
     targetFetch: targetEgress(config),
+    ai: {
+      egress: egressFetch,
+      operator: operatorOf(config),
+      localServers: config.aiLocalServers,
+    },
   };
 }
 

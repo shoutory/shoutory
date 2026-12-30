@@ -180,6 +180,10 @@ msgid "approval.inbox.bulk"
 msgstr "{count, plural, =0 {Approve selected} one {Approve 1 selected} other {Approve {0} selected}}"
 
 #. js-lingui-explicit-id
+msgid "ai.keys.remove_impact"
+msgstr "{count, plural, =0 {No key uses this server.} one {{shown} key uses this server and will be revoked. You cannot undo this.} other {{shown} keys use this server and will be revoked. You cannot undo this.}}"
+
+#. js-lingui-explicit-id
 msgid "oauth_apps.row.connections"
 msgstr "{count, plural, =0 {No one has connected it} one {1 connection} other {{shown} connections}}"
 
@@ -422,12 +426,24 @@ msgid "roles.copy_name"
 msgstr "{name} copy"
 
 #. js-lingui-explicit-id
+msgid "ai.keys.terms"
+msgstr "{name} data terms"
+
+#. js-lingui-explicit-id
 msgid "account.data.erasure.with_it"
 msgstr "{name} is deleted with it: its posts, files and channels. What is already live on the networks stays there."
 
 #. js-lingui-explicit-id
 msgid "composer.media.fitted"
 msgstr "{name} is sent a smaller copy of this picture."
+
+#. js-lingui-explicit-id
+msgid "ai.keys.rejected_key"
+msgstr "{name} refused this key. Check that you copied all of it."
+
+#. js-lingui-explicit-id
+msgid "ai.keys.redirect"
+msgstr "{name} sent us to another address, and we do not follow it. Use the final address."
 
 #. js-lingui-explicit-id
 msgid "settings.notifications.target.remove.impact"
@@ -1731,6 +1747,10 @@ msgid "composer.media.library"
 msgstr "Add from your files"
 
 #. js-lingui-explicit-id
+msgid "ai.keys.add"
+msgstr "Add key"
+
+#. js-lingui-explicit-id
 msgid "posts.bulk.label_add"
 msgstr "Add label"
 
@@ -1741,6 +1761,10 @@ msgstr "Add part"
 #. js-lingui-explicit-id
 msgid "calendar.add_slot"
 msgstr "Add queue slot"
+
+#. js-lingui-explicit-id
+msgid "ai.keys.add_server"
+msgstr "Add server"
 
 #. js-lingui-explicit-id
 msgid "queues.editor.add_slot"
@@ -1823,6 +1847,10 @@ msgid "media.detail.created"
 msgstr "Added"
 
 #. js-lingui-explicit-id
+msgid "ai.keys.added_by"
+msgstr "Added by"
+
+#. js-lingui-explicit-id
 msgid "activity.post_queued"
 msgstr "Added the post to a queue"
 
@@ -1895,6 +1923,10 @@ msgid "connected_apps.edit.no_publish"
 msgstr "After you save, <0>{app}</0> can no longer schedule or publish in <1>{workspace}</1>."
 
 #. js-lingui-explicit-id
+msgid "ai.keys.key_help"
+msgstr "After you save, we show only the last 4 characters. {name} terms apply to what you send."
+
+#. js-lingui-explicit-id
 msgid "onboarding.type_agency"
 msgstr "Agency"
 
@@ -1911,12 +1943,16 @@ msgid "approval.kind.budget"
 msgstr "Agent over its daily limit"
 
 #. js-lingui-explicit-id
-msgid "agents.policy.title"
+msgid "admin.numbers.origin.agents"
 msgstr "Agents"
 
 #. js-lingui-explicit-id
-msgid "admin.numbers.origin.agents"
-msgstr "Agents"
+msgid "agents.policy.title"
+msgstr "Agents and AI"
+
+#. js-lingui-explicit-id
+msgid "ai.keys.title"
+msgstr "AI keys"
 
 #. js-lingui-explicit-id
 msgid "media.filter.all"
@@ -2007,6 +2043,10 @@ msgid "settings.colour.amber"
 msgstr "Amber"
 
 #. js-lingui-explicit-id
+msgid "ai.keys.server_help"
+msgstr "An address on your own network works only if the person who runs Shoutory allowed it."
+
+#. js-lingui-explicit-id
 msgid "notices.agent_budget_request"
 msgstr "An agent has a post over its daily limit. Open the request to allow or refuse it."
 
@@ -2069,6 +2109,14 @@ msgstr "An export is removed after 7 days, and then you can ask again."
 #. js-lingui-explicit-id
 msgid "auth.invite.expired.meaning"
 msgstr "An invitation stops working after a while."
+
+#. js-lingui-explicit-id
+msgid "ai.keys.org_serves"
+msgstr "An organization key for {name} serves this workspace"
+
+#. js-lingui-explicit-id
+msgid "ai.keys.org_serves_server"
+msgstr "An organization key for an OpenAI-compatible server serves this workspace"
 
 #. js-lingui-explicit-id
 msgid "org.members.one_owner"
@@ -3562,6 +3610,10 @@ msgstr "Choose what <0>{0}</0> may do in <1>{1}</1>. It holds at the app's next 
 #. js-lingui-explicit-id
 msgid "posts.resolve.open_past_due"
 msgstr "Choose what to do"
+
+#. js-lingui-explicit-id
+msgid "ai.keys.choose_workspaces"
+msgstr "Choose workspaces"
 
 #. js-lingui-explicit-id
 msgid "connect.clients"
@@ -5382,6 +5434,10 @@ msgid "webhooks.form.incomplete"
 msgstr "Enter an address and choose at least one event."
 
 #. js-lingui-explicit-id
+msgid "ai.keys.whole_address"
+msgstr "Enter the whole address, starting with https:// or http://."
+
+#. js-lingui-explicit-id
 msgid "auth.step_up.title_code"
 msgstr "Enter your authentication code"
 
@@ -6646,6 +6702,10 @@ msgid "composer.language.remove_cancel"
 msgstr "Keep it"
 
 #. js-lingui-explicit-id
+msgid "ai.keys.keep"
+msgstr "Keep key"
+
+#. js-lingui-explicit-id
 msgid "share.remember"
 msgstr "Keep me signed in on this device"
 
@@ -6664,6 +6724,10 @@ msgstr "Keep mine"
 #. js-lingui-explicit-id
 msgid "rss.queue.drafts"
 msgstr "Keep new items as drafts"
+
+#. js-lingui-explicit-id
+msgid "ai.keys.keep_server"
+msgstr "Keep server"
 
 #. js-lingui-explicit-id
 msgid "import.mode.drafts"
@@ -6710,12 +6774,20 @@ msgid "api_keys.col.prefix"
 msgstr "Key"
 
 #. js-lingui-explicit-id
+msgid "ai.keys.key"
+msgstr "Key"
+
+#. js-lingui-explicit-id
 msgid "request_log.filter.principal"
 msgstr "Key or app"
 
 #. js-lingui-explicit-id
 msgid "account.calendar.move_key"
 msgstr "Key that starts a move on the calendar"
+
+#. js-lingui-explicit-id
+msgid "ai.keys.ok"
+msgstr "Key works."
 
 #. js-lingui-explicit-id
 msgid "shell.shortcuts.open"
@@ -6731,6 +6803,10 @@ msgstr "Kinds of saved text"
 
 #. js-lingui-explicit-id
 msgid "posts.filter.label_of"
+msgstr "Label"
+
+#. js-lingui-explicit-id
+msgid "ai.keys.label"
 msgstr "Label"
 
 #. js-lingui-explicit-id
@@ -8093,6 +8169,10 @@ msgid "agents.policy.empty_title"
 msgstr "No agents yet"
 
 #. js-lingui-explicit-id
+msgid "ai.keys.empty"
+msgstr "No AI keys yet. Add your provider key to use AI features in this workspace."
+
+#. js-lingui-explicit-id
 msgid "approval.media.no_alt"
 msgstr "No alt text"
 
@@ -8393,6 +8473,10 @@ msgid "composer.helpers.mention.none"
 msgstr "No one matches that."
 
 #. js-lingui-explicit-id
+msgid "ai.keys.organization_empty"
+msgstr "No organization keys yet. Add your provider key, then choose the workspaces that use it."
+
+#. js-lingui-explicit-id
 msgid "invitations.empty_title"
 msgstr "No pending invitations"
 
@@ -8497,6 +8581,10 @@ msgid "admin.monitoring.no_server"
 msgstr "No server has reported yet."
 
 #. js-lingui-explicit-id
+msgid "ai.keys.no_servers"
+msgstr "No servers yet."
+
+#. js-lingui-explicit-id
 msgid "posts.settings.none"
 msgstr "No settings"
 
@@ -8543,6 +8631,10 @@ msgstr "No worker was heard for 90 seconds."
 #. js-lingui-explicit-id
 msgid "approval.step.no_link"
 msgstr "No working link reaches them."
+
+#. js-lingui-explicit-id
+msgid "ai.keys.no_workspaces"
+msgstr "No workspace uses this key yet."
 
 #. js-lingui-explicit-id
 msgid "admin.workspaces.none"
@@ -9285,8 +9377,16 @@ msgid "org.clients.no_add"
 msgstr "Only organization admins can add clients."
 
 #. js-lingui-explicit-id
+msgid "ai.keys.org_denied"
+msgstr "Only organization Owners and Admins manage organization keys."
+
+#. js-lingui-explicit-id
 msgid "org.sso.owners_only"
 msgstr "Only Owners manage company sign-in."
+
+#. js-lingui-explicit-id
+msgid "ai.keys.denied"
+msgstr "Only people who manage settings can add or change AI keys."
 
 #. js-lingui-explicit-id
 msgid "composer.upload.type"
@@ -9547,6 +9647,14 @@ msgstr "Organization audit log"
 #. js-lingui-explicit-id
 msgid "org_data.title"
 msgstr "Organization data"
+
+#. js-lingui-explicit-id
+msgid "ai.keys.organization_key"
+msgstr "organization key"
+
+#. js-lingui-explicit-id
+msgid "ai.keys.organization_keys"
+msgstr "Organization keys"
 
 #. js-lingui-explicit-id
 msgid "org.members.title"
@@ -10243,6 +10351,10 @@ msgid "org.sso.provider"
 msgstr "Provider"
 
 #. js-lingui-explicit-id
+msgid "ai.keys.provider"
+msgstr "Provider"
+
+#. js-lingui-explicit-id
 msgid "admin.providers.col_name"
 msgstr "Provider"
 
@@ -10894,6 +11006,10 @@ msgid "composer.save.remove_from"
 msgstr "Remove from {channel}"
 
 #. js-lingui-explicit-id
+msgid "ai.keys.server_limit.meaning"
+msgstr "Remove one to add another."
+
+#. js-lingui-explicit-id
 msgid "avatar.remove"
 msgstr "Remove picture"
 
@@ -10904,6 +11020,10 @@ msgstr "Remove picture"
 #. js-lingui-explicit-id
 msgid "evergreen.remove.confirm"
 msgstr "Remove post"
+
+#. js-lingui-explicit-id
+msgid "ai.keys.remove_server"
+msgstr "Remove server"
 
 #. js-lingui-explicit-id
 msgid "links.shortener.delete"
@@ -11064,6 +11184,10 @@ msgstr "Replace credentials"
 #. js-lingui-explicit-id
 msgid "posts.resolve.replace.label"
 msgstr "Replace it"
+
+#. js-lingui-explicit-id
+msgid "ai.keys.replace"
+msgstr "Replace key"
 
 #. js-lingui-explicit-id
 msgid "settings.notes.replace"
@@ -11383,6 +11507,10 @@ msgid "api_keys.revoke_confirm"
 msgstr "Revoke key"
 
 #. js-lingui-explicit-id
+msgid "ai.keys.revoke"
+msgstr "Revoke key"
+
+#. js-lingui-explicit-id
 msgid "invitations.revoke_title"
 msgstr "Revoke the invitation to <0>{email}</0>?"
 
@@ -11408,6 +11536,10 @@ msgstr "Revoked"
 
 #. js-lingui-explicit-id
 msgid "api_keys.row.revoked"
+msgstr "Revoked"
+
+#. js-lingui-explicit-id
+msgid "ai.keys.revoked"
 msgstr "Revoked"
 
 #. js-lingui-explicit-id
@@ -11591,12 +11723,20 @@ msgid "agents.policy.save"
 msgstr "Save changes"
 
 #. js-lingui-explicit-id
+msgid "ai.keys.save_workspaces"
+msgstr "Save choice"
+
+#. js-lingui-explicit-id
 msgid "admin.social.save"
 msgstr "Save credentials"
 
 #. js-lingui-explicit-id
 msgid "webhooks.form.save"
 msgstr "Save endpoint"
+
+#. js-lingui-explicit-id
+msgid "ai.keys.save"
+msgstr "Save key"
 
 #. js-lingui-explicit-id
 msgid "org.sso.hours_save"
@@ -11697,6 +11837,10 @@ msgstr "Saved text"
 #. js-lingui-explicit-id
 msgid "composer.helpers.title"
 msgstr "Saved text"
+
+#. js-lingui-explicit-id
+msgid "ai.keys.not_tested"
+msgstr "Saved, not tested"
 
 #. js-lingui-explicit-id
 msgid "recurring.notice.created"
@@ -12224,12 +12368,24 @@ msgid "connect.wizard.host.label"
 msgstr "Server address, like social.example"
 
 #. js-lingui-explicit-id
+msgid "ai.keys.server_address"
+msgstr "Server base address"
+
+#. js-lingui-explicit-id
 msgid "request_log.status.server"
 msgstr "Server errors (5xx)"
 
 #. js-lingui-explicit-id
 msgid "admin.monitoring.name.figures_old"
 msgstr "server figures"
+
+#. js-lingui-explicit-id
+msgid "ai.keys.server_removed"
+msgstr "Server removed. Its keys are revoked."
+
+#. js-lingui-explicit-id
+msgid "ai.keys.servers"
+msgstr "Servers"
 
 #. js-lingui-explicit-id
 msgid "admin.monitoring.servers"
@@ -12872,6 +13028,10 @@ msgid "all_clients.channels.col_state"
 msgstr "State"
 
 #. js-lingui-explicit-id
+msgid "ai.keys.col_state"
+msgstr "State"
+
+#. js-lingui-explicit-id
 msgid "admin.flags.col_state"
 msgstr "State"
 
@@ -13151,8 +13311,20 @@ msgid "links.shortener.test"
 msgstr "Test"
 
 #. js-lingui-explicit-id
+msgid "ai.keys.test"
+msgstr "Test key"
+
+#. js-lingui-explicit-id
 msgid "admin.system.test"
 msgstr "Test message"
+
+#. js-lingui-explicit-id
+msgid "ai.keys.test_lost.meaning"
+msgstr "Test the key again."
+
+#. js-lingui-explicit-id
+msgid "ai.keys.testing"
+msgstr "Testing the key…"
 
 #. js-lingui-explicit-id
 msgid "import.edit.text"
@@ -13829,6 +14001,10 @@ msgstr "The late publish window is out of range"
 #. js-lingui-explicit-id
 msgid "posts.resolve.fold.later"
 msgstr "The later one"
+
+#. js-lingui-explicit-id
+msgid "ai.keys.server_limit.what"
+msgstr "The limit is 20 servers"
 
 #. js-lingui-explicit-id
 msgid "labels.editor.failed.limit"
@@ -14576,6 +14752,10 @@ msgid "webhooks.address.what"
 msgstr "This address is not allowed"
 
 #. js-lingui-explicit-id
+msgid "ai.keys.blocked_address"
+msgstr "This address is not allowed."
+
+#. js-lingui-explicit-id
 msgid "auth.copy.admin_held.what"
 msgstr "This address signs in with a company account"
 
@@ -14923,6 +15103,10 @@ msgstr "This is your only way to sign in. Set a password or link another provide
 #. js-lingui-explicit-id
 msgid "admin.password_link.self.what"
 msgstr "This is your own account"
+
+#. js-lingui-explicit-id
+msgid "ai.keys.bad_shape"
+msgstr "This key has a character that cannot be sent. Copy it again."
 
 #. js-lingui-explicit-id
 msgid "api_keys.revoke_all"
@@ -15286,6 +15470,10 @@ msgid "import.row.fetching_off"
 msgstr "This server does not fetch links. Remove the links or add the files yourself."
 
 #. js-lingui-explicit-id
+msgid "ai.keys.server_added.what"
+msgstr "This server is already added"
+
+#. js-lingui-explicit-id
 msgid "admin.grow.not_compose"
 msgstr "This server is not run by the shipped compose file, so no line is given: each step says what it needs."
 
@@ -15601,6 +15789,10 @@ msgstr "Too many sends"
 #. js-lingui-explicit-id
 msgid "webhooks.test.limit.what"
 msgstr "Too many test events"
+
+#. js-lingui-explicit-id
+msgid "ai.keys.rate_limited"
+msgstr "Too many tests. Try again in a minute."
 
 #. js-lingui-explicit-id
 msgid "share.connect.limited.what"
@@ -16095,6 +16287,10 @@ msgstr "Use the browser where you asked for this link, then press Sign in."
 #. js-lingui-explicit-id
 msgid "settings.general.weekend_reset"
 msgstr "Use the language's weekend"
+
+#. js-lingui-explicit-id
+msgid "ai.keys.server_added.meaning"
+msgstr "Use the one in the list."
 
 #. js-lingui-explicit-id
 msgid "settings.brand.logo_use_saved"
@@ -16991,8 +17187,16 @@ msgid "posts.meaning.failed_other"
 msgstr "We could not post to {place}"
 
 #. js-lingui-explicit-id
+msgid "ai.keys.unreachable"
+msgstr "We could not reach {name}. Check the address and try again."
+
+#. js-lingui-explicit-id
 msgid "media.usage.failed"
 msgstr "We could not read how much space is used."
+
+#. js-lingui-explicit-id
+msgid "ai.keys.bad_answer"
+msgstr "We could not read the answer from {name}. Check that the address is an OpenAI-compatible API."
 
 #. js-lingui-explicit-id
 msgid "queues.slot.failed"
@@ -17215,8 +17419,16 @@ msgid "connected_apps.edit.unknown.what"
 msgstr "We do not know whether the change was saved"
 
 #. js-lingui-explicit-id
+msgid "ai.keys.revoke_impact"
+msgstr "We erase this key, and AI actions that use it stop. You cannot undo this."
+
+#. js-lingui-explicit-id
 msgid "composer.restore.body"
 msgstr "We found unsaved changes from <0/>. Restore them?"
+
+#. js-lingui-explicit-id
+msgid "ai.keys.test_lost.what"
+msgstr "We got no answer to the test"
 
 #. js-lingui-explicit-id
 msgid "posts.resolve.replace.line"
@@ -17639,6 +17851,10 @@ msgid "api_keys.create.reach"
 msgstr "Workspaces the key reaches"
 
 #. js-lingui-explicit-id
+msgid "ai.keys.choose_help"
+msgstr "Workspaces you do not choose cannot use this key."
+
+#. js-lingui-explicit-id
 msgid "admin.system.writable"
 msgstr "Writable and readable"
 
@@ -17789,6 +18005,10 @@ msgstr "You are offline."
 #. js-lingui-explicit-id
 msgid "shell.offline.banner"
 msgstr "You are offline. Changes you make here are not saved to the server yet."
+
+#. js-lingui-explicit-id
+msgid "ai.keys.offline"
+msgstr "You are offline. Nothing was changed."
 
 #. js-lingui-explicit-id
 msgid "shell.sign_out_offline"

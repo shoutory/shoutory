@@ -6,15 +6,15 @@
   "license": "AGPL-3.0-only",
   "exports": {
     ".": {
-      "source": "./src/main.ts",
+      "@shoutory/source": "./src/main.ts",
       "default": "./dist/main.js"
     },
     "./define-route": {
-      "source": "./src/http/define-route.ts",
+      "@shoutory/source": "./src/http/define-route.ts",
       "default": "./dist/http/define-route.js"
     },
     "./logger": {
-      "source": "./src/logging/logger.ts",
+      "@shoutory/source": "./src/logging/logger.ts",
       "default": "./dist/logging/logger.js"
     }
   },
@@ -38,6 +38,7 @@
     "@opentelemetry/instrumentation-undici": "0.36.1",
     "@opentelemetry/sdk-node": "0.302.0",
     "@opentelemetry/sdk-trace": "3.1.2",
+    "@shoutory/ai": "workspace:*",
     "@shoutory/core": "workspace:*",
     "@shoutory/db": "workspace:*",
     "@shoutory/provider-registry": "workspace:*",

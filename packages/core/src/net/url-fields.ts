@@ -26,6 +26,7 @@ export const URL_FIELDS: readonly UrlField[] = [
   egress("sso-issuer", "apps/api/src/main.ts"),
   egress("cimd-document", "apps/api/src/main.ts"),
   egress("webhook-endpoint-url", "apps/api/src/main.ts"),
+  egress("ai-base-url", "apps/api/src/main.ts"),
   exception("s3-endpoint", "s3-driver"),
   exception("s3-public-endpoint", "s3-driver"),
   exception("clamav-host", "media-scan"),

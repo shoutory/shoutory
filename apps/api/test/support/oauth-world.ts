@@ -83,7 +83,7 @@ export interface OAuthWorld {
 // organization has a workspace of its own.
 export async function startOAuthWorld(
   now?: () => number,
-  extra: Pick<FixtureOptions, "clientMetadataFetch"> = {},
+  extra: Pick<FixtureOptions, "clientMetadataFetch" | "ai" | "storage"> = {},
 ): Promise<OAuthWorld> {
   const fx = await startFixture({ routes: oauthRoutes, ...(now ? { now } : {}), ...extra });
   await fx.admin((a) => a.query(EFFECTS_SQL));

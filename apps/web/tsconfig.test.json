@@ -6,7 +6,6 @@
     "moduleResolution": "Bundler",
     "types": ["node", "vite/client"],
     "jsx": "react-jsx",
-    "customConditions": [],
     "composite": false,
     "declaration": false,
     "noEmit": true,

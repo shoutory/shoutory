@@ -10,7 +10,7 @@ function adapterError(error: unknown): unknown {
   if (error.effect === "none")
     return new TypeError("fetch failed", { cause: { code: "ECONNREFUSED", egress: error.class } });
   if (error.class === "timeout") return new DOMException("the call timed out", "TimeoutError");
-  return new TypeError("fetch failed", { cause: { code: "ECONNRESET" } });
+  return new TypeError("fetch failed", { cause: { code: "ECONNRESET", egress: error.class } });
 }
 
 const headersOf = (reply: EgressResponse): Headers =>

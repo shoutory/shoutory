@@ -11,6 +11,8 @@ const organization = z.object({
   slug: z.string(),
   type: z.enum(["agency", "team", "personal"]),
   org_role: z.string(),
+  // Whether the person may add a model server here: only an Owner or Admin, where the build allows it.
+  can_add_ai_servers: z.boolean().default(false),
 });
 const workspace = z.object({
   id: z.string(),

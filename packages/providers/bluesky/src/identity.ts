@@ -64,7 +64,9 @@ async function readDocument(context: AdapterContext, did: string) {
 }
 
 // The one list of policy classes is the SDK's: an error with the class in its cause is judged the way a fetch error is.
-const refusedByPolicy = (egress: string) => isPolicyRefusal(new TypeError("", { cause: { egress } }));
+// A lookup sends nothing, so it has the code of a refusal made before sending.
+const refusedByPolicy = (egress: string) =>
+  isPolicyRefusal(new TypeError("", { cause: { code: "ECONNREFUSED", egress } }));
 
 async function viaTxt(context: AdapterContext, handle: string): Promise<string | undefined> {
   if (context.resolveTxt === undefined) return undefined;

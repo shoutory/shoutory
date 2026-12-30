@@ -123,6 +123,23 @@ const egressCidrs = cidrList.refine(
   "must not list a metadata or link-local range",
 );
 
+const isExactOrigin = (value: string) =>
+  URL.canParse(value) && /^https?:/.test(value) && new URL(value).origin === value;
+const originList = z
+  .string()
+  .default("")
+  .transform((value) =>
+    value
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter(Boolean),
+  )
+  .pipe(
+    z.array(
+      z.string().refine(isExactOrigin, "must be a comma-separated list of exact http or https origins"),
+    ),
+  );
+
 const RELEASE_CHANNELS = ["stable", "beta", "nightly"] as const;
 
 const portOf = (unset: string) =>
@@ -148,6 +165,7 @@ const httpSchema = z
     SHOUTORY_WORKER_HEALTH_PORT: portOf("3001"),
     SHOUTORY_TRUSTED_PROXIES: cidrList,
     SHOUTORY_EGRESS_ALLOW_CIDRS: egressCidrs,
+    SHOUTORY_AI_LOCAL_SERVERS: originList,
     SHOUTORY_WEB_ROOT: z
       .string()
       .refine((value) => isAbsolutePath(value), "must be an absolute path")
@@ -343,6 +361,8 @@ export interface Config {
   host: string | undefined;
   trustedProxies: readonly string[];
   egressAllowCidrs: readonly string[];
+  /** The exact origins of the operator's own model servers; only AI calls may use them. */
+  aiLocalServers: readonly string[];
   webRoot: string | undefined;
   keys: KeyProvider;
   auditKeys: AuditKeys;
@@ -489,6 +509,7 @@ export function parseEnvWithoutKeys(env: Env): Omit<Config, "keys"> {
     host: http.data.SHOUTORY_HOST,
     trustedProxies: http.data.SHOUTORY_TRUSTED_PROXIES,
     egressAllowCidrs: http.data.SHOUTORY_EGRESS_ALLOW_CIDRS,
+    aiLocalServers: http.data.SHOUTORY_AI_LOCAL_SERVERS,
     webRoot: http.data.SHOUTORY_WEB_ROOT,
     auditKeys: parseAuditKeysEnv(env),
     hmacPepper: secret("SHOUTORY_HMAC_PEPPER"),

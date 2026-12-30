@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { aiKeyAad } from "@shoutory/core/ai/key-aad";
 import { type Aad, EnvelopeError, NIL_SCOPE, open, type StoredSecret, seal } from "@shoutory/core/crypto";
 import { EnvKeyProvider } from "@shoutory/core/keys";
 import { withTenant } from "@shoutory/db/context";
@@ -81,7 +82,7 @@ const fresh = () =>
   sql(`DELETE FROM app.channel_credentials; DELETE FROM app.channels; DELETE FROM app.provider_instance_apps;
        DELETE FROM app.provider_apps; DELETE FROM app.instance_settings WHERE key LIKE 'social_%';
        DELETE FROM app.oauth_flows; DELETE FROM app.email_outbox; DELETE FROM app.link_shortener_configs;
-       DELETE FROM app.webhook_endpoints`);
+       DELETE FROM app.webhook_endpoints; DELETE FROM app.ai_credentials`);
 
 const sealedColumns = (s: StoredSecret) => [
   s.formatVersion,
@@ -449,5 +450,68 @@ describe("a reseal that cannot finish every row", () => {
     }
     expect(await exitOf(["secrets", "reseal"], ROTATED)).toBe(0);
     expect(await exitOf(["secrets", "check"], RETIRED)).toBe(0);
+  });
+});
+
+const AI_KEY = "rotation-ai-key-canary-1";
+
+/** An AI key of the workspace or its organization under the old key; a revoked one holds nothing sealed. */
+async function plantAiKey(scope: "workspace" | "org", revoked = false): Promise<string> {
+  const id = randomUUID();
+  const [org] = await sql("SELECT organization_id AS id FROM app.workspaces WHERE id = $1", [WS]);
+  const salt = scope === "org" ? await organizationSalt(org?.id as string) : salts.get(WS);
+  const scopeId = scope === "org" ? (org?.id as string) : WS;
+  const sealed = seal(AI_KEY, aiKeyAad(scopeId, id, 1), OLD, salt);
+  const parts = sealedColumns(sealed).map((part) => (revoked ? null : part));
+  await sql(
+    `INSERT INTO app.ai_credentials (id, scope, organization_id, workspace_id, provider_kind, label, created_by,
+       revoked_at, key_format_version, key_key_id, key_iv, key_ciphertext, key_auth_tag, key_wrap_iv, key_wrap_tag,
+       key_wrapped_dek)
+     VALUES ($1, $2, $3, $4, 'openai', 'rotation', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+    [id, scope, org?.id, scope === "org" ? null : WS, USER, revoked ? new Date() : null, ...parts],
+  );
+  return id;
+}
+
+async function organizationSalt(organizationId: string): Promise<Buffer> {
+  await sql(
+    "INSERT INTO app.organization_key_salts (organization_id, salt) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    [organizationId, randomBytes(32)],
+  );
+  const [row] = await sql("SELECT salt FROM app.organization_key_salts WHERE organization_id = $1", [
+    organizationId,
+  ]);
+  return row?.salt as Buffer;
+}
+
+describe("AI keys in a rotation", () => {
+  it.each(["workspace", "org"] as const)(
+    "secrets check counts the key id of a key of the %s, and reseal moves it one generation on",
+    async (scope) => {
+      await fresh();
+      const id = await plantAiKey(scope);
+      const stale = command(["secrets", "check"], ROTATED);
+      expect(await stale.done).toBe(1);
+      expect(stale.text()).toMatch(/not active.*k1/i);
+      const reseal = command(["secrets", "reseal"], ROTATED);
+      expect(await reseal.done).toBe(0);
+      expect(leaks(`${stale.text()}\n${reseal.text()}`, [AI_KEY])).toEqual([]);
+      const [row] = await sql("SELECT * FROM app.ai_credentials WHERE id = $1", [id]);
+      expect([row?.key_key_id, row?.generation]).toEqual(["k2", 2]);
+      const scopeId = (scope === "org" ? row?.organization_id : WS) as string;
+      const salt = scope === "org" ? await organizationSalt(scopeId) : salts.get(WS);
+      const opened = open(storedOf(row ?? {}, "key_"), aiKeyAad(scopeId, id, 2), NEW, salt);
+      expect(opened.expose()).toBe(AI_KEY);
+      expect(await exitOf(["secrets", "check"], RETIRED)).toBe(0);
+    },
+  );
+
+  it("a revoked key is neither counted nor resealed", async () => {
+    await fresh();
+    const id = await plantAiKey("workspace", true);
+    expect(await exitOf(["secrets", "check"], RETIRED)).toBe(0);
+    expect(await exitOf(["secrets", "reseal"], ROTATED)).toBe(0);
+    const [row] = await sql("SELECT generation, key_ciphertext FROM app.ai_credentials WHERE id = $1", [id]);
+    expect(row).toEqual({ generation: 1, key_ciphertext: null });
   });
 });

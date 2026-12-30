@@ -1,3 +1,4 @@
+import { aiKeyAad } from "@shoutory/core/ai/key-aad";
 import {
   type Aad,
   CREDENTIAL_KINDS,
@@ -62,6 +63,15 @@ const ssoAad = (row: Row, credentialKind: CredentialKind, generation: number): A
 });
 
 export const SEALED_TABLES: readonly SealedTable[] = [
+  {
+    batch: "ai_credentials_reseal_batch",
+    write: "ai_credentials_reseal_write",
+    prefix: "key_",
+    generationOf: (row) => row.generation as number,
+    aadOf: (row, generation) =>
+      aiKeyAad((row.workspace_id ?? row.organization_id) as string, row.id, generation),
+    saltOf: (row) => (row.salt as Buffer | null) ?? undefined,
+  },
   {
     batch: "email_outbox_reseal_batch",
     write: "email_outbox_reseal_write",

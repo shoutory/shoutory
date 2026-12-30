@@ -6,43 +6,43 @@
   "license": "AGPL-3.0-only",
   "exports": {
     "./context": {
-      "source": "./src/context/with-tenant.ts",
+      "@shoutory/source": "./src/context/with-tenant.ts",
       "default": "./dist/context/with-tenant.js"
     },
     "./context/system": {
-      "source": "./src/context/with-system.ts",
+      "@shoutory/source": "./src/context/with-system.ts",
       "default": "./dist/context/with-system.js"
     },
     "./context/scope": {
-      "source": "./src/context/with-scope.ts",
+      "@shoutory/source": "./src/context/with-scope.ts",
       "default": "./dist/context/with-scope.js"
     },
     "./context/pepper": {
-      "source": "./src/context/pepper.ts",
+      "@shoutory/source": "./src/context/pepper.ts",
       "default": "./dist/context/pepper.js"
     },
     "./locks": {
-      "source": "./src/locks.ts",
+      "@shoutory/source": "./src/locks.ts",
       "default": "./dist/locks.js"
     },
     "./migrate": {
-      "source": "./src/migrate/runner.ts",
+      "@shoutory/source": "./src/migrate/runner.ts",
       "default": "./dist/migrate/runner.js"
     },
     "./pool": {
-      "source": "./src/pool.ts",
+      "@shoutory/source": "./src/pool.ts",
       "default": "./dist/pool.js"
     },
     "./schema": {
-      "source": "./src/schema.ts",
+      "@shoutory/source": "./src/schema.ts",
       "default": "./dist/schema.js"
     },
     "./startup": {
-      "source": "./src/migrate/startup.ts",
+      "@shoutory/source": "./src/migrate/startup.ts",
       "default": "./dist/migrate/startup.js"
     },
     "./testing": {
-      "source": "./src/testing/template.ts",
+      "@shoutory/source": "./src/testing/template.ts",
       "default": "./dist/testing/template.js"
     }
   },

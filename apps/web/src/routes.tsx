@@ -100,7 +100,8 @@ const TITLES = {
   oauthApps: msg({ id: "oauth_apps.title", message: "OAuth apps" }),
   webhooks: msg({ id: "webhooks.title", message: "Webhooks" }),
   webhookLog: msg({ id: "webhooks.log.title", message: "Delivery log" }),
-  agents: msg({ id: "agents.policy.title", message: "Agents" }),
+  agents: msg({ id: "agents.policy.title", message: "Agents and AI" }),
+  aiKeys: msg({ id: "ai.keys.title", message: "AI keys" }),
   developers: msg({ id: "start.title", message: "Developers" }),
   requestLog: msg({ id: "request_log.title", message: "Request log" }),
   connectedApps: msg({ id: "connected_apps.title", message: "Connected apps" }),
@@ -771,6 +772,20 @@ export const routes: RouteObject[] = [
                   isUnknownOrganization(shell, params.org),
                 ),
                 lazy: lazyPage(() => import("./org/members"), "OrganizationMembersPage"),
+              },
+              {
+                path: "o/:org/ai-keys",
+                // Unlike its neighbours, this page is also a personal organization's.
+                handle: titled(
+                  TITLES.aiKeys,
+                  (shell, params) =>
+                    isUnknownOrganization(shell, params.org) &&
+                    !("organizations" in shell && shell.organizations.some((one) => one.id === params.org)),
+                ),
+                lazy: lazyPage(
+                  () => import("./features/ai/keys/organization-page"),
+                  "OrganizationAiKeysPage",
+                ),
               },
               {
                 path: "o/:org/sso",

@@ -944,6 +944,10 @@ export const TEXTS: Texts = {
   },
   typed_name_mismatch: { message: "الاسم الذي كتبته غير مطابق.", next_step: "اكتب الاسم كما يظهر تمامًا." },
   personal_organization: { message: "لا تُحذف مؤسستك الشخصية وحدها.", next_step: "احذف حسابك بدلًا من ذلك." },
+  team_organization_only: {
+    message: "المؤسسة الشخصية ليس لها مفاتيح خاصة بها.",
+    next_step: "أضف المفتاح في مساحة العمل.",
+  },
   new_owner_not_member: {
     message: "الشخص المختار ليس عضوًا في كل مساحات العمل التي يصلها المفتاح.",
     next_step: "اختر عضوًا فيها كلها.",

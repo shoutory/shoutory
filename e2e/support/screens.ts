@@ -11,6 +11,11 @@ import type { mode as signupMode } from "../../apps/web/src/auth/instance-mode.j
 import type { link as invitationLink } from "../../apps/web/src/auth/invitation-link.js";
 import type { providers as socialProviders } from "../../apps/web/src/auth/social.js";
 import type {
+  serversSchema as modelServers,
+  organizationKeysSchema as organizationKeys,
+  workspaceViewSchema as workspaceKeys,
+} from "../../apps/web/src/features/ai/keys/keys-data.js";
+import type {
   calendarAnswer as allClientsCalendar,
   channelRow as allClientsChannel,
   approvalRow,
@@ -966,6 +971,30 @@ const CALLS = [
     principal: { kind: "removed", id: "0190a000-0000-7000-8000-0000000000f9", name: null },
   },
 ] satisfies Sent<typeof requestLogPage>["data"];
+// One key of the workspace, one of the organization's that serves it, and one server: the same in every run.
+const AI_SERVER = { id: "0190a000-0000-7000-8000-0000000000f1", base_url: "https://models.example.test/v1" };
+const AI_KEY = {
+  id: "0190a000-0000-7000-8000-0000000000f2",
+  provider: "openai",
+  server_id: null,
+  label: "Team account",
+  last4: "a1b2",
+  created_at: "2026-12-01T10:00:00.000Z",
+  updated_at: "2026-12-01T10:00:00.000Z",
+  added_by: "Mona Haddad",
+};
+const AI_WORKSPACE_VIEW = {
+  keys: [AI_KEY],
+  organization_providers: ["anthropic"],
+  servers: [AI_SERVER],
+} satisfies Sent<typeof workspaceKeys>;
+const AI_ORGANIZATION_KEYS = {
+  keys: [{ ...AI_KEY, workspace_ids: [] }],
+} satisfies Sent<typeof organizationKeys>;
+const AI_SERVERS = {
+  can_add: true,
+  servers: [{ ...AI_SERVER, keys: [] }],
+} satisfies Sent<typeof modelServers>;
 const AGENT_POLICIES = [
   {
     id: "0190a000-0000-7000-8000-0000000000e1",
@@ -2924,10 +2953,15 @@ export const SCREENS: readonly Screen[] = [
     id: "agents",
     pattern: "/w/:ws/settings/agents",
     audience: "founder",
+    scrollRegions: ["ai-keys-scroll"],
     open: async (page, context) => {
       await page.route(
         (url) => url.pathname === `/api/v1/workspaces/${context.workspace}/agent-policies`,
         (route) => route.fulfill({ json: { data: AGENT_POLICIES, meta: { next_cursor: null } } }),
+      );
+      await page.route(
+        (url) => url.pathname === `/api/v1/workspaces/${context.workspace}/ai/keys`,
+        (route) => route.fulfill({ json: { data: AI_WORKSPACE_VIEW } }),
       );
       await visit((c) => `/w/${c.workspace}/settings/agents`)(page, context);
     },
@@ -3366,6 +3400,24 @@ export const SCREENS: readonly Screen[] = [
   founder("clients", "/o/:org/clients", (c) => `/o/${c.organization}/clients`, ["clients-scroll"]),
   ...allClientsScreens(),
   founder("org-sso", "/o/:org/sso", (c) => `/o/${c.organization}/sso`),
+  {
+    id: "ai-keys",
+    pattern: "/o/:org/ai-keys",
+    audience: "founder",
+    scrollRegions: ["ai-keys-scroll"],
+    open: async (page, context) => {
+      const base = `/api/v1/organizations/${context.organization}/ai`;
+      await page.route(
+        (url) => url.pathname === `${base}/keys`,
+        (route) => route.fulfill({ json: { data: AI_ORGANIZATION_KEYS } }),
+      );
+      await page.route(
+        (url) => url.pathname === `${base}/servers`,
+        (route) => route.fulfill({ json: { data: AI_SERVERS } }),
+      );
+      await visit((c) => `/o/${c.organization}/ai-keys`)(page, context);
+    },
+  },
   founder("org-branding", "/o/:org/branding", (c) => `/o/${c.organization}/branding`),
   founder("billing", "/o/:org/billing", (c) => `/o/${c.organization}/billing`),
   founder("org-data", "/o/:org/data", (c) => `/o/${c.organization}/data`),

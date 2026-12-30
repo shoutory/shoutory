@@ -21,6 +21,7 @@ const SCAN_SPEC = "secret-scan.spec.ts";
 // The founder's own journeys. A journey spec named neither here nor below is in no project, so it cannot run by accident
 // in the wrong place.
 const FOUNDER_JOURNEYS = [
+  "ai-keys-journey.spec.ts",
   "api-keys-journey.spec.ts",
   "audit-journey.spec.ts",
   "branding-journey.spec.ts",

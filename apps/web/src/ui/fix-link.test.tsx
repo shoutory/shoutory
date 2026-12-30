@@ -51,6 +51,20 @@ describe("the link under a refusal", () => {
       ["developers.manage"],
       `/w/${WS}/settings/api-keys`,
     ],
+    [
+      "is absent for an agent policy the person cannot set, though the page opens to them",
+      `/w/${WS}/queues`,
+      "agent_policy_required",
+      ["settings.manage"],
+      null,
+    ],
+    [
+      "goes to the agent policies for whoever may set them",
+      `/w/${WS}/queues`,
+      "agent_policy_required",
+      ["developers.manage"],
+      `/w/${WS}/settings/agents`,
+    ],
   ])("%s", async (_name, path, reason, permissions, href) => {
     expect(await panelAt(path, reason, permissions)).toBe(href);
   });

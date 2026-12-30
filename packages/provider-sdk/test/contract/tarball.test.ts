@@ -73,7 +73,7 @@ interface PackedManifest {
   license: string;
   engines: { node: string };
   repository: { url: string };
-  exports: Record<string, { types: string; default: string; source?: string }>;
+  exports: Record<string, { types: string; default: string; "@shoutory/source"?: string }>;
   dependencies: Record<string, string>;
 }
 
@@ -82,7 +82,7 @@ function expectManifest(manifest: PackedManifest, name: string): void {
   expect(manifest.engines.node).toBe(">=26");
   expect(manifest.repository.url).toBe(REPOSITORY);
   expect(Object.keys(manifest.exports).sort()).toEqual(name === SDK ? documentedEntries() : CORE_ENTRIES);
-  for (const entry of Object.values(manifest.exports)) expect(entry).not.toHaveProperty("source");
+  for (const entry of Object.values(manifest.exports)) expect(entry).not.toHaveProperty("@shoutory/source");
   for (const range of Object.values(manifest.dependencies)) expect(range).not.toMatch(/workspace:/);
 }
 

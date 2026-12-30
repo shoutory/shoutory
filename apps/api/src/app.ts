@@ -1,5 +1,6 @@
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { OpenAPIHono } from "@hono/zod-openapi";
+import { type AiHostPort, aiHosts } from "@shoutory/core/ai/host-port";
 import { type AuditKeys, parseAuditKeys } from "@shoutory/core/audit/signing";
 import type { SealedSecret } from "@shoutory/core/crypto";
 import { type Entitlements, entitlements as selfHost } from "@shoutory/core/entitlements";
@@ -12,6 +13,7 @@ import type { Manifest } from "@shoutory/provider-sdk/manifest";
 import type { Context, ErrorHandler, MiddlewareHandler } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import type { z } from "zod";
+import type { AiOptions } from "./ai/options.js";
 import type { AuthService } from "./auth/auth.js";
 import { registerAuthRoutes } from "./auth/mount.js";
 import { mountOAuthMetadata } from "./auth/oauth-provider/endpoints.js";
@@ -44,6 +46,9 @@ import { registerNotice } from "./routes/admin/notice.js";
 import { registerPlatformNumbers } from "./routes/admin/platform-numbers.js";
 import { registerStorageCheck } from "./routes/admin/storage-check.js";
 import { registerSystem } from "./routes/admin/system.js";
+import { registerOrganizationAiKeys } from "./routes/ai/organization-keys.js";
+import { registerOrganizationAiServers } from "./routes/ai/organization-servers.js";
+import { registerWorkspaceAiKeys } from "./routes/ai/workspace-keys.js";
 import { registerAllClients } from "./routes/all-clients/all-clients.js";
 import { registerAgentPolicies } from "./routes/api-keys/agent-policies.js";
 import { registerApiKeys } from "./routes/api-keys/api-keys.js";
@@ -159,6 +164,10 @@ export interface AppOptions {
   readonly feedFetch?: FeedFetch;
   /** The egress fetch the link shortener is called with (a member-chosen URL under the operator policy); absent, there are no shortener routes and no link is shortened. */
   readonly shortenerFetch?: ShortenerFetch;
+  /** What AI calls leave through; absent, there are no AI routes. */
+  readonly ai?: AiOptions;
+  /** Whether an organization may add a model server of its own; absent, every one may. */
+  readonly aiHosts?: AiHostPort;
   /** The egress fetch of the team-chat targets, bound to the host of each kind; absent, there are no target routes. */
   readonly targetFetch?: TargetFetchFor;
   /** The egress of the webhook endpoints: the one client, the save-time lookup and the operator's allowlist; absent, there are no webhook routes. */
@@ -411,6 +420,18 @@ function registerPlanningRoutes(
   }
 }
 
+/** Who says whether a model server may be added; absent where no AI route is registered. */
+const serverPort = (options: AppOptions) => (options.ai ? (options.aiHosts ?? aiHosts) : undefined);
+
+function registerAiRoutes(app: App, options: AppOptions): void {
+  const hosts = serverPort(options);
+  if (!options.ai || !hosts) return;
+  const deps = { ai: options.ai, hosts, keys: options.keys, ipHmac: options.auth.ipHmac };
+  registerWorkspaceAiKeys(app, deps);
+  registerOrganizationAiKeys(app, deps);
+  registerOrganizationAiServers(app, deps);
+}
+
 function registerStorageRoutes(
   app: App,
   providers: Readonly<Record<string, HealthProvider>>,
@@ -492,7 +513,7 @@ export function createApp(options: AppOptions): App {
   registerProbes(app, options, restore);
   registerAuthRoutes(app, options.auth);
   mountOAuthMetadata(app, options.auth);
-  registerOrganizations(app, options.auth);
+  registerOrganizations(app, options.auth, serverPort(options));
   registerWorkspaces(app, options.auth);
   const channelRoutes = channelServices(options);
   registerChannels(app, options.auth.ipHmac, channelRoutes?.check);
@@ -509,6 +530,7 @@ export function createApp(options: AppOptions): App {
     now: options.now ?? Date.now,
   });
   registerEntitlements(app, options.entitlements ?? selfHost);
+  registerAiRoutes(app, options);
   registerInvitations(app, options.auth);
   registerAccessRoutes(app, options.auth);
   registerOrganizationMembers(app, options.auth, options.logger);

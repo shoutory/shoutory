@@ -128,10 +128,10 @@ export default defineConfig({
     inlineThemeBootstrap(),
     precompressAssets(),
   ],
-  // Workspace packages are read from `src` through the `source` export condition, as in the tests.
+  // Workspace packages are read from `src` through the `@shoutory/source` export condition, as in the tests.
   // `zod` resolves to a module that turns off its code generation first (see src/zod-config.ts).
   resolve: {
-    conditions: [...defaultClientConditions, "source"],
+    conditions: [...defaultClientConditions, "@shoutory/source"],
     alias: [{ find: /^zod$/, replacement: join(import.meta.dirname, "src/zod-config.ts") }],
   },
   build: {

@@ -3,7 +3,7 @@ import { PgBoss } from "pg-boss";
 import { JOB_QUEUES, PROVIDER_QUEUE_OPTIONS } from "./registry.js";
 
 // This file imports no workspace package: the test setup that installs the template database loads it
-// outside the `source` resolve condition, where a workspace import would need a built `dist`.
+// outside the `@shoutory/source` resolve condition, where a workspace import would need a built `dist`.
 
 // `bam` holds commands the owner's migration runs, so the worker only reads it; its column updates are those
 // the library's upkeep sets (https://pgboss.io/install#runtime-roles, read 2026-12-26). It inserts queue rows

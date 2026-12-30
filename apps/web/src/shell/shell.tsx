@@ -204,6 +204,8 @@ function useWorkspaceTailLinks(ws: string | undefined): RailLink[] {
   const canExport = useCan(ws ?? "", "data.export");
   const canDelete = useCan(ws ?? "", "workspace.danger");
   const canDevelop = useCan(ws ?? "", "developers.manage");
+  // The agents page also holds the AI keys, which settings.manage opens.
+  const canManageAi = useCan(ws ?? "", "settings.manage");
   if (!ws) return [];
   return [
     ...(canDevelop
@@ -216,7 +218,19 @@ function useWorkspaceTailLinks(ws: string | undefined): RailLink[] {
             t({ id: "oauth_apps.title", message: "OAuth apps" }),
           ),
           own(`/w/${ws}/settings/webhooks`, "webhooks", t({ id: "webhooks.title", message: "Webhooks" })),
-          own(`/w/${ws}/settings/agents`, "agents", t({ id: "agents.policy.title", message: "Agents" })),
+        ]
+      : []),
+    ...(canDevelop || canManageAi
+      ? [
+          own(
+            `/w/${ws}/settings/agents`,
+            "agents",
+            t({ id: "agents.policy.title", message: "Agents and AI" }),
+          ),
+        ]
+      : []),
+    ...(canDevelop
+      ? [
           own(
             `/w/${ws}/settings/request-log`,
             "request-log",
@@ -280,6 +294,7 @@ function useOrganizationLinks(
             "org-audit",
             t({ id: "audit.org.title", message: "Organization audit log" }),
           ),
+          own(`/o/${orgId}/ai-keys`, "ai-keys", t({ id: "ai.keys.title", message: "AI keys" })),
         ]
       : []),
     ...(org?.org_role === "owner"
@@ -311,6 +326,12 @@ function useRailLinks(): RailLink[] {
   return [
     ...(ws ? workspaceRail : []),
     ...organizationRail,
+    // A personal organization has none of those links; its owner still adds model servers.
+    ...(lists?.organizations.some(
+      (one) => one.id === orgId && one.type === "personal" && one.can_add_ai_servers,
+    )
+      ? [own(`/o/${orgId}/ai-keys`, "ai-keys", t({ id: "ai.keys.title", message: "AI keys" }))]
+      : []),
     ...(current && current.organization_type !== "personal"
       ? [own(`/w/${ws}/settings/members`, "members", t({ id: "shell.nav.members", message: "Members" }))]
       : []),

@@ -19,7 +19,8 @@ when a row names a category that is not in the list.
   as a keyed HMAC, never in clear. Sessions and the audit log also hold a client IP this way.
 - `portal-contacts`: the email and display name of an outside reviewer, and the name and email a reviewer types when
   deciding.
-- `ai-keys`: a workspace's own AI provider key, always sealed (no table yet).
+- `ai-keys`: a workspace's or an organization's own AI provider key, always sealed, with its label and last four
+  characters.
 - `secrets`: the client secrets of the provider apps the instance registers, always sealed.
 - `none`: no personal data: settings, counters, queues and bookkeeping.
 
@@ -142,6 +143,9 @@ for 30 days, with credential patterns removed.
 | `app.audit_logs` | `audit` |
 | `app.api_keys` | `account` |
 | `app.api_key_workspaces` | `none` |
+| `app.ai_credentials` | `ai-keys` |
+| `app.ai_credential_workspaces` | `none` |
+| `app.ai_host_allowlist` | `tenancy` |
 | `app.agent_policies` | `none` |
 | `app.agent_budget_counters` | `none` |
 | `app.agent_post_units` | `none` |

@@ -96,8 +96,13 @@ export function ConfirmChange({
   copyFor,
   form = false,
   unavailable = false,
+  locked = false,
+  offlineReason,
   confirmId = "confirm-run",
+  dismiss,
 }: {
+  /** The words of the button that leaves things as they are, where "Not now" does not fit. */
+  dismiss?: ReactNode;
   /** The test id of the confirm button, where a screen has to tell its own apart. */
   confirmId?: string;
   title: ReactNode;
@@ -107,6 +112,10 @@ export function ConfirmChange({
   form?: boolean;
   /** The confirm button does nothing while what was filled in cannot be sent. */
   unavailable?: boolean;
+  /** The dialog cannot be left now: its writes are under way. */
+  locked?: boolean;
+  /** Said under the confirm button while the browser is offline. */
+  offlineReason?: string;
   isOpen: boolean;
   onClose: () => void;
   run: () => Promise<void>;
@@ -134,7 +143,7 @@ export function ConfirmChange({
     if (!isOpen) reset();
   }, [isOpen, reset]);
   return (
-    <Dialog title={title} isOpen={isOpen} onOpenChange={(open) => !open && onClose()}>
+    <Dialog title={title} isOpen={isOpen} locked={locked} onOpenChange={(open) => !open && onClose()}>
       <div className="flex flex-col gap-5">
         {form ? <div>{children}</div> : <p>{children}</p>}
         {action.failure ? (
@@ -149,6 +158,7 @@ export function ConfirmChange({
             busy={action.pending}
             aria-disabled={action.pending || !action.online || unavailable}
             data-testid={confirmId}
+            {...(action.online || offlineReason === undefined ? {} : { reason: offlineReason })}
             onPress={() => {
               if (!unavailable) void action.run();
             }}
@@ -156,7 +166,7 @@ export function ConfirmChange({
             {label}
           </Button>
           <Button aria-disabled={action.pending} onPress={onClose} data-testid="confirm-cancel">
-            <Trans id="members.dismiss">Not now</Trans>
+            {dismiss ?? <Trans id="members.dismiss">Not now</Trans>}
           </Button>
         </div>
       </div>
