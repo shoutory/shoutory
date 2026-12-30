@@ -119,7 +119,8 @@ const manifestShape = z.strictObject({
   // The values a text setting may take, by key: the adapter takes exactly these, an import and a save refuse any other,
   // and the default of the key must be one of them.
   settingsAllowed: z.record(name, z.array(z.string().max(256)).min(1).max(32)).optional(),
-  // The longest a text setting may be, in UTF-16 units, and whether it is a link. A save refuses any other value.
+  // The longest a text setting may be and whether it is a link; a save refuses any other value. The length is counted
+  // in code points where `counting` says so, and in UTF-16 units otherwise.
   settingsText: z
     .record(name, z.strictObject({ max: z.int().positive().max(10_000), link: z.literal(true).optional() }))
     .optional(),

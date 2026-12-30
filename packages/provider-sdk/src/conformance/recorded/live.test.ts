@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { multipartOf } from "../../multipart.js";
+import { liveExchange } from "./live.js";
 import { loadRecordedAnswers } from "./loader.js";
 import { createPlaceholderMap } from "./placeholders.js";
 import { recordingText } from "./record.js";
@@ -144,7 +146,7 @@ describe("the parts of a live exchange outside its JSON", () => {
     };
     expect(live({ headers }).made.response.headers).toEqual({
       "content-type": "application/json",
-      date: "Sat, 28 Nov 2026 17:39:22 GMT",
+      date: "Sat, 01 Jan 2000 00:00:00 GMT",
       "retry-after": "7",
       "x-ratelimit-remaining": "4",
       "x-served-by": "[redacted]",
@@ -162,6 +164,39 @@ describe("the parts of a live exchange outside its JSON", () => {
     ],
   ])("takes the id of %s out of the path, though no answer taught it", (_name, url, id) => {
     expect(live({ url, status: 401 }).text).not.toContain(id);
+  });
+});
+
+// The posts of a live run are public, so the second a call was made at leads to the account.
+describe("a time in a live recording", () => {
+  it.each([
+    ["date", "Thu, 14 Mar 2024 08:12:05 GMT", "Sat, 01 Jan 2000 00:00:00 GMT"],
+    ["retry-after", "Thu, 14 Mar 2024 08:12:05 GMT", "Sat, 01 Jan 2000 00:00:00 GMT"],
+    ["x-ratelimit-reset", "1710403925", "1000000000"],
+    ["x-ratelimit-reset", "1710403925.250", "1000000000.000"],
+    ["x-ratelimit-reset", "1710403925250", "1000000000000"],
+    ["x-ratelimit-reset", "2024-03-14T08:15:00.512345Z", "2000-01-01T00:00:00.000000Z"],
+    ["ratelimit-reset", "1710405600", "1000000000"],
+    ["x-ratelimit-reset-after", "1.25", "1.25"],
+    ["ratelimit-policy", "3000;w=300", "3000;w=300"],
+  ])("keeps the shape of %s %s and not the time", (name, value, kept) => {
+    expect(live({ headers: { [name]: value } }).made.response.headers).toEqual({ [name]: kept });
+  });
+
+  it.each([
+    ["x-ratelimit-reset", "20240314T081500Z"],
+    ["ratelimit-reset", "1710403925250123"],
+    ["x-ratelimit-reset-after", "1710403925Z"],
+  ])("keeps no %s of a shape it does not know: %s", (name, value) => {
+    expect(live({ headers: { [name]: value } }).made.response.headers).toEqual({ [name]: "[redacted]" });
+  });
+
+  it("keeps no time that the error text of a refused answer states", () => {
+    const message = "expired at 2024-03-14T08:15:00Z (1710403925), Thu, 14 Mar 2024 08:12:05 GMT";
+    const { made } = live({ status: 400, answer: JSON.stringify({ message }) });
+    expect(JSON.parse(made.response.body ?? "")).toEqual({
+      message: "expired at 2000-01-01T00:00:00Z (1000000000), Sat, 01 Jan 2000 00:00:00 GMT",
+    });
   });
 });
 
@@ -240,6 +275,57 @@ describe("the keys of a live recording", () => {
       "@2x": null,
     };
     expect(live({ answer }).answer()).toEqual(answer);
+  });
+});
+
+describe("a known private value that is part of a kept text", () => {
+  const knowing = (value: string) => {
+    const map = createPlaceholderMap();
+    map.add(value);
+    return { sweep: map.sweep };
+  };
+
+  it("still gives a recording of a multipart send, without the value or part of the boundary", () => {
+    const { contentType } = multipartOf([{ name: "chat_id", body: "1" }]);
+    const sent = exchange({
+      request: "[form data]",
+      answer: { ok: true, result: { chat: { title: "shout" } } },
+    });
+    const request = { ...sent.request, headers: { "content-type": contentType } };
+    const text = recordingText("live", [{ ...sent, request }], createPlaceholderMap());
+    const [made] = loadRecordedAnswers(text).exchanges;
+    expect(made?.request.headers).toEqual({ "content-type": "[redacted]" });
+    expect(text).not.toContain("shout");
+    expect(text).not.toContain(contentType.slice(contentType.indexOf("boundary=shout") + 14));
+  });
+
+  it("replaces a kept word of a body as a whole", () => {
+    const made = liveExchange(exchange({ answer: { type: "channel" } }), knowing("chan"));
+    expect(made.response.body).toBe('{"type":"[redacted]"}');
+  });
+
+  it.each([
+    [
+      "a header",
+      "shout",
+      { headers: { "content-type": "multipart/form-data; boundary=shoutory-1" } },
+      "[redacted]",
+    ],
+    ["a word of a body", "chan", { answer: { type: "channel" } }, '{\\"type\\":\\"[redacted]\\"}'],
+    ["a word of the url path", "shout", { url: "https://host.example/shoutory" }, "/[redacted]ory"],
+    ["a kept query value", "true", { url: "https://host.example/api?wait=true" }, "?wait=[redacted]"],
+    [
+      "the error text of a refused answer, which stays in part",
+      "shout",
+      { status: 400, answer: { description: "chat shout is closed" } },
+      "chat [redacted] is closed",
+    ],
+  ])("is cleaned the same once and twice in %s", (_name, value, given, kept) => {
+    const once = liveExchange(exchange(given), knowing(value));
+    expect(JSON.stringify(once)).toContain(kept);
+    expect(liveExchange(once, knowing(value))).toEqual(once);
+    // The loader cleans again with no value known, and refuses a file that this changes.
+    expect(liveExchange(once)).toEqual(once);
   });
 });
 

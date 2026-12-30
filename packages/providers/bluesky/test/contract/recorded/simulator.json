@@ -13,15 +13,40 @@
         "body": "{\"repo\":\"did:plc:alicealicealicealicealic\",\"collection\":\"app.bsky.feed.post\",\"rkey\":\"[redacted]\",\"record\":{\"$type\":\"app.bsky.feed.post\",\"text\":\"Conformance run: publish.\",\"createdAt\":\"2026-11-28T00:00:00.000Z\"}}"
       },
       "response": {
+        "status": 401,
+        "headers": {
+          "connection": "keep-alive",
+          "content-type": "application/json",
+          "date": "Tue, 29 Dec 2026 20:43:05 GMT",
+          "dpop-nonce": "pds-nonce-1",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked",
+          "www-authenticate": "DPoP error=\"use_dpop_nonce\""
+        },
+        "body": "{\"error\":\"use_dpop_nonce\",\"message\":\"Authorization server requires nonce in DPoP proof\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "headers": {
+          "authorization": "DPoP [redacted]",
+          "content-type": "application/json",
+          "dpop": "[redacted]"
+        },
+        "body": "{\"repo\":\"did:plc:alicealicealicealicealic\",\"collection\":\"app.bsky.feed.post\",\"rkey\":\"[redacted]\",\"record\":{\"$type\":\"app.bsky.feed.post\",\"text\":\"Conformance run: publish.\",\"createdAt\":\"2026-11-28T00:00:00.000Z\"}}"
+      },
+      "response": {
         "status": 200,
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:23 GMT",
+          "date": "Tue, 29 Dec 2026 20:43:05 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"uri\":\"[redacted]\",\"cid\":\"[redacted]\"}"
+        "body": "{\"uri\":\"[redacted]\",\"cid\":\"[redacted]\",\"commit\":{\"cid\":\"[redacted]\",\"rev\":\"simulator-rev-1\"},\"validationStatus\":\"valid\"}"
       }
     },
     {
@@ -38,7 +63,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:23 GMT",
+          "date": "Tue, 29 Dec 2026 20:43:05 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -57,15 +82,16 @@
         "body": "{\"repo\":\"did:plc:alicealicealicealicealic\",\"collection\":\"app.bsky.feed.post\",\"rkey\":\"[redacted]\",\"record\":{\"$type\":\"app.bsky.feed.post\",\"text\":\"Conformance run: refused.\",\"createdAt\":\"2026-11-28T00:00:00.000Z\"}}"
       },
       "response": {
-        "status": 200,
+        "status": 401,
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:23 GMT",
+          "date": "Tue, 29 Dec 2026 20:43:05 GMT",
           "keep-alive": "timeout=5",
-          "transfer-encoding": "chunked"
+          "transfer-encoding": "chunked",
+          "www-authenticate": "DPoP error=\"invalid_token\""
         },
-        "body": "{\"uri\":\"[redacted]\",\"cid\":\"[redacted]\"}"
+        "body": "{\"error\":\"invalid_token\",\"message\":\"Malformed token\"}"
       }
     },
     {
@@ -84,11 +110,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:23 GMT",
+          "date": "Tue, 29 Dec 2026 20:43:05 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{}"
+        "body": "{\"commit\":{\"cid\":\"[redacted]\",\"rev\":\"simulator-rev-2\"}}"
       }
     },
     {
@@ -107,7 +133,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:23 GMT",
+          "date": "Tue, 29 Dec 2026 20:43:05 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -130,11 +156,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:23 GMT",
+          "date": "Tue, 29 Dec 2026 20:43:05 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"uri\":\"[redacted]\",\"cid\":\"[redacted]\"}"
+        "body": "{\"uri\":\"[redacted]\",\"cid\":\"[redacted]\",\"commit\":{\"cid\":\"[redacted]\",\"rev\":\"simulator-rev-3\"},\"validationStatus\":\"valid\"}"
       }
     },
     {
@@ -149,15 +175,15 @@
         "body": "{\"repo\":\"did:plc:alicealicealicealicealic\",\"collection\":\"app.bsky.feed.post\",\"rkey\":\"[redacted]\",\"record\":{\"$type\":\"app.bsky.feed.post\",\"text\":\"Conformance run: duplicate key.\",\"createdAt\":\"2026-11-28T00:00:00.000Z\"}}"
       },
       "response": {
-        "status": 200,
+        "status": 500,
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:23 GMT",
+          "date": "Tue, 29 Dec 2026 20:43:05 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"uri\":\"[redacted]\",\"cid\":\"[redacted]\"}"
+        "body": "{\"error\":\"InternalServerError\",\"message\":\"Internal Server Error\"}"
       }
     },
     {
@@ -176,11 +202,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:23 GMT",
+          "date": "Tue, 29 Dec 2026 20:43:05 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{}"
+        "body": "{\"commit\":{\"cid\":\"[redacted]\",\"rev\":\"simulator-rev-4\"}}"
       }
     },
     {
@@ -199,7 +225,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:23 GMT",
+          "date": "Tue, 29 Dec 2026 20:43:05 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },

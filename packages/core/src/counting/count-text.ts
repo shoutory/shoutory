@@ -11,7 +11,7 @@ function isAscendingAndDisjoint(ranges: readonly { from: number; to: number }[])
 
 export const countingRuleSchema = z
   .strictObject({
-    unit: z.enum(["graphemes", "utf16", "bytes", "weighted"]),
+    unit: z.enum(["graphemes", "codepoints", "utf16", "bytes", "weighted"]),
     urlWeight: z.int().positive().optional(),
     mentions: z.literal("local_part").optional(),
     weights: z
@@ -67,6 +67,11 @@ function countSegment(rule: CountingRule, text: string): number {
   switch (rule.unit) {
     case "utf16":
       return text.length;
+    case "codepoints": {
+      let count = 0;
+      for (const _ of text) count += 1;
+      return count;
+    }
     case "bytes":
       return encoder.encode(text).length;
     case "graphemes": {

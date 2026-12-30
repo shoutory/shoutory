@@ -45,20 +45,37 @@ const ERROR_TEXTS = new Set(["description", "message", "error", "error_descripti
 
 const NUMERIC = /^[\d.:TZ+-]{1,40}$/;
 const HTTP_DATE = /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+// A reset is a count of seconds, an epoch in seconds or milliseconds, or an ISO time. Another form could be a time
+// that the fixed values below do not catch.
+const RESET =
+  /^((\d{1,6}|\d{10}|\d{13})(\.\d+)?|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2}))$/;
 const HEADERS: Readonly<Record<string, RegExp>> = {
   "content-type": /^[\w.+/-]+(; ?(charset|boundary)=[\w.-]+)?$/i,
   date: HTTP_DATE,
   "retry-after": new RegExp(`${NUMERIC.source}|${HTTP_DATE.source}`),
   "x-ratelimit-limit": NUMERIC,
   "x-ratelimit-remaining": NUMERIC,
-  "x-ratelimit-reset": NUMERIC,
-  "x-ratelimit-reset-after": NUMERIC,
+  "x-ratelimit-reset": RESET,
+  "x-ratelimit-reset-after": RESET,
   "x-ratelimit-scope": /^(user|global|shared)$/,
   "ratelimit-limit": NUMERIC,
   "ratelimit-remaining": NUMERIC,
-  "ratelimit-reset": NUMERIC,
+  "ratelimit-reset": RESET,
   "ratelimit-policy": /^\d+(;w=\d+)?$/,
 };
+
+// The posts of a live run are public, so when a call was made leads to the account that made it: every point in time
+// that is kept becomes one fixed value of the same shape. An epoch is in seconds or milliseconds, from 2020 to 2033.
+const TIMES: readonly (readonly [RegExp, (found: string) => string])[] = [
+  [/[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT/g, () => "Sat, 01 Jan 2000 00:00:00 GMT"],
+  [
+    /\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?/g,
+    (found) => `2000-01-01${found.slice(10).replace(/\d/g, "0")}`,
+  ],
+  [/\b1[6-9]\d{8}(\d{3})?(\.\d+)?\b/g, (found) => found.replace(/\d/g, "0").replace("0", "1")],
+];
+
+const fixedTimes = (text: string): string => TIMES.reduce((rest, [time, to]) => rest.replace(time, to), text);
 
 // The id of a Telegram bot and of a Discord webhook stand in the path, taught by an answer or not.
 const PATH_IDS: readonly (readonly [RegExp, string])[] = [
@@ -109,8 +126,11 @@ interface At extends Rules {
   readonly refused: boolean;
 }
 
-function keeps(name: string, value: string, depth: number, { side, refused }: At): boolean {
-  if (refused && depth === 1 && ERROR_TEXTS.has(name)) return true;
+// A text that is kept for its shape, a header or a word, goes as a whole when it holds a known value: swept in part it
+// loses that shape, and the loader, which cleans the file once more, would refuse it.
+const whole = (text: string, sweep: Sweep): string => (sweep(text) === text ? text : REDACTED);
+
+function keeps(name: string, value: string, { side, refused }: At): boolean {
   if (refused && name === "code") return ERROR_CODE.test(value);
   if (name === "status") return side === "response" && MEMBERSHIP.test(value);
   return WORDS[name]?.test(value) ?? false;
@@ -136,7 +156,11 @@ function cleanMembers(value: object, depth: number, at: At): Record<string, unkn
 
 // `depth` counts from the body itself, so 1 is a member of the object the provider answered.
 function cleanValue(value: unknown, name: string, depth: number, at: At): unknown {
-  if (typeof value === "string") return keeps(name, value, depth, at) ? at.sweep(value) : REDACTED;
+  if (typeof value === "string") {
+    // The error text of a refused answer is free text: what is left of it after the sweep is kept.
+    if (at.refused && depth === 1 && ERROR_TEXTS.has(name)) return fixedTimes(at.sweep(value));
+    return keeps(name, value, at) ? whole(value, at.sweep) : REDACTED;
+  }
   if (typeof value === "number") return NUMBERS.has(name) ? value : 0;
   if (Array.isArray(value)) return value.map((item) => cleanValue(item, name, depth + 1, at));
   if (typeof value !== "object" || value === null) return value;
@@ -158,7 +182,7 @@ const cleanHeaders = (headers: Readonly<Record<string, string>>, sweep: Sweep): 
   Object.fromEntries(
     Object.entries(headers).map(([name, value]) => [
       name,
-      HEADERS[name.toLowerCase()]?.test(value) ? sweep(value) : REDACTED,
+      HEADERS[name.toLowerCase()]?.test(value) ? fixedTimes(whole(value, sweep)) : REDACTED,
     ]),
   );
 

@@ -1,0 +1,497 @@
+{
+  "origin": "live",
+  "scenarios": [
+    "photo-jpeg",
+    "photo-png",
+    "photo-webp",
+    "photo-webp-moving",
+    "send-gif",
+    "send-video",
+    "send-album",
+    "caption-edit",
+    "mention-unknown",
+    "delete-probes"
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/sendPhoto",
+        "headers": {
+          "content-type": "[redacted]"
+        },
+        "body": "[binary 2090 bytes]"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":{\"message_id\":0,\"sender_chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"date\":0,\"photo\":[{\"file_id\":\"[redacted]\",\"file_unique_id\":\"[redacted]\",\"file_size\":1522,\"width\":96,\"height\":64},{\"file_id\":\"[redacted]\",\"file_unique_id\":\"[redacted]\",\"file_size\":1571,\"width\":90,\"height\":60}],\"caption\":\"[redacted]\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/sendPhoto",
+        "headers": {
+          "content-type": "[redacted]"
+        },
+        "body": "[binary 772 bytes]"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":{\"message_id\":0,\"sender_chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"date\":0,\"photo\":[{\"file_id\":\"[redacted]\",\"file_unique_id\":\"[redacted]\",\"file_size\":323,\"width\":90,\"height\":60},{\"file_id\":\"[redacted]\",\"file_unique_id\":\"[redacted]\",\"file_size\":323,\"width\":96,\"height\":64}],\"caption\":\"[redacted]\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/sendPhoto",
+        "headers": {
+          "content-type": "[redacted]"
+        },
+        "body": "[binary 1589 bytes]"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":{\"message_id\":0,\"sender_chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"date\":0,\"photo\":[{\"file_id\":\"[redacted]\",\"file_unique_id\":\"[redacted]\",\"file_size\":1620,\"width\":90,\"height\":60},{\"file_id\":\"[redacted]\",\"file_unique_id\":\"[redacted]\",\"file_size\":2070,\"width\":96,\"height\":64}],\"caption\":\"[redacted]\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/sendPhoto",
+        "headers": {
+          "content-type": "[redacted]"
+        },
+        "body": "[binary 3860 bytes]"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":{\"message_id\":0,\"sender_chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"date\":0,\"photo\":[{\"file_id\":\"[redacted]\",\"file_unique_id\":\"[redacted]\",\"file_size\":1620,\"width\":90,\"height\":60},{\"file_id\":\"[redacted]\",\"file_unique_id\":\"[redacted]\",\"file_size\":2070,\"width\":96,\"height\":64}],\"caption\":\"[redacted]\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/sendAnimation",
+        "headers": {
+          "content-type": "[redacted]"
+        },
+        "body": "[binary 9925 bytes]"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":{\"message_id\":0,\"sender_chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"date\":0,\"document\":{\"file_name\":\"[redacted]\",\"mime_type\":\"image/gif\",\"thumbnail\":{\"file_id\":\"[redacted]\",\"file_unique_id\":\"[redacted]\",\"file_size\":2135,\"width\":96,\"height\":64},\"thumb\":{\"file_id\":\"[redacted]\",\"file_unique_id\":\"[redacted]\",\"file_size\":2135,\"width\":96,\"height\":64},\"file_id\":\"[redacted]\",\"file_unique_id\":\"[redacted]\",\"file_size\":9374},\"caption\":\"[redacted]\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/sendVideo",
+        "headers": {
+          "content-type": "[redacted]"
+        },
+        "body": "[binary 7764 bytes]"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":{\"message_id\":0,\"sender_chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"date\":0,\"video\":{\"duration\":1,\"width\":96,\"height\":64,\"file_name\":\"[redacted]\",\"mime_type\":\"video/mp4\",\"thumbnail\":{\"file_id\":\"[redacted]\",\"file_unique_id\":\"[redacted]\",\"file_size\":2404,\"width\":96,\"height\":64},\"thumb\":{\"file_id\":\"[redacted]\",\"file_unique_id\":\"[redacted]\",\"file_size\":2404,\"width\":96,\"height\":64},\"file_id\":\"[redacted]\",\"file_unique_id\":\"[redacted]\",\"file_size\":6909},\"caption\":\"[redacted]\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/sendMediaGroup",
+        "headers": {
+          "content-type": "[redacted]"
+        },
+        "body": "[binary 9189 bytes]"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":[{\"message_id\":0,\"sender_chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"date\":0,\"media_group_id\":\"[redacted]\",\"photo\":[{\"file_id\":\"[redacted]\",\"file_unique_id\":\"[redacted]\",\"file_size\":1522,\"width\":96,\"height\":64},{\"file_id\":\"[redacted]\",\"file_unique_id\":\"[redacted]\",\"file_size\":1571,\"width\":90,\"height\":60}],\"caption\":\"[redacted]\"},{\"message_id\":0,\"sender_chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"date\":0,\"media_group_id\":\"[redacted]\",\"video\":{\"duration\":1,\"width\":96,\"height\":64,\"file_name\":\"[redacted]\",\"mime_type\":\"video/mp4\",\"thumbnail\":{\"file_id\":\"[redacted]\",\"file_unique_id\":\"[redacted]\",\"file_size\":2404,\"width\":96,\"height\":64},\"thumb\":{\"file_id\":\"[redacted]\",\"file_unique_id\":\"[redacted]\",\"file_size\":2404,\"width\":96,\"height\":64},\"file_id\":\"[redacted]\",\"file_unique_id\":\"[redacted]\",\"file_size\":6909}}]}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/sendPhoto",
+        "headers": {
+          "content-type": "[redacted]"
+        },
+        "body": "[binary 2087 bytes]"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":{\"message_id\":0,\"sender_chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"date\":0,\"photo\":[{\"file_id\":\"[redacted]\",\"file_unique_id\":\"[redacted]\",\"file_size\":1522,\"width\":96,\"height\":64},{\"file_id\":\"[redacted]\",\"file_unique_id\":\"[redacted]\",\"file_size\":1571,\"width\":90,\"height\":60}],\"caption\":\"[redacted]\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/editMessageCaption",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"chat_id\":\"[redacted]\",\"message_id\":0,\"parse_mode\":\"HTML\",\"caption\":\"[redacted]\"}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":{\"message_id\":0,\"sender_chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"date\":0,\"edit_date\":0,\"photo\":[{\"file_id\":\"[redacted]\",\"file_unique_id\":\"[redacted]\",\"file_size\":1522,\"width\":96,\"height\":64},{\"file_id\":\"[redacted]\",\"file_unique_id\":\"[redacted]\",\"file_size\":1571,\"width\":90,\"height\":60}],\"caption\":\"[redacted]\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/sendMessage",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"chat_id\":\"[redacted]\",\"text\":\"[redacted]\",\"parse_mode\":\"HTML\"}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":{\"message_id\":0,\"sender_chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"date\":0,\"text\":\"[redacted]\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/deleteMessage",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"chat_id\":\"[redacted]\",\"message_id\":0}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":true}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/deleteMessage",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"chat_id\":\"[redacted]\",\"message_id\":0}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":true}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/deleteMessage",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"chat_id\":\"[redacted]\",\"message_id\":0}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":true}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/deleteMessage",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"chat_id\":\"[redacted]\",\"message_id\":0}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":true}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/deleteMessage",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"chat_id\":\"[redacted]\",\"message_id\":0}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":true}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/deleteMessage",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"chat_id\":\"[redacted]\",\"message_id\":0}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":true}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/deleteMessage",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"chat_id\":\"[redacted]\",\"message_id\":0}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":true}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/deleteMessage",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"chat_id\":\"[redacted]\",\"message_id\":0}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":true}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/deleteMessage",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"chat_id\":\"[redacted]\",\"message_id\":0}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":true}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/deleteMessage",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"chat_id\":\"[redacted]\",\"message_id\":0}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":true}"
+      }
+    }
+  ]
+}

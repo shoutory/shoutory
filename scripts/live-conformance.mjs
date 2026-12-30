@@ -7,13 +7,12 @@
 //
 // A live run reads nothing from the environment: every mode, file and yes is an argument.
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { outsideRepository } from "./live-paths.mjs";
 
 const root = new URL("../", import.meta.url);
-const rootPath = fileURLToPath(root);
 const load = (path) => import(new URL(path, root).href);
 const { chooseSteps, planRun } = await load("packages/provider-sdk/dist/conformance/plan.js");
 const { fetchFor, runScenarios, simulatorExchanges, stepsOf, verifyBeforeWrite } = await load(
@@ -52,15 +51,6 @@ if (!builtInManifests.some((manifest) => manifest.id === providerId)) fail(`unkn
 if (values.mode !== "live" && values.mode !== "simulator") fail("--mode must be live or simulator");
 if (values.visibility !== undefined && values.visibility !== "private" && values.visibility !== "public")
   fail("--visibility must be private or public");
-
-// A credential file and a state file hold secrets and ids: neither may sit inside the repository.
-function outside(path, name) {
-  if (path === undefined) fail(`${name} is required`);
-  const absolute = resolve(path);
-  const inside = relative(rootPath, absolute);
-  if (!inside.startsWith("..") && !isAbsolute(inside)) fail(`${name} must be outside the repository`);
-  return absolute;
-}
 
 const providerModule = await load(`packages/providers/${providerId}/dist/conformance.js`);
 const conformance = providerModule[`${providerId}Conformance`];
@@ -134,8 +124,8 @@ if (values.mode === "simulator") {
   process.exit(0);
 }
 
-const credentialsPath = outside(values.credentials, "--credentials");
-const statePath = outside(values.state, "--state");
+const credentialsPath = outsideRepository(values.credentials, "--credentials", fail);
+const statePath = outsideRepository(values.state, "--state", fail);
 // A parser's own message quotes the text it could not read, which here holds secrets and ids.
 function readJson(path, option) {
   const text = readFileSync(path, "utf8");

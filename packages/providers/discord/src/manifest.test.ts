@@ -46,10 +46,9 @@ describe("what else the Discord manifest declares", () => {
     expect(discordManifest.limits.mediaMaxCount?.value).toBe(10);
   });
 
-  // The docs say "characters" and never how they are counted; UTF-16 units are the strictest of the rules that count
-  // each character at least once for the text a person writes.
-  it("counts text in UTF-16 units", () => {
-    expect(discordManifest.counting).toEqual({ unit: "utf16" });
+  // The docs say "characters" and never how they are counted; a live send of 1001 emoji (2002 UTF-16 units) was taken.
+  it("counts text in code points", () => {
+    expect(discordManifest.counting).toEqual({ unit: "codepoints" });
   });
 
   // A webhook cannot reply, so a part arrives as a message of its own and a screen has to say so.

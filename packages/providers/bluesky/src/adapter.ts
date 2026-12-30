@@ -103,7 +103,7 @@ async function publicDocuments({ publicOrigin, app }: PublicDocumentsInput) {
   };
 }
 
-async function authorize(
+export async function authorize(
   context: AdapterContext,
   input: AuthorizeInput,
 ): Promise<AuthorizeResult | ProviderResult> {
@@ -159,7 +159,7 @@ async function displayNameOf(
     : (account.handle ?? account.did);
 }
 
-async function exchangeCode(context: AdapterContext, input: ExchangeInput): Promise<ProviderResult> {
+export async function exchangeCode(context: AdapterContext, input: ExchangeInput): Promise<ProviderResult> {
   const { app, dpopKey, issuer, loginHint } = input;
   if (app === undefined || dpopKey === undefined || issuer === undefined || loginHint === undefined) {
     return refusedInput();

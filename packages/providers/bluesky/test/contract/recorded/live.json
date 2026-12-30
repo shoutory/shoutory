@@ -1,0 +1,325 @@
+{
+  "origin": "live",
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://[redacted]/xrpc/com.atproto.repo.createRecord",
+        "headers": {
+          "authorization": "[redacted]",
+          "content-type": "application/json",
+          "dpop": "[redacted]"
+        },
+        "body": "{\"repo\":\"[redacted]\",\"collection\":\"[redacted]\",\"rkey\":\"[redacted]\",\"record\":{\"$type\":\"app.bsky.feed.post\",\"text\":\"[redacted]\",\"createdAt\":\"[redacted]\"}}"
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "dpop-nonce": "[redacted]",
+          "etag": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "www-authenticate": "[redacted]",
+          "x-powered-by": "[redacted]"
+        },
+        "body": "{\"error\":\"use_dpop_nonce\",\"message\":\"Authorization server requires nonce in DPoP proof\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://[redacted]/xrpc/com.atproto.repo.createRecord",
+        "headers": {
+          "authorization": "[redacted]",
+          "content-type": "application/json",
+          "dpop": "[redacted]"
+        },
+        "body": "{\"repo\":\"[redacted]\",\"collection\":\"[redacted]\",\"rkey\":\"[redacted]\",\"record\":{\"$type\":\"app.bsky.feed.post\",\"text\":\"[redacted]\",\"createdAt\":\"[redacted]\"}}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "dpop-nonce": "[redacted]",
+          "etag": "[redacted]",
+          "ratelimit-limit": "3000",
+          "ratelimit-policy": "3000;w=300",
+          "ratelimit-remaining": "2999",
+          "ratelimit-reset": "1000000000",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "x-powered-by": "[redacted]"
+        },
+        "body": "{\"uri\":\"[redacted]\",\"cid\":\"[redacted]\",\"commit\":{\"cid\":\"[redacted]\",\"rev\":\"[redacted]\"},\"validationStatus\":\"[redacted]\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://[redacted]/xrpc/com.atproto.repo.getRecord?repo=[redacted]&collection=app.bsky.feed.post&rkey=[redacted]",
+        "headers": {
+          "authorization": "[redacted]",
+          "dpop": "[redacted]"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "etag": "[redacted]",
+          "ratelimit-limit": "3000",
+          "ratelimit-policy": "3000;w=300",
+          "ratelimit-remaining": "2998",
+          "ratelimit-reset": "1000000000",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "x-powered-by": "[redacted]"
+        },
+        "body": "{\"uri\":\"[redacted]\",\"cid\":\"[redacted]\",\"value\":{\"text\":\"[redacted]\",\"$type\":\"app.bsky.feed.post\",\"createdAt\":\"[redacted]\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://[redacted]/xrpc/com.atproto.repo.createRecord",
+        "headers": {
+          "authorization": "[redacted]",
+          "content-type": "application/json",
+          "dpop": "[redacted]"
+        },
+        "body": "{\"repo\":\"[redacted]\",\"collection\":\"[redacted]\",\"rkey\":\"[redacted]\",\"record\":{\"$type\":\"app.bsky.feed.post\",\"text\":\"[redacted]\",\"createdAt\":\"[redacted]\"}}"
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "dpop-nonce": "[redacted]",
+          "etag": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "www-authenticate": "[redacted]",
+          "x-powered-by": "[redacted]"
+        },
+        "body": "{\"error\":\"invalid_token\",\"message\":\"Malformed token\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://[redacted]/xrpc/com.atproto.repo.deleteRecord",
+        "headers": {
+          "authorization": "[redacted]",
+          "content-type": "application/json",
+          "dpop": "[redacted]"
+        },
+        "body": "{\"repo\":\"[redacted]\",\"collection\":\"[redacted]\",\"rkey\":\"[redacted]\"}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "dpop-nonce": "[redacted]",
+          "etag": "[redacted]",
+          "ratelimit-limit": "3000",
+          "ratelimit-policy": "3000;w=300",
+          "ratelimit-remaining": "2997",
+          "ratelimit-reset": "1000000000",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "x-powered-by": "[redacted]"
+        },
+        "body": "{\"commit\":{\"cid\":\"[redacted]\",\"rev\":\"[redacted]\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://[redacted]/xrpc/com.atproto.repo.deleteRecord",
+        "headers": {
+          "authorization": "[redacted]",
+          "content-type": "application/json",
+          "dpop": "[redacted]"
+        },
+        "body": "{\"repo\":\"[redacted]\",\"collection\":\"[redacted]\",\"rkey\":\"[redacted]\"}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "dpop-nonce": "[redacted]",
+          "etag": "[redacted]",
+          "ratelimit-limit": "3000",
+          "ratelimit-policy": "3000;w=300",
+          "ratelimit-remaining": "2996",
+          "ratelimit-reset": "1000000000",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "x-powered-by": "[redacted]"
+        },
+        "body": "{}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://[redacted]/xrpc/com.atproto.repo.createRecord",
+        "headers": {
+          "authorization": "[redacted]",
+          "content-type": "application/json",
+          "dpop": "[redacted]"
+        },
+        "body": "{\"repo\":\"[redacted]\",\"collection\":\"[redacted]\",\"rkey\":\"[redacted]\",\"record\":{\"$type\":\"app.bsky.feed.post\",\"text\":\"[redacted]\",\"createdAt\":\"[redacted]\"}}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "dpop-nonce": "[redacted]",
+          "etag": "[redacted]",
+          "ratelimit-limit": "3000",
+          "ratelimit-policy": "3000;w=300",
+          "ratelimit-remaining": "2995",
+          "ratelimit-reset": "1000000000",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "x-powered-by": "[redacted]"
+        },
+        "body": "{\"uri\":\"[redacted]\",\"cid\":\"[redacted]\",\"commit\":{\"cid\":\"[redacted]\",\"rev\":\"[redacted]\"},\"validationStatus\":\"[redacted]\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://[redacted]/xrpc/com.atproto.repo.createRecord",
+        "headers": {
+          "authorization": "[redacted]",
+          "content-type": "application/json",
+          "dpop": "[redacted]"
+        },
+        "body": "{\"repo\":\"[redacted]\",\"collection\":\"[redacted]\",\"rkey\":\"[redacted]\",\"record\":{\"$type\":\"app.bsky.feed.post\",\"text\":\"[redacted]\",\"createdAt\":\"[redacted]\"}}"
+      },
+      "response": {
+        "status": 500,
+        "headers": {
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "dpop-nonce": "[redacted]",
+          "etag": "[redacted]",
+          "ratelimit-limit": "3000",
+          "ratelimit-policy": "3000;w=300",
+          "ratelimit-remaining": "2994",
+          "ratelimit-reset": "1000000000",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "x-powered-by": "[redacted]"
+        },
+        "body": "{\"error\":\"InternalServerError\",\"message\":\"Internal Server Error\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://[redacted]/xrpc/com.atproto.repo.deleteRecord",
+        "headers": {
+          "authorization": "[redacted]",
+          "content-type": "application/json",
+          "dpop": "[redacted]"
+        },
+        "body": "{\"repo\":\"[redacted]\",\"collection\":\"[redacted]\",\"rkey\":\"[redacted]\"}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "dpop-nonce": "[redacted]",
+          "etag": "[redacted]",
+          "ratelimit-limit": "3000",
+          "ratelimit-policy": "3000;w=300",
+          "ratelimit-remaining": "2993",
+          "ratelimit-reset": "1000000000",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "x-powered-by": "[redacted]"
+        },
+        "body": "{\"commit\":{\"cid\":\"[redacted]\",\"rev\":\"[redacted]\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://[redacted]/xrpc/com.atproto.repo.uploadBlob",
+        "headers": {
+          "authorization": "[redacted]",
+          "content-type": "image/png",
+          "dpop": "[redacted]"
+        },
+        "body": "[binary 1000001 bytes]"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "dpop-nonce": "[redacted]",
+          "etag": "[redacted]",
+          "ratelimit-limit": "1000",
+          "ratelimit-policy": "1000;w=86400",
+          "ratelimit-remaining": "992",
+          "ratelimit-reset": "1000000000",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "x-powered-by": "[redacted]"
+        },
+        "body": "{\"blob\":{\"$type\":\"blob\",\"ref\":{\"$link\":\"[redacted]\"},\"mimeType\":\"image/png\",\"size\":1000001}}"
+      }
+    }
+  ]
+}

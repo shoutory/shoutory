@@ -18,11 +18,14 @@ import { videoRoutes } from "./simulator-video.js";
 // metadata, PAR, DPoP nonces answered 400 by the authorization server and 401 with WWW-Authenticate by the PDS, the token
 // answer with `sub` and `scope`), atproto.com/specs/handle (the HTTPS document), atproto.com/specs/did, the XRPC
 // lexicons com.atproto.repo.createRecord, getRecord, deleteRecord and uploadBlob, and app.bsky.feed.post (3000 bytes, 300
-// graphemes). What the pages leave open is marked VERIFY and played both ways: a createRecord on a key that already holds
-// a record (`duplicateRkey`), and a deleteRecord of a key that holds none (answered 200). A real getRecord of a missing
-// record answers 400 `RecordNotFound`. Requests may share one nonce, and a server should take a recently stale one
-// (atproto.com/specs/oauth, and rfc-editor.org/rfc/rfc9449.html section 8 on when a server gives a new one, both read
-// 2026-12-25): the nonce here holds until a test arms a challenge.
+// graphemes). A createRecord on a key that holds a record is answered 500 by a real PDS: its repository throws "There is
+// already a value at key" and createRecord maps only the swap error (packages/repo/src/mst/mst.ts and
+// packages/pds/src/api/com/atproto/repo/createRecord.ts of github.com/bluesky-social/atproto, main at 6470e09f, read
+// 2026-12-29); `duplicateRkey` can play an overwrite as well. A deleteRecord of a key that holds none is answered 200
+// with no `commit` (recorded from a real PDS 2026-12-29). A real getRecord of a missing record answers 400
+// `RecordNotFound`. Requests may share one nonce, and a server should take a recently stale one (atproto.com/specs/oauth,
+// and rfc-editor.org/rfc/rfc9449.html section 8 on when a server gives a new one, both read 2026-12-25): the nonce here
+// holds until a test arms a challenge.
 
 export const WORLD = {
   did: "did:plc:alicealicealicealicealic",
@@ -46,6 +49,8 @@ export interface SimulatorSettings {
   readonly nonceChallenges?: number;
   /** False: a proof without the server's nonce is accepted. */
   readonly nonces?: boolean;
+  /** The access tokens the PDS takes; when not given, any token is taken. */
+  readonly tokens?: readonly string[];
   /** The refresh grant answers this status with an OAuth error body. */
   readonly refreshStatus?: number;
   /** The OAuth error name of that answer (`invalid_grant` by default); null leaves the body empty. */
@@ -167,9 +172,23 @@ const failing = (state: State, request: Request, status: number, error: string):
 // Hands out the nonce in force and leaves it in force, so the retry of one request cannot spoil another's.
 function challenge(role: "auth" | "pds", nonce: Nonce): SimReply {
   const headers = { "dpop-nonce": nonce.value };
-  return role === "pds"
-    ? fail(401, "use_dpop_nonce", { ...headers, "www-authenticate": 'DPoP error="use_dpop_nonce"' })
-    : fail(400, "use_dpop_nonce", headers);
+  if (role === "auth") return fail(400, "use_dpop_nonce", headers);
+  return {
+    status: 401,
+    headers: { ...headers, "www-authenticate": 'DPoP error="use_dpop_nonce"' },
+    body: { error: "use_dpop_nonce", message: "Authorization server requires nonce in DPoP proof" },
+  };
+}
+
+function tokenRefused(state: State, request: Request): SimReply | undefined {
+  const { tokens } = state.settings;
+  const sent = request.headers.authorization?.replace(/^DPoP /, "") ?? "";
+  if (tokens === undefined || tokens.includes(sent)) return undefined;
+  return {
+    status: 401,
+    headers: { "www-authenticate": 'DPoP error="invalid_token"' },
+    body: { error: "invalid_token", message: "Malformed token" },
+  };
 }
 
 // RFC 9449: a proof is checked against the method and URL of the request; a server asking for a nonce refuses before it
@@ -192,7 +211,8 @@ function guard(state: State, role: "auth" | "pds", request: Request): SimReply |
     nonce: nonce.value,
     seen: state.proofs,
   });
-  if (verdict === "ok" || (verdict === "use_dpop_nonce" && state.settings.nonces === false)) return undefined;
+  if (verdict === "ok" || (verdict === "use_dpop_nonce" && state.settings.nonces === false))
+    return role === "pds" ? tokenRefused(state, request) : undefined;
   return verdict === "use_dpop_nonce" ? challenge(role, nonce) : fail(role === "pds" ? 401 : 400, verdict);
 }
 
@@ -227,7 +247,28 @@ function signatureHolds(assertion: string | undefined, jwks: SimulatorSettings["
   );
 }
 
+const isLocalhostClient = (clientId: string) => clientId.startsWith("http://localhost?");
+
+// atproto.com/specs/oauth, "Localhost Client Development" (read 2026-12-29): the client id's query declares the callback
+// addresses, whose path is compared and whose port is not, and the scopes (`atproto` alone when it names none).
+function localhostAllows(fields: Record<string, string>): boolean {
+  const declared = new URL(fields.client_id ?? "").searchParams;
+  const asked = URL.canParse(fields.redirect_uri ?? "") ? new URL(fields.redirect_uri ?? "") : undefined;
+  const named = declared.getAll("redirect_uri");
+  const callbacks = named.length > 0 ? named : ["http://127.0.0.1/", "http://[::1]/"];
+  const scopes = (declared.get("scope") ?? "atproto").split(" ");
+  return (
+    callbacks.some((one) => {
+      const { protocol, hostname, pathname } = new URL(one);
+      return asked?.protocol === protocol && asked.hostname === hostname && asked.pathname === pathname;
+    }) && (fields.scope ?? "").split(" ").every((scope) => scopes.includes(scope))
+  );
+}
+
 function clientRefused(state: State, fields: Record<string, string>): SimReply | undefined {
+  // A localhost client is public: it has no key, so an assertion from it is refused.
+  if (isLocalhostClient(fields.client_id ?? ""))
+    return fields.client_assertion === undefined ? undefined : fail(401, "invalid_client");
   const claims = claimsOf(fields.client_assertion);
   const sound =
     fields.client_assertion_type === "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" &&
@@ -334,6 +375,8 @@ const authorizationServer = (state: State): Record<string, Handler> => ({
       Boolean(fields.code_challenge) &&
       fields.scope?.split(" ").includes("atproto") === true;
     if (!valid) return fail(400, "invalid_request");
+    if (isLocalhostClient(fields.client_id ?? "") && !localhostAllows(fields))
+      return fail(400, "invalid_request");
     const requestUri = `urn:ietf:params:oauth:request_uri:req-${++state.counter}`;
     state.pushed.push({
       requestUri,
@@ -413,6 +456,12 @@ function invalidPost(state: State, record: Record<string, unknown>): string | un
   return unknownBlob ? "a blob was never uploaded" : undefined;
 }
 
+// The commit a repository write made.
+function commitAt(state: State): { cid: string; rev: string } {
+  const rev = `simulator-rev-${++state.counter}`;
+  return { cid: cidOf(rev), rev };
+}
+
 function createRecord(state: State, request: Request, context: Context): SimReply {
   const refused = guard(state, "pds", request);
   if (refused) return refused;
@@ -429,13 +478,15 @@ function createRecord(state: State, request: Request, context: Context): SimRepl
   if (problem !== undefined || typeof rkey !== "string")
     return failing(state, request, 400, "InvalidRequest");
   if (state.records.has(rkey) && state.settings.duplicateRkey === "error") {
-    return failing(state, request, 400, "InvalidRequest");
+    // The body an XRPC server gives any error it did not map.
+    return { status: 500, body: { error: "InternalServerError", message: "Internal Server Error" } };
   }
   const value = record as Record<string, unknown>;
   const stored = { uri: uriOf(rkey), cid: cidOf(JSON.stringify(value)), value };
   state.records.set(rkey, stored);
   context.effect();
-  return { status: 200, body: { uri: stored.uri, cid: stored.cid } };
+  const body200 = { uri: stored.uri, cid: stored.cid, commit: commitAt(state), validationStatus: "valid" };
+  return { status: 200, body: body200 };
 }
 
 function getRecord(state: State, request: Request): SimReply {
@@ -451,8 +502,9 @@ function deleteRecord(state: State, request: Request, context: Context): SimRepl
   const refused = guard(state, "pds", request);
   if (refused) return refused;
   const { rkey } = jsonBody(request) ?? {};
-  if (typeof rkey === "string" && state.records.delete(rkey)) context.effect();
-  return { status: 200, body: {} };
+  if (typeof rkey !== "string" || !state.records.delete(rkey)) return { status: 200, body: {} };
+  context.effect();
+  return { status: 200, body: { commit: commitAt(state) } };
 }
 
 function uploadBlob(state: State, request: Request): SimReply {

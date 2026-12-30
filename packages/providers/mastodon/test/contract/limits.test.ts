@@ -20,6 +20,21 @@ const warned = (text: number, warning: number) => ({
 // 61 characters, which a text counts as 23 and a content warning counts in full.
 const LINK = `https://example.test/${"a".repeat(40)}`;
 
+describe("an instance that states no matrix limits", () => {
+  it("is read without them, and no pixel limit is made up", async () => {
+    sim.reset({ limits: { imageMatrixLimit: null, videoMatrixLimit: null } });
+    const read = await createMastodonAdapter().inspect?.(recorder(sim).context, {
+      accessToken: accountOf(sim.issueToken()).accessToken,
+      instanceHost: "social.example",
+    });
+    expect(read).toMatchObject({ ok: true, health: "ok" });
+    const limits = read?.ok ? read.limits : undefined;
+    expect(limits).toMatchObject({ textLength: { value: 500 } });
+    expect(limits).not.toHaveProperty("imageMaxPixels");
+    expect(limits).not.toHaveProperty("videoMaxPixels");
+  });
+});
+
 describe("validation and the adapter give one verdict on a limit", () => {
   it.each([
     ["a warning and a text of 500 together", warned(400, 100), "accepted"],

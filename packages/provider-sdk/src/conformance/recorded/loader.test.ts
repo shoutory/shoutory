@@ -15,7 +15,18 @@ describe("recorded-answer loader", () => {
     expect(loadRecordedAnswers(file([clean], origin))).toEqual({ origin, exchanges: [clean] });
   });
 
+  const dated = {
+    ...entry,
+    request: { ...entry.request, body: "{}" },
+    response: {
+      status: 200,
+      headers: { date: "Thu, 14 Mar 2024 08:12:05 GMT" },
+      body: '{"ok":true}',
+    },
+  };
+
   it.each([
+    ["a live recording that says when it was made", file([dated], "live")],
     ["not JSON", "{"],
     ["a bare list with no origin", JSON.stringify([entry])],
     ["an origin that is neither live nor simulator", file([entry], "recorded")],
@@ -45,6 +56,7 @@ describe("recorded-answer loader", () => {
         },
       ]),
     ],
+    ["no exchange at all", file([])],
     ["an empty list of steps", JSON.stringify({ origin: "simulator", scenarios: [], exchanges: [entry] })],
     ["more than 500 exchanges", file(Array.from({ length: 501 }, () => entry))],
     ["a file over 5 MiB", `{"origin":"live","exchanges":[${" ".repeat(5_242_880)}]}`],

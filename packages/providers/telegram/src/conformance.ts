@@ -258,6 +258,8 @@ export const telegramConformance: ProviderConformance = {
   verify,
   async startSimulator() {
     const sim = await startTelegramSimulator();
+    // The live test chat is a channel, whose answers differ from a group's.
+    sim.setChat({ id: Number(SIMULATED_CHAT), type: "channel", title: "Simulated channel" });
     return {
       account: accountOf(sim.issueToken(), SIMULATED_CHAT),
       badAccount: accountOf("conformance-bad-token-1", SIMULATED_CHAT),

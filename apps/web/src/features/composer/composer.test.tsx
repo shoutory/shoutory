@@ -1,5 +1,15 @@
+import { validatePostRequest } from "@shoutory/core/posts/validate";
 import { afterEach, describe, expect, it } from "vitest";
-import { channelPage, click, closeApp, openApp, refusal, roleOf, settle } from "../../../test/support/app";
+import {
+  channelPage,
+  click,
+  closeApp,
+  json,
+  openApp,
+  refusal,
+  roleOf,
+  settle,
+} from "../../../test/support/app";
 import {
   allById,
   BROKEN,
@@ -9,6 +19,7 @@ import {
   detailOf,
   field,
   POST,
+  PROVIDER_LIST,
   stubComposerApi,
   typeInto,
   variantRow,
@@ -113,6 +124,30 @@ describe("channels and counters", () => {
     await click(byId("check-go") as HTMLElement);
     await settle();
     expect(document.activeElement).toBe(field("composer-base"));
+  });
+});
+
+describe("a network that counts code points", () => {
+  it("shows the count of a text with emoji that the server's validation answers", async () => {
+    const counting = { unit: "codepoints" } as const;
+    const listed = PROVIDER_LIST.map((one) => (one.id === "short_net" ? { ...one, counting } : one));
+    await open({ providers: () => json({ data: listed }) });
+    await pick(CH.short);
+    const text = "Hi \u{1F600}\u{1F468}\u{200D}\u{1F469}";
+    await write(text);
+    const rules = {
+      counting,
+      limits: { textLength: { value: 20 } },
+      capabilities: ["text" as const],
+      followUpRoles: [],
+    };
+    const [verdict] = validatePostRequest(
+      [{ channel_id: CH.short, locale: null, post_type: "text", text, parts: [], settings: {}, media: [] }],
+      new Map([[CH.short, rules]]),
+      new Map(),
+    ).channels;
+    expect(verdict?.counts[0]?.counted_length).toBe(7);
+    expect(byId(`counter-${CH.short}`)?.textContent).toContain("7 of 20");
   });
 });
 

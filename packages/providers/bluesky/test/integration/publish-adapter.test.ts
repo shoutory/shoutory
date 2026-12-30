@@ -51,7 +51,13 @@ describe("a key that holds a record already", () => {
         text: "a",
         account,
       });
-      await adapter.commit(net.context, { idempotencyKey: "same-marker-1", text: "a", account });
+      const second = await adapter.commit(net.context, {
+        idempotencyKey: "same-marker-1",
+        text: "a",
+        account,
+      });
+      // A real server answers this with a 500, which says nothing about whether the post is there.
+      expect(second.httpStatus).toBe(duplicateRkey === "error" ? 500 : undefined);
       const found = await adapter.readBack(net.context, { idempotencyKey: "same-marker-1", account });
       expect(net.sim.stored()).toHaveLength(1);
       expect(found.externalId).toBe(first.externalId);

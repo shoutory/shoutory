@@ -24,6 +24,9 @@ strictPeerDependencies: true
 # 2026-12-01: one more transitive advisory. Stryker core's minimatch 11.0.4: GHSA-c859-jr93-m5j4, GHSA-cf2h-pxjq-68xw,
 # GHSA-hqmv-qgp3-jx75 (fixed in 11.0.9, published 2026-11-16). Remove the override when Stryker ships the fixed version.
 #
+# GHSA-p9q2-3w37-w9wr (fixed in 11.0.25) is left in `osv-scanner.toml` until 2027-01-09; the override moves to the
+# fixed release then.
+#
 overrides:
   "typed-rest-client>qs": 6.17.2
   "@stryker-mutator/core>minimatch": 11.0.13

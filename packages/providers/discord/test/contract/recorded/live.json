@@ -1,0 +1,548 @@
+{
+  "origin": "live",
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]?wait=true",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "[redacted]"
+        },
+        "body": "{\"content\":\"[redacted]\",\"allowed_mentions\":{\"parse\":[\"[redacted]\"]}}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "alt-svc": "[redacted]",
+          "cf-cache-status": "[redacted]",
+          "cf-ray": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "nel": "[redacted]",
+          "report-to": "[redacted]",
+          "reporting-endpoints": "[redacted]",
+          "server": "[redacted]",
+          "set-cookie": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-discord-features": "[redacted]",
+          "x-ratelimit-bucket": "[redacted]",
+          "x-ratelimit-limit": "5",
+          "x-ratelimit-remaining": "4",
+          "x-ratelimit-reset": "1000000000",
+          "x-ratelimit-reset-after": "1"
+        },
+        "body": "{\"type\":0,\"content\":\"[redacted]\",\"mentions\":[],\"mention_roles\":[],\"attachments\":[],\"embeds\":[],\"timestamp\":\"[redacted]\",\"edited_timestamp\":null,\"flags\":0,\"components\":[],\"id\":\"[redacted]\",\"channel_id\":\"[redacted]\",\"author\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"avatar\":null,\"discriminator\":\"[redacted]\",\"public_flags\":0,\"flags\":0,\"bot\":true,\"global_name\":null,\"clan\":null,\"primary_guild\":null},\"pinned\":false,\"mention_everyone\":false,\"tts\":false,\"webhook_id\":\"[redacted]\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]/messages/[redacted]",
+        "headers": {
+          "user-agent": "[redacted]"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "alt-svc": "[redacted]",
+          "cf-cache-status": "[redacted]",
+          "cf-ray": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "last-modified": "[redacted]",
+          "nel": "[redacted]",
+          "report-to": "[redacted]",
+          "reporting-endpoints": "[redacted]",
+          "server": "[redacted]",
+          "set-cookie": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-discord-features": "[redacted]",
+          "x-ratelimit-bucket": "[redacted]",
+          "x-ratelimit-limit": "5",
+          "x-ratelimit-remaining": "4",
+          "x-ratelimit-reset": "1000000000",
+          "x-ratelimit-reset-after": "1"
+        },
+        "body": "{\"type\":0,\"content\":\"[redacted]\",\"mentions\":[],\"mention_roles\":[],\"attachments\":[],\"embeds\":[],\"timestamp\":\"[redacted]\",\"edited_timestamp\":null,\"flags\":0,\"components\":[],\"id\":\"[redacted]\",\"channel_id\":\"[redacted]\",\"author\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"avatar\":null,\"discriminator\":\"[redacted]\",\"public_flags\":0,\"flags\":0,\"bot\":true,\"global_name\":null,\"clan\":null,\"primary_guild\":null},\"pinned\":false,\"mention_everyone\":false,\"tts\":false,\"webhook_id\":\"[redacted]\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]?wait=true",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "[redacted]"
+        },
+        "body": "{\"content\":\"[redacted]\",\"allowed_mentions\":{\"parse\":[\"[redacted]\"]}}"
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "alt-svc": "[redacted]",
+          "cf-cache-status": "[redacted]",
+          "cf-ray": "[redacted]",
+          "content-length": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "nel": "[redacted]",
+          "report-to": "[redacted]",
+          "reporting-endpoints": "[redacted]",
+          "server": "[redacted]",
+          "set-cookie": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "via": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-discord-features": "[redacted]",
+          "x-ratelimit-bucket": "[redacted]",
+          "x-ratelimit-limit": "5",
+          "x-ratelimit-remaining": "3",
+          "x-ratelimit-reset": "1000000000",
+          "x-ratelimit-reset-after": "1"
+        },
+        "body": "{\"message\":\"Invalid Webhook Token\",\"code\":50027}"
+      }
+    },
+    {
+      "request": {
+        "method": "DELETE",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]/messages/[redacted]",
+        "headers": {
+          "user-agent": "[redacted]"
+        }
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "alt-svc": "[redacted]",
+          "cf-cache-status": "[redacted]",
+          "cf-ray": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "text/html; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "nel": "[redacted]",
+          "report-to": "[redacted]",
+          "reporting-endpoints": "[redacted]",
+          "server": "[redacted]",
+          "set-cookie": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "via": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-discord-features": "[redacted]",
+          "x-ratelimit-bucket": "[redacted]",
+          "x-ratelimit-limit": "5",
+          "x-ratelimit-remaining": "4",
+          "x-ratelimit-reset": "1000000000",
+          "x-ratelimit-reset-after": "1"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "DELETE",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]/messages/[redacted]",
+        "headers": {
+          "user-agent": "[redacted]"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "alt-svc": "[redacted]",
+          "cf-cache-status": "[redacted]",
+          "cf-ray": "[redacted]",
+          "content-length": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "nel": "[redacted]",
+          "report-to": "[redacted]",
+          "reporting-endpoints": "[redacted]",
+          "server": "[redacted]",
+          "set-cookie": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "via": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-discord-features": "[redacted]",
+          "x-ratelimit-bucket": "[redacted]",
+          "x-ratelimit-limit": "5",
+          "x-ratelimit-remaining": "4",
+          "x-ratelimit-reset": "1000000000",
+          "x-ratelimit-reset-after": "1"
+        },
+        "body": "{\"message\":\"Unknown Message\",\"code\":10008}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]?wait=true",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"content\":\"[redacted]\"}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "alt-svc": "[redacted]",
+          "cf-cache-status": "[redacted]",
+          "cf-ray": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "nel": "[redacted]",
+          "report-to": "[redacted]",
+          "reporting-endpoints": "[redacted]",
+          "server": "[redacted]",
+          "set-cookie": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-discord-features": "[redacted]",
+          "x-ratelimit-bucket": "[redacted]",
+          "x-ratelimit-limit": "5",
+          "x-ratelimit-remaining": "3",
+          "x-ratelimit-reset": "1000000000",
+          "x-ratelimit-reset-after": "1"
+        },
+        "body": "{\"type\":0,\"content\":\"[redacted]\",\"mentions\":[],\"mention_roles\":[],\"attachments\":[],\"embeds\":[],\"timestamp\":\"[redacted]\",\"edited_timestamp\":null,\"flags\":0,\"components\":[],\"id\":\"[redacted]\",\"channel_id\":\"[redacted]\",\"author\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"avatar\":null,\"discriminator\":\"[redacted]\",\"public_flags\":0,\"flags\":0,\"bot\":true,\"global_name\":null,\"clan\":null,\"primary_guild\":null},\"pinned\":false,\"mention_everyone\":false,\"tts\":false,\"webhook_id\":\"[redacted]\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "DELETE",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]/messages/[redacted]",
+        "headers": {
+          "user-agent": "[redacted]"
+        }
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "alt-svc": "[redacted]",
+          "cf-cache-status": "[redacted]",
+          "cf-ray": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "text/html; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "nel": "[redacted]",
+          "report-to": "[redacted]",
+          "reporting-endpoints": "[redacted]",
+          "server": "[redacted]",
+          "set-cookie": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "via": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-discord-features": "[redacted]",
+          "x-ratelimit-bucket": "[redacted]",
+          "x-ratelimit-limit": "5",
+          "x-ratelimit-remaining": "4",
+          "x-ratelimit-reset": "1000000000",
+          "x-ratelimit-reset-after": "1"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]?wait=true",
+        "headers": {
+          "content-type": "multipart/form-data; boundary=shoutory-fe49e5ce-da82-48aa-acb3-32af7e3541d7",
+          "user-agent": "[redacted]"
+        },
+        "body": "[binary 1519 bytes]"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "alt-svc": "[redacted]",
+          "cf-cache-status": "[redacted]",
+          "cf-ray": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "nel": "[redacted]",
+          "report-to": "[redacted]",
+          "reporting-endpoints": "[redacted]",
+          "server": "[redacted]",
+          "set-cookie": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-discord-features": "[redacted]",
+          "x-ratelimit-bucket": "[redacted]",
+          "x-ratelimit-limit": "5",
+          "x-ratelimit-remaining": "3",
+          "x-ratelimit-reset": "1000000000",
+          "x-ratelimit-reset-after": "1"
+        },
+        "body": "{\"type\":0,\"content\":\"[redacted]\",\"mentions\":[],\"mention_roles\":[],\"attachments\":[{\"id\":\"[redacted]\",\"filename\":\"[redacted]\",\"size\":1024,\"url\":\"[redacted]\",\"proxy_url\":\"[redacted]\",\"description\":\"[redacted]\",\"content_type\":\"[redacted]\",\"content_scan_version\":0}],\"embeds\":[],\"timestamp\":\"[redacted]\",\"edited_timestamp\":null,\"flags\":0,\"components\":[],\"id\":\"[redacted]\",\"channel_id\":\"[redacted]\",\"author\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"avatar\":null,\"discriminator\":\"[redacted]\",\"public_flags\":0,\"flags\":0,\"bot\":true,\"global_name\":null,\"clan\":null,\"primary_guild\":null},\"pinned\":false,\"mention_everyone\":false,\"tts\":false,\"webhook_id\":\"[redacted]\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]/messages/[redacted]",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "[redacted]"
+        },
+        "body": "{\"content\":\"[redacted]\",\"allowed_mentions\":{\"parse\":[\"[redacted]\"]}}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "alt-svc": "[redacted]",
+          "cf-cache-status": "[redacted]",
+          "cf-ray": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "nel": "[redacted]",
+          "report-to": "[redacted]",
+          "reporting-endpoints": "[redacted]",
+          "server": "[redacted]",
+          "set-cookie": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-discord-features": "[redacted]",
+          "x-ratelimit-bucket": "[redacted]",
+          "x-ratelimit-limit": "5",
+          "x-ratelimit-remaining": "3",
+          "x-ratelimit-reset": "1000000000",
+          "x-ratelimit-reset-after": "1"
+        },
+        "body": "{\"type\":0,\"content\":\"[redacted]\",\"mentions\":[],\"mention_roles\":[],\"attachments\":[{\"id\":\"[redacted]\",\"filename\":\"[redacted]\",\"size\":1024,\"url\":\"[redacted]\",\"proxy_url\":\"[redacted]\",\"description\":\"[redacted]\",\"content_type\":\"[redacted]\",\"content_scan_version\":0}],\"embeds\":[],\"timestamp\":\"[redacted]\",\"edited_timestamp\":\"[redacted]\",\"flags\":0,\"components\":[],\"id\":\"[redacted]\",\"channel_id\":\"[redacted]\",\"author\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"avatar\":null,\"discriminator\":\"[redacted]\",\"public_flags\":0,\"flags\":0,\"bot\":true,\"global_name\":null,\"clan\":null,\"primary_guild\":null},\"pinned\":false,\"mention_everyone\":false,\"tts\":false,\"webhook_id\":\"[redacted]\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]/messages/[redacted]",
+        "headers": {
+          "user-agent": "[redacted]"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "alt-svc": "[redacted]",
+          "cf-cache-status": "[redacted]",
+          "cf-ray": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "last-modified": "[redacted]",
+          "nel": "[redacted]",
+          "report-to": "[redacted]",
+          "reporting-endpoints": "[redacted]",
+          "server": "[redacted]",
+          "set-cookie": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-discord-features": "[redacted]",
+          "x-ratelimit-bucket": "[redacted]",
+          "x-ratelimit-limit": "5",
+          "x-ratelimit-remaining": "4",
+          "x-ratelimit-reset": "1000000000",
+          "x-ratelimit-reset-after": "1"
+        },
+        "body": "{\"type\":0,\"content\":\"[redacted]\",\"mentions\":[],\"mention_roles\":[],\"attachments\":[{\"id\":\"[redacted]\",\"filename\":\"[redacted]\",\"size\":1024,\"url\":\"[redacted]\",\"proxy_url\":\"[redacted]\",\"description\":\"[redacted]\",\"content_type\":\"[redacted]\",\"content_scan_version\":0}],\"embeds\":[],\"timestamp\":\"[redacted]\",\"edited_timestamp\":\"[redacted]\",\"flags\":0,\"components\":[],\"id\":\"[redacted]\",\"channel_id\":\"[redacted]\",\"author\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"avatar\":null,\"discriminator\":\"[redacted]\",\"public_flags\":0,\"flags\":0,\"bot\":true,\"global_name\":null,\"clan\":null,\"primary_guild\":null},\"pinned\":false,\"mention_everyone\":false,\"tts\":false,\"webhook_id\":\"[redacted]\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]?wait=true",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "[redacted]"
+        },
+        "body": "{\"content\":\"[redacted]\",\"allowed_mentions\":{\"parse\":[\"[redacted]\"]},\"embeds\":[{\"title\":\"[redacted]\",\"description\":\"[redacted]\",\"url\":\"[redacted]\"}]}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "alt-svc": "[redacted]",
+          "cf-cache-status": "[redacted]",
+          "cf-ray": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "nel": "[redacted]",
+          "report-to": "[redacted]",
+          "reporting-endpoints": "[redacted]",
+          "server": "[redacted]",
+          "set-cookie": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-discord-features": "[redacted]",
+          "x-ratelimit-bucket": "[redacted]",
+          "x-ratelimit-limit": "5",
+          "x-ratelimit-remaining": "3",
+          "x-ratelimit-reset": "1000000000",
+          "x-ratelimit-reset-after": "1"
+        },
+        "body": "{\"type\":0,\"content\":\"[redacted]\",\"mentions\":[],\"mention_roles\":[],\"attachments\":[],\"embeds\":[{\"type\":\"rich\",\"url\":\"[redacted]\",\"title\":\"[redacted]\",\"description\":\"[redacted]\",\"content_scan_version\":0}],\"timestamp\":\"[redacted]\",\"edited_timestamp\":null,\"flags\":0,\"components\":[],\"id\":\"[redacted]\",\"channel_id\":\"[redacted]\",\"author\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"avatar\":null,\"discriminator\":\"[redacted]\",\"public_flags\":0,\"flags\":0,\"bot\":true,\"global_name\":null,\"clan\":null,\"primary_guild\":null},\"pinned\":false,\"mention_everyone\":false,\"tts\":false,\"webhook_id\":\"[redacted]\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]",
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "alt-svc": "[redacted]",
+          "cf-cache-status": "[redacted]",
+          "cf-ray": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "last-modified": "[redacted]",
+          "nel": "[redacted]",
+          "report-to": "[redacted]",
+          "reporting-endpoints": "[redacted]",
+          "server": "[redacted]",
+          "set-cookie": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-discord-features": "[redacted]",
+          "x-ratelimit-bucket": "[redacted]",
+          "x-ratelimit-limit": "5",
+          "x-ratelimit-remaining": "3",
+          "x-ratelimit-reset": "1000000000",
+          "x-ratelimit-reset-after": "1"
+        },
+        "body": "{\"application_id\":null,\"avatar\":null,\"channel_id\":\"[redacted]\",\"guild_id\":\"[redacted]\",\"id\":\"[redacted]\",\"name\":\"[redacted]\",\"type\":1,\"token\":\"[redacted]\",\"url\":\"[redacted]\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]",
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "alt-svc": "[redacted]",
+          "cf-cache-status": "[redacted]",
+          "cf-ray": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "last-modified": "[redacted]",
+          "nel": "[redacted]",
+          "report-to": "[redacted]",
+          "reporting-endpoints": "[redacted]",
+          "server": "[redacted]",
+          "set-cookie": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-discord-features": "[redacted]",
+          "x-ratelimit-bucket": "[redacted]",
+          "x-ratelimit-limit": "5",
+          "x-ratelimit-remaining": "3",
+          "x-ratelimit-reset": "1000000000",
+          "x-ratelimit-reset-after": "1"
+        },
+        "body": "{\"application_id\":null,\"avatar\":null,\"channel_id\":\"[redacted]\",\"guild_id\":\"[redacted]\",\"id\":\"[redacted]\",\"name\":\"[redacted]\",\"type\":1,\"token\":\"[redacted]\",\"url\":\"[redacted]\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "DELETE",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]/messages/[redacted]",
+        "headers": {
+          "user-agent": "[redacted]"
+        }
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "alt-svc": "[redacted]",
+          "cf-cache-status": "[redacted]",
+          "cf-ray": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "text/html; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "nel": "[redacted]",
+          "report-to": "[redacted]",
+          "reporting-endpoints": "[redacted]",
+          "server": "[redacted]",
+          "set-cookie": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "via": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-discord-features": "[redacted]",
+          "x-ratelimit-bucket": "[redacted]",
+          "x-ratelimit-limit": "5",
+          "x-ratelimit-remaining": "4",
+          "x-ratelimit-reset": "1000000000",
+          "x-ratelimit-reset-after": "1"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "DELETE",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]/messages/[redacted]",
+        "headers": {
+          "user-agent": "[redacted]"
+        }
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "alt-svc": "[redacted]",
+          "cf-cache-status": "[redacted]",
+          "cf-ray": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "text/html; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "nel": "[redacted]",
+          "report-to": "[redacted]",
+          "reporting-endpoints": "[redacted]",
+          "server": "[redacted]",
+          "set-cookie": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "via": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-discord-features": "[redacted]",
+          "x-ratelimit-bucket": "[redacted]",
+          "x-ratelimit-limit": "5",
+          "x-ratelimit-remaining": "3",
+          "x-ratelimit-reset": "1000000000",
+          "x-ratelimit-reset-after": "1"
+        }
+      }
+    }
+  ]
+}

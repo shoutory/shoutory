@@ -17,11 +17,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
+          "date": "Tue, 29 Dec 2026 21:02:34 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"media_attachments\":[],\"id\":\"[redacted]\",\"created_at\":\"2026-11-24T00:00:00.000Z\",\"in_reply_to_id\":null,\"visibility\":\"public\",\"content\":\"<p>Conformance run: publish.</p>\",\"text\":\"Conformance run: publish.\",\"url\":\"http://[redacted]/@sim/[redacted]\"}"
+        "body": "{\"id\":\"[redacted]\",\"created_at\":\"2026-11-24T00:00:00.000Z\",\"in_reply_to_id\":null,\"in_reply_to_account_id\":null,\"sensitive\":false,\"spoiler_text\":\"\",\"visibility\":\"private\",\"language\":\"en\",\"uri\":\"[redacted]\",\"url\":\"[redacted]\",\"replies_count\":0,\"reblogs_count\":0,\"favourites_count\":0,\"quotes_count\":0,\"edited_at\":null,\"favourited\":false,\"reblogged\":false,\"muted\":false,\"bookmarked\":false,\"pinned\":false,\"content\":\"<p>Conformance run: publish.</p>\",\"filtered\":[],\"reblog\":null,\"application\":{\"name\":\"Simulated app\",\"website\":null},\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":null,\"indexable\":false,\"group\":false,\"created_at\":\"2026-11-24T00:00:00.000Z\",\"note\":\"[redacted]\",\"url\":\"https://social.example/@sim\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"2026-11-24\",\"hide_collections\":null,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"denied\"},\"emojis\":[],\"roles\":[],\"fields\":[]},\"media_attachments\":[],\"mentions\":[],\"tags\":[],\"emojis\":[],\"tagged_collections\":[],\"quote\":null,\"card\":null,\"poll\":null,\"quote_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"denied\"}}"
       }
     },
     {
@@ -37,11 +37,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
+          "date": "Tue, 29 Dec 2026 21:02:34 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"media_attachments\":[],\"id\":\"[redacted]\",\"created_at\":\"2026-11-24T00:00:00.000Z\",\"in_reply_to_id\":null,\"visibility\":\"public\",\"content\":\"<p>Conformance run: publish.</p>\",\"text\":\"Conformance run: publish.\",\"url\":\"http://[redacted]/@sim/[redacted]\"}"
+        "body": "{\"id\":\"[redacted]\",\"created_at\":\"2026-11-24T00:00:00.000Z\",\"in_reply_to_id\":null,\"in_reply_to_account_id\":null,\"sensitive\":false,\"spoiler_text\":\"\",\"visibility\":\"private\",\"language\":\"en\",\"uri\":\"[redacted]\",\"url\":\"[redacted]\",\"replies_count\":0,\"reblogs_count\":0,\"favourites_count\":0,\"quotes_count\":0,\"edited_at\":null,\"favourited\":false,\"reblogged\":false,\"muted\":false,\"bookmarked\":false,\"pinned\":false,\"content\":\"<p>Conformance run: publish.</p>\",\"filtered\":[],\"reblog\":null,\"application\":{\"name\":\"Simulated app\",\"website\":null},\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":null,\"indexable\":false,\"group\":false,\"created_at\":\"2026-11-24T00:00:00.000Z\",\"note\":\"[redacted]\",\"url\":\"https://social.example/@sim\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"2026-11-24\",\"hide_collections\":null,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"denied\"},\"emojis\":[],\"roles\":[],\"fields\":[]},\"media_attachments\":[],\"mentions\":[],\"tags\":[],\"emojis\":[],\"tagged_collections\":[],\"quote\":null,\"card\":null,\"poll\":null,\"quote_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"denied\"}}"
       }
     },
     {
@@ -60,7 +60,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
+          "date": "Tue, 29 Dec 2026 21:02:34 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -78,11 +78,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
+          "date": "Tue, 29 Dec 2026 21:02:34 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"domain\":\"[redacted]\",\"version\":\"4.3.0\",\"configuration\":{\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"supported_mime_types\":[\"image/jpeg\",\"image/png\",\"image/gif\",\"image/webp\",\"video/mp4\",\"video/webm\"],\"image_size_limit\":10485760,\"video_size_limit\":41943040,\"description_limit\":1500}},\"thumbnail\":{\"url\":\"https://files.social.example/thumbnail.png\",\"versions\":{\"@1x\":\"https://files.social.example/thumbnail.png\",\"@2x\":\"https://files.social.example/thumbnail.png\"}},\"rules\":[{\"id\":\"[redacted]\",\"text\":\"Be kind.\",\"hint\":\"To everyone.\",\"translations\":{\"fr\":{\"text\":\"Soyez aimables.\",\"hint\":\"Avec tous.\"},\"pt-BR\":{\"text\":\"Seja gentil.\",\"hint\":\"Com todos.\"}}}]}"
+        "body": "{\"domain\":\"[redacted]\",\"title\":\"[redacted]\",\"source_url\":\"https://github.com/mastodon/mastodon\",\"description\":\"A simulated instance.\",\"usage\":{\"users\":{\"active_month\":1}},\"thumbnail\":{\"url\":\"[redacted]\",\"blurhash\":\"UeKUpF\",\"versions\":{\"@1x\":\"[redacted]\",\"@2x\":\"[redacted]\"},\"description\":\"\"},\"icon\":[{\"src\":\"[redacted]\",\"size\":\"36x36\"}],\"languages\":[\"en\"],\"registrations\":{\"enabled\":true,\"approval_required\":false,\"reason_required\":false,\"message\":null,\"min_age\":16,\"url\":null,\"oauth\":true},\"api_versions\":{\"mastodon\":6},\"wrapstodon\":2026,\"contact\":{\"email\":\"admin@social.example\",\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":true,\"indexable\":true,\"group\":false,\"created_at\":\"2026-11-24T00:00:00.000Z\",\"note\":\"[redacted]\",\"url\":\"https://social.example/@sim\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"2026-11-24\",\"hide_collections\":false,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[\"public\"],\"manual\":[],\"current_user\":\"denied\"},\"emojis\":[],\"roles\":[],\"fields\":[{\"name\":\"Site\",\"value\":\"https://social.example\",\"verified_at\":\"2026-11-24T00:00:00.000Z\"}]}},\"rules\":[{\"id\":\"[redacted]\",\"text\":\"Be kind.\",\"hint\":\"To everyone.\",\"translations\":{\"de\":{\"text\":\"Sei nett.\",\"hint\":\"Zu allen.\"},\"es\":{\"text\":\"Se amable.\",\"hint\":\"Con todos.\"},\"fr\":{\"text\":\"Soyez aimables.\",\"hint\":\"Avec tous.\"},\"nl\":{\"text\":\"Wees aardig.\",\"hint\":\"Voor iedereen.\"},\"ru\":{\"text\":\"Bud dobrym.\",\"hint\":\"Ko vsem.\"},\"pt-BR\":{\"text\":\"Seja gentil.\",\"hint\":\"Com todos.\"}}}],\"version\":\"4.3.0\",\"configuration\":{\"urls\":{\"streaming\":\"http://[redacted]\",\"status\":\"http://[redacted]\",\"about\":\"http://[redacted]/about\",\"privacy_policy\":\"http://[redacted]/privacy-policy\",\"terms_of_service\":\"http://[redacted]/terms-of-service\"},\"vapid\":{\"public_key\":\"[redacted]\"},\"accounts\":{\"max_display_name_length\":30,\"max_note_length\":500,\"max_avatar_description_length\":1500,\"max_header_description_length\":1500,\"max_featured_tags\":10,\"max_pinned_statuses\":5,\"max_profile_fields\":4,\"profile_field_name_limit\":255,\"profile_field_value_limit\":255},\"polls\":{\"max_options\":4,\"max_characters_per_option\":50,\"min_expiration\":300,\"max_expiration\":2629746},\"translation\":{\"enabled\":false},\"timelines_access\":{\"live_feeds\":{\"local\":\"public\",\"remote\":\"public\"},\"hashtag_feeds\":{\"local\":\"public\",\"remote\":\"public\"},\"trending_link_feeds\":{\"local\":\"public\",\"remote\":\"public\"}},\"limited_federation\":false,\"collections\":{\"max_items\":25,\"max_name_length\":40,\"max_description_length\":100},\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"supported_mime_types\":[\"image/jpeg\",\"image/png\",\"image/gif\",\"image/webp\",\"video/mp4\",\"video/webm\"],\"image_size_limit\":10485760,\"video_size_limit\":41943040,\"description_limit\":1500,\"image_matrix_limit\":33177600,\"video_matrix_limit\":8294400,\"video_frame_rate_limit\":120}}}"
       }
     },
     {
@@ -96,11 +96,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
+          "date": "Tue, 29 Dec 2026 21:02:34 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"domain\":\"[redacted]\",\"version\":\"4.3.0\",\"configuration\":{\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"supported_mime_types\":[\"image/jpeg\",\"image/png\",\"image/gif\",\"image/webp\",\"video/mp4\",\"video/webm\"],\"image_size_limit\":10485760,\"video_size_limit\":41943040,\"description_limit\":1500}},\"thumbnail\":{\"url\":\"https://files.social.example/thumbnail.png\",\"versions\":{\"@1x\":\"https://files.social.example/thumbnail.png\",\"@2x\":\"https://files.social.example/thumbnail.png\"}},\"rules\":[{\"id\":\"[redacted]\",\"text\":\"Be kind.\",\"hint\":\"To everyone.\",\"translations\":{\"fr\":{\"text\":\"Soyez aimables.\",\"hint\":\"Avec tous.\"},\"pt-BR\":{\"text\":\"Seja gentil.\",\"hint\":\"Com todos.\"}}}]}"
+        "body": "{\"domain\":\"[redacted]\",\"title\":\"[redacted]\",\"source_url\":\"https://github.com/mastodon/mastodon\",\"description\":\"A simulated instance.\",\"usage\":{\"users\":{\"active_month\":1}},\"thumbnail\":{\"url\":\"[redacted]\",\"blurhash\":\"UeKUpF\",\"versions\":{\"@1x\":\"[redacted]\",\"@2x\":\"[redacted]\"},\"description\":\"\"},\"icon\":[{\"src\":\"[redacted]\",\"size\":\"36x36\"}],\"languages\":[\"en\"],\"registrations\":{\"enabled\":true,\"approval_required\":false,\"reason_required\":false,\"message\":null,\"min_age\":16,\"url\":null,\"oauth\":true},\"api_versions\":{\"mastodon\":6},\"wrapstodon\":2026,\"contact\":{\"email\":\"admin@social.example\",\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":true,\"indexable\":true,\"group\":false,\"created_at\":\"2026-11-24T00:00:00.000Z\",\"note\":\"[redacted]\",\"url\":\"https://social.example/@sim\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"2026-11-24\",\"hide_collections\":false,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[\"public\"],\"manual\":[],\"current_user\":\"denied\"},\"emojis\":[],\"roles\":[],\"fields\":[{\"name\":\"Site\",\"value\":\"https://social.example\",\"verified_at\":\"2026-11-24T00:00:00.000Z\"}]}},\"rules\":[{\"id\":\"[redacted]\",\"text\":\"Be kind.\",\"hint\":\"To everyone.\",\"translations\":{\"de\":{\"text\":\"Sei nett.\",\"hint\":\"Zu allen.\"},\"es\":{\"text\":\"Se amable.\",\"hint\":\"Con todos.\"},\"fr\":{\"text\":\"Soyez aimables.\",\"hint\":\"Avec tous.\"},\"nl\":{\"text\":\"Wees aardig.\",\"hint\":\"Voor iedereen.\"},\"ru\":{\"text\":\"Bud dobrym.\",\"hint\":\"Ko vsem.\"},\"pt-BR\":{\"text\":\"Seja gentil.\",\"hint\":\"Com todos.\"}}}],\"version\":\"4.3.0\",\"configuration\":{\"urls\":{\"streaming\":\"http://[redacted]\",\"status\":\"http://[redacted]\",\"about\":\"http://[redacted]/about\",\"privacy_policy\":\"http://[redacted]/privacy-policy\",\"terms_of_service\":\"http://[redacted]/terms-of-service\"},\"vapid\":{\"public_key\":\"[redacted]\"},\"accounts\":{\"max_display_name_length\":30,\"max_note_length\":500,\"max_avatar_description_length\":1500,\"max_header_description_length\":1500,\"max_featured_tags\":10,\"max_pinned_statuses\":5,\"max_profile_fields\":4,\"profile_field_name_limit\":255,\"profile_field_value_limit\":255},\"polls\":{\"max_options\":4,\"max_characters_per_option\":50,\"min_expiration\":300,\"max_expiration\":2629746},\"translation\":{\"enabled\":false},\"timelines_access\":{\"live_feeds\":{\"local\":\"public\",\"remote\":\"public\"},\"hashtag_feeds\":{\"local\":\"public\",\"remote\":\"public\"},\"trending_link_feeds\":{\"local\":\"public\",\"remote\":\"public\"}},\"limited_federation\":false,\"collections\":{\"max_items\":25,\"max_name_length\":40,\"max_description_length\":100},\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"supported_mime_types\":[\"image/jpeg\",\"image/png\",\"image/gif\",\"image/webp\",\"video/mp4\",\"video/webm\"],\"image_size_limit\":10485760,\"video_size_limit\":41943040,\"description_limit\":1500,\"image_matrix_limit\":33177600,\"video_matrix_limit\":8294400,\"video_frame_rate_limit\":120}}}"
       }
     },
     {
@@ -116,11 +116,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
+          "date": "Tue, 29 Dec 2026 21:02:34 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"media_attachments\":[],\"id\":\"[redacted]\",\"created_at\":\"2026-11-24T00:00:00.000Z\",\"in_reply_to_id\":null,\"visibility\":\"public\",\"content\":\"<p>Conformance run: publish.</p>\",\"text\":\"Conformance run: publish.\",\"url\":\"http://[redacted]/@sim/[redacted]\"}"
+        "body": "{\"id\":\"[redacted]\",\"created_at\":\"2026-11-24T00:00:00.000Z\",\"in_reply_to_id\":null,\"in_reply_to_account_id\":null,\"sensitive\":false,\"spoiler_text\":\"\",\"visibility\":\"private\",\"language\":\"en\",\"uri\":\"[redacted]\",\"url\":\"[redacted]\",\"replies_count\":0,\"reblogs_count\":0,\"favourites_count\":0,\"quotes_count\":0,\"edited_at\":null,\"favourited\":false,\"reblogged\":false,\"muted\":false,\"bookmarked\":false,\"pinned\":false,\"text\":\"Conformance run: publish.\",\"filtered\":[],\"reblog\":null,\"application\":{\"name\":\"Simulated app\",\"website\":null},\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":null,\"indexable\":false,\"group\":false,\"created_at\":\"2026-11-24T00:00:00.000Z\",\"note\":\"[redacted]\",\"url\":\"https://social.example/@sim\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"2026-11-24\",\"hide_collections\":null,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"denied\"},\"emojis\":[],\"roles\":[],\"fields\":[]},\"media_attachments\":[],\"mentions\":[],\"tags\":[],\"emojis\":[],\"tagged_collections\":[],\"quote\":null,\"card\":null,\"poll\":null,\"quote_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"denied\"}}"
       }
     },
     {
@@ -134,11 +134,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
+          "date": "Tue, 29 Dec 2026 21:02:34 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"domain\":\"[redacted]\",\"version\":\"4.3.0\",\"configuration\":{\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"supported_mime_types\":[\"image/jpeg\",\"image/png\",\"image/gif\",\"image/webp\",\"video/mp4\",\"video/webm\"],\"image_size_limit\":10485760,\"video_size_limit\":41943040,\"description_limit\":1500}},\"thumbnail\":{\"url\":\"https://files.social.example/thumbnail.png\",\"versions\":{\"@1x\":\"https://files.social.example/thumbnail.png\",\"@2x\":\"https://files.social.example/thumbnail.png\"}},\"rules\":[{\"id\":\"[redacted]\",\"text\":\"Be kind.\",\"hint\":\"To everyone.\",\"translations\":{\"fr\":{\"text\":\"Soyez aimables.\",\"hint\":\"Avec tous.\"},\"pt-BR\":{\"text\":\"Seja gentil.\",\"hint\":\"Com todos.\"}}}]}"
+        "body": "{\"domain\":\"[redacted]\",\"title\":\"[redacted]\",\"source_url\":\"https://github.com/mastodon/mastodon\",\"description\":\"A simulated instance.\",\"usage\":{\"users\":{\"active_month\":1}},\"thumbnail\":{\"url\":\"[redacted]\",\"blurhash\":\"UeKUpF\",\"versions\":{\"@1x\":\"[redacted]\",\"@2x\":\"[redacted]\"},\"description\":\"\"},\"icon\":[{\"src\":\"[redacted]\",\"size\":\"36x36\"}],\"languages\":[\"en\"],\"registrations\":{\"enabled\":true,\"approval_required\":false,\"reason_required\":false,\"message\":null,\"min_age\":16,\"url\":null,\"oauth\":true},\"api_versions\":{\"mastodon\":6},\"wrapstodon\":2026,\"contact\":{\"email\":\"admin@social.example\",\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":true,\"indexable\":true,\"group\":false,\"created_at\":\"2026-11-24T00:00:00.000Z\",\"note\":\"[redacted]\",\"url\":\"https://social.example/@sim\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"2026-11-24\",\"hide_collections\":false,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[\"public\"],\"manual\":[],\"current_user\":\"denied\"},\"emojis\":[],\"roles\":[],\"fields\":[{\"name\":\"Site\",\"value\":\"https://social.example\",\"verified_at\":\"2026-11-24T00:00:00.000Z\"}]}},\"rules\":[{\"id\":\"[redacted]\",\"text\":\"Be kind.\",\"hint\":\"To everyone.\",\"translations\":{\"de\":{\"text\":\"Sei nett.\",\"hint\":\"Zu allen.\"},\"es\":{\"text\":\"Se amable.\",\"hint\":\"Con todos.\"},\"fr\":{\"text\":\"Soyez aimables.\",\"hint\":\"Avec tous.\"},\"nl\":{\"text\":\"Wees aardig.\",\"hint\":\"Voor iedereen.\"},\"ru\":{\"text\":\"Bud dobrym.\",\"hint\":\"Ko vsem.\"},\"pt-BR\":{\"text\":\"Seja gentil.\",\"hint\":\"Com todos.\"}}}],\"version\":\"4.3.0\",\"configuration\":{\"urls\":{\"streaming\":\"http://[redacted]\",\"status\":\"http://[redacted]\",\"about\":\"http://[redacted]/about\",\"privacy_policy\":\"http://[redacted]/privacy-policy\",\"terms_of_service\":\"http://[redacted]/terms-of-service\"},\"vapid\":{\"public_key\":\"[redacted]\"},\"accounts\":{\"max_display_name_length\":30,\"max_note_length\":500,\"max_avatar_description_length\":1500,\"max_header_description_length\":1500,\"max_featured_tags\":10,\"max_pinned_statuses\":5,\"max_profile_fields\":4,\"profile_field_name_limit\":255,\"profile_field_value_limit\":255},\"polls\":{\"max_options\":4,\"max_characters_per_option\":50,\"min_expiration\":300,\"max_expiration\":2629746},\"translation\":{\"enabled\":false},\"timelines_access\":{\"live_feeds\":{\"local\":\"public\",\"remote\":\"public\"},\"hashtag_feeds\":{\"local\":\"public\",\"remote\":\"public\"},\"trending_link_feeds\":{\"local\":\"public\",\"remote\":\"public\"}},\"limited_federation\":false,\"collections\":{\"max_items\":25,\"max_name_length\":40,\"max_description_length\":100},\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"supported_mime_types\":[\"image/jpeg\",\"image/png\",\"image/gif\",\"image/webp\",\"video/mp4\",\"video/webm\"],\"image_size_limit\":10485760,\"video_size_limit\":41943040,\"description_limit\":1500,\"image_matrix_limit\":33177600,\"video_matrix_limit\":8294400,\"video_frame_rate_limit\":120}}}"
       }
     },
     {
@@ -154,7 +154,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
+          "date": "Tue, 29 Dec 2026 21:02:34 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -174,11 +174,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
+          "date": "Tue, 29 Dec 2026 21:02:34 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"error\":\"Record not found\"}"
+        "body": "{\"error\":\"Not Found\"}"
       }
     },
     {
@@ -197,11 +197,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
+          "date": "Tue, 29 Dec 2026 21:02:34 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"media_attachments\":[],\"id\":\"[redacted]\",\"created_at\":\"2026-11-24T00:00:00.000Z\",\"in_reply_to_id\":null,\"visibility\":\"public\",\"content\":\"<p>Conformance run: key repeat.</p>\",\"text\":\"Conformance run: key repeat.\",\"url\":\"http://[redacted]/@sim/[redacted]\"}"
+        "body": "{\"id\":\"[redacted]\",\"created_at\":\"2026-11-24T00:00:00.000Z\",\"in_reply_to_id\":null,\"in_reply_to_account_id\":null,\"sensitive\":false,\"spoiler_text\":\"\",\"visibility\":\"private\",\"language\":\"en\",\"uri\":\"[redacted]\",\"url\":\"[redacted]\",\"replies_count\":0,\"reblogs_count\":0,\"favourites_count\":0,\"quotes_count\":0,\"edited_at\":null,\"favourited\":false,\"reblogged\":false,\"muted\":false,\"bookmarked\":false,\"pinned\":false,\"content\":\"<p>Conformance run: key repeat.</p>\",\"filtered\":[],\"reblog\":null,\"application\":{\"name\":\"Simulated app\",\"website\":null},\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":null,\"indexable\":false,\"group\":false,\"created_at\":\"2026-11-24T00:00:00.000Z\",\"note\":\"[redacted]\",\"url\":\"https://social.example/@sim\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"2026-11-24\",\"hide_collections\":null,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"denied\"},\"emojis\":[],\"roles\":[],\"fields\":[]},\"media_attachments\":[],\"mentions\":[],\"tags\":[],\"emojis\":[],\"tagged_collections\":[],\"quote\":null,\"card\":null,\"poll\":null,\"quote_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"denied\"}}"
       }
     },
     {
@@ -220,11 +220,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
+          "date": "Tue, 29 Dec 2026 21:02:34 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"media_attachments\":[],\"id\":\"[redacted]\",\"created_at\":\"2026-11-24T00:00:00.000Z\",\"in_reply_to_id\":null,\"visibility\":\"public\",\"content\":\"<p>Conformance run: key repeat.</p>\",\"text\":\"Conformance run: key repeat.\",\"url\":\"http://[redacted]/@sim/[redacted]\"}"
+        "body": "{\"id\":\"[redacted]\",\"created_at\":\"2026-11-24T00:00:00.000Z\",\"in_reply_to_id\":null,\"in_reply_to_account_id\":null,\"sensitive\":false,\"spoiler_text\":\"\",\"visibility\":\"private\",\"language\":\"en\",\"uri\":\"[redacted]\",\"url\":\"[redacted]\",\"replies_count\":0,\"reblogs_count\":0,\"favourites_count\":0,\"quotes_count\":0,\"edited_at\":null,\"favourited\":false,\"reblogged\":false,\"muted\":false,\"bookmarked\":false,\"pinned\":false,\"content\":\"<p>Conformance run: key repeat.</p>\",\"filtered\":[],\"reblog\":null,\"application\":{\"name\":\"Simulated app\",\"website\":null},\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":null,\"indexable\":false,\"group\":false,\"created_at\":\"2026-11-24T00:00:00.000Z\",\"note\":\"[redacted]\",\"url\":\"https://social.example/@sim\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"2026-11-24\",\"hide_collections\":null,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"denied\"},\"emojis\":[],\"roles\":[],\"fields\":[]},\"media_attachments\":[],\"mentions\":[],\"tags\":[],\"emojis\":[],\"tagged_collections\":[],\"quote\":null,\"card\":null,\"poll\":null,\"quote_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"denied\"}}"
       }
     },
     {
@@ -238,11 +238,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
+          "date": "Tue, 29 Dec 2026 21:02:34 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"issuer\":\"http://[redacted]\",\"authorization_endpoint\":\"http://[redacted]/oauth/authorize\",\"token_endpoint\":\"[redacted]\",\"revocation_endpoint\":\"http://[redacted]/oauth/revoke\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\",\"client_credentials\"],\"code_challenge_methods_supported\":[\"S256\"]}"
+        "body": "{\"issuer\":\"http://[redacted]\",\"authorization_endpoint\":\"http://[redacted]/oauth/authorize\",\"token_endpoint\":\"[redacted]\",\"revocation_endpoint\":\"http://[redacted]/oauth/revoke\",\"userinfo_endpoint\":\"http://[redacted]/oauth/userinfo\",\"scopes_supported\":[\"read\",\"write\",\"profile\"],\"response_types_supported\":[\"code\"],\"response_modes_supported\":[\"query\",\"fragment\",\"form_post\"],\"grant_types_supported\":[\"authorization_code\",\"client_credentials\"],\"token_endpoint_auth_methods_supported\":[\"client_secret_basic\",\"client_secret_post\"],\"service_documentation\":\"https://docs.joinmastodon.org/\",\"app_registration_endpoint\":\"http://[redacted]/api/v1/apps\",\"prompt_values_supported\":[\"login\"],\"code_challenge_methods_supported\":[\"S256\"]}"
       }
     },
     {
@@ -259,11 +259,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
+          "date": "Tue, 29 Dec 2026 21:02:34 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"id\":\"[redacted]\",\"name\":\"Shoutory\",\"website\":null,\"scopes\":[\"read:accounts\",\"read:statuses\",\"write:media\",\"write:statuses\"],\"redirect_uris\":[\"https://app.example.test/callback\"],\"redirect_uri\":\"https://app.example.test/callback\",\"client_id\":\"client-1-9dd1dd85f18c\",\"client_secret\":\"[redacted]\",\"client_secret_expires_at\":0}"
+        "body": "{\"id\":\"[redacted]\",\"name\":\"Shoutory\",\"website\":null,\"scopes\":[\"read:accounts\",\"read:statuses\",\"write:media\",\"write:statuses\"],\"redirect_uris\":[\"https://app.example.test/callback\"],\"redirect_uri\":\"https://app.example.test/callback\",\"client_id\":\"client-1-438efa4f3f41\",\"client_secret\":\"[redacted]\",\"client_secret_expires_at\":0}"
       }
     },
     {
@@ -280,11 +280,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
+          "date": "Tue, 29 Dec 2026 21:02:34 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"id\":\"[redacted]\",\"name\":\"conformance narrow scopes\",\"website\":null,\"scopes\":[\"read:accounts\"],\"redirect_uris\":[\"https://app.example.test/callback\"],\"redirect_uri\":\"https://app.example.test/callback\",\"client_id\":\"client-2-64330f4ec913\",\"client_secret\":\"[redacted]\",\"client_secret_expires_at\":0}"
+        "body": "{\"id\":\"[redacted]\",\"name\":\"conformance narrow scopes\",\"website\":null,\"scopes\":[\"read:accounts\"],\"redirect_uris\":[\"https://app.example.test/callback\"],\"redirect_uri\":\"https://app.example.test/callback\",\"client_id\":\"client-2-18371328f03f\",\"client_secret\":\"[redacted]\",\"client_secret_expires_at\":0}"
       }
     },
     {
@@ -303,11 +303,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
+          "date": "Tue, 29 Dec 2026 21:02:34 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"media_attachments\":[],\"id\":\"[redacted]\",\"created_at\":\"2026-11-24T00:00:00.000Z\",\"in_reply_to_id\":null,\"visibility\":\"public\",\"content\":\"<p>Conformance run: key repeat.</p>\",\"text\":\"Conformance run: key repeat.\",\"url\":\"http://[redacted]/@sim/[redacted]\"}"
+        "body": "{\"id\":\"[redacted]\",\"created_at\":\"2026-11-24T00:00:00.000Z\",\"in_reply_to_id\":null,\"in_reply_to_account_id\":null,\"sensitive\":false,\"spoiler_text\":\"\",\"visibility\":\"private\",\"language\":\"en\",\"uri\":\"[redacted]\",\"url\":\"[redacted]\",\"replies_count\":0,\"reblogs_count\":0,\"favourites_count\":0,\"quotes_count\":0,\"edited_at\":null,\"favourited\":false,\"reblogged\":false,\"muted\":false,\"bookmarked\":false,\"pinned\":false,\"content\":\"<p>Conformance run: key repeat.</p>\",\"filtered\":[],\"reblog\":null,\"application\":{\"name\":\"Simulated app\",\"website\":null},\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":null,\"indexable\":false,\"group\":false,\"created_at\":\"2026-11-24T00:00:00.000Z\",\"note\":\"[redacted]\",\"url\":\"https://social.example/@sim\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"2026-11-24\",\"hide_collections\":null,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"denied\"},\"emojis\":[],\"roles\":[],\"fields\":[]},\"media_attachments\":[],\"mentions\":[],\"tags\":[],\"emojis\":[],\"tagged_collections\":[],\"quote\":null,\"card\":null,\"poll\":null,\"quote_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"denied\"}}"
       }
     },
     {
@@ -321,11 +321,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
+          "date": "Tue, 29 Dec 2026 21:02:34 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"domain\":\"[redacted]\",\"version\":\"4.3.0\",\"configuration\":{\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"supported_mime_types\":[\"image/jpeg\",\"image/png\",\"image/gif\",\"image/webp\",\"video/mp4\",\"video/webm\"],\"image_size_limit\":10485760,\"video_size_limit\":41943040,\"description_limit\":1500}},\"thumbnail\":{\"url\":\"https://files.social.example/thumbnail.png\",\"versions\":{\"@1x\":\"https://files.social.example/thumbnail.png\",\"@2x\":\"https://files.social.example/thumbnail.png\"}},\"rules\":[{\"id\":\"[redacted]\",\"text\":\"Be kind.\",\"hint\":\"To everyone.\",\"translations\":{\"fr\":{\"text\":\"Soyez aimables.\",\"hint\":\"Avec tous.\"},\"pt-BR\":{\"text\":\"Seja gentil.\",\"hint\":\"Com todos.\"}}}]}"
+        "body": "{\"domain\":\"[redacted]\",\"title\":\"[redacted]\",\"source_url\":\"https://github.com/mastodon/mastodon\",\"description\":\"A simulated instance.\",\"usage\":{\"users\":{\"active_month\":1}},\"thumbnail\":{\"url\":\"[redacted]\",\"blurhash\":\"UeKUpF\",\"versions\":{\"@1x\":\"[redacted]\",\"@2x\":\"[redacted]\"},\"description\":\"\"},\"icon\":[{\"src\":\"[redacted]\",\"size\":\"36x36\"}],\"languages\":[\"en\"],\"registrations\":{\"enabled\":true,\"approval_required\":false,\"reason_required\":false,\"message\":null,\"min_age\":16,\"url\":null,\"oauth\":true},\"api_versions\":{\"mastodon\":6},\"wrapstodon\":2026,\"contact\":{\"email\":\"admin@social.example\",\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":true,\"indexable\":true,\"group\":false,\"created_at\":\"2026-11-24T00:00:00.000Z\",\"note\":\"[redacted]\",\"url\":\"https://social.example/@sim\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"2026-11-24\",\"hide_collections\":false,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[\"public\"],\"manual\":[],\"current_user\":\"denied\"},\"emojis\":[],\"roles\":[],\"fields\":[{\"name\":\"Site\",\"value\":\"https://social.example\",\"verified_at\":\"2026-11-24T00:00:00.000Z\"}]}},\"rules\":[{\"id\":\"[redacted]\",\"text\":\"Be kind.\",\"hint\":\"To everyone.\",\"translations\":{\"de\":{\"text\":\"Sei nett.\",\"hint\":\"Zu allen.\"},\"es\":{\"text\":\"Se amable.\",\"hint\":\"Con todos.\"},\"fr\":{\"text\":\"Soyez aimables.\",\"hint\":\"Avec tous.\"},\"nl\":{\"text\":\"Wees aardig.\",\"hint\":\"Voor iedereen.\"},\"ru\":{\"text\":\"Bud dobrym.\",\"hint\":\"Ko vsem.\"},\"pt-BR\":{\"text\":\"Seja gentil.\",\"hint\":\"Com todos.\"}}}],\"version\":\"4.3.0\",\"configuration\":{\"urls\":{\"streaming\":\"http://[redacted]\",\"status\":\"http://[redacted]\",\"about\":\"http://[redacted]/about\",\"privacy_policy\":\"http://[redacted]/privacy-policy\",\"terms_of_service\":\"http://[redacted]/terms-of-service\"},\"vapid\":{\"public_key\":\"[redacted]\"},\"accounts\":{\"max_display_name_length\":30,\"max_note_length\":500,\"max_avatar_description_length\":1500,\"max_header_description_length\":1500,\"max_featured_tags\":10,\"max_pinned_statuses\":5,\"max_profile_fields\":4,\"profile_field_name_limit\":255,\"profile_field_value_limit\":255},\"polls\":{\"max_options\":4,\"max_characters_per_option\":50,\"min_expiration\":300,\"max_expiration\":2629746},\"translation\":{\"enabled\":false},\"timelines_access\":{\"live_feeds\":{\"local\":\"public\",\"remote\":\"public\"},\"hashtag_feeds\":{\"local\":\"public\",\"remote\":\"public\"},\"trending_link_feeds\":{\"local\":\"public\",\"remote\":\"public\"}},\"limited_federation\":false,\"collections\":{\"max_items\":25,\"max_name_length\":40,\"max_description_length\":100},\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"supported_mime_types\":[\"image/jpeg\",\"image/png\",\"image/gif\",\"image/webp\",\"video/mp4\",\"video/webm\"],\"image_size_limit\":10485760,\"video_size_limit\":41943040,\"description_limit\":1500,\"image_matrix_limit\":33177600,\"video_matrix_limit\":8294400,\"video_frame_rate_limit\":120}}}"
       }
     },
     {
@@ -341,11 +341,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
+          "date": "Tue, 29 Dec 2026 21:02:34 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"media_attachments\":[],\"id\":\"[redacted]\",\"created_at\":\"2026-11-24T00:00:00.000Z\",\"in_reply_to_id\":null,\"visibility\":\"public\",\"content\":\"<p>Conformance run: key repeat.</p>\",\"text\":\"Conformance run: key repeat.\",\"url\":\"http://[redacted]/@sim/[redacted]\"}"
+        "body": "{\"id\":\"[redacted]\",\"created_at\":\"2026-11-24T00:00:00.000Z\",\"in_reply_to_id\":null,\"in_reply_to_account_id\":null,\"sensitive\":false,\"spoiler_text\":\"\",\"visibility\":\"private\",\"language\":\"en\",\"uri\":\"[redacted]\",\"url\":\"[redacted]\",\"replies_count\":0,\"reblogs_count\":0,\"favourites_count\":0,\"quotes_count\":0,\"edited_at\":null,\"favourited\":false,\"reblogged\":false,\"muted\":false,\"bookmarked\":false,\"pinned\":false,\"text\":\"Conformance run: key repeat.\",\"filtered\":[],\"reblog\":null,\"application\":{\"name\":\"Simulated app\",\"website\":null},\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":null,\"indexable\":false,\"group\":false,\"created_at\":\"2026-11-24T00:00:00.000Z\",\"note\":\"[redacted]\",\"url\":\"https://social.example/@sim\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"2026-11-24\",\"hide_collections\":null,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"denied\"},\"emojis\":[],\"roles\":[],\"fields\":[]},\"media_attachments\":[],\"mentions\":[],\"tags\":[],\"emojis\":[],\"tagged_collections\":[],\"quote\":null,\"card\":null,\"poll\":null,\"quote_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"denied\"}}"
       }
     },
     {
@@ -359,11 +359,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
+          "date": "Tue, 29 Dec 2026 21:02:34 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"domain\":\"[redacted]\",\"version\":\"4.3.0\",\"configuration\":{\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"supported_mime_types\":[\"image/jpeg\",\"image/png\",\"image/gif\",\"image/webp\",\"video/mp4\",\"video/webm\"],\"image_size_limit\":10485760,\"video_size_limit\":41943040,\"description_limit\":1500}},\"thumbnail\":{\"url\":\"https://files.social.example/thumbnail.png\",\"versions\":{\"@1x\":\"https://files.social.example/thumbnail.png\",\"@2x\":\"https://files.social.example/thumbnail.png\"}},\"rules\":[{\"id\":\"[redacted]\",\"text\":\"Be kind.\",\"hint\":\"To everyone.\",\"translations\":{\"fr\":{\"text\":\"Soyez aimables.\",\"hint\":\"Avec tous.\"},\"pt-BR\":{\"text\":\"Seja gentil.\",\"hint\":\"Com todos.\"}}}]}"
+        "body": "{\"domain\":\"[redacted]\",\"title\":\"[redacted]\",\"source_url\":\"https://github.com/mastodon/mastodon\",\"description\":\"A simulated instance.\",\"usage\":{\"users\":{\"active_month\":1}},\"thumbnail\":{\"url\":\"[redacted]\",\"blurhash\":\"UeKUpF\",\"versions\":{\"@1x\":\"[redacted]\",\"@2x\":\"[redacted]\"},\"description\":\"\"},\"icon\":[{\"src\":\"[redacted]\",\"size\":\"36x36\"}],\"languages\":[\"en\"],\"registrations\":{\"enabled\":true,\"approval_required\":false,\"reason_required\":false,\"message\":null,\"min_age\":16,\"url\":null,\"oauth\":true},\"api_versions\":{\"mastodon\":6},\"wrapstodon\":2026,\"contact\":{\"email\":\"admin@social.example\",\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":true,\"indexable\":true,\"group\":false,\"created_at\":\"2026-11-24T00:00:00.000Z\",\"note\":\"[redacted]\",\"url\":\"https://social.example/@sim\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"2026-11-24\",\"hide_collections\":false,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[\"public\"],\"manual\":[],\"current_user\":\"denied\"},\"emojis\":[],\"roles\":[],\"fields\":[{\"name\":\"Site\",\"value\":\"https://social.example\",\"verified_at\":\"2026-11-24T00:00:00.000Z\"}]}},\"rules\":[{\"id\":\"[redacted]\",\"text\":\"Be kind.\",\"hint\":\"To everyone.\",\"translations\":{\"de\":{\"text\":\"Sei nett.\",\"hint\":\"Zu allen.\"},\"es\":{\"text\":\"Se amable.\",\"hint\":\"Con todos.\"},\"fr\":{\"text\":\"Soyez aimables.\",\"hint\":\"Avec tous.\"},\"nl\":{\"text\":\"Wees aardig.\",\"hint\":\"Voor iedereen.\"},\"ru\":{\"text\":\"Bud dobrym.\",\"hint\":\"Ko vsem.\"},\"pt-BR\":{\"text\":\"Seja gentil.\",\"hint\":\"Com todos.\"}}}],\"version\":\"4.3.0\",\"configuration\":{\"urls\":{\"streaming\":\"http://[redacted]\",\"status\":\"http://[redacted]\",\"about\":\"http://[redacted]/about\",\"privacy_policy\":\"http://[redacted]/privacy-policy\",\"terms_of_service\":\"http://[redacted]/terms-of-service\"},\"vapid\":{\"public_key\":\"[redacted]\"},\"accounts\":{\"max_display_name_length\":30,\"max_note_length\":500,\"max_avatar_description_length\":1500,\"max_header_description_length\":1500,\"max_featured_tags\":10,\"max_pinned_statuses\":5,\"max_profile_fields\":4,\"profile_field_name_limit\":255,\"profile_field_value_limit\":255},\"polls\":{\"max_options\":4,\"max_characters_per_option\":50,\"min_expiration\":300,\"max_expiration\":2629746},\"translation\":{\"enabled\":false},\"timelines_access\":{\"live_feeds\":{\"local\":\"public\",\"remote\":\"public\"},\"hashtag_feeds\":{\"local\":\"public\",\"remote\":\"public\"},\"trending_link_feeds\":{\"local\":\"public\",\"remote\":\"public\"}},\"limited_federation\":false,\"collections\":{\"max_items\":25,\"max_name_length\":40,\"max_description_length\":100},\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"supported_mime_types\":[\"image/jpeg\",\"image/png\",\"image/gif\",\"image/webp\",\"video/mp4\",\"video/webm\"],\"image_size_limit\":10485760,\"video_size_limit\":41943040,\"description_limit\":1500,\"image_matrix_limit\":33177600,\"video_matrix_limit\":8294400,\"video_frame_rate_limit\":120}}}"
       }
     },
     {
@@ -379,11 +379,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Tue, 29 Dec 2026 18:50:32 GMT",
+          "date": "Tue, 29 Dec 2026 21:02:34 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"media_attachments\":[],\"id\":\"[redacted]\",\"created_at\":\"2026-11-24T00:00:00.000Z\",\"in_reply_to_id\":null,\"visibility\":\"public\",\"content\":\"<p>Conformance run: key repeat.</p>\",\"text\":\"Conformance run: key repeat.\",\"url\":\"http://[redacted]/@sim/[redacted]\"}"
+        "body": "{\"id\":\"[redacted]\",\"created_at\":\"2026-11-24T00:00:00.000Z\",\"in_reply_to_id\":null,\"in_reply_to_account_id\":null,\"sensitive\":false,\"spoiler_text\":\"\",\"visibility\":\"private\",\"language\":\"en\",\"uri\":\"[redacted]\",\"url\":\"[redacted]\",\"replies_count\":0,\"reblogs_count\":0,\"favourites_count\":0,\"quotes_count\":0,\"edited_at\":null,\"favourited\":false,\"reblogged\":false,\"muted\":false,\"bookmarked\":false,\"pinned\":false,\"text\":\"Conformance run: key repeat.\",\"filtered\":[],\"reblog\":null,\"application\":{\"name\":\"Simulated app\",\"website\":null},\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":null,\"indexable\":false,\"group\":false,\"created_at\":\"2026-11-24T00:00:00.000Z\",\"note\":\"[redacted]\",\"url\":\"https://social.example/@sim\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"2026-11-24\",\"hide_collections\":null,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"denied\"},\"emojis\":[],\"roles\":[],\"fields\":[]},\"media_attachments\":[],\"mentions\":[],\"tags\":[],\"emojis\":[],\"tagged_collections\":[],\"quote\":null,\"card\":null,\"poll\":null,\"quote_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"denied\"}}"
       }
     }
   ]

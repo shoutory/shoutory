@@ -13,8 +13,11 @@ function segmentMatches(recorded: string, actual: string): boolean {
   return new RegExp(`^${pattern}$`).test(actual);
 }
 
+// A host a recording could not keep is no valid URL as written, and hosts are not compared.
+const REDACTED_HOST = /^(https?:\/\/)\[redacted\](?=[/?#:]|$)/;
+
 function pathMatches(recorded: string, actual: string): boolean {
-  const left = new URL(recorded).pathname.split("/");
+  const left = new URL(recorded.replace(REDACTED_HOST, "$1host.invalid")).pathname.split("/");
   const right = new URL(actual).pathname.split("/");
   return (
     left.length === right.length && left.every((part, index) => segmentMatches(part, right[index] ?? ""))
@@ -73,7 +76,7 @@ function differences(recorded: unknown, actual: unknown, where: string, failing:
     const codeDiffers =
       failing &&
       ERROR_CODE_MEMBERS.includes(name) &&
-      typeof left[name] === "string" &&
+      (typeof left[name] === "string" || typeof left[name] === "number") &&
       left[name] !== REDACTED &&
       left[name] !== right[name];
     return [

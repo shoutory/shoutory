@@ -450,6 +450,25 @@ test("the message step checks for missing texts and that the catalogs are as the
   assert.equal(web.scripts.messages, "lingui check missing && lingui check sync --clean");
 });
 
+// `--files` runs what it is given in one `vitest run`, whose projects must agree on their workers or be in their own group.
+test("a unit file and a contract file named together both run", () => {
+  const vitest = join(
+    dirname(createRequire(join(root, "package.json")).resolve("vitest/package.json")),
+    "vitest.mjs",
+  );
+  const files = [
+    "packages/core/src/counting/count-text.test.ts",
+    "packages/providers/discord/test/contract/limits.test.ts",
+  ];
+  const made = spawnSync(process.execPath, [vitest, "run", "--reporter=verbose", ...files], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  const output = `${made.stdout}${made.stderr}`;
+  assert.equal(made.status, 0, output);
+  for (const file of files) assert.ok(output.includes(file), `${file} did not run:\n${output}`);
+});
+
 test("git's NUL-separated path lists keep a name with a space or a newline whole", () => {
   const diff = "docs/a b.md\0e2e/specs/x\ny.spec.ts\0";
   const added = "apps/web/src/new.tsx\0";

@@ -178,7 +178,9 @@ function settingsRules(channels: Map<string, HealthProvider>) {
   return {
     defaults: of((manifest): Defaults => manifest.providerDefault ?? {}),
     allowed: of((manifest) => manifest.settingsAllowed ?? {}),
-    text: of((manifest) => manifest.settingsText ?? {}),
+    text: of(({ settingsText = {}, counting }) =>
+      Object.fromEntries(Object.entries(settingsText).map(([key, rule]) => [key, { ...rule, counting }])),
+    ),
   };
 }
 

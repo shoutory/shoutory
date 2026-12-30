@@ -22,9 +22,9 @@ export const mastodonManifest = manifestSchema.parse({
     checked: "2026-12-02",
   },
   readBackMode: "A",
-  // The native Idempotency-Key (docs.joinmastodon.org/methods/statuses/, "stored for up to 1 hour"). VERIFY: the window is
-  // measured on a live instance before a resend is ever allowed, so a resend after an unknown outcome waits for a
-  // read-back.
+  // The native Idempotency-Key (docs.joinmastodon.org/methods/statuses/, "stored for up to 1 hour"). Measured on version
+  // 5.0.4 (2026-12-29): the same key at once answered the same status, and 63 minutes later it made a second one. A resend
+  // after an unknown outcome waits for a read-back.
   idempotency: { mechanism: "header", keyWindowSeconds: 3600, resendAfterUnknown: "read_back_only" },
   // A delete whose outcome is unknown is never sent again on its own: a 404 is confirmed by a read, and a status that is
   // still there after one is an unknown outcome for a person to decide.

@@ -129,6 +129,41 @@ describe("the Telegram probes", () => {
   });
 });
 
+it("answers a Telegram file send with its chat, caption and media", async () => {
+  const { exchanges } = await play(PROBES);
+  const answers = exchanges.slice(0, 7).map((one) => JSON.parse(one.response.body ?? "{}").result);
+  const shared = ["chat", "date", "message_id", "sender_chat"];
+  const members = (message: object) => Object.keys(message).filter((key) => !shared.includes(key));
+  expect(answers.slice(0, 6).map(members)).toEqual([
+    ...Array.from({ length: 4 }, () => ["photo", "caption"]),
+    ["document", "caption"],
+    ["video", "caption"],
+  ]);
+  expect((answers[6] as object[]).map(members)).toEqual([
+    ["media_group_id", "photo", "caption"],
+    ["media_group_id", "video"],
+  ]);
+  expect(answers[0]).toMatchObject({ chat: { type: "channel" }, sender_chat: { type: "channel" } });
+});
+
+// The one animation a real send was recorded for came back as a document alone.
+it("answers an animation with no member that only the docs name", async () => {
+  const handle = await telegramConformance.startSimulator(simulatedClock());
+  try {
+    const form = new FormData();
+    form.set("chat_id", "-100200300");
+    form.set("animation", new Blob(["not a GIF"], { type: "video/mp4" }), "clip.mp4");
+    const token = handle.account.accessToken.expose();
+    const sent = await fetch(`${handle.url}/bot${token}/sendAnimation`, { method: "POST", body: form });
+    const { result } = (await sent.json()) as { result: Record<string, unknown> };
+    expect(Object.keys(result).filter((key) => key === "animation" || key === "document")).toEqual([
+      "document",
+    ]);
+  } finally {
+    await handle.close();
+  }
+});
+
 describe("what each probe puts on the wire", () => {
   it.each([
     ["photo-jpeg", "photo", "photo.jpg", "image/jpeg", {}],

@@ -15,11 +15,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:21 GMT",
+          "date": "Tue, 29 Dec 2026 20:40:25 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"ok\":true,\"result\":{\"message_id\":0,\"chat\":{\"id\":0},\"date\":1}}"
+        "body": "{\"ok\":true,\"result\":{\"message_id\":0,\"sender_chat\":{\"id\":0,\"type\":\"channel\",\"title\":\"[redacted]\"},\"chat\":{\"id\":0,\"type\":\"channel\",\"title\":\"[redacted]\"},\"date\":1,\"text\":\"Conformance run: publish.\"}}"
       }
     },
     {
@@ -36,7 +36,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Tue, 29 Dec 2026 20:40:25 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -57,7 +57,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Tue, 29 Dec 2026 20:40:25 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -78,7 +78,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Tue, 29 Dec 2026 20:40:26 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -99,11 +99,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Tue, 29 Dec 2026 20:40:26 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"ok\":true,\"result\":{\"message_id\":0,\"chat\":{\"id\":0},\"date\":1}}"
+        "body": "{\"ok\":true,\"result\":{\"message_id\":0,\"sender_chat\":{\"id\":0,\"type\":\"channel\",\"title\":\"[redacted]\"},\"chat\":{\"id\":0,\"type\":\"channel\",\"title\":\"[redacted]\"},\"date\":1,\"text\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"}}"
       }
     },
     {
@@ -120,7 +120,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Tue, 29 Dec 2026 20:40:26 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -141,11 +141,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Tue, 29 Dec 2026 20:40:26 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"ok\":true,\"result\":{\"id\":0,\"is_bot\":true,\"first_name\":\"Shoutory Sim\",\"username\":\"[redacted]\"}}"
+        "body": "{\"ok\":true,\"result\":{\"id\":0,\"is_bot\":true,\"first_name\":\"[redacted]\",\"username\":\"[redacted]\"}}"
       }
     },
     {
@@ -162,11 +162,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Tue, 29 Dec 2026 20:40:26 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"ok\":true,\"result\":{\"id\":0,\"type\":\"supergroup\"}}"
+        "body": "{\"ok\":true,\"result\":{\"id\":0,\"type\":\"channel\"}}"
       }
     },
     {
@@ -183,11 +183,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Tue, 29 Dec 2026 20:40:26 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"ok\":true,\"result\":{\"status\":\"administrator\",\"can_post_messages\":true,\"user\":{\"id\":0,\"is_bot\":true,\"first_name\":\"Shoutory Sim\",\"username\":\"[redacted]\"}}}"
+        "body": "{\"ok\":true,\"result\":{\"status\":\"administrator\",\"can_post_messages\":true,\"user\":{\"id\":0,\"is_bot\":true,\"first_name\":\"[redacted]\",\"username\":\"[redacted]\"}}}"
       }
     },
     {
@@ -204,7 +204,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Tue, 29 Dec 2026 20:40:26 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -225,7 +225,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Tue, 29 Dec 2026 20:40:26 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
@@ -246,11 +246,11 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Tue, 29 Dec 2026 20:40:26 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },
-        "body": "{\"ok\":true,\"result\":{\"message_id\":0,\"chat\":{\"id\":0},\"date\":1}}"
+        "body": "{\"ok\":true,\"result\":{\"message_id\":0,\"sender_chat\":{\"id\":0,\"type\":\"channel\",\"title\":\"[redacted]\"},\"chat\":{\"id\":0,\"type\":\"channel\",\"title\":\"[redacted]\"},\"date\":1,\"text\":\"Conformance run: old post.\"}}"
       }
     },
     {
@@ -267,7 +267,7 @@
         "headers": {
           "connection": "keep-alive",
           "content-type": "application/json",
-          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "date": "Tue, 29 Dec 2026 20:40:26 GMT",
           "keep-alive": "timeout=5",
           "transfer-encoding": "chunked"
         },

@@ -11,6 +11,7 @@ import {
   type Simulator,
   startSimulator,
 } from "@shoutory/testkit/simulator/server";
+import { accountBody, discoveryExtras, instanceAnswer, statusAnswer } from "./simulator-answers.js";
 
 // A Mastodon instance as docs.joinmastodon.org documents it, every route with the page it is built from (all read
 // 2026-11-24): `methods/apps` (POST /api/v1/apps answers client_id and client_secret, 422 on bad input), `spec/oauth`
@@ -22,8 +23,8 @@ import {
 // 2026-12-29, and
 // `methods/statuses` (POST /api/v1/statuses answers the Status, takes `Idempotency-Key` and keeps it for up to 1 hour,
 // 401 `{"error":"The access token is invalid"}`, 422 `{"error":"Validation failed: ..."}`; GET /api/v1/statuses/:id
-// answers the Status, 404 `{"error":"Record not found"}`; DELETE /api/v1/statuses/:id answers the Status with its `text`,
-// 404 `{"error":"Record not found"}`).
+// answers the Status; DELETE /api/v1/statuses/:id answers the Status with its `text`). A real instance answered a gone
+// status 404 `{"error":"Record not found"}` to a delete and `{"error":"Not Found"}` to a read (version 5.0.4, 2026-12-29).
 
 interface Limits {
   readonly maxCharacters: number;
@@ -32,9 +33,8 @@ interface Limits {
   readonly imageSizeLimit: number;
   readonly videoSizeLimit: number;
   readonly descriptionLimit: number;
-  // Stated only when a test sets them.
-  readonly imageMatrixLimit?: number;
-  readonly videoMatrixLimit?: number;
+  readonly imageMatrixLimit: number;
+  readonly videoMatrixLimit: number;
 }
 
 export interface UploadedMedium {
@@ -83,6 +83,9 @@ const DEFAULT_LIMITS: Limits = {
   imageSizeLimit: 10_485_760,
   videoSizeLimit: 41_943_040,
   descriptionLimit: 1500,
+  // The example values of the instance page (docs.joinmastodon.org/methods/instance/).
+  imageMatrixLimit: 33_177_600,
+  videoMatrixLimit: 8_294_400,
 };
 // The types the instance page lists in its example answer (docs.joinmastodon.org/methods/instance/, read 2026-11-27).
 const SUPPORTED_MIME_TYPES = [
@@ -93,7 +96,6 @@ const SUPPORTED_MIME_TYPES = [
   "video/mp4",
   "video/webm",
 ];
-const ACCOUNT_ID = "109000000000000001";
 const CODE_TTL_MS = 60_000;
 
 interface App {
@@ -126,6 +128,9 @@ interface State {
   codes: Map<string, Grant>;
   settings: SimulatorSettings;
   statuses: Map<string, SimStatus>;
+  /** By status id, what the post was sent with and when it was last edited. */
+  visibility: Map<string, string>;
+  edited: Map<string, string>;
   keys: Map<string, { id: string; at: number }>;
   uploads: UploadedMedium[];
   reads: Map<string, number>;
@@ -151,8 +156,7 @@ function discovery(state: State, host: string | undefined): SimReply {
       authorization_endpoint: `${base}/oauth/authorize`,
       token_endpoint: `${base}/oauth/token`,
       revocation_endpoint: `${base}/oauth/revoke`,
-      response_types_supported: ["code"],
-      grant_types_supported: ["authorization_code", "client_credentials"],
+      ...discoveryExtras(`http://${host}`),
       code_challenge_methods_supported: mode === "no_s256" ? ["plain"] : ["S256"],
     },
   };
@@ -291,14 +295,6 @@ function issue(state: State): string {
   return access;
 }
 
-const accountBody = {
-  id: ACCOUNT_ID,
-  username: "sim",
-  acct: "sim",
-  display_name: "Simulated Account",
-  avatar: "https://files.example.test/avatar.png",
-};
-
 const verifyCredentials =
   (state: State): Handler =>
   (request) => {
@@ -330,30 +326,18 @@ const searchAccounts =
     return { status: 200, body: found.slice(0, limit) };
   };
 
-const PICTURE = "https://files.social.example/thumbnail.png";
-// One locale is a plain word and one has a hyphen, as Mastodon's locales do.
-const RULES = [
-  {
-    id: "1",
-    text: "Be kind.",
-    hint: "To everyone.",
-    translations: {
-      fr: { text: "Soyez aimables.", hint: "Avec tous." },
-      "pt-BR": { text: "Seja gentil.", hint: "Com todos." },
-    },
-  },
-];
-
 const instance =
   (state: State): Handler =>
   (request) => {
     const limits = { ...DEFAULT_LIMITS, ...state.settings.limits };
+    const { described, configuration } = instanceAnswer(request.headers.host);
     return {
       status: 200,
       body: {
-        domain: request.headers.host,
+        ...described,
         version: state.settings.version === undefined ? "4.3.0" : (state.settings.version ?? undefined),
         configuration: {
+          ...configuration,
           statuses: {
             max_characters: limits.maxCharacters ?? undefined,
             max_media_attachments: limits.maxMedia ?? undefined,
@@ -366,16 +350,17 @@ const instance =
             description_limit: limits.descriptionLimit ?? undefined,
             image_matrix_limit: limits.imageMatrixLimit ?? undefined,
             video_matrix_limit: limits.videoMatrixLimit ?? undefined,
+            video_frame_rate_limit: 120,
           },
         },
-        thumbnail: { url: PICTURE, versions: { "@1x": PICTURE, "@2x": PICTURE } },
-        rules: RULES,
       },
     };
   };
 
 const INVALID_TOKEN = "The access token is invalid";
 const NOT_FOUND = "Record not found";
+// What a read of a status that cannot be seen answers.
+const NOT_SEEN = "Not Found";
 // An Idempotency-Key is kept for up to one hour (methods/statuses, accessed 2026-11-24).
 const KEY_WINDOW_MS = 3_600_000;
 
@@ -396,17 +381,24 @@ const attachmentsOf = (state: State, post: SimStatus) =>
     description: state.uploads.find((medium) => medium.id === id)?.description ?? null,
   }));
 
-function statusBody(state: State, post: SimStatus, host: string | undefined) {
-  return {
-    media_attachments: attachmentsOf(state, post),
+const visibilityOf = (state: State, id: string) => state.visibility.get(id) ?? "public";
+
+function statusBody(
+  state: State,
+  post: SimStatus,
+  host: string | undefined,
+  holds: "content" | "text" = "content",
+) {
+  const answer = {
     id: post.externalId,
-    created_at: "2026-11-24T00:00:00.000Z",
-    in_reply_to_id: post.replyToExternalId ?? null,
-    visibility: "public",
-    content: `<p>${post.text}</p>`,
     text: post.text,
-    url: `http://${host}/@sim/${post.externalId}`,
+    replyToId: post.replyToExternalId,
+    visibility: visibilityOf(state, post.externalId),
+    editedAt: state.edited.get(post.externalId) ?? null,
+    media: attachmentsOf(state, post),
+    host,
   };
+  return statusAnswer(answer, holds);
 }
 
 const jsonOrForm = (body: Buffer): Record<string, unknown> => {
@@ -422,10 +414,8 @@ const jsonOrForm = (body: Buffer): Record<string, unknown> => {
   return formOf(body);
 };
 
-// VERIFY: the statuses page says only that keys are "stored for up to 1 hour" (docs.joinmastodon.org/methods/statuses,
-// accessed 2026-11-24) and gives no answer for a repeated key, so answering it with 200 and the same status is this
-// simulator's assumption, never a fact a resend may rest on. Private visibility is not modelled either, so
-// `read:statuses` is unproven until the live run.
+// Measured on version 5.0.4 (2026-12-29): the same key at once answered the same status with 200, and 63 minutes later
+// it made a second one (docs.joinmastodon.org/methods/statuses: kept "for up to 1 hour").
 function keptFor(state: State, key: string | undefined): StoredPost | undefined {
   const kept = key === undefined ? undefined : state.keys.get(key);
   if (!kept || state.now().getTime() - kept.at >= KEY_WINDOW_MS) return undefined;
@@ -471,6 +461,13 @@ function sentWith({ spoiler_text: warning, media_ids: media }: Record<string, un
   };
 }
 
+// A new status with what it was sent with, under its Idempotency-Key.
+function keep(state: State, post: SimStatus, visibility: unknown, key: string | undefined): void {
+  state.statuses.set(post.externalId, post);
+  if (typeof visibility === "string") state.visibility.set(post.externalId, visibility);
+  if (key !== undefined) state.keys.set(key, { id: post.externalId, at: state.now().getTime() });
+}
+
 const createStatus =
   (state: State): Handler =>
   (request, { effect }) => {
@@ -488,13 +485,12 @@ const createStatus =
     const reply =
       typeof fields.in_reply_to_id === "string" ? { replyToExternalId: fields.in_reply_to_id } : {};
     const post = { externalId: id, text, ...reply, ...sentWith(fields) };
-    state.statuses.set(id, post);
-    if (key !== undefined) state.keys.set(key, { id, at: state.now().getTime() });
+    keep(state, post, fields.visibility, key);
     effect();
     return { status: 200, body: statusBody(state, post, request.headers.host) };
   };
 
-// A status is public here, so a read needs no token; a token that is sent and is not the instance's is still refused.
+// A read needs no token unless the status is private; a token that is sent and is not the instance's is refused.
 const readStatus =
   (state: State): Handler =>
   (request) => {
@@ -503,7 +499,12 @@ const readStatus =
       if (refused) return refused;
     }
     const post = state.statuses.get(request.params.id ?? "");
-    return post ? { status: 200, body: statusBody(state, post, request.headers.host) } : fail(404, NOT_FOUND);
+    const hidden =
+      post !== undefined &&
+      request.headers.authorization === undefined &&
+      visibilityOf(state, post.externalId) === "private";
+    if (post === undefined || hidden) return fail(404, NOT_SEEN);
+    return { status: 200, body: statusBody(state, post, request.headers.host) };
   };
 
 // GET /api/v1/statuses/:id/source (docs.joinmastodon.org/methods/statuses/#source, read 2026-11-27) answers the plain
@@ -547,6 +548,7 @@ const editStatus =
     const { mediaIds: _replaced, ...rest } = post;
     const edited: SimStatus = { ...rest, text: status, ...sentWith({ media_ids: ids }) };
     state.statuses.set(post.externalId, edited);
+    state.edited.set(post.externalId, state.now().toISOString());
     const kept = attachmentsOf(state, edited).map(({ id }) => id);
     describeKept(state, kept, fields.media_attributes);
     effect();
@@ -562,7 +564,7 @@ const deleteStatus =
     if (!post) return fail(404, NOT_FOUND);
     state.statuses.delete(post.externalId);
     effect();
-    return { status: 200, body: statusBody(state, post, request.headers.host) };
+    return { status: 200, body: statusBody(state, post, request.headers.host, "text") };
   };
 
 interface Part {
@@ -649,11 +651,11 @@ const ROUTES: Readonly<Record<MatrixOperation | "upload" | "poll", string>> = {
   edit: "PUT /api/v1/statuses/:id",
 };
 
-function answerTo(fault: MatrixFault) {
+function answerTo(operation: MatrixOperation | "upload" | "poll", fault: MatrixFault) {
   if (fault.kind !== "respond") return fault;
   const documented: Readonly<Record<number, string>> = {
     401: INVALID_TOKEN,
-    404: NOT_FOUND,
+    404: operation === "readBack" ? NOT_SEEN : NOT_FOUND,
     422: "Validation failed: Text can't be blank",
   };
   return {
@@ -679,6 +681,8 @@ const emptyState = (settings: SimulatorSettings): Omit<State, "now"> => ({
   codes: new Map(),
   settings,
   statuses: new Map(),
+  visibility: new Map(),
+  edited: new Map(),
   keys: new Map(),
   uploads: [],
   reads: new Map(),
@@ -731,7 +735,7 @@ export async function startMastodonSimulator(options: MastodonSimulatorOptions):
       // The matrix plays "the post is not there" as a 404 on a delete: here that post is really gone, so the read that
       // follows a 404 on a delete finds it gone too (a test that wants a 404 over a live post arms `faults` directly).
       if (operation === "delete" && fault.kind === "respond" && fault.status === 404) state.statuses.clear();
-      simulator.faults.failNext(ROUTES[operation], answerTo(fault));
+      simulator.faults.failNext(ROUTES[operation], answerTo(operation, fault));
     },
     seedDirectory(accounts): void {
       state.directory = accounts;

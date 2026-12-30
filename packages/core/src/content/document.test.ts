@@ -331,4 +331,12 @@ describe("settingsIssues against the rules of a setting of text", () => {
   ])("%s", (_what, settings, issues) => {
     expect(settingsIssues(asDraft(variant({ settings })), EMPTY, {}, RULES)).toEqual(issues);
   });
+
+  const BY_CODE_POINTS = { [CH]: { note: { max: 4, counting: { unit: "codepoints" as const } } } };
+  it.each([
+    ["an emoji as one code point", { note: "ab😀c" }, []],
+    ["one code point over", { note: "ab😀cd" }, refused("note")],
+  ])("a channel that counts code points takes %s", (_what, settings, issues) => {
+    expect(settingsIssues(asDraft(variant({ settings })), EMPTY, {}, BY_CODE_POINTS)).toEqual(issues);
+  });
 });

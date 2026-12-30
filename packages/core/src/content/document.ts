@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { type CountingRule, countText } from "../counting/count-text.js";
 
 // Checked in full before it reaches the database: Postgres would drop an unknown key, and `jsonb` takes a float. Text
 // bounds count code points like `char_length`; byte bounds count the UTF-8 bytes of the text Postgres renders for the
@@ -257,13 +258,17 @@ export interface SettingsIssue {
 interface TextRule {
   readonly max: number;
   readonly link?: boolean | undefined;
+  /** How the channel's network counts a text; UTF-16 units unless it counts code points. */
+  readonly counting?: CountingRule | undefined;
 }
 
 // A link is sent as written, so it has to be a whole web address with nothing around it.
 const WEB_LINK = /^https?:\/\/\S+$/i;
 export const isWebLink = (value: string) => WEB_LINK.test(value) && URL.canParse(value);
-const fitsText = (value: string, { max, link }: TextRule) =>
-  value.length <= max && (!link || value === "" || isWebLink(value));
+const lengthOf = (value: string, counting: CountingRule | undefined) =>
+  counting?.unit === "codepoints" ? countText(counting, value) : value.length;
+const fitsText = (value: string, { max, link, counting }: TextRule) =>
+  lengthOf(value, counting) <= max && (!link || value === "" || isWebLink(value));
 
 // The channel's `providerDefault`, `settingsAllowed` and `settingsText` maps arrive as plain records keyed by the
 // lower-case channel id, so core imports nothing from the provider package.

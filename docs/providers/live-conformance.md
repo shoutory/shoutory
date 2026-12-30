@@ -38,12 +38,34 @@ value with a line break or another control character end the run without quoting
 
 ## Credentials file fields
 
+On Windows a file takes the permissions of its folder, so keep the credentials and state files in your own profile
+folder.
+
 | Provider | Fields |
 |---|---|
 | `mastodon` | `instanceHost`, `accessToken` |
 | `telegram` | `botToken`, `chatId` (a private chat or channel) |
 | `discord` | `webhookUrl` (a private channel) |
 | `bluesky` | `accessToken`, `dpopKey` (the key as JSON), `did`, `pdsHost` (a public https address) |
+
+### Making the Bluesky file
+
+The script below writes it after you sign in to the test account in your browser. Build first, then run from the
+repository root:
+
+```
+node scripts/live-bluesky-sign-in.mjs --handle <handle> --credentials <file outside the repository>
+```
+
+It prints an address. Open it on the same machine, sign in and approve. The browser returns to a listener on
+`127.0.0.1`, which waits 5 minutes. The script signs in as the localhost development client of the atproto OAuth
+specification (https://atproto.com/specs/oauth, "Localhost Client Development"), with the scope the app asks for, so
+there is nothing to register. It writes the file only when the token is for the handle's account, replaces an existing
+file only when that is a Bluesky credentials file, and prints no token, code or key.
+
+The access token is short-lived (the specification asks for less than 30 minutes, and some servers give less) and the
+live run does not renew it. The script prints how many minutes it lives; run the steps that write, look at the posts and
+delete them within that time. When it has run out, sign in again.
 
 ## What a run does
 
@@ -102,7 +124,8 @@ A live recording is published, so it keeps only what is named: field names, valu
 lengths; type, mime and membership words; visibility, parse mode and version; sizes, durations, error codes, the limits
 a server states and the retry and rate-limit headers; and the error texts of a refused answer. Every other string is a
 placeholder and every other number is zero, and the bot or webhook id is taken out of the path. A query string keeps
-its parameter names, and only the values of `wait`, `delete_media` and `collection`. The loader refuses a `live` file
-that holds more. A key is kept when it is a field name (a letter, then letters, digits or `_`), `$type`, `$link`,
+its parameter names, and only the values of `wait`, `delete_media` and `collection`. A point in time that is kept, in a
+header or an error text, becomes one fixed value of the same shape, so a recording does not say when it was made. The
+loader refuses a `live` file that holds more, or another time. A key is kept when it is a field name (a letter, then letters, digits or `_`), `$type`, `$link`,
 `$bytes`, `_errors`, `@1x`, `@2x` or one to three digits; any other key is written as `[redacted]`, one for all such
 keys of an object. A person reads a new recording before committing it, its error texts above all.

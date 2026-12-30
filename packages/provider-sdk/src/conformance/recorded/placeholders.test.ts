@@ -49,6 +49,55 @@ describe("the placeholder map", () => {
   });
 });
 
+describe("what a mapped value may stand in", () => {
+  const holding = (value: string) => {
+    const map = createPlaceholderMap();
+    map.add(value);
+    return map;
+  };
+  const answered = (body: unknown, url = "https://host.example/api") =>
+    JSON.stringify({ response: { url, body: JSON.stringify(body) } }, null, 2);
+
+  it.each(["photo", "chat", "message"])("writes a recording when a chat is titled %s", (title) => {
+    const sent: RecordedExchange = {
+      request: { method: "POST", url: "https://host.example/sendPhoto", headers: {} },
+      response: {
+        status: 200,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ok: true, result: { chat: { title }, photo: [], message_id: 1 } }),
+      },
+    };
+    expect(() => recordingText("live", [sent], createPlaceholderMap())).not.toThrow();
+  });
+
+  it.each([
+    ["a body string", answered({ result: { note_of: "seen-mapped-1" } })],
+    ["a string of JSON inside a body", answered({ media: JSON.stringify([{ caption: "seen-mapped-1" }]) })],
+    ["a URL path", answered({}, "https://host.example/seen-mapped-1/tail")],
+  ])("refuses a mapped value in %s", (_where, text) => {
+    expect(() => holding("seen-mapped-1").refuseIfHolding(text)).toThrow(/mapped value/);
+  });
+
+  it("refuses a key outside the field list without naming it", () => {
+    let message = "";
+    try {
+      holding("seen_account_1").refuseIfHolding(answered({ by: { seen_account_1: 1 } }));
+    } catch (error) {
+      message = String(error);
+    }
+    expect(message).toMatch(/mapped value/);
+    expect(message).not.toContain("seen_account_1");
+  });
+
+  it.each([
+    ["a listed key that equals a mapped value", "message_id", { message_id: 0 }],
+    ["a listed key that holds one", "chat", { sender_chat: {} }],
+    ["an unlisted key that holds none", "seen-mapped-1", { next_year_field: true }],
+  ])("accepts %s", (_what, value, body) => {
+    expect(() => holding(value).refuseIfHolding(answered(body))).not.toThrow();
+  });
+});
+
 describe("the profile fields of an answer", () => {
   const PROFILE_FIELDS = [
     "first_name",

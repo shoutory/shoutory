@@ -52,6 +52,64 @@ export interface Embed {
 interface Message {
   readonly id: string;
   readonly content: string;
+  readonly [member: string]: unknown;
+}
+
+const GUILD_ID = "423456789012345678";
+const SENT_AT = "2026-11-27T00:00:00.000000+00:00";
+
+// The members a live webhook answered a message with (recorded 2026-12-29); every value here is made up.
+function messageOf(sent: {
+  id: string;
+  webhookId: string;
+  content: string;
+  files: readonly (SentFile & { readonly type: string })[];
+  embeds: readonly Embed[];
+}): Message {
+  const attachments = sent.files.map(({ filename, bytes, description, type }, index) => {
+    const id = `${sent.id}${index}`;
+    const path = `attachments/${CHANNEL_ID}/${id}/${filename}`;
+    return {
+      id,
+      filename,
+      size: bytes.length,
+      url: `https://cdn.discordapp.com/${path}`,
+      proxy_url: `https://media.discordapp.net/${path}`,
+      ...(description === null ? {} : { description }),
+      content_type: type,
+      content_scan_version: 0,
+    };
+  });
+  return {
+    type: 0,
+    content: sent.content,
+    mentions: [],
+    mention_roles: [],
+    attachments,
+    embeds: sent.embeds.map((embed) => ({ type: "rich", ...embed, content_scan_version: 0 })),
+    timestamp: SENT_AT,
+    edited_timestamp: null,
+    flags: 0,
+    components: [],
+    id: sent.id,
+    channel_id: CHANNEL_ID,
+    author: {
+      id: sent.webhookId,
+      username: "Simulated channel",
+      avatar: null,
+      discriminator: "0000",
+      public_flags: 0,
+      flags: 0,
+      bot: true,
+      global_name: null,
+      clan: null,
+      primary_guild: null,
+    },
+    pinned: false,
+    mention_everyone: false,
+    tts: false,
+    webhook_id: sent.webhookId,
+  };
 }
 
 interface State {
@@ -61,8 +119,11 @@ interface State {
   embeds: Embed[];
 }
 
+// A live send of 1001 emoji was taken, so a character here is a code point (VERIFY for graphemes and for embeds).
+const characters = (text: string) => [...text].length;
 const tooLong = (embed: Embed) =>
-  (embed.title?.length ?? 0) > MAX_EMBED.title || (embed.description?.length ?? 0) > MAX_EMBED.description;
+  characters(embed.title ?? "") > MAX_EMBED.title ||
+  characters(embed.description ?? "") > MAX_EMBED.description;
 
 const fail = (status: number, code: number, message: string): SimReply => ({
   status,
@@ -84,6 +145,7 @@ function refusedWebhook(params: Readonly<Record<string, string>>): SimReply | un
 interface Part {
   readonly name: string;
   readonly filename: string | undefined;
+  readonly type: string;
   readonly bytes: Buffer;
 }
 
@@ -106,6 +168,7 @@ function partsOf(request: { headers: Readonly<Record<string, string>>; body: Buf
       parts.push({
         name,
         filename: /filename="([^"]*)"/.exec(head)?.[1],
+        type: /content-type:\s*(\S+)/i.exec(head)?.[1] ?? "application/octet-stream",
         bytes: Buffer.from(part.subarray(split + 4)),
       });
     }
@@ -139,9 +202,10 @@ function payloadOf(request: { headers: Readonly<Record<string, string>>; body: B
   const attachments = Array.isArray(fields.attachments) ? (fields.attachments as Payload["attachments"]) : [];
   const files = parts
     .filter((part) => part.name.startsWith("files[") && part.filename !== undefined)
-    .map((part, index): SentFile => {
+    .map((part, index) => {
       const meta = attachments.find((attachment) => attachment.id === index);
-      return { filename: part.filename ?? "", bytes: part.bytes, description: meta?.description ?? null };
+      const description = meta?.description ?? null;
+      return { filename: part.filename ?? "", bytes: part.bytes, description, type: part.type };
     });
   const embeds = Array.isArray(fields.embeds) ? (fields.embeds as Embed[]) : [];
   return { content: typeof fields.content === "string" ? fields.content : "", files, embeds };
@@ -156,19 +220,20 @@ const execute =
     if (content === "" && files.length === 0 && embeds.length === 0) {
       return fail(400, 50006, "Cannot send an empty message");
     }
-    if (content.length > MAX_CONTENT || embeds.some(tooLong)) return fail(400, 50035, "Invalid Form Body");
+    if (characters(content) > MAX_CONTENT || embeds.some(tooLong))
+      return fail(400, 50035, "Invalid Form Body");
     if (files.some((file) => file.bytes.length > MAX_FILE_BYTES)) {
       return fail(413, 40005, "Request entity too large");
     }
-    const message = { id: `2234567890123${String(state.messages.size + 1).padStart(5, "0")}`, content };
-    state.messages.set(message.id, message);
-    state.channels[message.id] = String(request.params.id);
-    state.files.push(...files);
+    const id = `2234567890123${String(state.messages.size + 1).padStart(5, "0")}`;
+    const webhookId = String(request.params.id);
+    const message = messageOf({ id, webhookId, content, files, embeds });
+    state.messages.set(id, message);
+    state.channels[id] = webhookId;
+    state.files.push(...files.map(({ type: _type, ...file }) => file));
     state.embeds.push(...embeds);
     effect();
-    return request.query.get("wait") === "true"
-      ? { status: 200, body: { ...message, channel_id: CHANNEL_ID, webhook_id: request.params.id } }
-      : { status: 204 };
+    return request.query.get("wait") === "true" ? { status: 200, body: message } : { status: 204 };
   };
 
 const readWebhook: Handler = (request) =>
@@ -176,11 +241,15 @@ const readWebhook: Handler = (request) =>
     status: 200,
     // Discord includes the token in this answer; an adapter that copies it into a result is caught by the tests.
     body: {
-      id: request.params.id,
-      type: 1,
-      name: "Simulated channel",
+      application_id: null,
+      avatar: null,
       channel_id: CHANNEL_ID,
+      guild_id: GUILD_ID,
+      id: request.params.id,
+      name: "Simulated channel",
+      type: 1,
       token: WEBHOOK_TOKEN,
+      url: `https://discord.com/api/webhooks/${request.params.id}/${WEBHOOK_TOKEN}`,
     },
   };
 
@@ -241,6 +310,7 @@ export async function startDiscordSimulator(): Promise<DiscordSimulator> {
         const edited = {
           ...message,
           content: String(textToObject(request.body.toString("utf8")).content ?? ""),
+          edited_timestamp: SENT_AT,
         };
         state.messages.set(message.id, edited);
         return { status: 200, body: edited };

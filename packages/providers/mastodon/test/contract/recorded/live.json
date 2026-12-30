@@ -1,0 +1,770 @@
+{
+  "origin": "live",
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://[redacted]/api/v1/statuses",
+        "headers": {
+          "authorization": "[redacted]",
+          "content-type": "application/json",
+          "idempotency-key": "[redacted]"
+        },
+        "body": "{\"status\":\"[redacted]\",\"visibility\":\"private\"}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "accept-ranges": "[redacted]",
+          "alt-svc": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "etag": "[redacted]",
+          "referrer-policy": "[redacted]",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-cache": "[redacted]",
+          "x-cache-hits": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-frame-options": "[redacted]",
+          "x-ratelimit-limit": "300",
+          "x-ratelimit-remaining": "298",
+          "x-ratelimit-reset": "2000-01-01T00:00:00.000000Z",
+          "x-request-id": "[redacted]",
+          "x-runtime": "[redacted]",
+          "x-served-by": "[redacted]",
+          "x-timer": "[redacted]",
+          "x-xss-protection": "[redacted]"
+        },
+        "body": "{\"id\":\"[redacted]\",\"created_at\":\"[redacted]\",\"in_reply_to_id\":null,\"in_reply_to_account_id\":null,\"sensitive\":false,\"spoiler_text\":\"[redacted]\",\"visibility\":\"private\",\"language\":\"[redacted]\",\"uri\":\"[redacted]\",\"url\":\"[redacted]\",\"replies_count\":0,\"reblogs_count\":0,\"favourites_count\":0,\"quotes_count\":0,\"edited_at\":null,\"favourited\":false,\"reblogged\":false,\"muted\":false,\"bookmarked\":false,\"pinned\":false,\"content\":\"[redacted]\",\"filtered\":[],\"reblog\":null,\"application\":{\"name\":\"[redacted]\",\"website\":null},\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":null,\"indexable\":false,\"group\":false,\"created_at\":\"[redacted]\",\"note\":\"[redacted]\",\"url\":\"[redacted]\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"[redacted]\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"[redacted]\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"[redacted]\",\"hide_collections\":null,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"[redacted]\"},\"emojis\":[],\"roles\":[],\"fields\":[]},\"media_attachments\":[],\"mentions\":[],\"tags\":[],\"emojis\":[],\"tagged_collections\":[],\"quote\":null,\"card\":null,\"poll\":null,\"quote_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"[redacted]\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://[redacted]/api/v1/statuses/[redacted]",
+        "headers": {
+          "authorization": "[redacted]"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "accept-ranges": "[redacted]",
+          "alt-svc": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "etag": "[redacted]",
+          "referrer-policy": "[redacted]",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-cache": "[redacted]",
+          "x-cache-hits": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-frame-options": "[redacted]",
+          "x-ratelimit-limit": "300",
+          "x-ratelimit-remaining": "297",
+          "x-ratelimit-reset": "2000-01-01T00:00:00.000000Z",
+          "x-request-id": "[redacted]",
+          "x-runtime": "[redacted]",
+          "x-served-by": "[redacted]",
+          "x-timer": "[redacted]",
+          "x-xss-protection": "[redacted]"
+        },
+        "body": "{\"id\":\"[redacted]\",\"created_at\":\"[redacted]\",\"in_reply_to_id\":null,\"in_reply_to_account_id\":null,\"sensitive\":false,\"spoiler_text\":\"[redacted]\",\"visibility\":\"private\",\"language\":\"[redacted]\",\"uri\":\"[redacted]\",\"url\":\"[redacted]\",\"replies_count\":0,\"reblogs_count\":0,\"favourites_count\":0,\"quotes_count\":0,\"edited_at\":null,\"favourited\":false,\"reblogged\":false,\"muted\":false,\"bookmarked\":false,\"pinned\":false,\"content\":\"[redacted]\",\"filtered\":[],\"reblog\":null,\"application\":{\"name\":\"[redacted]\",\"website\":null},\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":null,\"indexable\":false,\"group\":false,\"created_at\":\"[redacted]\",\"note\":\"[redacted]\",\"url\":\"[redacted]\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"[redacted]\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"[redacted]\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"[redacted]\",\"hide_collections\":null,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"[redacted]\"},\"emojis\":[],\"roles\":[],\"fields\":[]},\"media_attachments\":[],\"mentions\":[],\"tags\":[],\"emojis\":[],\"tagged_collections\":[],\"quote\":null,\"card\":null,\"poll\":null,\"quote_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"[redacted]\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://[redacted]/api/v1/statuses",
+        "headers": {
+          "authorization": "[redacted]",
+          "content-type": "application/json",
+          "idempotency-key": "[redacted]"
+        },
+        "body": "{\"status\":\"[redacted]\",\"visibility\":\"private\"}"
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "accept-ranges": "[redacted]",
+          "alt-svc": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "referrer-policy": "[redacted]",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "www-authenticate": "[redacted]",
+          "x-cache": "[redacted]",
+          "x-cache-hits": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-frame-options": "[redacted]",
+          "x-ratelimit-limit": "300",
+          "x-ratelimit-remaining": "299",
+          "x-ratelimit-reset": "2000-01-01T00:00:00.000000Z",
+          "x-request-id": "[redacted]",
+          "x-runtime": "[redacted]",
+          "x-served-by": "[redacted]",
+          "x-timer": "[redacted]",
+          "x-xss-protection": "[redacted]"
+        },
+        "body": "{\"error\":\"The access token is invalid\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://[redacted]/api/v2/instance",
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "accept-ranges": "[redacted]",
+          "age": "[redacted]",
+          "alt-svc": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "etag": "[redacted]",
+          "referrer-policy": "[redacted]",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-cache": "[redacted]",
+          "x-cache-hits": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-frame-options": "[redacted]",
+          "x-ratelimit-limit": "300",
+          "x-ratelimit-remaining": "297",
+          "x-ratelimit-reset": "2000-01-01T00:00:00.000000Z",
+          "x-request-id": "[redacted]",
+          "x-runtime": "[redacted]",
+          "x-served-by": "[redacted]",
+          "x-timer": "[redacted]",
+          "x-xss-protection": "[redacted]"
+        },
+        "body": "{\"domain\":\"[redacted]\",\"title\":\"[redacted]\",\"version\":\"5.0.4\",\"source_url\":\"[redacted]\",\"description\":\"[redacted]\",\"usage\":{\"users\":{\"active_month\":0}},\"thumbnail\":{\"url\":\"[redacted]\",\"blurhash\":\"[redacted]\",\"versions\":{\"@1x\":\"[redacted]\",\"@2x\":\"[redacted]\"},\"description\":\"[redacted]\"},\"icon\":[{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"}],\"languages\":[\"[redacted]\"],\"configuration\":{\"urls\":{\"streaming\":\"[redacted]\",\"status\":\"[redacted]\",\"about\":\"[redacted]\",\"privacy_policy\":\"[redacted]\",\"terms_of_service\":\"[redacted]\"},\"vapid\":{\"public_key\":\"[redacted]\"},\"accounts\":{\"max_display_name_length\":0,\"max_note_length\":0,\"max_avatar_description_length\":0,\"max_header_description_length\":0,\"max_featured_tags\":0,\"max_pinned_statuses\":0,\"max_profile_fields\":0,\"profile_field_name_limit\":0,\"profile_field_value_limit\":0},\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"description_limit\":10000,\"image_matrix_limit\":0,\"image_size_limit\":16777216,\"supported_mime_types\":[\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\"],\"video_frame_rate_limit\":0,\"video_matrix_limit\":0,\"video_size_limit\":103809024},\"polls\":{\"max_options\":0,\"max_characters_per_option\":0,\"min_expiration\":0,\"max_expiration\":0},\"translation\":{\"enabled\":true},\"timelines_access\":{\"live_feeds\":{\"local\":\"[redacted]\",\"remote\":\"[redacted]\"},\"hashtag_feeds\":{\"local\":\"[redacted]\",\"remote\":\"[redacted]\"},\"trending_link_feeds\":{\"local\":\"[redacted]\",\"remote\":\"[redacted]\"}},\"limited_federation\":false,\"collections\":{\"max_items\":0,\"max_name_length\":0,\"max_description_length\":0}},\"registrations\":{\"enabled\":true,\"approval_required\":false,\"reason_required\":false,\"message\":null,\"min_age\":0,\"url\":null,\"oauth\":true},\"api_versions\":{\"mastodon\":0},\"wrapstodon\":0,\"contact\":{\"email\":\"[redacted]\",\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":true,\"indexable\":true,\"group\":false,\"created_at\":\"[redacted]\",\"note\":\"[redacted]\",\"url\":\"[redacted]\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"[redacted]\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"[redacted]\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"[redacted]\",\"hide_collections\":false,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[\"[redacted]\"],\"manual\":[],\"current_user\":\"[redacted]\"},\"emojis\":[],\"roles\":[],\"fields\":[{\"name\":\"[redacted]\",\"value\":\"[redacted]\",\"verified_at\":\"[redacted]\"},{\"name\":\"[redacted]\",\"value\":\"[redacted]\",\"verified_at\":\"[redacted]\"},{\"name\":\"[redacted]\",\"value\":\"[redacted]\",\"verified_at\":\"[redacted]\"},{\"name\":\"[redacted]\",\"value\":\"[redacted]\",\"verified_at\":\"[redacted]\"}]}},\"rules\":[{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}}]}"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://[redacted]/api/v2/instance",
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "accept-ranges": "[redacted]",
+          "age": "[redacted]",
+          "alt-svc": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "etag": "[redacted]",
+          "referrer-policy": "[redacted]",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-cache": "[redacted]",
+          "x-cache-hits": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-frame-options": "[redacted]",
+          "x-ratelimit-limit": "300",
+          "x-ratelimit-remaining": "297",
+          "x-ratelimit-reset": "2000-01-01T00:00:00.000000Z",
+          "x-request-id": "[redacted]",
+          "x-runtime": "[redacted]",
+          "x-served-by": "[redacted]",
+          "x-timer": "[redacted]",
+          "x-xss-protection": "[redacted]"
+        },
+        "body": "{\"domain\":\"[redacted]\",\"title\":\"[redacted]\",\"version\":\"5.0.4\",\"source_url\":\"[redacted]\",\"description\":\"[redacted]\",\"usage\":{\"users\":{\"active_month\":0}},\"thumbnail\":{\"url\":\"[redacted]\",\"blurhash\":\"[redacted]\",\"versions\":{\"@1x\":\"[redacted]\",\"@2x\":\"[redacted]\"},\"description\":\"[redacted]\"},\"icon\":[{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"}],\"languages\":[\"[redacted]\"],\"configuration\":{\"urls\":{\"streaming\":\"[redacted]\",\"status\":\"[redacted]\",\"about\":\"[redacted]\",\"privacy_policy\":\"[redacted]\",\"terms_of_service\":\"[redacted]\"},\"vapid\":{\"public_key\":\"[redacted]\"},\"accounts\":{\"max_display_name_length\":0,\"max_note_length\":0,\"max_avatar_description_length\":0,\"max_header_description_length\":0,\"max_featured_tags\":0,\"max_pinned_statuses\":0,\"max_profile_fields\":0,\"profile_field_name_limit\":0,\"profile_field_value_limit\":0},\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"description_limit\":10000,\"image_matrix_limit\":0,\"image_size_limit\":16777216,\"supported_mime_types\":[\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\"],\"video_frame_rate_limit\":0,\"video_matrix_limit\":0,\"video_size_limit\":103809024},\"polls\":{\"max_options\":0,\"max_characters_per_option\":0,\"min_expiration\":0,\"max_expiration\":0},\"translation\":{\"enabled\":true},\"timelines_access\":{\"live_feeds\":{\"local\":\"[redacted]\",\"remote\":\"[redacted]\"},\"hashtag_feeds\":{\"local\":\"[redacted]\",\"remote\":\"[redacted]\"},\"trending_link_feeds\":{\"local\":\"[redacted]\",\"remote\":\"[redacted]\"}},\"limited_federation\":false,\"collections\":{\"max_items\":0,\"max_name_length\":0,\"max_description_length\":0}},\"registrations\":{\"enabled\":true,\"approval_required\":false,\"reason_required\":false,\"message\":null,\"min_age\":0,\"url\":null,\"oauth\":true},\"api_versions\":{\"mastodon\":0},\"wrapstodon\":0,\"contact\":{\"email\":\"[redacted]\",\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":true,\"indexable\":true,\"group\":false,\"created_at\":\"[redacted]\",\"note\":\"[redacted]\",\"url\":\"[redacted]\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"[redacted]\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"[redacted]\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"[redacted]\",\"hide_collections\":false,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[\"[redacted]\"],\"manual\":[],\"current_user\":\"[redacted]\"},\"emojis\":[],\"roles\":[],\"fields\":[{\"name\":\"[redacted]\",\"value\":\"[redacted]\",\"verified_at\":\"[redacted]\"},{\"name\":\"[redacted]\",\"value\":\"[redacted]\",\"verified_at\":\"[redacted]\"},{\"name\":\"[redacted]\",\"value\":\"[redacted]\",\"verified_at\":\"[redacted]\"},{\"name\":\"[redacted]\",\"value\":\"[redacted]\",\"verified_at\":\"[redacted]\"}]}},\"rules\":[{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}}]}"
+      }
+    },
+    {
+      "request": {
+        "method": "DELETE",
+        "url": "https://[redacted]/api/v1/statuses/[redacted]?delete_media=true",
+        "headers": {
+          "authorization": "[redacted]"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "accept-ranges": "[redacted]",
+          "alt-svc": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "etag": "[redacted]",
+          "referrer-policy": "[redacted]",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-cache": "[redacted]",
+          "x-cache-hits": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-frame-options": "[redacted]",
+          "x-ratelimit-limit": "30",
+          "x-ratelimit-remaining": "29",
+          "x-ratelimit-reset": "2000-01-01T00:00:00.000000Z",
+          "x-request-id": "[redacted]",
+          "x-runtime": "[redacted]",
+          "x-served-by": "[redacted]",
+          "x-timer": "[redacted]",
+          "x-xss-protection": "[redacted]"
+        },
+        "body": "{\"id\":\"[redacted]\",\"created_at\":\"[redacted]\",\"in_reply_to_id\":null,\"in_reply_to_account_id\":null,\"sensitive\":false,\"spoiler_text\":\"[redacted]\",\"visibility\":\"private\",\"language\":\"[redacted]\",\"uri\":\"[redacted]\",\"url\":\"[redacted]\",\"replies_count\":0,\"reblogs_count\":0,\"favourites_count\":0,\"quotes_count\":0,\"edited_at\":null,\"favourited\":false,\"reblogged\":false,\"muted\":false,\"bookmarked\":false,\"pinned\":false,\"text\":\"[redacted]\",\"filtered\":[],\"reblog\":null,\"application\":{\"name\":\"[redacted]\",\"website\":null},\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":null,\"indexable\":false,\"group\":false,\"created_at\":\"[redacted]\",\"note\":\"[redacted]\",\"url\":\"[redacted]\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"[redacted]\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"[redacted]\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"[redacted]\",\"hide_collections\":null,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"[redacted]\"},\"emojis\":[],\"roles\":[],\"fields\":[]},\"media_attachments\":[],\"mentions\":[],\"tags\":[],\"emojis\":[],\"tagged_collections\":[],\"quote\":null,\"card\":null,\"poll\":null,\"quote_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"[redacted]\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://[redacted]/api/v2/instance",
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "accept-ranges": "[redacted]",
+          "age": "[redacted]",
+          "alt-svc": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "etag": "[redacted]",
+          "referrer-policy": "[redacted]",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-cache": "[redacted]",
+          "x-cache-hits": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-frame-options": "[redacted]",
+          "x-ratelimit-limit": "300",
+          "x-ratelimit-remaining": "297",
+          "x-ratelimit-reset": "2000-01-01T00:00:00.000000Z",
+          "x-request-id": "[redacted]",
+          "x-runtime": "[redacted]",
+          "x-served-by": "[redacted]",
+          "x-timer": "[redacted]",
+          "x-xss-protection": "[redacted]"
+        },
+        "body": "{\"domain\":\"[redacted]\",\"title\":\"[redacted]\",\"version\":\"5.0.4\",\"source_url\":\"[redacted]\",\"description\":\"[redacted]\",\"usage\":{\"users\":{\"active_month\":0}},\"thumbnail\":{\"url\":\"[redacted]\",\"blurhash\":\"[redacted]\",\"versions\":{\"@1x\":\"[redacted]\",\"@2x\":\"[redacted]\"},\"description\":\"[redacted]\"},\"icon\":[{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"}],\"languages\":[\"[redacted]\"],\"configuration\":{\"urls\":{\"streaming\":\"[redacted]\",\"status\":\"[redacted]\",\"about\":\"[redacted]\",\"privacy_policy\":\"[redacted]\",\"terms_of_service\":\"[redacted]\"},\"vapid\":{\"public_key\":\"[redacted]\"},\"accounts\":{\"max_display_name_length\":0,\"max_note_length\":0,\"max_avatar_description_length\":0,\"max_header_description_length\":0,\"max_featured_tags\":0,\"max_pinned_statuses\":0,\"max_profile_fields\":0,\"profile_field_name_limit\":0,\"profile_field_value_limit\":0},\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"description_limit\":10000,\"image_matrix_limit\":0,\"image_size_limit\":16777216,\"supported_mime_types\":[\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\"],\"video_frame_rate_limit\":0,\"video_matrix_limit\":0,\"video_size_limit\":103809024},\"polls\":{\"max_options\":0,\"max_characters_per_option\":0,\"min_expiration\":0,\"max_expiration\":0},\"translation\":{\"enabled\":true},\"timelines_access\":{\"live_feeds\":{\"local\":\"[redacted]\",\"remote\":\"[redacted]\"},\"hashtag_feeds\":{\"local\":\"[redacted]\",\"remote\":\"[redacted]\"},\"trending_link_feeds\":{\"local\":\"[redacted]\",\"remote\":\"[redacted]\"}},\"limited_federation\":false,\"collections\":{\"max_items\":0,\"max_name_length\":0,\"max_description_length\":0}},\"registrations\":{\"enabled\":true,\"approval_required\":false,\"reason_required\":false,\"message\":null,\"min_age\":0,\"url\":null,\"oauth\":true},\"api_versions\":{\"mastodon\":0},\"wrapstodon\":0,\"contact\":{\"email\":\"[redacted]\",\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":true,\"indexable\":true,\"group\":false,\"created_at\":\"[redacted]\",\"note\":\"[redacted]\",\"url\":\"[redacted]\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"[redacted]\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"[redacted]\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"[redacted]\",\"hide_collections\":false,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[\"[redacted]\"],\"manual\":[],\"current_user\":\"[redacted]\"},\"emojis\":[],\"roles\":[],\"fields\":[{\"name\":\"[redacted]\",\"value\":\"[redacted]\",\"verified_at\":\"[redacted]\"},{\"name\":\"[redacted]\",\"value\":\"[redacted]\",\"verified_at\":\"[redacted]\"},{\"name\":\"[redacted]\",\"value\":\"[redacted]\",\"verified_at\":\"[redacted]\"},{\"name\":\"[redacted]\",\"value\":\"[redacted]\",\"verified_at\":\"[redacted]\"}]}},\"rules\":[{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}}]}"
+      }
+    },
+    {
+      "request": {
+        "method": "DELETE",
+        "url": "https://[redacted]/api/v1/statuses/[redacted]?delete_media=true",
+        "headers": {
+          "authorization": "[redacted]"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "accept-ranges": "[redacted]",
+          "alt-svc": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "referrer-policy": "[redacted]",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-cache": "[redacted]",
+          "x-cache-hits": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-frame-options": "[redacted]",
+          "x-ratelimit-limit": "30",
+          "x-ratelimit-remaining": "28",
+          "x-ratelimit-reset": "2000-01-01T00:00:00.000000Z",
+          "x-request-id": "[redacted]",
+          "x-runtime": "[redacted]",
+          "x-served-by": "[redacted]",
+          "x-timer": "[redacted]",
+          "x-xss-protection": "[redacted]"
+        },
+        "body": "{\"error\":\"Record not found\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://[redacted]/api/v1/statuses/[redacted]",
+        "headers": {
+          "authorization": "[redacted]"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "accept-ranges": "[redacted]",
+          "alt-svc": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "referrer-policy": "[redacted]",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-cache": "[redacted]",
+          "x-cache-hits": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-frame-options": "[redacted]",
+          "x-ratelimit-limit": "300",
+          "x-ratelimit-remaining": "294",
+          "x-ratelimit-reset": "2000-01-01T00:00:00.000000Z",
+          "x-request-id": "[redacted]",
+          "x-runtime": "[redacted]",
+          "x-served-by": "[redacted]",
+          "x-timer": "[redacted]",
+          "x-xss-protection": "[redacted]"
+        },
+        "body": "{\"error\":\"Not Found\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://[redacted]/api/v1/statuses",
+        "headers": {
+          "authorization": "[redacted]",
+          "content-type": "application/json",
+          "idempotency-key": "[redacted]"
+        },
+        "body": "{\"status\":\"[redacted]\",\"visibility\":\"private\"}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "accept-ranges": "[redacted]",
+          "alt-svc": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "etag": "[redacted]",
+          "referrer-policy": "[redacted]",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-cache": "[redacted]",
+          "x-cache-hits": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-frame-options": "[redacted]",
+          "x-ratelimit-limit": "300",
+          "x-ratelimit-remaining": "293",
+          "x-ratelimit-reset": "2000-01-01T00:00:00.000000Z",
+          "x-request-id": "[redacted]",
+          "x-runtime": "[redacted]",
+          "x-served-by": "[redacted]",
+          "x-timer": "[redacted]",
+          "x-xss-protection": "[redacted]"
+        },
+        "body": "{\"id\":\"[redacted]\",\"created_at\":\"[redacted]\",\"in_reply_to_id\":null,\"in_reply_to_account_id\":null,\"sensitive\":false,\"spoiler_text\":\"[redacted]\",\"visibility\":\"private\",\"language\":\"[redacted]\",\"uri\":\"[redacted]\",\"url\":\"[redacted]\",\"replies_count\":0,\"reblogs_count\":0,\"favourites_count\":0,\"quotes_count\":0,\"edited_at\":null,\"favourited\":false,\"reblogged\":false,\"muted\":false,\"bookmarked\":false,\"pinned\":false,\"content\":\"[redacted]\",\"filtered\":[],\"reblog\":null,\"application\":{\"name\":\"[redacted]\",\"website\":null},\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":null,\"indexable\":false,\"group\":false,\"created_at\":\"[redacted]\",\"note\":\"[redacted]\",\"url\":\"[redacted]\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"[redacted]\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"[redacted]\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"[redacted]\",\"hide_collections\":null,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"[redacted]\"},\"emojis\":[],\"roles\":[],\"fields\":[]},\"media_attachments\":[],\"mentions\":[],\"tags\":[],\"emojis\":[],\"tagged_collections\":[],\"quote\":null,\"card\":null,\"poll\":null,\"quote_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"[redacted]\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://[redacted]/api/v1/statuses",
+        "headers": {
+          "authorization": "[redacted]",
+          "content-type": "application/json",
+          "idempotency-key": "[redacted]"
+        },
+        "body": "{\"status\":\"[redacted]\",\"visibility\":\"private\"}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "accept-ranges": "[redacted]",
+          "alt-svc": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "etag": "[redacted]",
+          "referrer-policy": "[redacted]",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-cache": "[redacted]",
+          "x-cache-hits": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-frame-options": "[redacted]",
+          "x-ratelimit-limit": "300",
+          "x-ratelimit-remaining": "292",
+          "x-ratelimit-reset": "2000-01-01T00:00:00.000000Z",
+          "x-request-id": "[redacted]",
+          "x-runtime": "[redacted]",
+          "x-served-by": "[redacted]",
+          "x-timer": "[redacted]",
+          "x-xss-protection": "[redacted]"
+        },
+        "body": "{\"id\":\"[redacted]\",\"created_at\":\"[redacted]\",\"in_reply_to_id\":null,\"in_reply_to_account_id\":null,\"sensitive\":false,\"spoiler_text\":\"[redacted]\",\"visibility\":\"private\",\"language\":\"[redacted]\",\"uri\":\"[redacted]\",\"url\":\"[redacted]\",\"replies_count\":0,\"reblogs_count\":0,\"favourites_count\":0,\"quotes_count\":0,\"edited_at\":null,\"favourited\":false,\"reblogged\":false,\"muted\":false,\"bookmarked\":false,\"pinned\":false,\"content\":\"[redacted]\",\"filtered\":[],\"reblog\":null,\"application\":{\"name\":\"[redacted]\",\"website\":null},\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":null,\"indexable\":false,\"group\":false,\"created_at\":\"[redacted]\",\"note\":\"[redacted]\",\"url\":\"[redacted]\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"[redacted]\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"[redacted]\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"[redacted]\",\"hide_collections\":null,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"[redacted]\"},\"emojis\":[],\"roles\":[],\"fields\":[]},\"media_attachments\":[],\"mentions\":[],\"tags\":[],\"emojis\":[],\"tagged_collections\":[],\"quote\":null,\"card\":null,\"poll\":null,\"quote_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"[redacted]\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://[redacted]/.well-known/oauth-authorization-server",
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "accept-ranges": "[redacted]",
+          "alt-svc": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "etag": "[redacted]",
+          "referrer-policy": "[redacted]",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-cache": "[redacted]",
+          "x-cache-hits": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-frame-options": "[redacted]",
+          "x-request-id": "[redacted]",
+          "x-runtime": "[redacted]",
+          "x-served-by": "[redacted]",
+          "x-timer": "[redacted]",
+          "x-xss-protection": "[redacted]"
+        },
+        "body": "{\"issuer\":\"[redacted]\",\"authorization_endpoint\":\"[redacted]\",\"token_endpoint\":\"[redacted]\",\"revocation_endpoint\":\"[redacted]\",\"userinfo_endpoint\":\"[redacted]\",\"scopes_supported\":[\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\"],\"response_types_supported\":[\"[redacted]\"],\"response_modes_supported\":[\"[redacted]\",\"[redacted]\",\"[redacted]\"],\"grant_types_supported\":[\"[redacted]\",\"[redacted]\"],\"token_endpoint_auth_methods_supported\":[\"[redacted]\",\"[redacted]\"],\"code_challenge_methods_supported\":[\"[redacted]\"],\"service_documentation\":\"[redacted]\",\"app_registration_endpoint\":\"[redacted]\",\"prompt_values_supported\":[\"[redacted]\",\"[redacted]\"]}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://[redacted]/api/v1/apps",
+        "headers": {
+          "content-type": "application/x-www-form-urlencoded"
+        },
+        "body": "[redacted]"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "accept-ranges": "[redacted]",
+          "alt-svc": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "etag": "[redacted]",
+          "referrer-policy": "[redacted]",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-cache": "[redacted]",
+          "x-cache-hits": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-frame-options": "[redacted]",
+          "x-ratelimit-limit": "5",
+          "x-ratelimit-remaining": "4",
+          "x-ratelimit-reset": "2000-01-01T00:00:00.000000Z",
+          "x-request-id": "[redacted]",
+          "x-runtime": "[redacted]",
+          "x-served-by": "[redacted]",
+          "x-timer": "[redacted]",
+          "x-xss-protection": "[redacted]"
+        },
+        "body": "{\"id\":\"[redacted]\",\"name\":\"[redacted]\",\"website\":null,\"scopes\":[\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\"],\"redirect_uris\":[\"[redacted]\"],\"redirect_uri\":\"[redacted]\",\"client_id\":\"[redacted]\",\"client_secret\":\"[redacted]\",\"client_secret_expires_at\":0}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://[redacted]/api/v1/apps",
+        "headers": {
+          "content-type": "application/x-www-form-urlencoded"
+        },
+        "body": "[redacted]"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "accept-ranges": "[redacted]",
+          "alt-svc": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "etag": "[redacted]",
+          "referrer-policy": "[redacted]",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-cache": "[redacted]",
+          "x-cache-hits": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-frame-options": "[redacted]",
+          "x-ratelimit-limit": "5",
+          "x-ratelimit-remaining": "3",
+          "x-ratelimit-reset": "2000-01-01T00:00:00.000000Z",
+          "x-request-id": "[redacted]",
+          "x-runtime": "[redacted]",
+          "x-served-by": "[redacted]",
+          "x-timer": "[redacted]",
+          "x-xss-protection": "[redacted]"
+        },
+        "body": "{\"id\":\"[redacted]\",\"name\":\"[redacted]\",\"website\":null,\"scopes\":[\"[redacted]\"],\"redirect_uris\":[\"[redacted]\"],\"redirect_uri\":\"[redacted]\",\"client_id\":\"[redacted]\",\"client_secret\":\"[redacted]\",\"client_secret_expires_at\":0}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://[redacted]/api/v1/statuses",
+        "headers": {
+          "authorization": "[redacted]",
+          "content-type": "application/json",
+          "idempotency-key": "[redacted]"
+        },
+        "body": "{\"status\":\"[redacted]\",\"visibility\":\"private\"}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "accept-ranges": "[redacted]",
+          "alt-svc": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "etag": "[redacted]",
+          "referrer-policy": "[redacted]",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-cache": "[redacted]",
+          "x-cache-hits": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-frame-options": "[redacted]",
+          "x-ratelimit-limit": "300",
+          "x-ratelimit-remaining": "297",
+          "x-ratelimit-reset": "2000-01-01T00:00:00.000000Z",
+          "x-request-id": "[redacted]",
+          "x-runtime": "[redacted]",
+          "x-served-by": "[redacted]",
+          "x-timer": "[redacted]",
+          "x-xss-protection": "[redacted]"
+        },
+        "body": "{\"id\":\"[redacted]\",\"created_at\":\"[redacted]\",\"in_reply_to_id\":null,\"in_reply_to_account_id\":null,\"sensitive\":false,\"spoiler_text\":\"[redacted]\",\"visibility\":\"private\",\"language\":\"[redacted]\",\"uri\":\"[redacted]\",\"url\":\"[redacted]\",\"replies_count\":0,\"reblogs_count\":0,\"favourites_count\":0,\"quotes_count\":0,\"edited_at\":null,\"favourited\":false,\"reblogged\":false,\"muted\":false,\"bookmarked\":false,\"pinned\":false,\"content\":\"[redacted]\",\"filtered\":[],\"reblog\":null,\"application\":{\"name\":\"[redacted]\",\"website\":null},\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":null,\"indexable\":false,\"group\":false,\"created_at\":\"[redacted]\",\"note\":\"[redacted]\",\"url\":\"[redacted]\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"[redacted]\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"[redacted]\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"[redacted]\",\"hide_collections\":null,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"[redacted]\"},\"emojis\":[],\"roles\":[],\"fields\":[]},\"media_attachments\":[],\"mentions\":[],\"tags\":[],\"emojis\":[],\"tagged_collections\":[],\"quote\":null,\"card\":null,\"poll\":null,\"quote_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"[redacted]\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://[redacted]/api/v2/instance",
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "accept-ranges": "[redacted]",
+          "age": "[redacted]",
+          "alt-svc": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "etag": "[redacted]",
+          "referrer-policy": "[redacted]",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-cache": "[redacted]",
+          "x-cache-hits": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-frame-options": "[redacted]",
+          "x-ratelimit-limit": "300",
+          "x-ratelimit-remaining": "299",
+          "x-ratelimit-reset": "2000-01-01T00:00:00.000000Z",
+          "x-request-id": "[redacted]",
+          "x-runtime": "[redacted]",
+          "x-served-by": "[redacted]",
+          "x-timer": "[redacted]",
+          "x-xss-protection": "[redacted]"
+        },
+        "body": "{\"domain\":\"[redacted]\",\"title\":\"[redacted]\",\"version\":\"5.0.4\",\"source_url\":\"[redacted]\",\"description\":\"[redacted]\",\"usage\":{\"users\":{\"active_month\":0}},\"thumbnail\":{\"url\":\"[redacted]\",\"blurhash\":\"[redacted]\",\"versions\":{\"@1x\":\"[redacted]\",\"@2x\":\"[redacted]\"},\"description\":\"[redacted]\"},\"icon\":[{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"}],\"languages\":[\"[redacted]\"],\"configuration\":{\"urls\":{\"streaming\":\"[redacted]\",\"status\":\"[redacted]\",\"about\":\"[redacted]\",\"privacy_policy\":\"[redacted]\",\"terms_of_service\":\"[redacted]\"},\"vapid\":{\"public_key\":\"[redacted]\"},\"accounts\":{\"max_display_name_length\":0,\"max_note_length\":0,\"max_avatar_description_length\":0,\"max_header_description_length\":0,\"max_featured_tags\":0,\"max_pinned_statuses\":0,\"max_profile_fields\":0,\"profile_field_name_limit\":0,\"profile_field_value_limit\":0},\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"description_limit\":10000,\"image_matrix_limit\":0,\"image_size_limit\":16777216,\"supported_mime_types\":[\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\"],\"video_frame_rate_limit\":0,\"video_matrix_limit\":0,\"video_size_limit\":103809024},\"polls\":{\"max_options\":0,\"max_characters_per_option\":0,\"min_expiration\":0,\"max_expiration\":0},\"translation\":{\"enabled\":true},\"timelines_access\":{\"live_feeds\":{\"local\":\"[redacted]\",\"remote\":\"[redacted]\"},\"hashtag_feeds\":{\"local\":\"[redacted]\",\"remote\":\"[redacted]\"},\"trending_link_feeds\":{\"local\":\"[redacted]\",\"remote\":\"[redacted]\"}},\"limited_federation\":false,\"collections\":{\"max_items\":0,\"max_name_length\":0,\"max_description_length\":0}},\"registrations\":{\"enabled\":true,\"approval_required\":false,\"reason_required\":false,\"message\":null,\"min_age\":0,\"url\":null,\"oauth\":true},\"api_versions\":{\"mastodon\":0},\"wrapstodon\":0,\"contact\":{\"email\":\"[redacted]\",\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":true,\"indexable\":true,\"group\":false,\"created_at\":\"[redacted]\",\"note\":\"[redacted]\",\"url\":\"[redacted]\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"[redacted]\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"[redacted]\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"[redacted]\",\"hide_collections\":false,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[\"[redacted]\"],\"manual\":[],\"current_user\":\"[redacted]\"},\"emojis\":[],\"roles\":[],\"fields\":[{\"name\":\"[redacted]\",\"value\":\"[redacted]\",\"verified_at\":\"[redacted]\"},{\"name\":\"[redacted]\",\"value\":\"[redacted]\",\"verified_at\":\"[redacted]\"},{\"name\":\"[redacted]\",\"value\":\"[redacted]\",\"verified_at\":\"[redacted]\"},{\"name\":\"[redacted]\",\"value\":\"[redacted]\",\"verified_at\":\"[redacted]\"}]}},\"rules\":[{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}}]}"
+      }
+    },
+    {
+      "request": {
+        "method": "DELETE",
+        "url": "https://[redacted]/api/v1/statuses/[redacted]?delete_media=true",
+        "headers": {
+          "authorization": "[redacted]"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "accept-ranges": "[redacted]",
+          "alt-svc": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "etag": "[redacted]",
+          "referrer-policy": "[redacted]",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-cache": "[redacted]",
+          "x-cache-hits": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-frame-options": "[redacted]",
+          "x-ratelimit-limit": "30",
+          "x-ratelimit-remaining": "29",
+          "x-ratelimit-reset": "2000-01-01T00:00:00.000000Z",
+          "x-request-id": "[redacted]",
+          "x-runtime": "[redacted]",
+          "x-served-by": "[redacted]",
+          "x-timer": "[redacted]",
+          "x-xss-protection": "[redacted]"
+        },
+        "body": "{\"id\":\"[redacted]\",\"created_at\":\"[redacted]\",\"in_reply_to_id\":null,\"in_reply_to_account_id\":null,\"sensitive\":false,\"spoiler_text\":\"[redacted]\",\"visibility\":\"private\",\"language\":\"[redacted]\",\"uri\":\"[redacted]\",\"url\":\"[redacted]\",\"replies_count\":0,\"reblogs_count\":0,\"favourites_count\":0,\"quotes_count\":0,\"edited_at\":null,\"favourited\":false,\"reblogged\":false,\"muted\":false,\"bookmarked\":false,\"pinned\":false,\"text\":\"[redacted]\",\"filtered\":[],\"reblog\":null,\"application\":{\"name\":\"[redacted]\",\"website\":null},\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":null,\"indexable\":false,\"group\":false,\"created_at\":\"[redacted]\",\"note\":\"[redacted]\",\"url\":\"[redacted]\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"[redacted]\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"[redacted]\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"[redacted]\",\"hide_collections\":null,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"[redacted]\"},\"emojis\":[],\"roles\":[],\"fields\":[]},\"media_attachments\":[],\"mentions\":[],\"tags\":[],\"emojis\":[],\"tagged_collections\":[],\"quote\":null,\"card\":null,\"poll\":null,\"quote_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"[redacted]\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://[redacted]/api/v2/instance",
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "accept-ranges": "[redacted]",
+          "age": "[redacted]",
+          "alt-svc": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "etag": "[redacted]",
+          "referrer-policy": "[redacted]",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-cache": "[redacted]",
+          "x-cache-hits": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-frame-options": "[redacted]",
+          "x-ratelimit-limit": "300",
+          "x-ratelimit-remaining": "299",
+          "x-ratelimit-reset": "2000-01-01T00:00:00.000000Z",
+          "x-request-id": "[redacted]",
+          "x-runtime": "[redacted]",
+          "x-served-by": "[redacted]",
+          "x-timer": "[redacted]",
+          "x-xss-protection": "[redacted]"
+        },
+        "body": "{\"domain\":\"[redacted]\",\"title\":\"[redacted]\",\"version\":\"5.0.4\",\"source_url\":\"[redacted]\",\"description\":\"[redacted]\",\"usage\":{\"users\":{\"active_month\":0}},\"thumbnail\":{\"url\":\"[redacted]\",\"blurhash\":\"[redacted]\",\"versions\":{\"@1x\":\"[redacted]\",\"@2x\":\"[redacted]\"},\"description\":\"[redacted]\"},\"icon\":[{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"},{\"src\":\"[redacted]\",\"size\":\"[redacted]\"}],\"languages\":[\"[redacted]\"],\"configuration\":{\"urls\":{\"streaming\":\"[redacted]\",\"status\":\"[redacted]\",\"about\":\"[redacted]\",\"privacy_policy\":\"[redacted]\",\"terms_of_service\":\"[redacted]\"},\"vapid\":{\"public_key\":\"[redacted]\"},\"accounts\":{\"max_display_name_length\":0,\"max_note_length\":0,\"max_avatar_description_length\":0,\"max_header_description_length\":0,\"max_featured_tags\":0,\"max_pinned_statuses\":0,\"max_profile_fields\":0,\"profile_field_name_limit\":0,\"profile_field_value_limit\":0},\"statuses\":{\"max_characters\":500,\"max_media_attachments\":4,\"characters_reserved_per_url\":23},\"media_attachments\":{\"description_limit\":10000,\"image_matrix_limit\":0,\"image_size_limit\":16777216,\"supported_mime_types\":[\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\",\"[redacted]\"],\"video_frame_rate_limit\":0,\"video_matrix_limit\":0,\"video_size_limit\":103809024},\"polls\":{\"max_options\":0,\"max_characters_per_option\":0,\"min_expiration\":0,\"max_expiration\":0},\"translation\":{\"enabled\":true},\"timelines_access\":{\"live_feeds\":{\"local\":\"[redacted]\",\"remote\":\"[redacted]\"},\"hashtag_feeds\":{\"local\":\"[redacted]\",\"remote\":\"[redacted]\"},\"trending_link_feeds\":{\"local\":\"[redacted]\",\"remote\":\"[redacted]\"}},\"limited_federation\":false,\"collections\":{\"max_items\":0,\"max_name_length\":0,\"max_description_length\":0}},\"registrations\":{\"enabled\":true,\"approval_required\":false,\"reason_required\":false,\"message\":null,\"min_age\":0,\"url\":null,\"oauth\":true},\"api_versions\":{\"mastodon\":0},\"wrapstodon\":0,\"contact\":{\"email\":\"[redacted]\",\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":true,\"indexable\":true,\"group\":false,\"created_at\":\"[redacted]\",\"note\":\"[redacted]\",\"url\":\"[redacted]\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"[redacted]\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"[redacted]\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"[redacted]\",\"hide_collections\":false,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[\"[redacted]\"],\"manual\":[],\"current_user\":\"[redacted]\"},\"emojis\":[],\"roles\":[],\"fields\":[{\"name\":\"[redacted]\",\"value\":\"[redacted]\",\"verified_at\":\"[redacted]\"},{\"name\":\"[redacted]\",\"value\":\"[redacted]\",\"verified_at\":\"[redacted]\"},{\"name\":\"[redacted]\",\"value\":\"[redacted]\",\"verified_at\":\"[redacted]\"},{\"name\":\"[redacted]\",\"value\":\"[redacted]\",\"verified_at\":\"[redacted]\"}]}},\"rules\":[{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}},{\"id\":\"[redacted]\",\"text\":\"[redacted]\",\"hint\":\"[redacted]\",\"translations\":{\"de\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"es\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"fr\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"nl\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"ru\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"},\"[redacted]\":{\"text\":\"[redacted]\",\"hint\":\"[redacted]\"}}}]}"
+      }
+    },
+    {
+      "request": {
+        "method": "DELETE",
+        "url": "https://[redacted]/api/v1/statuses/[redacted]?delete_media=true",
+        "headers": {
+          "authorization": "[redacted]"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "accept-ranges": "[redacted]",
+          "alt-svc": "[redacted]",
+          "cache-control": "[redacted]",
+          "content-length": "[redacted]",
+          "content-security-policy": "[redacted]",
+          "content-type": "application/json; charset=utf-8",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "etag": "[redacted]",
+          "referrer-policy": "[redacted]",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]",
+          "vary": "[redacted]",
+          "via": "[redacted]",
+          "x-cache": "[redacted]",
+          "x-cache-hits": "[redacted]",
+          "x-content-type-options": "[redacted]",
+          "x-frame-options": "[redacted]",
+          "x-ratelimit-limit": "30",
+          "x-ratelimit-remaining": "28",
+          "x-ratelimit-reset": "2000-01-01T00:00:00.000000Z",
+          "x-request-id": "[redacted]",
+          "x-runtime": "[redacted]",
+          "x-served-by": "[redacted]",
+          "x-timer": "[redacted]",
+          "x-xss-protection": "[redacted]"
+        },
+        "body": "{\"id\":\"[redacted]\",\"created_at\":\"[redacted]\",\"in_reply_to_id\":null,\"in_reply_to_account_id\":null,\"sensitive\":false,\"spoiler_text\":\"[redacted]\",\"visibility\":\"private\",\"language\":\"[redacted]\",\"uri\":\"[redacted]\",\"url\":\"[redacted]\",\"replies_count\":0,\"reblogs_count\":0,\"favourites_count\":0,\"quotes_count\":0,\"edited_at\":null,\"favourited\":false,\"reblogged\":false,\"muted\":false,\"bookmarked\":false,\"pinned\":false,\"text\":\"[redacted]\",\"filtered\":[],\"reblog\":null,\"application\":{\"name\":\"[redacted]\",\"website\":null},\"account\":{\"id\":\"[redacted]\",\"username\":\"[redacted]\",\"acct\":\"[redacted]\",\"display_name\":\"[redacted]\",\"locked\":false,\"bot\":false,\"discoverable\":null,\"indexable\":false,\"group\":false,\"created_at\":\"[redacted]\",\"note\":\"[redacted]\",\"url\":\"[redacted]\",\"uri\":\"[redacted]\",\"avatar\":\"[redacted]\",\"avatar_static\":\"[redacted]\",\"avatar_description\":\"[redacted]\",\"header\":\"[redacted]\",\"header_static\":\"[redacted]\",\"header_description\":\"[redacted]\",\"followers_count\":0,\"following_count\":0,\"statuses_count\":0,\"last_status_at\":\"[redacted]\",\"hide_collections\":null,\"show_media\":true,\"show_media_replies\":true,\"show_featured\":true,\"noindex\":false,\"feature_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"[redacted]\"},\"emojis\":[],\"roles\":[],\"fields\":[]},\"media_attachments\":[],\"mentions\":[],\"tags\":[],\"emojis\":[],\"tagged_collections\":[],\"quote\":null,\"card\":null,\"poll\":null,\"quote_approval\":{\"automatic\":[],\"manual\":[],\"current_user\":\"[redacted]\"}}"
+      }
+    }
+  ]
+}

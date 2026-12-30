@@ -1,0 +1,6 @@
+# Read by osv-scanner for the lockfile beside it. Each entry names one advisory, why it is left, and the day it ends.
+
+[[IgnoredVulns]]
+id = "GHSA-p9q2-3w37-w9wr"
+effectiveUntil = 2027-01-09
+reason = "Only the Stryker mutation runner reads this minimatch, a development tool that no commit runs, with patterns from our own files; the fixed release and two packages it needs are under 14 days old."

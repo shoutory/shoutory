@@ -43,6 +43,23 @@ describe("countText units", () => {
   );
 });
 
+describe("countText in code points", () => {
+  it.each([
+    ["ascii", "hello", 5],
+    ["1001 emoji, two UTF-16 units each", "\u{1F600}".repeat(1001), 1001],
+    ["a letter with a combining mark, counted as written", "e\u{301}", 2],
+    ["the same letter precomposed", "\u{E9}", 1],
+    [
+      "a family emoji: four people and three joiners",
+      "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}",
+      7,
+    ],
+    ["a link, counted like any other text", "see https://example.com", 23],
+  ])("counts %s", (_name, text, expected) => {
+    expect(countText(countingRuleSchema.parse({ unit: "codepoints" }), text)).toBe(expected);
+  });
+});
+
 // A weighted rule in the shape of a network that charges Latin and punctuation 1 and everything else 2, links 23.
 const WEIGHTED_RULE: CountingRule = {
   unit: "weighted",

@@ -57,13 +57,14 @@ export const discordManifest = manifestSchema.parse({
   concurrency: 4,
   refreshErrorMap: {},
   absentAnswers: [],
-  // VERIFY: the docs say "characters" without a rule; UTF-16 units are the strictest `countText` offers that counts every
-  // character, until a live check shows how Discord counts.
-  counting: { unit: "utf16" },
+  // The docs say "characters" without a rule; a live send of 1001 emoji (2002 UTF-16 units) was taken on 2026-12-29.
+  // VERIFY: whether a grapheme of several code points counts once is not measured; counting each is the stricter reading.
+  counting: { unit: "codepoints" },
   apiAccess: "official",
   apiVersions: [],
   limits: {
     textLength: { value: 2000, source: `${WEBHOOK_DOCS}#execute-webhook`, checked: CHECKED },
+    // VERIFY: the embed limits are counted as the text is, in code points; no live send has measured an embed.
     embedTitleMax: { value: 256, source: EMBED_DOCS, checked: "2026-12-27" },
     embedDescriptionMax: { value: 4096, source: EMBED_DOCS, checked: "2026-12-27" },
     // The sum of every text of every embed of one message.

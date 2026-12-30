@@ -48,6 +48,10 @@ const webResolve = { alias: workspaceSources };
 // four cores already starts. The four need the same number, because one run holds two of them.
 const inProcess = { maxWorkers: Math.min(3, availableParallelism() - 1) };
 
+// Vitest refuses one run of projects of a group whose worker caps differ, as `--files` with a unit and a contract file
+// would be: the projects with no cap are in a group of their own.
+const uncapped = { sequence: { groupOrder: 2 } };
+
 const horizonFiles = "{apps,packages}/*/test/integration/**/*.horizon.test.ts";
 const integrationInclude = [
   "{apps,packages}/*/test/integration/**/*.test.ts",
@@ -124,10 +128,20 @@ export default defineConfig({
         },
       },
       // The client libraries in their own languages, outside the integration globs: these need Python.
-      { ssr, test: { ...integration, name: "sdk", include: ["apps/api/test/sdk/**/*.test.ts"], exclude } },
       {
         ssr,
         test: {
+          ...integration,
+          ...uncapped,
+          name: "sdk",
+          include: ["apps/api/test/sdk/**/*.test.ts"],
+          exclude,
+        },
+      },
+      {
+        ssr,
+        test: {
+          ...uncapped,
           name: "contract",
           // The web bundle contract runs two full Vite builds in one hook, which the default 10 s cannot always hold.
           hookTimeout: 60_000,

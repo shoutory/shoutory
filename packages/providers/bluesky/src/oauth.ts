@@ -200,6 +200,9 @@ export const SCOPE = "atproto transition:generic";
 export const appKeyOf = (app: AppCredentials): PrivateJwk => keyOf(app.clientSecret);
 
 function clientAuth(app: AppCredentials, issuer: string, now: Date): Record<string, string> {
+  // A client of the localhost development form is a public one: it names itself and signs nothing
+  // (https://atproto.com/specs/oauth, "Localhost Client Development", read 2026-12-29).
+  if (app.clientId.startsWith("http://localhost?")) return { client_id: app.clientId };
   const key = appKeyOf(app);
   const iat = Math.floor(now.getTime() / 1000);
   const claims = { iss: app.clientId, sub: app.clientId, aud: issuer, jti: randomUUID(), iat, exp: iat + 60 };
@@ -251,7 +254,11 @@ export async function pushAuthorization(context: AdapterContext, input: PushInpu
 }
 
 const tokenAnswer = z.object({
-  access_token: z.string().min(1).max(4096),
+  // It goes into a request header, and the error for an illegal header value quotes the value.
+  access_token: z
+    .string()
+    .max(4096)
+    .regex(/^[\x21-\x7E]+$/),
   refresh_token: z.string().min(1).max(4096).optional(),
   token_type: z.string().max(16),
   expires_in: z.int().positive().max(31_536_000).optional(),

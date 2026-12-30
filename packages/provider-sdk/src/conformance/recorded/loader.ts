@@ -26,7 +26,8 @@ const exchangeSchema: z.ZodType<RecordedExchange> = z.strictObject({
 // `live` answers came from a real service; `simulator` answers came from our own, and never count as live.
 const recordingSchema = z.strictObject({
   origin: z.enum(["live", "simulator"]),
-  exchanges: z.array(exchangeSchema).max(MAX_ENTRIES),
+  // A file with none would compare equal to anything that made none.
+  exchanges: z.array(exchangeSchema).min(1).max(MAX_ENTRIES),
   // The steps a run was limited to; absent for a full run.
   scenarios: z.array(z.string().max(64)).min(1).max(MAX_ENTRIES).optional(),
 });

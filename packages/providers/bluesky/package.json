@@ -17,6 +17,10 @@
       "source": "./src/conformance.ts",
       "default": "./dist/conformance.js"
     },
+    "./sign-in": {
+      "source": "./src/sign-in.ts",
+      "default": "./dist/sign-in.js"
+    },
     "./simulator": {
       "source": "./src/simulator.ts",
       "default": "./dist/simulator.js"

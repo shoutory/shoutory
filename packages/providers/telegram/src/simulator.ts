@@ -22,7 +22,9 @@ export interface TelegramSimulator extends Simulator {
   /** The chat each stored message was sent to, by its external id. */
   channels(): Readonly<Record<string, string>>;
   /** A person writes in a chat the bot is in; `channel` posts reach the bot as channel posts. */
-  say(chat: { id: number; type: "channel" | "supergroup"; title: string }, text: string): void;
+  say(chat: Chat, text: string): void;
+  /** Says what a chat is; one nobody has written in is a supergroup. */
+  setChat(chat: Chat): void;
   /** What `getChatMember` answers for the bot in a chat (an administrator by default). */
   setMember(chatId: number, member: Readonly<Record<string, unknown>>): void;
   setWebhook(url: string): void;
@@ -48,14 +50,24 @@ interface Message {
   readonly replyToExternalId?: string;
 }
 
+interface Chat {
+  readonly id: number;
+  readonly type: "channel" | "supergroup";
+  readonly title: string;
+}
+
+// A `Message` as the answer holds it, by the members live sends to a channel answered (recorded 2026-12-29).
+type Sent = Readonly<Record<string, unknown>>;
+
 interface State {
+  readonly sent: Map<number, Sent>;
   readonly tokens: Map<string, Bot>;
   readonly messages: Map<string, Message>;
   readonly channels: Record<string, string>;
   readonly byId: Map<number, string>;
   readonly updates: { update_id: number; [key: string]: unknown }[];
   readonly members: Map<number, Readonly<Record<string, unknown>>>;
-  readonly chats: Map<number, string>;
+  readonly chats: Map<number, Chat>;
   webhook: string;
   nextMessage: number;
   nextUpdate: number;
@@ -121,22 +133,72 @@ const authorized =
     return run(fields, files, effect, bot);
   };
 
+const chatOf = (fields: Fields): number => Number(fields.chat_id);
+
+const chatFacts = (state: State, id: number): Chat =>
+  state.chats.get(id) ?? { id, type: "supergroup", title: "Simulated chat" };
+
+// A channel's post is signed by the channel, any other message by its sender.
+function envelope(state: State, chatId: number, id: number): Sent {
+  const chat = chatFacts(state, chatId);
+  const sender =
+    chat.type === "channel"
+      ? { sender_chat: chat }
+      : { from: { id: FIRST_BOT_ID, is_bot: true, first_name: "Shoutory Sim" } };
+  return { message_id: id, ...sender, chat, date: 1 };
+}
+
+// One message for each content, under one external id.
 function store(
   state: State,
   { kind, text, chatId }: { kind: Message["kind"]; text: string; chatId: number },
-  count = 1,
+  contents: readonly Sent[],
   replyToExternalId?: string,
-): unknown[] {
-  const ids = Array.from({ length: count }, () => state.nextMessage++);
+): Sent[] {
+  const ids = contents.map(() => state.nextMessage++);
   const externalId = `${kind}:${ids.join(",")}`;
   const reply = replyToExternalId === undefined ? {} : { replyToExternalId };
   state.messages.set(externalId, { externalId, kind, text, ...reply });
   state.channels[externalId] = String(chatId);
   for (const id of ids) state.byId.set(id, externalId);
-  return ids.map((id) => ({ message_id: id, chat: { id: chatId }, date: 1 }));
+  return contents.map((content, at) => {
+    const id = ids[at] ?? 0;
+    const message = { ...envelope(state, chatId, id), ...content };
+    state.sent.set(id, message);
+    return message;
+  });
 }
 
-const chatOf = (fields: Fields): number => Number(fields.chat_id);
+const captioned = (caption: string): Sent => (caption === "" ? {} : { caption });
+
+const fileIds = (name: string, size: number) => ({
+  file_id: `simulator-${name}-file`,
+  file_unique_id: `simulator-${name}-unique`,
+  file_size: size,
+});
+
+const shape = { width: 96, height: 64 };
+
+function documentOf(name: string, mime: string, size: number) {
+  const thumbnail = { ...fileIds(`${name}-thumbnail`, 100), ...shape };
+  return { file_name: name, mime_type: mime, thumbnail, thumb: thumbnail, ...fileIds(name, size) };
+}
+
+const videoOf = (name: string, size: number) => ({
+  duration: 1,
+  ...shape,
+  ...documentOf(name, "video/mp4", size),
+});
+
+const photoOf = (size: number) => ({ photo: [{ ...fileIds("photo", size), ...shape }] });
+
+// A small GIF sent with `sendAnimation` came back as a `document` (recorded 2026-12-29), and every animation is answered
+// so here. VERIFY what a real bot answers for a larger one.
+function mediaOf(name: string, file: Buffer): Sent {
+  if (name === "photo") return photoOf(file.length);
+  if (name === "video") return { video: videoOf("video.mp4", file.length) };
+  return { document: documentOf("animation.gif", "image/gif", file.length) };
+}
 
 function sendMessage(state: State): Handler {
   return authorized(state, (fields, _files, effect) => {
@@ -149,7 +211,7 @@ function sendMessage(state: State): Handler {
       return fail(400, "Bad Request: message to be replied not found");
     }
     effect();
-    return answer(store(state, { kind: "t", text, chatId: chatOf(fields) }, 1, parent)[0]);
+    return answer(store(state, { kind: "t", text, chatId: chatOf(fields) }, [{ text }], parent)[0]);
   });
 }
 
@@ -162,19 +224,33 @@ function sendFile(state: State, name: string, kind: Message["kind"], limit: numb
     if (file.length > limit) return fail(400, "Bad Request: file is too big");
     if (caption.length > CAPTION_LIMIT) return fail(400, "Bad Request: message caption is too long");
     effect();
-    return answer(store(state, { kind, text: caption, chatId: chatOf(fields) })[0]);
+    const content = { ...mediaOf(name, file), ...captioned(caption) };
+    return answer(store(state, { kind, text: caption, chatId: chatOf(fields) }, [content])[0]);
   });
+}
+
+interface AlbumItem {
+  readonly type: "photo" | "video";
+  readonly media: string;
+  readonly caption?: string;
 }
 
 function sendMediaGroup(state: State): Handler {
   return authorized(state, (fields, files, effect) => {
-    const group = JSON.parse(String(fields.media ?? "[]")) as { media: string; caption?: string }[];
+    const group = JSON.parse(String(fields.media ?? "[]")) as AlbumItem[];
     if (group.length < 2 || group.length > 10) return fail(400, "Bad Request: wrong number of files");
-    const attached = group.every((item) => files.has(item.media.replace("attach://", "")));
-    if (!attached) return fail(400, "Bad Request: wrong file identifier/HTTP URL specified");
+    const attached = group.map((item) => files.get(item.media.replace("attach://", "")));
+    if (attached.includes(undefined))
+      return fail(400, "Bad Request: wrong file identifier/HTTP URL specified");
     effect();
     const message = { kind: "a", text: group[0]?.caption ?? "", chatId: chatOf(fields) } as const;
-    return answer(store(state, message, group.length));
+    const mediaGroup = { media_group_id: `simulator-group-${state.nextMessage}` };
+    const contents = group.map((item, at) => ({
+      ...mediaGroup,
+      ...mediaOf(item.type, attached[at] ?? Buffer.alloc(0)),
+      ...captioned(item.caption ?? ""),
+    }));
+    return answer(store(state, message, contents));
   });
 }
 
@@ -191,7 +267,11 @@ function edit(state: State, field: "text" | "caption"): Handler {
     if (text === message.text) return fail(400, "Bad Request: message is not modified");
     message.text = text;
     effect();
-    return answer({ message_id: Number(fields.message_id), chat: { id: chatOf(fields) }, date: 1 });
+    const id = Number(fields.message_id);
+    const { [field]: _old, ...kept } = state.sent.get(id) ?? envelope(state, chatOf(fields), id);
+    const edited = { ...kept, edit_date: 2, ...(text === "" ? {} : { [field]: text }) };
+    state.sent.set(id, edited);
+    return answer(edited);
   });
 }
 
@@ -281,6 +361,7 @@ export async function startTelegramSimulator(): Promise<TelegramSimulator> {
     webhook: "",
     nextMessage: 100,
     nextUpdate: 1,
+    sent: new Map(),
   };
   const simulator = await startSimulator(routesOf(state));
   let issued = 0;
@@ -301,10 +382,11 @@ export async function startTelegramSimulator(): Promise<TelegramSimulator> {
     channels: () => state.channels,
     say(chat, text): void {
       const post = { text, chat };
-      state.chats.set(chat.id, chat.type);
+      state.chats.set(chat.id, chat);
       const key = chat.type === "channel" ? "channel_post" : "message";
       state.updates.push({ update_id: state.nextUpdate++, [key]: post });
     },
+    setChat: (chat) => void state.chats.set(chat.id, chat),
     setMember: (chatId, member) => void state.members.set(chatId, member),
     setWebhook: (url) => {
       state.webhook = url;
@@ -323,7 +405,7 @@ function routesOf(state: State): Readonly<Record<string, Handler>> {
     ),
     // getChat answers the chat's type; a chat nobody has written in is a supergroup.
     "POST /:bot/getChat": authorized(state, (fields) =>
-      answer({ id: chatOf(fields), type: state.chats.get(chatOf(fields)) ?? "supergroup" }),
+      answer({ id: chatOf(fields), type: chatFacts(state, chatOf(fields)).type }),
     ),
     "POST /:bot/getUpdates": getUpdates(state),
     "POST /:bot/sendMessage": sendMessage(state),

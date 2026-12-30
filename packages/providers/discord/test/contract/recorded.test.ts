@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { loadRecordedAnswers } from "@shoutory/provider-sdk/conformance/recorded/loader";
 import { createPlaceholderMap } from "@shoutory/provider-sdk/conformance/recorded/placeholders";
 import { recordingText } from "@shoutory/provider-sdk/conformance/recorded/record";
 import {
@@ -28,12 +29,24 @@ describe("the Discord simulator against its recorded answers", () => {
     },
   );
 
+  it("has the recording of a real webhook to compare with", () => {
+    expect(loadRecordedAnswers(readFileSync(new URL("live.json", dir), "utf8")).origin).toBe("live");
+  });
+
   it("still compare equal when a run is cleaned as a live recording", async () => {
     const made = await simulatorExchanges(discordConformance, onto);
     const text = recordingText("live", made, createPlaceholderMap());
     expect(text).not.toContain("Conformance run");
     await expect(recordedAnswerProblems(discordConformance, text, onto)).resolves.toEqual([]);
   });
+});
+
+it("answers a Discord message with every member the recording holds, on send, read and edit", async () => {
+  const live = loadRecordedAnswers(readFileSync(new URL("live.json", dir), "utf8"));
+  const made = await simulatorExchanges(discordConformance, onto, ["edit-keeps-attachments"]);
+  const members = (body: string | undefined) => Object.keys(JSON.parse(body ?? "{}")).sort();
+  const recorded = members(live.exchanges[0]?.response.body);
+  expect(made.map((one) => members(one.response.body))).toEqual([recorded, recorded, recorded]);
 });
 
 interface Fault {

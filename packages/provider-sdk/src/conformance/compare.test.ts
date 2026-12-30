@@ -51,6 +51,26 @@ describe("compareExchanges answers and order", () => {
     ).toEqual([]);
   });
 
+  it.each(["code", "error_code"])(
+    "a numeric %s that differs between recording and simulator is a problem",
+    (name) => {
+      const failure = exchange("POST", "/posts", 404, { [name]: 10008 });
+      expect(compareExchanges([failure], [exchange("POST", "/posts", 404, { [name]: 10015 })])).toEqual([
+        `exchange 0 body.${name} is another error code`,
+      ]);
+      expect(compareExchanges([failure], [failure])).toEqual([]);
+    },
+  );
+
+  it("matches a recorded URL whose host was redacted", () => {
+    const at = (url: string): RecordedExchange => ({ ...POST, request: { ...POST.request, url } });
+    const recorded = at("https://[redacted]/xrpc/create?repo=[redacted]");
+    expect(compareExchanges([recorded], [at("https://pds.example/xrpc/create?repo=x")])).toEqual([]);
+    expect(compareExchanges([recorded], [at("https://pds.example/xrpc/delete")])).toEqual([
+      "exchange 0 reaches another path",
+    ]);
+  });
+
   it("matches in order by method plus path template", () => {
     const get = exchange("GET", "/posts/[redacted]", 200, { id: "[redacted]" });
     const del = exchange("DELETE", "/posts/[redacted]", 200, {});

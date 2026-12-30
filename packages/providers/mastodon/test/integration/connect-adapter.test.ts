@@ -215,10 +215,12 @@ describe("inspect: an instance's limits, field by field", () => {
   const STORED = [
     "altTextLength",
     "imageMaxBytes",
+    "imageMaxPixels",
     "mediaMaxCount",
     "textLength",
     "urlWeight",
     "videoMaxBytes",
+    "videoMaxPixels",
   ];
 
   it("stores the video, description and pixel limits an instance states", async () => {

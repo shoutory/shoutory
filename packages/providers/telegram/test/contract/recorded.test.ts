@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { loadRecordedAnswers } from "@shoutory/provider-sdk/conformance/recorded/loader";
 import { recordedAnswerProblems } from "@shoutory/provider-sdk/conformance/run";
 import { onto } from "@shoutory/testkit/simulator/rewrite";
 import { describe, expect, it } from "vitest";
@@ -19,4 +20,9 @@ describe("the Telegram simulator against its recorded answers", () => {
       expect(problems).toEqual([]);
     },
   );
+
+  it("has the recording of a real bot to compare with", () => {
+    const live = loadRecordedAnswers(readFileSync(new URL("live-files.json", dir), "utf8"));
+    expect(live.origin).toBe("live");
+  });
 });
