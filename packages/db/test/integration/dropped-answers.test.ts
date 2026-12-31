@@ -69,10 +69,7 @@ const BY_CALL: Record<string, [calls: number, why: string]> = {
   "post_unschedule > approval_resubmit": [1, "it writes its own state; the refusal is handled after it"],
   "post_unschedule > post_cancel_sends": [1, "raises if a send began; every picked channel is then a draft"],
   "recurrence_expand_apply > approval_submit": submitted,
-  "resolve_operation > approval_resubmit": [
-    1,
-    "known fault, not safe: a missed post that was edited has no version to ask for, so it waits with no request",
-  ],
+  "resolve_operation > approval_resubmit": [1, "only the new request's id; it writes its own state"],
   "resolve_operation_core > ledger_apply_part_proof": [1, "it cancels and records what it stops itself"],
   "rss_item_schedule > approval_submit": submitted,
 };
@@ -256,7 +253,7 @@ describe("no function's answer is thrown away unjudged", () => {
     const faults = Object.keys(BY_CALL).filter((site) =>
       BY_CALL[site]?.[1].startsWith("known fault, not safe:"),
     );
-    expect(faults.sort()).toEqual(["resolve_operation > approval_resubmit"]);
+    expect(faults).toEqual([]);
   });
 
   it("a second call in a listed pair, and a listed entry that is gone, are named", () => {
