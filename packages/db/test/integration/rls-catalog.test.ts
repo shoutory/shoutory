@@ -354,6 +354,7 @@ const DEFINERS: Definer[] = [
     args: "p_digest text, p_user uuid, p_password_hash text, p_request_id text, p_ip_hmac bytea",
     callers: ["shoutory_auth"],
   },
+  { name: "agent_lock_policies", args: "p_user uuid", callers: [], helper: true },
   {
     name: "audit_ended_grants",
     args: "p_ended jsonb, p_actor_kind text, p_actor_ref text, p_request_id text, p_ip_hmac bytea",

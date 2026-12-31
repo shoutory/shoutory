@@ -5,6 +5,29 @@ SET LOCAL check_function_bodies = false;
 
 SET ROLE shoutory_definer;
 
+-- The approval policies that agent_close_open_requests will hold for this person, taken early by a road that locks
+-- something ranked after a policy before it closes.
+CREATE FUNCTION app.agent_lock_policies(p_user uuid) RETURNS void
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'approval_core', true);
+  PERFORM 1 FROM app.approval_policies AS x WHERE x.active AND x.workspace_id IN (
+      SELECT a.workspace_id FROM app.agent_policies AS a
+      WHERE EXISTS (SELECT 1 FROM app.api_keys AS k WHERE k.id = a.api_key_id AND k.revoked_at IS NOT NULL
+          AND k.created_by_actor_ref = p_user)
+        OR EXISTS (SELECT 1 FROM app.oauth_workspace_grants AS g WHERE g.id = a.oauth_grant_id
+          AND g.revoked_at IS NOT NULL AND g.user_id = p_user))
+    ORDER BY x.workspace_id FOR SHARE OF x;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+REVOKE ALL ON FUNCTION app.agent_lock_policies(p_user uuid) FROM PUBLIC;
+
 CREATE OR REPLACE FUNCTION app.account_handover(p_user uuid, p_password_hash text, p_method text, p_request_id text, p_ip_hmac bytea) RETURNS boolean
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -31,6 +54,7 @@ BEGIN
   DELETE FROM auth.account AS a WHERE a.user_id = p_user;
   DELETE FROM auth.session AS s WHERE s.user_id = p_user;
   DELETE FROM auth.device_code AS d WHERE d.user_id = p_user;
+  PERFORM app.agent_lock_policies(p_user);
   PERFORM set_config('app.job_purpose', 'account_handover', true);
   DELETE FROM app.admin_links AS l WHERE l.user_id = p_user AND l.kind = 'password';
   -- The review links the person copied are ways in that they still hold: locked and ended as the switch ends them.

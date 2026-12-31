@@ -71,6 +71,9 @@ const BY_CALL: Record<string, [calls: number, why: string]> = {
   "recurrence_expand_apply > approval_submit": submitted,
   "resolve_operation > approval_resubmit": [1, "only the new request's id; it writes its own state"],
   "resolve_operation_core > ledger_apply_part_proof": [1, "it cancels and records what it stops itself"],
+  "restore_access_handover > revoke_member_oauth_grants": [1, "restore_access writes the line of each"],
+  "restore_access_leave > revoke_member_oauth_grants": [1, "restore_access writes the line of each"],
+  "restore_access_org_leave > revoke_member_oauth_grants": [1, "restore_access writes the line of each"],
   "rss_item_schedule > approval_submit": submitted,
 };
 

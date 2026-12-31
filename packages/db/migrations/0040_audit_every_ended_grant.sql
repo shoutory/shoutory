@@ -54,6 +54,7 @@ BEGIN
   DELETE FROM auth.account AS a WHERE a.user_id = p_user;
   DELETE FROM auth.session AS s WHERE s.user_id = p_user;
   DELETE FROM auth.device_code AS d WHERE d.user_id = p_user;
+  PERFORM app.agent_lock_policies(p_user);
   PERFORM set_config('app.job_purpose', 'account_handover', true);
   DELETE FROM app.admin_links AS l WHERE l.user_id = p_user AND l.kind = 'password';
   -- The review links the person copied are ways in that they still hold: locked and ended as the switch ends them.
@@ -96,77 +97,67 @@ BEGIN
 END
 $$;
 
-CREATE OR REPLACE FUNCTION app.restore_access_leave(p_ws uuid, p_user uuid) RETURNS void
-    LANGUAGE plpgsql
-    SET search_path TO 'pg_catalog', 'pg_temp'
+-- The replayed roads end grants inside its branches, and a later branch locks what ranks before the audit chain, so the
+-- lines are written here, after the last of them: the person's grants that were live before and are not now.
+CREATE OR REPLACE FUNCTION app.restore_access(p_entry uuid, p_action text, p_org uuid, p_ws uuid, p_kind text, p_target text, p_user uuid, p_data jsonb) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
 DECLARE
-  marked constant boolean := app.approval_marked(p_ws, p_user);
-  grants_ended jsonb;
+  note text;
+  live uuid[];
 BEGIN
-  DELETE FROM app.workspace_members AS m WHERE m.workspace_id = p_ws AND m.user_id = p_user;
-  PERFORM app.api_keys_revoke_orphaned(p_user, p_ws);
-  grants_ended := (SELECT coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb)
-    FROM app.revoke_member_oauth_grants(p_user, p_ws, NULL) AS r);
-  IF marked THEN
-    PERFORM app.marked_stop_sources(ARRAY[p_ws], p_user);
-    PERFORM app.marked_close_open_requests(ARRAY[p_ws], p_user);
+  IF app.principal_kind() IS DISTINCT FROM 'job' OR app.job_purpose() IS DISTINCT FROM 'restore' THEN
+    RAISE EXCEPTION 'restore: refused' USING ERRCODE = '42501';
   END IF;
-  PERFORM app.agent_close_open_requests(ARRAY[p_ws], p_user);
-  PERFORM app.approval_recheck_deciders(p_ws);
-  PERFORM app.audit_ended_grants(grants_ended, 'job', 'restore', NULL, NULL);
-END
-$$;
-
-CREATE OR REPLACE FUNCTION app.restore_access_handover(p_user uuid) RETURNS text
-    LANGUAGE plpgsql
-    SET search_path TO 'pg_catalog', 'pg_temp'
-    AS $$
-DECLARE
-  grants_ended jsonb;
-BEGIN
-  UPDATE auth."user" AS u SET two_factor_enabled = false WHERE u.id = p_user AND u.two_factor_enabled;
-  PERFORM app.api_keys_revoke_all(p_user, NULL);
-  grants_ended := (SELECT coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb)
-    FROM app.revoke_member_oauth_grants(p_user, NULL, NULL) AS r);
-  PERFORM app.agent_close_open_requests(NULL, p_user);
-  DELETE FROM auth.account AS a WHERE a.user_id = p_user;
-  DELETE FROM auth.two_factor AS f WHERE f.user_id = p_user;
-  PERFORM app.audit_ended_grants(grants_ended, 'job', 'restore', NULL, NULL);
-  RETURN 'password and second factor removed: the person sets them again';
-END
-$$;
-
-CREATE OR REPLACE FUNCTION app.restore_access_org_leave(p_org uuid, p_user uuid) RETURNS text
-    LANGUAGE plpgsql
-    SET search_path TO 'pg_catalog', 'pg_temp'
-    AS $$
-DECLARE
-  space uuid;
-  grants_ended jsonb;
-BEGIN
-  IF EXISTS (SELECT 1 FROM app.organization_members AS m
-      WHERE m.organization_id = p_org AND m.user_id = p_user AND m.org_role = 'owner')
-     OR EXISTS (SELECT 1 FROM app.workspaces AS w JOIN app.workspace_members AS m ON m.workspace_id = w.id
-      JOIN app.roles AS r ON r.id = m.role_id
-      WHERE w.organization_id = p_org AND m.user_id = p_user AND r.key = 'owner') THEN
-    RETURN 'not removed: this person is an Owner there in this copy';
+  PERFORM set_config('app.job_purpose', 'restore_access', true);
+  -- A workspace or organization made after the backup, or erased again: nothing is written about it.
+  IF (p_ws IS NOT NULL AND NOT EXISTS (SELECT 1 FROM app.workspaces AS w WHERE w.id = p_ws))
+     OR (p_org IS NOT NULL AND NOT EXISTS (SELECT 1 FROM app.organizations AS o WHERE o.id = p_org)) THEN
+    PERFORM set_config('app.job_purpose', 'restore', true);
+    RETURN '';
   END IF;
-  FOR space IN SELECT w.id FROM app.workspaces AS w WHERE w.organization_id = p_org ORDER BY w.id LOOP
-    PERFORM 1 FROM app.workspaces AS w WHERE w.id = space FOR NO KEY UPDATE;
-    IF EXISTS (SELECT 1 FROM app.workspace_members AS m WHERE m.workspace_id = space AND m.user_id = p_user) THEN
-      PERFORM app.restore_access_leave(space, p_user);
-    END IF;
-  END LOOP;
-  PERFORM app.api_keys_revoke_all(p_user, p_org);
-  grants_ended := (SELECT coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb)
-    FROM app.revoke_member_oauth_grants(p_user, NULL, p_org) AS r);
-  -- An admin who belongs to no workspace left none above, and their keys reach every one.
-  PERFORM app.agent_close_open_requests(
-    ARRAY(SELECT w.id FROM app.workspaces AS w WHERE w.organization_id = p_org), p_user);
-  DELETE FROM app.organization_members AS m WHERE m.organization_id = p_org AND m.user_id = p_user;
-  PERFORM app.audit_ended_grants(grants_ended, 'job', 'restore', NULL, NULL);
-  RETURN NULL;
+  -- What the act names is locked first, in rank order (a person, then an organization before its workspaces), so that
+  -- no branch below waits for a row of an earlier rank.
+  PERFORM 1 FROM auth."user" AS u WHERE u.id = p_user FOR NO KEY UPDATE;
+  PERFORM 1 FROM app.organizations AS o WHERE o.id = p_org FOR NO KEY UPDATE;
+  PERFORM 1 FROM app.workspaces AS w WHERE w.id = p_ws FOR NO KEY UPDATE;
+  PERFORM 1 FROM app.api_keys AS a WHERE a.id::text = p_target OR a.created_by_actor_ref = p_user
+    ORDER BY a.id FOR NO KEY UPDATE;
+  PERFORM 1 FROM app.oauth_workspace_grants AS x
+    WHERE x.id::text = p_target OR x.client_id = p_target OR x.user_id = p_user ORDER BY x.id FOR NO KEY UPDATE;
+  PERFORM 1 FROM app.agent_policies AS x WHERE x.id::text = p_target FOR NO KEY UPDATE;
+  -- Done already: what a person set since stays.
+  IF app.restore_access_done(p_entry, p_kind, coalesce(p_target, p_user::text)) THEN
+    PERFORM set_config('app.job_purpose', 'restore', true);
+    RETURN '';
+  END IF;
+  -- A replayed act on a grant itself has its line from the record below.
+  live := ARRAY(SELECT x.id FROM app.oauth_workspace_grants AS x
+    WHERE x.user_id = p_user AND x.revoked_at IS NULL AND p_action NOT LIKE 'oauth.%');
+  note := CASE
+    WHEN p_action IN ('organization.member_removed', 'sso.break_glass_set', 'sso.enforcement_changed',
+        'organization.deletion_requested', 'organization.deletion_restored')
+      THEN app.restore_access_organization(p_action, p_org, p_target, p_user, p_data)
+    WHEN p_action IN ('member.left', 'member.removed', 'member.role_changed', 'member.approval_requirement_changed',
+        'workspace.owner_transferred', 'role.updated')
+      THEN app.restore_access_member(p_action, p_ws, p_target, p_user, p_data)
+    WHEN p_action LIKE 'api\_key.%' OR p_action LIKE 'oauth.%' OR p_action = 'agent_policy.saved'
+      THEN app.restore_access_key(p_action, p_ws, p_target, p_user, p_data)
+    WHEN p_action = 'auth.account_handover'
+      THEN app.restore_access_handover(p_user)
+    WHEN p_action LIKE 'auth.%' OR p_action LIKE 'user.%'
+      THEN app.restore_access_account(p_action, p_user, p_data)
+    ELSE app.restore_access_resource(p_action, p_ws, p_target, p_data)
+  END;
+  PERFORM app.restore_access_record(p_entry, p_action, p_org, p_ws, p_kind, coalesce(p_target, p_user::text));
+  PERFORM app.audit_ended_grants(
+    (SELECT coalesce(jsonb_agg(jsonb_build_object('grant_id', x.id, 'client_id', x.client_id,
+          'workspace_id', x.workspace_id)), '[]'::jsonb)
+      FROM app.oauth_workspace_grants AS x WHERE x.id = ANY (live) AND x.revoked_at IS NOT NULL),
+    'job', 'restore', NULL, NULL);
+  PERFORM set_config('app.job_purpose', 'restore', true);
+  RETURN note;
 END
 $$;
 
