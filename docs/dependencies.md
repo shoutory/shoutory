@@ -89,56 +89,56 @@ known advisories, and the alternatives that were rejected.
   logger (infrastructure we do not reinvent).
 
 Opt-in tracing in `apps/api` uses the seven OpenTelemetry packages below. They start only when
-`OTEL_EXPORTER_OTLP_ENDPOINT` is non-empty. Each is Apache-2.0, was published 2026-10-20 (more than 14 days before
-adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (re-read at each upgrade).
+`OTEL_EXPORTER_OTLP_ENDPOINT` is non-empty. Each is Apache-2.0, was published more than 14 days before adoption, and
+had no advisory in `pnpm audit --audit-level=high` at adoption (re-read at each upgrade).
 
 ## @opentelemetry/api 1.10.0
 
 - Used for: the tracer API types and the global tracer registration the telemetry tests read.
 - Rejected: none; every other package here requires it as a peer.
 
-## @opentelemetry/sdk-node 0.302.0
+## @opentelemetry/sdk-node 0.303.0
 
 - Used for: starting the SDK with explicit span processors and instrumentations. It brings `api-config` and `sdk-config`
-  0.302.0 (Apache-2.0).
-- Licence: Apache-2.0. This package and the other OpenTelemetry packages below except the two contrib instrumentations
-  were published 2026-12-02, those two on 2026-12-03, more than 14 days before adoption.
-- Advisories (read 2026-12-26): GHSA-773w-m6cf-ww8g names `@opentelemetry/core` up to 3.1.2, in its baggage propagator.
-  We set no propagator (`textMapPropagator: null`), so it is not reached. Take 3.2.0 once it is 14 days old.
+  0.303.0 (Apache-2.0).
+- Licence: Apache-2.0. This package and the other OpenTelemetry packages below were published 2026-12-16, more than 14
+  days before adoption.
+- Advisories (read 2026-12-31): GHSA-773w-m6cf-ww8g names `@opentelemetry/core` up to 3.1.2; the one installed copy is
+  3.2.0.
 - Rejected: its auto-configured exporter (it exports to a default address when no endpoint is set), so the SDK is never
   started without an endpoint; a vendor agent (a second egress path).
 
-## @opentelemetry/sdk-trace 3.1.2
+## @opentelemetry/sdk-trace 3.2.0
 
 - Used for: the span processor contract and `BatchSpanProcessor`; the processor that strips query strings and userinfo from
   URL attributes wraps it.
 - Rejected: `sdk-trace-base`, which is deprecated and whose peer range excludes api 1.10.0.
 
-## @opentelemetry/exporter-trace-otlp-http 0.302.0
+## @opentelemetry/exporter-trace-otlp-http 0.303.0
 
 - Used for: sending spans to the operator's collector over Node `http`/`https`. `protobufjs`, which it pulls in, has a
   postinstall that only checks a version; it is not allowed to run (`pnpm-workspace.yaml`).
 - Rejected: the gRPC and protobuf exporters (more dependencies for the same job).
 
-## @opentelemetry/instrumentation 0.302.0
+## @opentelemetry/instrumentation 0.303.0
 
 - Used for: its `hook.mjs`, which the telemetry preload registers so the HTTP instrumentation can patch `node:http` in an
   ES-module build (the base package of the instrumentations above; it brings `import-in-the-middle` 3.5.3).
-- Licence: Apache-2.0. Published 2026-12-02, more than 14 days before adoption, on the same release train as
-  `instrumentation-http` 0.302.0.
+- Licence: Apache-2.0. Published 2026-12-16, more than 14 days before adoption, on the same release train as
+  `instrumentation-http` 0.303.0.
 - Rejected: a hand-written loader hook (infrastructure we do not reinvent).
 
-## @opentelemetry/instrumentation-http 0.302.0
+## @opentelemetry/instrumentation-http 0.303.0
 
 - Used for: spans for incoming and outgoing Node `http` requests.
 - Rejected: `auto-instrumentations-node` (a large bundle; instrumentations are listed explicitly).
 
-## @opentelemetry/instrumentation-pg 0.79.1
+## @opentelemetry/instrumentation-pg 0.80.0
 
 - Used for: spans for PostgreSQL queries.
 - Rejected: `auto-instrumentations-node`, as above.
 
-## @opentelemetry/instrumentation-undici 0.36.1
+## @opentelemetry/instrumentation-undici 0.37.0
 
 - Used for: spans for outgoing `fetch` and undici requests.
 - Rejected: `auto-instrumentations-node`, as above.
