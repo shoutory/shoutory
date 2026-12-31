@@ -116,7 +116,12 @@ function registerDelete(app: App, ipHmac: IpHmac): void {
     access: MANAGE,
     params,
     handler: async ({ c, tx, scope, clientAddress }) => {
-      await callDefiner(tx, "SELECT app.link_shortener_config_delete($1)", [scope.workspaceId]);
+      const { removed } = await callDefiner<{ removed: boolean }>(
+        tx,
+        "SELECT app.link_shortener_config_delete($1) AS removed",
+        [scope.workspaceId],
+      );
+      if (!removed) throw new Refusal("not_found", "no shortener is configured");
       const request = {
         workspaceId: scope.workspaceId,
         requestId: c.get("requestId"),

@@ -335,6 +335,28 @@ describe("presets across workspaces and what a change keeps", () => {
   });
 });
 
+describe("deleting the shortener", () => {
+  const audits = async () =>
+    (
+      await fx.admin((client) =>
+        client.query(
+          "SELECT 1 FROM app.audit_logs WHERE action = 'shortener.deleted' AND workspace_id = $1",
+          [ws],
+        ),
+      )
+    ).rowCount ?? 0;
+
+  it("answers not_found for one that is not there and audits nothing, and audits one it removed", async () => {
+    const before = await audits();
+    const absent = await send(user("owner"), "DELETE", CONFIG(ws));
+    expect([absent.status, await audits()]).toEqual([404, before]);
+    expect((await errorOf(absent))?.code).toBe("not_found");
+    await configure();
+    expect((await send(user("owner"), "DELETE", CONFIG(ws))).status).toBe(204);
+    expect(await audits()).toBe(before + 1);
+  });
+});
+
 describe("the key never leaves the server", () => {
   const FORMS_SECRET = [KEY_CANARY];
   it("is absent from every answer, log line, audit row, column and snapshot, including an endpoint that echoes it", async () => {
