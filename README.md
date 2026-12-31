@@ -528,6 +528,17 @@ up, and it follows the person's profile language (English when none is set). It 
 Changing `SHOUTORY_SESSION_SECRET` signs every person out at once, and every second-factor enrolment stops working,
 because the secret that sealed it can no longer open it: each person must enrol the authenticator app again. Rotate it only after a leak, and tell people first.
 
+The second factor stays asked for until it is turned off, so the operator runs this for each enrolled person, on the
+server:
+
+```
+docker compose run --rm shoutory account second-factor off --email <address>
+```
+
+It turns off that person's two-step verification, removes their recovery codes, ends every session of theirs, mails them
+and writes an audit row. They sign in as before and enrol again from their profile. It refuses an address with no
+account and an account with no two-step verification, and changes nothing then.
+
 ### Sign in with Google or GitHub
 
 Neither provider is on until the operator saves its credentials: an instance admin opens Admin, Provider apps, and enters

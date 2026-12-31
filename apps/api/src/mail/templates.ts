@@ -910,6 +910,25 @@ const EMAIL_CHANGE_DONE = template({
   },
 });
 
+// Sent when the operator's command turns a person's second factor off.
+const SECOND_FACTOR_ENDED = template({
+  class: "transactional",
+  sealedLink: false,
+  vars: NO_VARS,
+  copy: {
+    en: {
+      subject: () => "Two-step verification was turned off",
+      text: () =>
+        "The operator of this server turned off two-step verification for your account and signed you out everywhere. Sign in as before, then set it up again from your profile. If you did not ask for this, contact the operator now.\n",
+    },
+    ar: {
+      subject: () => "أُوقف التحقق بخطوتين",
+      text: () =>
+        "أوقف مشغّل هذا الخادم التحقق بخطوتين في حسابك، وسُجِّل خروجك من كل الأجهزة. سجّل الدخول كالمعتاد، ثم أعِد إعداده من ملفك الشخصي. إذا لم تطلب ذلك، فتواصل مع المشغّل فورًا.\n",
+    },
+  },
+});
+
 // The two company sign-in mails every Owner of an organization gets; they name the change in words and carry no link.
 const ssoNotice = (copy: Record<MailLocale, { subject: string; text: string }>) =>
   template({
@@ -1018,6 +1037,7 @@ export const TEMPLATES = {
   portal_link_locked: PORTAL_LINK_LOCKED,
   account_security: ACCOUNT_SECURITY,
   email_change_done: EMAIL_CHANGE_DONE,
+  second_factor_ended: SECOND_FACTOR_ENDED,
   ...SSO_NOTICES,
 } as const;
 
@@ -1031,6 +1051,7 @@ export const QUEUED_TEMPLATE_NAMES = [
   "portal_link_locked",
   "account_security",
   "email_change_done",
+  "second_factor_ended",
   "sso_enforcement_dropped",
   "sso_break_glass_used",
 ] as const;

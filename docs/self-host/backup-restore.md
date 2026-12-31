@@ -229,7 +229,12 @@ this list says what is still to be entered again. Keep each key value exactly as
 new value.
 
 Second factors are outside this check. The sign-in library seals them under `SHOUTORY_SESSION_SECRET`, not under a
-key above, so an exit of 0 says nothing about that secret: sign in with a second-factor code to know it.
+key above, so an exit of 0 says nothing about that secret: sign in with a second-factor code to know it. If the secret
+is lost, turn each enrolled person's second factor off, so that they can sign in and enrol again:
+
+```
+docker compose run --rm shoutory account second-factor off --email <address>
+```
 
 ## Before you rely on a restore
 

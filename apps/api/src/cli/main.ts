@@ -7,6 +7,7 @@ import { initCommand } from "./init.js";
 import { mailCheckCommand } from "./mail-check.js";
 import { migrateCommand } from "./migrate.js";
 import { restoreCommand } from "./restore.js";
+import { secondFactorOffCommand } from "./second-factor-off.js";
 import { checkCommand } from "./secrets/check.js";
 import { resealCommand } from "./secrets/reseal.js";
 import { type OwnedKind, setOwnerCommand } from "./set-owner.js";
@@ -18,7 +19,7 @@ export interface CliIo {
 }
 
 const USAGE =
-  "usage: shoutory <command>; commands: init <origin>, admin link [--email <address>], migrate, restore, mail check, storage check, secrets check, secrets reseal, audit verify [YYYY-MM-DD], workspace|organization set-owner <id> --email <address>";
+  "usage: shoutory <command>; commands: init <origin>, admin link [--email <address>], account second-factor off --email <address>, migrate, restore, mail check, storage check, secrets check, secrets reseal, audit verify [YYYY-MM-DD], workspace|organization set-owner <id> --email <address>";
 
 type Command = (
   env: NodeJS.ProcessEnv,
@@ -58,9 +59,17 @@ function setOwner(kind: OwnedKind, args: readonly string[]): Command | undefined
     : undefined;
 }
 
+function secondFactorOff(args: readonly string[]): Command | undefined {
+  const [action = "", flag = "", address = ""] = args;
+  return args.length === 3 && action === "off" && flag === "--email"
+    ? (env, io, composition, loaded) => secondFactorOffCommand(env, io, address, composition, loaded)
+    : undefined;
+}
+
 // The commands with an argument of their own; each checks it itself. `init` writes under the folder it runs in.
 function withArgument(argv: readonly string[]): Command | undefined {
   const [first = "", second = ""] = argv;
+  if (first === "account" && second === "second-factor") return secondFactorOff(argv.slice(2));
   if (first === "audit" && second === "verify")
     return (env, io) => auditVerifyCommand(env, io, argv.slice(2));
   if (first === "init" && argv.length === 2) return (_env, io) => initCommand(second, process.cwd(), io);
