@@ -354,6 +354,12 @@ const DEFINERS: Definer[] = [
     args: "p_digest text, p_user uuid, p_password_hash text, p_request_id text, p_ip_hmac bytea",
     callers: ["shoutory_auth"],
   },
+  {
+    name: "audit_ended_grants",
+    args: "p_ended jsonb, p_actor_kind text, p_actor_ref text, p_request_id text, p_ip_hmac bytea",
+    callers: [],
+    helper: true,
+  },
   // The operator's command alone, under the role that also prints the admin link.
   { name: "second_factor_end", args: "p_email text, p_request_id text", callers: ["shoutory_auth"] },
   { name: "bucket_limits", args: "scope text", callers: [], helper: true },

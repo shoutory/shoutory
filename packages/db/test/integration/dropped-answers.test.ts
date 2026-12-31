@@ -35,13 +35,7 @@ const budgetAsk: [number, string] = [
   1,
   "called without sent channels, so always NULL; it moves the states itself",
 ];
-// The other callers of these grants close the agent's open approval requests; these three do not.
-const fault: [number, string] = [
-  1,
-  "known fault, not safe: the grants end here, but the agent's approval requests stay open",
-];
 const BY_CALL: Record<string, [calls: number, why: string]> = {
-  "account_handover > revoke_member_oauth_grants": fault,
   "admin_link_spend > account_handover": [
     1,
     "false is a confirmed account, which goes on, or a suspended or leaving one, which the row count stops",
@@ -59,7 +53,6 @@ const BY_CALL: Record<string, [calls: number, why: string]> = {
   "decide_budget_request > agent_budget_ask": budgetAsk,
   "decide_budget_request > agent_units_sync": units("the budget is asked right after"),
   "decide_budget_request > approval_submit": submitted,
-  "erase_subject > revoke_member_oauth_grants": [1, "the tokens end inside it; requests are closed here"],
   "evergreen_fill_apply > approval_submit": submitted,
   "notification_delivery_mark > notice_create": [1, "false means the person was already told"],
   "operation_transition > ledger_add_evidence": [1, "only the new id; bad input raises"],
@@ -81,12 +74,6 @@ const BY_CALL: Record<string, [calls: number, why: string]> = {
     "known fault, not safe: a missed post that was edited has no version to ask for, so it waits with no request",
   ],
   "resolve_operation_core > ledger_apply_part_proof": [1, "it cancels and records what it stops itself"],
-  "restore_access_handover > revoke_member_oauth_grants": fault,
-  "restore_access_leave > revoke_member_oauth_grants": [
-    1,
-    "the tokens end inside it; requests are closed here",
-  ],
-  "restore_access_org_leave > revoke_member_oauth_grants": fault,
   "rss_item_schedule > approval_submit": submitted,
 };
 
@@ -269,12 +256,7 @@ describe("no function's answer is thrown away unjudged", () => {
     const faults = Object.keys(BY_CALL).filter((site) =>
       BY_CALL[site]?.[1].startsWith("known fault, not safe:"),
     );
-    expect(faults.sort()).toEqual([
-      "account_handover > revoke_member_oauth_grants",
-      "resolve_operation > approval_resubmit",
-      "restore_access_handover > revoke_member_oauth_grants",
-      "restore_access_org_leave > revoke_member_oauth_grants",
-    ]);
+    expect(faults.sort()).toEqual(["resolve_operation > approval_resubmit"]);
   });
 
   it("a second call in a listed pair, and a listed entry that is gone, are named", () => {
