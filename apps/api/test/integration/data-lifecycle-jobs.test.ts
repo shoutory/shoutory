@@ -8,6 +8,8 @@ import { ledgerHandler, runErasures, sweepLedger } from "../../src/jobs/erasure.
 import { runExport, runExportSweep, sweepExports } from "../../src/jobs/export.js";
 import { runPurgeJob, runPurges } from "../../src/jobs/purge.js";
 import { bodyOf, type HeadStore, headStore } from "../support/audit-seed.js";
+import { goodPicture, serve } from "../support/picture-net.js";
+import { type Pictured, picturedProvider } from "../support/pictured-connect.js";
 import { addWorkspaceMember, seedOrganization, seedWorkspace, signedUser } from "../support/tenancy.js";
 import { type Fixture, startFixture } from "./auth/harness.js";
 
@@ -20,13 +22,17 @@ const DAY = 24 * 3600 * 1000;
 const later = (days: number) => new Date(Date.now() + days * DAY);
 const worker = () => fx.db.pool("worker");
 
+let pictured: Pictured;
+
 beforeAll(async () => {
   store = await headStore();
-  fx = await startFixture({ storage: store.storage });
+  pictured = await picturedProvider();
+  fx = await startFixture({ storage: store.storage, ...pictured.options() });
   owner = await signedUser(fx, "lifecycle-owner");
   org = await seedOrganization(fx, owner.id);
 }, 60_000);
 afterAll(async () => {
+  await pictured.close();
   await fx.close();
   await store.drop();
 });
@@ -703,4 +709,49 @@ describe("a purge that is not ready keeps everything", () => {
     await runPurges({ pool: worker(), storage: store.storage, ledger: store.storage, now: new Date() });
     expect(await exists(ws)).toBe(true);
   });
+});
+
+const bytesAt = async (key: string) => {
+  const stream = await store.storage.get(key);
+  return stream === null ? null : Buffer.from(await new Response(stream).arrayBuffer());
+};
+
+/** A workspace with one channel connected for real, and where its kept picture lies. */
+async function pictureSpace() {
+  const ws = await space();
+  pictured.net.answer("/good.png", serve(await goodPicture(), "image/png"));
+  const { channel } = await pictured.connect(fx, owner.cookie, ws, pictured.net.url("/good.png"));
+  expect(pictured.net.asked).toContain("/good.png");
+  const found = await fx.admin((a) =>
+    a.query("SELECT picture_key FROM app.channels WHERE id = $1", [channel]),
+  );
+  const key = found.rows[0].picture_key as string;
+  const picture = await bytesAt(key);
+  expect(picture?.length ?? 0).toBeGreaterThan(0);
+  return { ws, key, picture: picture as Buffer };
+}
+
+const deletedLongAgo = (ws: string) =>
+  fx.admin((a) =>
+    a.query(
+      `UPDATE app.workspaces SET deletion_requested_at = now() - interval '31 days',
+         archived_at = now() - interval '31 days' WHERE id = $1`,
+      [ws],
+    ),
+  );
+
+describe("a channel's picture is in its export and gone with its erasure", () => {
+  it("leaves with the workspace's export and ends with the workspace's purge", async () => {
+    const mine = await pictureSpace();
+    const other = await pictureSpace();
+    const id = await requestedExport(mine.ws);
+    await runExport(exportDeps(), { exportId: id, workspaceId: mine.ws });
+    const folder = (await rowOf(id)).object_key as string;
+    const files = await Promise.all((await keysUnder(folder)).map(bytesAt));
+    expect(files.some((file) => file?.equals(mine.picture))).toBe(true);
+    await deletedLongAgo(mine.ws);
+    await runPurges(purgeNow());
+    expect(await bytesAt(mine.key)).toBeNull();
+    expect(await bytesAt(other.key)).toEqual(other.picture);
+  }, 60_000);
 });

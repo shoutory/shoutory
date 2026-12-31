@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { SealedSecret } from "@shoutory/core/crypto";
 import { cloneTemplate, readTestEnv, type TestDatabase, withAdminClient } from "@shoutory/db/testing";
 import { builtInManifests, createBuiltInAdapters } from "@shoutory/provider-registry";
-import type { InspectInput } from "@shoutory/provider-sdk/adapter";
+import type { InspectInput, ProviderAdapter } from "@shoutory/provider-sdk/adapter";
 import { manifestSchema } from "@shoutory/provider-sdk/manifest";
 import type { ProviderResult } from "@shoutory/provider-sdk/result";
 import { snapshotOf } from "@shoutory/provider-sdk/snapshot";
@@ -14,7 +17,9 @@ import { createHealthChecker } from "../../src/channels/health.js";
 import { checkDueChannels } from "../../src/jobs/channel-checks.js";
 import { sendDueNotices } from "../../src/jobs/notices/notices.js";
 import { createLogger } from "../../src/logging/logger.js";
+import { createFsDriver } from "../../src/storage/fs-driver.js";
 import { seedWorkspace } from "../support/ledger-seed.js";
+import { goodPicture, type PictureNet, pictureNet, serve } from "../support/picture-net.js";
 import { keys, PEPPER } from "./auth/harness.js";
 
 // The job that looks at channels before a post fails: what it asks the network, what it writes, and who it tells.
@@ -340,4 +345,80 @@ describe("the notice of a channel at risk", () => {
       0,
     ]);
   });
+});
+
+let net: PictureNet;
+let storageDir: string;
+
+/** One check of everything due, with the picture network reachable and a place to keep pictures. */
+async function checkWithPictures(address: string): Promise<void> {
+  const connect = fixture.connect as Required<NonNullable<ProviderAdapter["connect"]>>;
+  const identity: typeof connect.identity = async () => ({
+    ok: true,
+    effect: "none",
+    identity: { providerAccountId: "shop", accountKind: "profile", displayName: "Shop", avatar: address },
+  });
+  const adapter = { ...fixture, connect: { ...connect, identity } };
+  const pictured = { ...providers, fixture_oauth: { adapter, manifest: daily } };
+  const through = net.through(refusingTelegram);
+  const now = () => new Date();
+  const credentials = createCredentialService({
+    pool: db.pool("worker"),
+    keys,
+    pepper: new SealedSecret(PEPPER),
+    fetch: through,
+    fetchFor: () => through,
+    now,
+    logger,
+    providers: pictured,
+  });
+  const job = { credentials, checker: createHealthChecker({ credentials, now }) };
+  const kept = { storage: createFsDriver(storageDir) };
+  const common = { pool: db.pool("worker"), logger, providers: pictured, limit: 50, inspectMs: undefined };
+  await checkDueChannels({ ...common, ...job, ...kept });
+}
+
+/** A channel as one connected before stands: the network's address is stored and no copy is kept. */
+async function earlier(address: string) {
+  const made = await channel();
+  await rows("UPDATE app.channels SET avatar = $2 WHERE id = $1", [made.channel, address]);
+  await lastSeen(made, "48 hours");
+  return made;
+}
+const keyOf = async ({ channel: id }: Made) =>
+  (await rows("SELECT picture_key FROM app.channels WHERE id = $1", [id]))[0]?.picture_key;
+
+describe("the channel's regular check gives an earlier channel its picture, and a failed fetch leaves the check's verdict", () => {
+  beforeAll(async () => {
+    net = await pictureNet();
+    storageDir = await mkdtemp(join(tmpdir(), "shoutory-check-pictures-"));
+    net.answer("/good.png", serve(await goodPicture(), "image/png"));
+  });
+  afterAll(async () => {
+    await net.close();
+    await rm(storageDir, { recursive: true, force: true });
+  });
+
+  it("keeps the picture of a channel that had none", async () => {
+    const made = await earlier(net.url("/good.png"));
+    await checkWithPictures(net.url("/good.png"));
+    expect(net.asked).toContain("/good.png");
+    expect(await keyOf(made)).toEqual(expect.any(String));
+    expect(await stateOf(made)).toEqual({ connection_state: "connected", health: "ok" });
+  });
+
+  it.each([
+    ["answers", { ok: true, effect: "none" } as ProviderResult, "ok"],
+    ["marks degraded", failed("transient"), "degraded"],
+  ])(
+    "leaves a check that %s as it found it when the picture cannot be read",
+    async (_how, answer, health) => {
+      const made = await earlier(net.url("/gone.png"));
+      answers.set(made.account, answer);
+      await checkWithPictures(net.url("/gone.png"));
+      expect(net.asked).toContain("/gone.png");
+      expect(await keyOf(made)).toBeNull();
+      expect(await stateOf(made)).toEqual({ connection_state: "connected", health });
+    },
+  );
 });

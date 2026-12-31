@@ -692,6 +692,25 @@ const STATES: [string, () => Promise<string>][] = [
   ],
   ["ready in another workspace", () => plantMedia(other, "ready")],
 ];
+describe("a file taken from the library into a post", () => {
+  it(`"use in a post" attaches the workspace's own file and never another workspace's media id`, async () => {
+    const who = user("editor");
+    const own = await plantMedia(ws, "ready");
+    const made = await call(who, "POST", base(ws), attach(own));
+    expect(made.status).toBe(201);
+    const post = (await dataOf(made)).id;
+    const stored = await fx.admin((client) =>
+      client.query(
+        "SELECT snapshot -> 'draft' -> 'variants' -> 0 -> 'media' AS media FROM app.post_versions WHERE post_id = $1",
+        [post],
+      ),
+    );
+    expect(stored.rows[0]?.media).toEqual([{ media_id: own, alt_text: null, crop: null }]);
+    const answer = await call(who, "POST", base(ws), attach(media.foreign));
+    expect(await refusedDetails(answer)).toEqual([422, unavailable(media.foreign)]);
+  });
+});
+
 describe("only ready media is attached, and only media the channel's rule takes", () => {
   it.each(STATES)("a medium that is %s is refused at create", async (_name, plant) => {
     const id = await plant();

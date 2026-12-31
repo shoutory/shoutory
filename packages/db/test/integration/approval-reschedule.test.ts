@@ -589,6 +589,73 @@ describe("moving a target no policy covers", () => {
   });
 });
 
+describe("undoing a move", () => {
+  it("undo of a move that reset an approval restores the time and no approval", async () => {
+    const h = await home({ covered: true });
+    const variant = h.variants[0] as string;
+    const dueAt = async () =>
+      (await t.rows("SELECT due_at FROM app.post_variants WHERE id = $1", [variant]))[0]?.due_at as Date;
+    const former = (await dueAt()).toISOString();
+    const to = (due: string, expected: string) =>
+      t.exec(seat(U.editor, h.ws), RESCHEDULE, [
+        h.ws,
+        variant,
+        JSON.stringify({
+          variant_id: variant,
+          local_due: due.slice(0, 16),
+          due_tz: "UTC",
+          due_at: due,
+          due_disambiguation: "earlier",
+          expected_due_at: expected,
+          confirm_approval_reset: true,
+        }),
+      ]);
+    const later = "2099-07-01T10:00:00.000Z";
+    expect((await to(later, former)).error?.message).toBeUndefined();
+    expect((await to(former, later)).error?.message).toBeUndefined();
+    expect((await dueAt()).toISOString()).toBe(former);
+    expect(await grantsOf(h)).toEqual([{ revoke_reason: "schedule_changed" }]);
+    expect((await requestsOf(h)).map((r) => r.state)).toEqual(["approved", "withdrawn", "open"]);
+    expect(await stateOf(h)).toEqual({ status: "in_review", variants: ["needs_approval"] });
+  });
+});
+
+// A scheduled post whose send was missed and which its author then edited: saving the edit made a newer version and
+// took the frozen one from the target.
+async function editedMissed(covered: boolean): Promise<Admitted & { edited: string }> {
+  const h = await home({ covered });
+  const variant = h.variants[0] as string;
+  return t.admin(async (client) => {
+    const channel = (await client.query("SELECT channel_id FROM app.post_variants WHERE id = $1", [variant]))
+      .rows[0].channel_id as string;
+    const operation = await plantOperation(client, h.ws, { variant, channel, state: "missed" });
+    await client.query("UPDATE app.approval_grants SET consumed_at = now() WHERE workspace_id = $1", [h.ws]);
+    const edited = await plantVersion(client, h.ws, h.post, 2, U.editor);
+    await client.query("UPDATE app.posts SET current_version_id = $2 WHERE id = $1", [h.post, edited]);
+    await client.query(
+      "UPDATE app.post_variants SET schedule_state = 'settled', frozen_version_id = NULL WHERE id = $1",
+      [variant],
+    );
+    return { ...h, operation, edited };
+  });
+}
+
+describe("a rescheduled edited post", () => {
+  it.each(admittedMoves.flatMap(([name, , run]) => [true, false].map((covered) => ({ name, covered, run }))))(
+    "both callers leave a rescheduled edited post with a request where approval covers, and none where it does not: $name, covered $covered",
+    async ({ covered, run }) => {
+      const h = await editedMissed(covered);
+      expect((await run(h, covered ? true : undefined)).error?.message).toBeUndefined();
+      const open = await t.rows(
+        "SELECT version_id FROM app.approval_requests WHERE post_id = $1 AND state = 'open'",
+        [h.post],
+      );
+      expect(open).toEqual(covered ? [{ version_id: h.edited }] : []);
+      expect((await stateOf(h)).variants).toEqual([covered ? "needs_approval" : "scheduled"]);
+    },
+  );
+});
+
 // Two targets that wait under one open request. `second` says who saved the version the second target froze; the
 // post's author and the first version are the editor's. `marked` is read after the request was opened.
 async function twoWaiting(o: { marked: (keyof typeof U)[]; second?: "approver" }): Promise<Home> {

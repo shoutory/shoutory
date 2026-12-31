@@ -1,12 +1,19 @@
 import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { SealedSecret } from "@shoutory/core/crypto";
 import { withSystem } from "@shoutory/db/context/system";
+import { builtInManifests, createBuiltInAdapters } from "@shoutory/provider-registry";
 import type { ConnectAdapter, ProviderAdapter } from "@shoutory/provider-sdk/adapter";
 import { manifestSchema } from "@shoutory/provider-sdk/manifest";
 import type { ProviderResult } from "@shoutory/provider-sdk/result";
 import { fixtureManifest } from "@shoutory/testkit/fixture-provider/manifest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { wordDigest } from "../../src/channels/secret-connect.js";
+import { createFsDriver } from "../../src/storage/fs-driver.js";
+import { leaks } from "../support/canary.js";
+import { png } from "../support/images.js";
 import { addWorkspaceMember, seedOrganization, seedWorkspace, signedUser } from "../support/tenancy.js";
 import { type Fixture, PEPPER, startFixture } from "./auth/harness.js";
 
@@ -38,6 +45,44 @@ const adapter: ProviderAdapter = {
   connect,
 };
 
+const TOKEN = "42:picture-bot-token-test";
+type Download = "answers" | "drops" | "repeats the address";
+let download: Download = "answers";
+let picture: Buffer = Buffer.alloc(0);
+/** The file addresses asked for; each holds the bot token, as Telegram's do. */
+const downloads: string[] = [];
+const ok = (result: unknown) => Response.json({ ok: true, result });
+const BOT_ANSWERS: Record<string, unknown> = {
+  getMe: { id: 42, is_bot: true, first_name: "Pictured bot", username: "pictured_bot" },
+  getWebhookInfo: { url: "" },
+  getChat: {
+    id: -2000,
+    type: "channel",
+    title: "Pictured chat",
+    photo: { small_file_id: "small-1", big_file_id: "big-1" },
+  },
+  getChatMember: { status: "administrator", can_post_messages: true, user: { id: 42 } },
+  getFile: { file_id: "big-1", file_unique_id: "unique-1", file_path: "photos/file_1.png" },
+};
+
+// The Bot API and its file host: https://core.telegram.org/bots/api#getfile.
+async function telegramFake(url: string): Promise<Response> {
+  const { pathname } = new URL(url);
+  if (!pathname.startsWith("/file/")) return ok(BOT_ANSWERS[pathname.split("/").at(-1) ?? ""]);
+  downloads.push(url);
+  if (download === "drops") throw new TypeError(`fetch failed for ${url}`);
+  if (download === "repeats the address") {
+    return Response.json({ ok: false, error_code: 404, description: `no file at ${url}` }, { status: 404 });
+  }
+  return new Response(new Uint8Array(picture), { headers: { "content-type": "image/png" } });
+}
+const telegram = builtInManifests
+  .map((one) => manifestSchema.parse(one))
+  .find((one) => one.id === "telegram");
+const telegramAdapter = createBuiltInAdapters().telegram;
+if (!telegram || !telegramAdapter) throw new Error("no Telegram network is built in");
+
+let storageDir: string;
 let fx: Fixture;
 let workspace: string;
 let other: string;
@@ -45,17 +90,25 @@ const cookies: Record<string, string> = {};
 let challenge = "";
 let outbound = 0;
 
+const network: typeof fetch = (input, init) => {
+  outbound += 1;
+  const url = input instanceof Request ? input.url : String(input);
+  return new URL(url).hostname === "api.telegram.org" ? telegramFake(url) : fetch(input, init);
+};
+
 beforeAll(async () => {
+  storageDir = await mkdtemp(join(tmpdir(), "shoutory-paste-pictures-"));
+  picture = await png(640, 640);
   fx = await startFixture({
+    storage: createFsDriver(storageDir),
     channels: {
       providers: {
         [BOT]: { manifest: manifestOf(BOT, "bot_token", "bots.example.test"), adapter },
         [HOOK]: { manifest: manifestOf(HOOK, "webhook_url", HOOK_HOST), adapter },
+        telegram: { manifest: telegram, adapter: telegramAdapter },
       },
-      fetch: (input, init) => {
-        outbound += 1;
-        return fetch(input, init);
-      },
+      fetch: network,
+      fetchFor: () => network,
       pepper: new SealedSecret(PEPPER),
     },
   });
@@ -75,7 +128,10 @@ beforeAll(async () => {
   const made = await call("admin", workspace, "POST", `${BOT}/secret`, { secret: "route-bot-1:secret" });
   challenge = ((await made.json()) as { data: { challenge_id: string } }).data.challenge_id;
 }, 90_000);
-afterAll(() => fx.close());
+afterAll(async () => {
+  await fx.close();
+  await rm(storageDir, { recursive: true, force: true });
+});
 
 async function call(who: string, ws: string, method: string, path: string, body?: object) {
   await fx.admin((c) =>
@@ -203,7 +259,7 @@ async function pasted(token: string, channel?: string) {
   return data;
 }
 // The chat answering is what the poll records; here the same call the poll makes.
-async function answered(id: string, word: string) {
+async function answered(id: string, word: string, chat = "-1007") {
   const [{ bot_digest: digest }] = (
     await fx.admin((c) => c.query("SELECT bot_digest FROM app.connect_challenges WHERE id = $1", [id]))
   ).rows as [{ bot_digest: Buffer }];
@@ -211,7 +267,7 @@ async function answered(id: string, word: string) {
     tx.query("SELECT app.connect_challenge_match($1, $2, $3, $4, $5)", [
       digest,
       wordDigest(word),
-      "-1007",
+      chat,
       "Route chat",
       1,
     ]),
@@ -271,5 +327,62 @@ describe("a bot that reconnects its channel", () => {
     );
     expect(await connect(channel)).toBe(channel);
     expect(await mark(channel)).toEqual([null]);
+  });
+});
+
+/** The paste, the chat's answer and the completion of one Telegram bot; answers the channel and every body seen. */
+async function connectTelegram(token: string, chat: string) {
+  const bodies: string[] = [];
+  const send = async (method: string, path: string, body?: object) => {
+    const answer = await call("admin", workspace, method, path, body);
+    bodies.push(await answer.clone().text(), JSON.stringify([...answer.headers]));
+    return answer;
+  };
+  const made = await send("POST", "telegram/secret", { secret: token });
+  const { data } = (await made.json()) as { data: { challenge_id: string; word: string } };
+  await answered(data.challenge_id, data.word, chat);
+  const done = await send("POST", `telegram/challenge/${data.challenge_id}/complete`, { word: data.word });
+  expect(done.status).toBe(200);
+  const channel = ((await done.json()) as { data: { channel_id: string } }).data.channel_id;
+  const listed = await fx.request(`/api/v1/workspaces/${workspace}/channels`, {
+    headers: { cookie: cookies.admin ?? "" },
+  });
+  bodies.push(await listed.text());
+  return { channel, bodies };
+}
+
+/** Every row of every table of the application, as text. */
+const everyRow = () =>
+  fx.admin(async (client) => {
+    const tables = await client.query(
+      "SELECT format('%I.%I', schemaname, tablename) AS name FROM pg_tables WHERE schemaname IN ('app', 'auth')",
+    );
+    const rows: string[] = [];
+    for (const { name } of tables.rows as { name: string }[]) {
+      const found = await client.query(`SELECT row_to_json(t)::text AS row FROM ${name} AS t`);
+      rows.push(...found.rows.map((one) => one.row as string));
+    }
+    return rows.join("\n");
+  });
+
+const pictureKeyOf = async (channel: string) =>
+  (await fx.admin((c) => c.query("SELECT picture_key FROM app.channels WHERE id = $1", [channel]))).rows[0]
+    ?.picture_key;
+
+describe("a Telegram channel gets its picture and the bot token appears in no log, error, row or answer", () => {
+  it.each<[Download, string, boolean]>([
+    ["answers", "-2001", true],
+    ["drops", "-2002", false],
+    ["repeats the address", "-2003", false],
+  ])("when the file host %s", async (how, chat, kept) => {
+    download = how;
+    const token = `${TOKEN}-${chat.slice(1)}`;
+    const before = downloads.length;
+    const { channel, bodies } = await connectTelegram(token, chat);
+    expect(downloads.slice(before).some((url) => url.includes(token))).toBe(true);
+    const key = await pictureKeyOf(channel);
+    expect(typeof key === "string").toBe(kept);
+    const seen = [fx.logged.join("\n"), await everyRow(), ...bodies].join("\n");
+    expect(leaks(seen, [token])).toEqual([]);
   });
 });

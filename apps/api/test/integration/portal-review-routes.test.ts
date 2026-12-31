@@ -342,6 +342,42 @@ describe("a portal answer holds only what the allow-list names", () => {
   });
 });
 
+describe("what a client's page is told of a post's form", () => {
+  it("a client page's answer carries look, name, handle and picture and no provider name, author, post, channel or variant id, network address or token", async () => {
+    const r = await reviewer();
+    const address = "https://pictures.network.example/avatar-canary.png";
+    const name = await fx.admin(
+      async (client) =>
+        (
+          await client.query(
+            "UPDATE app.channels SET avatar = $2, handle = '@portal-handle' WHERE id = $1 RETURNING display_name",
+            [r.channel, address],
+          )
+        ).rows[0].display_name as string,
+    );
+    const answer = await call(r, "GET", `/api/portal/review/${r.request}`);
+    expect(answer.status).toBe(200);
+    const text = await answer.text();
+    const [variant] = (JSON.parse(text) as { data: { variants: Record<string, unknown>[] } }).data.variants;
+    expect(variant).toMatchObject({
+      channel: { display_name: name, handle: "@portal-handle" },
+      picture: null,
+      look: expect.any(Object),
+    });
+    const hidden = [
+      "fixture_oauth",
+      fixtureOAuthManifest.displayName,
+      owner,
+      r.channel,
+      r.variant,
+      address,
+      r.world.token,
+      r.world.device,
+    ];
+    expect(leaks(text, hidden)).toEqual([]);
+  });
+});
+
 describe("a portal answer says nothing of AI", () => {
   it("does not carry the AI mark of a version that has one", async () => {
     const r = await reviewer();

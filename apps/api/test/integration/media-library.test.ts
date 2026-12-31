@@ -3,7 +3,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Scope } from "@shoutory/core/authz/scopes";
+import { SealedSecret } from "@shoutory/core/crypto";
 import type { StorageDriver } from "@shoutory/core/storage";
+import { manifestSchema } from "@shoutory/provider-sdk/manifest";
+import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
+import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { collectMedia } from "../../src/jobs/media/gc.js";
 import { createLogger } from "../../src/logging/logger.js";
@@ -16,7 +20,7 @@ import {
   seedWorkspace,
   signedUser,
 } from "../support/tenancy.js";
-import { type Fixture, startFixture } from "./auth/harness.js";
+import { type Fixture, PEPPER, startFixture } from "./auth/harness.js";
 
 type User = { id: string; cookie: string };
 const SEATS = ["owner", "admin", "editor", "approver", "viewer"] as const;
@@ -36,7 +40,23 @@ const user = (name: string): User => {
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), "shoutory-media-library-"));
   storage = createFsDriver(root);
-  fx = await startFixture({ storage, mediaWorkspaceMaxBytes: 1_000_000 });
+  fx = await startFixture({
+    storage,
+    mediaWorkspaceMaxBytes: 1_000_000,
+    channels: {
+      providers: {
+        fixture_oauth: {
+          adapter: createFixtureAdapter({ baseUrl: "http://127.0.0.1:1", clientId: "c" }),
+          manifest: manifestSchema.parse({
+            ...fixtureOAuthManifest,
+            providerDefault: { max_length: 280, sensitive: false, tag: "x" },
+          }),
+        },
+      },
+      fetch,
+      pepper: new SealedSecret(PEPPER),
+    },
+  });
   const founder = await signedUser(fx, "library-org");
   org = await seedOrganization(fx, founder.id);
   ws = await seedWorkspace(fx, org);
@@ -111,6 +131,51 @@ const ROUTES: Route[] = [
   ["fit", "GET", (w, id) => `${base(w)}/${id}/fit`],
   ["parts", "GET", (w, id) => `${base(w)}/${id}/parts`],
 ];
+
+/** A text draft with no date, made by an editor through the API. */
+async function undatedDraft(who: User, workspace: string): Promise<string> {
+  const name = `favourite-draft-${randomUUID()}`;
+  const channel = await seedChannel(fx, workspace, "connected", name, "fixture_oauth");
+  const variant = { channel_id: channel, locale: null, post_type: "text", text: "hello" };
+  const made = await send(who, "POST", `/api/v1/workspaces/${workspace}/posts`, {
+    draft: { variants: [{ ...variant, parts: [], settings: {}, media: [] }] },
+  });
+  expect(made.status).toBe(201);
+  return ((await made.json()) as { data: { id: string } }).data.id;
+}
+
+const scheduleAt = (who: User, workspace: string, post: string) =>
+  fx.request(`/api/v1/workspaces/${workspace}/posts/${post}/schedule`, {
+    method: "POST",
+    headers: { cookie: who.cookie, "idempotency-key": randomUUID() },
+    body: { local_due: "2031-06-01T09:00" },
+  });
+
+describe("an editor marks a favourite and schedules an undated draft; a viewer cannot, and another workspace's ids are not found", () => {
+  it("the schedule", async () => {
+    const own = await undatedDraft(user("editor"), ws);
+    const theirs = await undatedDraft(user("foreign"), other);
+    expect((await scheduleAt(user("viewer"), ws, own)).status).toBe(403);
+    expect((await scheduleAt(user("foreign"), ws, own)).status).toBe(404);
+    expect((await scheduleAt(user("editor"), ws, theirs)).status).toBe(404);
+    const answer = await scheduleAt(user("editor"), ws, own);
+    expect(answer.status).toBe(200);
+  });
+
+  it("the favourite", async () => {
+    const own = await plantReady(ws);
+    const beside = await plantReady(ws);
+    const theirs = await plantReady(other);
+    const mark = (who: User, id: string) => send(who, "PATCH", `${base(ws)}/${id}`, { favourite: true });
+    expect((await mark(user("viewer"), own)).status).toBe(403);
+    expect((await mark(user("editor"), theirs)).status).toBe(404);
+    expect((await mark(user("editor"), own)).status).toBe(200);
+    const listed = await idsOf(await send(user("viewer"), "GET", `${base(ws)}?favourite=true&limit=100`));
+    expect(listed).toContain(own);
+    expect(listed).not.toContain(beside);
+    expect(listed).not.toContain(theirs);
+  });
+});
 
 describe("each route answers 404 for another workspace's medium and the list never holds its rows (floor)", () => {
   it.each(ROUTES)(

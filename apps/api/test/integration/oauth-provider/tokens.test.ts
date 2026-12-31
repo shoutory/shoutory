@@ -181,6 +181,28 @@ describe("what a grant reaches by workspace", () => {
   });
 });
 
+describe("a token of a suspended person", () => {
+  it("a token refreshed while its person is suspended opens nothing, and one refreshed otherwise opens", async () => {
+    const held = await member("editor");
+    const free = await member("editor");
+    const lasting = async (who: User) =>
+      issue(w, who, { clientId: await fresh(), workspaceIds: [w.wsA], scope: `${SCOPE} offline_access` });
+    const [theirs, other] = [await lasting(held), await lasting(free)];
+    // What a suspension by the instance admin writes.
+    await sql('UPDATE auth."user" SET suspended_at = now() WHERE id = $1', [held.id]);
+    await sql("DELETE FROM auth.session WHERE user_id = $1", [held.id]);
+    const kept = await refreshWith(w, other);
+    expect(kept.status).toBe(200);
+    expect((await readAt(w, String(kept.body.access_token), w.wsA)).status).toBe(200);
+    // A refused refresh leaves no token, which opens nothing either.
+    const token = String((await refreshWith(w, theirs)).body.access_token);
+    const title = `suspended-${held.id}`;
+    expect(refused((await readAt(w, token, w.wsA)).status)).toBe(true);
+    expect(refused((await writeAt(w, token, w.wsA, title, title)).status)).toBe(true);
+    expect(await effects(w, title)).toBe(0);
+  });
+});
+
 describe("refresh and revoke", () => {
   const revoke = async (who: User, grant: string) =>
     withUser(w.fx.db.pool("app"), who.id, (tx) => tx.query("SELECT app.revoke_oauth_grant($1)", [grant]));

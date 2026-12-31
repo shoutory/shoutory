@@ -1,4 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { open, SealedSecret } from "@shoutory/core/crypto";
 import type {
   AdapterContext,
@@ -12,11 +15,15 @@ import { errorResult } from "@shoutory/provider-sdk/result";
 import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
 import { startFixtureOAuthSimulator } from "@shoutory/testkit/fixture-oauth/simulator";
 import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
+import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createCredentialService } from "../../src/channels/credentials.js";
 import { createLogger } from "../../src/logging/logger.js";
+import { createFsDriver } from "../../src/storage/fs-driver.js";
 import { leaks } from "../support/canary.js";
 import { FAKE_CLIENT } from "../support/oauth-fake.js";
+import { goodPicture, serve } from "../support/picture-net.js";
+import { type Pictured, picturedProvider } from "../support/pictured-connect.js";
 import { addWorkspaceMember, seedOrganization, seedWorkspace, signedUser } from "../support/tenancy.js";
 import { type Fixture, keys, ORIGIN, PEPPER, startFixture } from "./auth/harness.js";
 
@@ -117,9 +124,18 @@ function noAccountAdapter() {
   return { ...real, connect };
 }
 
+// A provider that names the address of the account's picture, on a picture network of its own.
+let pictured: Pictured;
+let storageDir: string;
+
 beforeAll(async () => {
   sim = await startFixtureOAuthSimulator({ now: () => new Date() });
+  pictured = await picturedProvider();
+  const { mediaImportFetch, channels } = pictured.options();
+  storageDir = await mkdtemp(join(tmpdir(), "shoutory-connect-pictures-"));
   fx = await startFixture({
+    storage: createFsDriver(storageDir),
+    mediaImportFetch,
     channels: {
       providers: {
         [FIRST]: { adapter: adapter(), manifest: manifestOf(FIRST) },
@@ -127,11 +143,13 @@ beforeAll(async () => {
         [EARLY]: { adapter: earlyAdapter(), manifest: manifestOf(EARLY) },
         [NO_ACCOUNT]: { adapter: noAccountAdapter(), manifest: manifestOf(NO_ACCOUNT) },
         [HOOKED]: { adapter: hookedAdapter(), manifest: manifestOf(HOOKED) },
+        ...channels.providers,
         ...Object.fromEntries(
           REFUSALS.map(([id, code]) => [id, { adapter: refusingAdapter(code), manifest: manifestOf(id) }]),
         ),
       },
-      fetch,
+      fetch: channels.fetch,
+      fetchFor: channels.fetchFor,
       resolveTxt: async () => TXT_ANSWER,
       pepper: new SealedSecret(PEPPER),
     },
@@ -146,7 +164,9 @@ beforeAll(async () => {
 }, 90_000);
 afterAll(async () => {
   await sim.close();
+  await pictured.close();
   await fx.close();
+  await rm(storageDir, { recursive: true, force: true });
 });
 
 const challengeOf = (verifier: string) => createHash("sha256").update(verifier).digest("base64url");
@@ -909,6 +929,55 @@ describe("the per-user buckets of start and callback", () => {
     await rawCallbackAs(undefined, unknownState());
     expect(await buckets()).toBe(before + 1);
   }, 60_000);
+});
+
+/** One whole connect, in a workspace of its own, of an account whose picture is at `address`. */
+async function connectPictured(address: string) {
+  const ws = await ownWorkspace();
+  return { ws, ...(await pictured.connect(fx, admin.cookie, ws, address)) };
+}
+const pictureKeyOf = async (channel: string) =>
+  (await q<{ key: string | null }>("SELECT picture_key AS key FROM app.channels WHERE id = $1", [channel]))[0]
+    ?.key;
+const pictureRoute = (ws: string, channel: string) =>
+  fx.request(`/api/v1/workspaces/${ws}/channels/${channel}/picture`, { headers: { cookie: admin.cookie } });
+
+/** The copy the server keeps and serves: smaller than what it fetched. */
+async function keptPicture(ws: string, channel: string) {
+  const served = await pictureRoute(ws, channel);
+  expect(served.status).toBe(200);
+  const kept = await sharp(Buffer.from(await served.arrayBuffer())).metadata();
+  return { type: served.headers.get("content-type"), width: kept.width ?? 0 };
+}
+
+describe("an account picture is fetched and kept; an oversized or wrong-type one, a redirect and a private address are refused and the connect stands", () => {
+  it("keeps a smaller copy of the picture it fetched", async () => {
+    const { net } = pictured;
+    net.answer("/good.png", serve(await goodPicture(), "image/png"));
+    const made = await connectPictured(net.url("/good.png"));
+    expect(made.reason).toBeNull();
+    expect(net.asked).toContain("/good.png");
+    expect(await pictureKeyOf(made.channel)).toEqual(expect.any(String));
+    const kept = await keptPicture(made.ws, made.channel);
+    expect(kept.type).toMatch(/^image\//);
+    expect(kept.width).toBeGreaterThan(0);
+    expect(kept.width).toBeLessThan(1200);
+  }, 60_000);
+
+  it("refuses every other one, connects all the same and keeps nothing of them", async () => {
+    const { net } = pictured;
+    net.answer("/good.png", serve(await goodPicture(), "image/png"));
+    const outcomes: unknown[] = [];
+    const expected: unknown[] = [];
+    for (const [name, address] of await net.refused()) {
+      const made = await connectPictured(address);
+      outcomes.push([name, made.reason, made.channel !== "", await pictureKeyOf(made.channel)]);
+      expected.push([name, null, true, null]);
+    }
+    expect(outcomes).toEqual(expected);
+    const control = await connectPictured(net.url("/good.png"));
+    expect(await pictureKeyOf(control.channel)).toEqual(expect.any(String));
+  }, 120_000);
 });
 
 describe("secrets stay out of everything that is shown or logged", () => {

@@ -356,6 +356,8 @@ export interface FixtureOptions {
   /** The server's own address, for a test that serves the app on a port; absent, `ORIGIN`. */
   readonly publicOrigin?: string;
   readonly pepper?: SealedSecret;
+  /** What signed cookies and second factors hang on; absent, `SECRET`. */
+  readonly sessionSecret?: string;
   /** The key ring of the app's routes, sign-in apart; absent, `keys`. */
   readonly keys?: KeyProvider;
   readonly secrets?: readonly string[];
@@ -552,6 +554,11 @@ const boundOptions = (options: FixtureOptions) => ({
   ...(options.compose ? { compose: true } : {}),
 });
 
+const secretsOf = (options: FixtureOptions) => ({
+  secret: options.sessionSecret ?? SECRET,
+  pepper: options.pepper ?? new SealedSecret(PEPPER),
+});
+
 function buildOn(
   { logger, hibp, social, authPool, appPool, options, hub }: Parts,
   libraryPool: Parts["authPool"],
@@ -562,8 +569,7 @@ function buildOn(
     ...clock,
     ...(options.mailConfigured === undefined ? {} : { mailConfigured: options.mailConfigured }),
     publicOrigin: originOf(options),
-    secret: SECRET,
-    pepper: options.pepper ?? new SealedSecret(PEPPER),
+    ...secretsOf(options),
     keys,
     db: createAuthDb(libraryPool),
     pool: authPool,

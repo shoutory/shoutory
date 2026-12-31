@@ -294,6 +294,28 @@ describe("what a move refuses", () => {
   });
 });
 
+describe("undoing a move", () => {
+  it("a move is undone by the same command, and refused once the post is being published", async () => {
+    const planted = await plant();
+    // A first move gives the target a time to the minute, which is the one the undo must bring back.
+    expect((await move(user("author"), planted)).status).toBe(200);
+    const former = { ...planted, dueAt: "2099-07-01T10:00:00.000Z" };
+    expect((await move(user("author"), former, { local_due: "2099-08-01T10:00" })).status).toBe(200);
+    const moved = { ...planted, dueAt: "2099-08-01T10:00:00.000Z" };
+    expect((await move(user("author"), moved, { local_due: "2099-07-01T10:00" })).status).toBe(200);
+    expect((await variantRow(planted.variant)).due).toBe("2099-07-01T10:00");
+
+    const sending = await plant({
+      scheduleState: "in_progress",
+      op: { state: "dispatching", effect: "possible" },
+    });
+    const refused = await move(user("author"), sending);
+    expect([refused.status, refused.error?.details?.reason]).toEqual([409, "post_in_flight"]);
+    expect(await opStateOf(sending.op as string)).toEqual({ state: "dispatching", effect: "possible" });
+    expect((await variantRow(sending.variant)).due).not.toBe("2099-07-01T10:00");
+  });
+});
+
 describe("a drag that races the admission tick", () => {
   const admit = () =>
     withSystem(fx.db.pool("worker"), "ledger", (tx) =>

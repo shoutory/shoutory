@@ -807,6 +807,213 @@ describe("who may create a link", () => {
   });
 });
 
+const DAY = 86_400_000;
+const windowOf = (fromDays?: number, toDays?: number) => {
+  const query = new URLSearchParams();
+  if (fromDays !== undefined) query.set("from", new Date(Date.now() + fromDays * DAY).toISOString());
+  if (toDays !== undefined) query.set("to", new Date(Date.now() + toDays * DAY).toISOString());
+  return `?${query}`;
+};
+const LISTED = () => windowOf(-1, 5);
+
+const calendarPicture = (cookie: string, media: string, window = LISTED()) =>
+  fx.request(`${SHARE_CALENDAR}/media/${media}${window}`, { headers: { cookie } });
+
+// A calendar link, opened, whose one listed post holds a picture.
+async function pictured() {
+  const { content, share } = await shown("calendar");
+  const media = await plantThumb(content, BYTES.length);
+  return { content, share, media, cookie: await opened(share) };
+}
+
+// The frozen version's files, set to the ones named, in order.
+const attach = (version: string, media: readonly string[]) =>
+  fx.admin((client) =>
+    client.query(
+      `UPDATE app.post_versions SET snapshot = jsonb_set(snapshot, '{draft,variants,0,media}', $2::jsonb)
+       WHERE id = $1`,
+      [version, JSON.stringify(media.map((id) => ({ media_id: id, alt_text: null, crop: null })))],
+    ),
+  );
+
+describe("the pictures of a calendar link", () => {
+  it("a calendar link gets its post's picture, and never one of another workspace", async () => {
+    const mine = await pictured();
+    const theirs = await pictured();
+    const listed = await (await shareCall(fx, mine.cookie, "GET", RANGE())).json();
+    expect((listed as { data: { items: unknown[] } }).data.items).toMatchObject([{ media_id: mine.media }]);
+    const served = await calendarPicture(mine.cookie, mine.media);
+    expect([served.status, await served.text()]).toEqual([200, BYTES.toString()]);
+    // The other link serves its own, so the file refused below is one that can be served.
+    expect((await calendarPicture(theirs.cookie, theirs.media)).status).toBe(200);
+    const foreign = await calendarPicture(mine.cookie, theirs.media);
+    const unknown = await calendarPicture(mine.cookie, randomUUID());
+    expect([foreign.status, unknown.status]).toEqual([404, 404]);
+    const asOriginal = [
+      await fx.request(`${SHARE_CALENDAR}/media/${mine.media}/original${LISTED()}`, {
+        headers: { cookie: mine.cookie },
+      }),
+      await calendarPicture(mine.cookie, mine.media, `${LISTED()}&profile=original`),
+    ];
+    expect(asOriginal.map((answer) => answer.status)).toEqual([404, 400]);
+  });
+});
+
+// Another post of the same workspace with its own picture, changed so that the calendar does not list its file.
+async function unlistedBeside(ws: string, o: { opState?: string; change?: string }): Promise<string> {
+  // The names the first post planted are unique in a workspace.
+  await fx.admin(async (client) => {
+    for (const table of ["app.queues", "app.labels", "app.campaigns"]) {
+      await client.query(`UPDATE ${table} SET name = name || '-first' WHERE workspace_id = $1`, [ws]);
+    }
+  });
+  const content = await plantShared(fx, org, owner, {
+    workspace: ws,
+    ...(o.opState ? { opState: o.opState } : {}),
+  });
+  const media = await plantThumb(content, BYTES.length);
+  if (o.change) {
+    await fx.admin((client) =>
+      client.query(`UPDATE app.post_variants SET ${o.change} WHERE id = $1`, [content.variant]),
+    );
+  }
+  return media;
+}
+
+describe("which posts the pictures of a calendar link come from", () => {
+  it.each([
+    ["outside the window", { change: "due_at = now() + interval '10 days'" }],
+    ["a draft", { change: "schedule_state = 'draft'" }],
+    ["a failed one", { opState: "failed" }],
+    ["an unfrozen one", { change: "frozen_version_id = NULL" }],
+  ])("nor of a post it does not list in the window asked for: %s", async (_title, how) => {
+    const mine = await pictured();
+    const unlisted = await unlistedBeside(mine.content.ws, how);
+    expect((await calendarPicture(mine.cookie, mine.media)).status).toBe(200);
+    expect((await calendarPicture(mine.cookie, unlisted)).status).toBe(404);
+  });
+
+  it("nor of a post it does not list in the window asked for: a newer unfrozen edit's file", async () => {
+    const mine = await pictured();
+    const newer = await fx.admin(
+      async (client) =>
+        (
+          await client.query("SELECT current_version_id AS id FROM app.posts WHERE id = $1", [
+            mine.content.post,
+          ])
+        ).rows[0].id as string,
+    );
+    const edited = await plantThumb({ ...mine.content, version: newer }, BYTES.length);
+    expect((await calendarPicture(mine.cookie, mine.media)).status).toBe(200);
+    expect((await calendarPicture(mine.cookie, edited)).status).toBe(404);
+  });
+});
+
+describe("when the picture of a calendar link is refused", () => {
+  it.each([
+    ["more than 62 days", windowOf(0, 63)],
+    ["an end before the start", windowOf(5, 1)],
+    ["no start", windowOf(undefined, 5)],
+  ])(
+    "a window with %s is refused for a picture as the calendar itself refuses it",
+    async (_title, window) => {
+      const mine = await pictured();
+      expect((await calendarPicture(mine.cookie, mine.media)).status).toBe(200);
+      const refusalOf = async (answer: Response) => [
+        answer.status,
+        ((await answer.json()) as { error?: { code: string } }).error?.code,
+      ];
+      const calendar = await refusalOf(await shareCall(fx, mine.cookie, "GET", `${SHARE_CALENDAR}${window}`));
+      expect(calendar).toEqual([400, "validation_failed"]);
+      expect(await refusalOf(await calendarPicture(mine.cookie, mine.media, window))).toEqual(calendar);
+    },
+  );
+
+  it.each([
+    ["revoke", "UPDATE app.share_links SET revoked_at = now() WHERE id = $1"],
+    ["expiry", "UPDATE app.share_links SET expires_at = now() - interval '1 second' WHERE id = $1"],
+    [
+      "archive",
+      "UPDATE app.workspaces SET archived_at = now() WHERE id = (SELECT workspace_id FROM app.share_links WHERE id = $1)",
+    ],
+  ])("the picture is served while the link lives and never after %s", async (_title, end) => {
+    const mine = await pictured();
+    const served = await calendarPicture(mine.cookie, mine.media);
+    expect([served.status, served.headers.get("cache-control")]).toEqual([200, "no-store"]);
+    await fx.admin((client) => client.query(end, [mine.share.link]));
+    expect((await shareCall(fx, mine.cookie, "GET", RANGE())).status).toBe(401);
+    expect((await calendarPicture(mine.cookie, mine.media)).status).toBe(401);
+  });
+});
+
+describe("who gets the picture of a calendar link, and of which file", () => {
+  it("a preview or review session gets no calendar picture", async () => {
+    const mine = await pictured();
+    const preview = await plantShare(fx, mine.content.ws, owner, "preview", {
+      item: { post: mine.content.post, version: mine.content.version },
+    });
+    const review = await plantPortal(fx, org, owner, { workspace: mine.content.ws, state: "consumed" });
+    expect((await calendarPicture(mine.cookie, mine.media)).status).toBe(200);
+    const others = [await opened(preview), `${DEVICE_COOKIE}=${review.device}`];
+    for (const cookie of others) {
+      expect((await calendarPicture(cookie, mine.media)).status).toBe(401);
+    }
+  });
+
+  it.each([
+    ["deleted", "UPDATE app.media_assets SET state = 'deleted', deleted_at = now() WHERE id = $1"],
+    ["refused", "UPDATE app.media_assets SET state = 'rejected' WHERE id = $1"],
+  ])(
+    "a file %s after freezing is not served to the client calendar, and a ready one beside it is",
+    async (_title, change) => {
+      const mine = await pictured();
+      const beside = await plantThumb(mine.content, BYTES.length);
+      await attach(mine.content.version, [mine.media, beside]);
+      expect((await calendarPicture(mine.cookie, mine.media)).status).toBe(200);
+      await fx.admin((client) => client.query(change, [mine.media]));
+      expect((await calendarPicture(mine.cookie, beside)).status).toBe(200);
+      expect((await calendarPicture(mine.cookie, mine.media)).status).toBe(404);
+    },
+  );
+});
+
+describe("what a client page is told of a post's form", () => {
+  it("a client page's answer carries look, name, handle and picture and no provider name, author, post, channel or variant id, network address or token", async () => {
+    const { content, share } = await shown("preview");
+    const address = "https://pictures.network.example/avatar-canary.png";
+    const name = await fx.admin(
+      async (client) =>
+        (
+          await client.query("UPDATE app.channels SET avatar = $2 WHERE id = $1 RETURNING display_name", [
+            content.channel,
+            address,
+          ])
+        ).rows[0].display_name as string,
+    );
+    const answer = await shareCall(fx, await opened(share), "GET", SHARE_PREVIEW);
+    expect(answer.status).toBe(200);
+    const text = await answer.text();
+    const [variant] = (JSON.parse(text) as { data: { variants: Record<string, unknown>[] } }).data.variants;
+    expect(variant).toMatchObject({
+      channel_name: name,
+      handle: CANARY.channelHandle,
+      picture: null,
+      look: expect.any(Object),
+    });
+    const hidden = [
+      "fixture_oauth",
+      fixtureOAuthManifest.displayName,
+      content.author,
+      content.post,
+      content.channel,
+      content.variant,
+      address,
+      share.token,
+    ];
+    expect(leaks(text, hidden)).toEqual([]);
+  });
+});
+
 describe("revoking links", () => {
   it("revoking a link ends an open session at once, and the list shows kind, post title and expiry without a token", async () => {
     const { content, share } = await shown("calendar");
