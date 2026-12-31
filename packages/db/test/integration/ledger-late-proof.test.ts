@@ -456,6 +456,8 @@ describe("late proof while the replacement is out", () => {
     expect(cancels).toHaveLength(left === "cancelled" ? 1 : 0);
     expect(await opOf(w.ws, sent)).toMatchObject({ state: "published", usage: ["booked"] });
     expect(await commitsOf(other)).toBe(1);
+    // A person is told of the replacement that was stopped, and of none that ended by itself.
+    expect(await saysStopped(other)).toBe(left === "cancelled" ? true : undefined);
     expect(await eventsOf(sent)).toEqual(["operation.late_evidence", "operation.published"]);
     expect(await variantState(w.target.variant)).toBe("settled");
     expect(await publishedAt(w.target.variant)).toBe(true);
