@@ -7,7 +7,7 @@ import type { Logger } from "../logging/logger.js";
 import { eraseUserObjects, personalOrganizations } from "./erasure.js";
 import { type Due, purgeSubjects } from "./purge.js";
 
-const LEDGER_FOLDER = "erasure-ledger/";
+export const LEDGER_FOLDER = "erasure-ledger/";
 const PAGE = 1_000;
 // A scan reads at most this many pages of 1,000 keys; the mark it leaves lets the next scan go on from there.
 const LEDGER_PAGES = 100;

@@ -180,6 +180,9 @@ Row security survives a restore: the dump records it with each table, and the re
 It prints one JSON line (`replayed`, `failed`, `access_replayed`, `workspaces_without_owner`,
 `organizations_without_owner`) and then one line for each thing it leaves to you:
 
+- **"there is no ... ledger to replay"**: the ledger storage holds no entry of that kind, and its count is `null`. That
+  is right for a server that has never erased a person, or never taken access away. Otherwise the ledger storage is
+  missing or is not the one the server wrote: set it right and run `restore` again.
 - **"changed since the backup, check it"**: it cannot do this again by itself. Look at it and set it by hand.
 - **A suspended account.** Someone whose sign-in address changed after the backup is suspended, because the copy still
   holds the old one. You find them under Admin, Users. Check the address, then lift the suspension. Someone whose old

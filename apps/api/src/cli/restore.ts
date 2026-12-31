@@ -1,11 +1,13 @@
 import { parsePreviousPeppers, parseStorageEnv } from "@shoutory/core/config";
 import { SealedSecret } from "@shoutory/core/crypto";
 import { pepperDigest, pepperVersion } from "@shoutory/core/crypto/digest";
+import type { StorageDriver } from "@shoutory/core/storage";
 import { withSystem } from "@shoutory/db/context/system";
 import { withAdvisoryLock } from "@shoutory/db/locks";
 import type { AppPool } from "@shoutory/db/pool";
 import { z } from "zod";
 import {
+  LEDGER_FOLDER,
   type Ownerless,
   ownerlessSubjects,
   type ReplayDeps,
@@ -15,6 +17,7 @@ import {
 import type { LoadedRing } from "../keys/loader.js";
 import { createLogger } from "../logging/logger.js";
 import type { Composition } from "../main.js";
+import { ACCESS_FOLDER } from "../restore/access-entry.js";
 import { dropUnsent, endWaiting } from "../restore/end-waiting.js";
 import { finishRestore } from "../restore/mark.js";
 import { type AccessReport, replayAccess } from "../restore/replay-access.js";
@@ -26,16 +29,41 @@ import { openCustody } from "./secrets/check.js";
 const noOwner = (kind: "workspace" | "organization", id: string) =>
   `${kind} ${id} has no Owner. Name one of its members: shoutory ${kind} set-owner ${id} --email <their address>`;
 
-export function report(io: CliIo, result: ReplayResult & Ownerless, access: AccessReport): void {
+const LEDGERS = [
+  ["erasure", LEDGER_FOLDER],
+  ["access", ACCESS_FOLDER],
+] as const;
+
+type Ledger = (typeof LEDGERS)[number][0];
+
+/** The ledgers whose storage holds nothing: a count of 0 from one of them would read as "nothing was missed". */
+export async function absentLedgers(ledger: Pick<StorageDriver, "list">): Promise<Ledger[]> {
+  const absent: Ledger[] = [];
+  for (const [kind, folder] of LEDGERS)
+    if ((await ledger.list(folder, { limit: 1 })).keys.length === 0) absent.push(kind);
+  return absent;
+}
+
+const noLedger = (kind: Ledger) =>
+  `there is no ${kind} ledger to replay. If this server has erased or revoked anything, its ledger storage is ` +
+  "missing or is not the one it wrote: set it right and run `restore` again";
+
+export function report(
+  io: CliIo,
+  result: ReplayResult & Ownerless,
+  access: AccessReport,
+  absent: readonly Ledger[],
+): void {
   io.stdout(
     JSON.stringify({
-      replayed: result.replayed,
+      replayed: absent.includes("erasure") ? null : result.replayed,
       failed: result.failed.length + access.failed.length,
-      access_replayed: access.replayed,
+      access_replayed: absent.includes("access") ? null : access.replayed,
       workspaces_without_owner: result.ownerless,
       organizations_without_owner: result.ownerlessOrganizations,
     }),
   );
+  for (const kind of absent) io.stderr(noLedger(kind));
   for (const one of result.failed) io.stderr(`ledger entry ${one.ledgerId} was not replayed: ${one.reason}`);
   for (const one of access.failed) io.stderr(`access entry ${one.id} was not replayed: ${one.reason}`);
   for (const note of access.notes) io.stderr(note);
@@ -63,9 +91,10 @@ function peppers(env: NodeJS.ProcessEnv, pepper: SealedSecret) {
 
 // The erasures first: an account erased again takes no access to replay.
 async function replay(io: CliIo, deps: Steps): Promise<number> {
+  const absent = await absentLedgers(deps.ledger);
   const result = await replayLedger(deps);
   const access = await replayAccess(deps);
-  report(io, { ...result, ...(await ownerlessSubjects(deps.pool)) }, access);
+  report(io, { ...result, ...(await ownerlessSubjects(deps.pool)) }, access, absent);
   return result.failed.length + access.failed.length;
 }
 
