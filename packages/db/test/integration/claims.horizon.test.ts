@@ -104,6 +104,7 @@ describe("purge limits", () => {
   // changed account could sign in with, and restore_access_key removes an app's registration again. account_handover ends
   // every way in of an account nobody had confirmed, and choose_password_confirm spends the link that asked for it.
   // session_end and sessions_end_user end sessions for the worker, which has no right on that schema.
+  // second_factor_end is the operator's command: one named person's factor, sessions and waiting sign-ins.
   // purge_workspace_apps removes the apps a workspace registered once its 30 days after a deletion request are over.
   // No other definer-owned function may delete from an auth table.
   it("only the named definer-owned functions delete from an auth table", async () => {
@@ -128,6 +129,7 @@ describe("purge limits", () => {
       { proname: "restore_access_key" },
       { proname: "restore_access_suspend" },
       { proname: "restore_revoke_access" },
+      { proname: "second_factor_end" },
       { proname: "session_end" },
       { proname: "sessions_end_user" },
     ]);
