@@ -81,10 +81,6 @@ const BY_CALL: Record<string, [calls: number, why: string]> = {
     "known fault, not safe: a missed post that was edited has no version to ask for, so it waits with no request",
   ],
   "resolve_operation_core > ledger_apply_part_proof": [1, "it cancels and records what it stops itself"],
-  "restore_access_contact > portal_contact_set": [
-    1,
-    "a disable revokes inside; a contact missing from the copy has no access",
-  ],
   "restore_access_handover > revoke_member_oauth_grants": fault,
   "restore_access_leave > revoke_member_oauth_grants": [
     1,
