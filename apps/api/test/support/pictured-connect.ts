@@ -5,6 +5,7 @@ import { manifestSchema } from "@shoutory/provider-sdk/manifest";
 import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
 import { startFixtureOAuthSimulator } from "@shoutory/testkit/fixture-oauth/simulator";
 import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
+import { expect } from "vitest";
 import { type Fixture, PEPPER } from "../integration/auth/harness.js";
 import { FAKE_CLIENT } from "./oauth-fake.js";
 import { type PictureNet, pictureNet } from "./picture-net.js";
@@ -59,7 +60,7 @@ export async function picturedProvider(): Promise<Pictured> {
     },
   };
   const provider = { adapter, manifest: picturedManifest };
-  const through = net.through(fetch);
+  const through = net.apart(fetch);
   return {
     net,
     provider,
@@ -89,6 +90,7 @@ export async function picturedProvider(): Promise<Pictured> {
         { headers: { cookie } },
       );
       const landed = new URL(done.headers.get("location") ?? "", "https://app.example.test").searchParams;
+      expect(net.strays).toEqual([]);
       return { channel: landed.get("channel") ?? "", reason: landed.get("reason") };
     },
     async close() {

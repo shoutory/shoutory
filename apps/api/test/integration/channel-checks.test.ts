@@ -360,7 +360,7 @@ async function checkWithPictures(address: string): Promise<void> {
   });
   const adapter = { ...fixture, connect: { ...connect, identity } };
   const pictured = { ...providers, fixture_oauth: { adapter, manifest: daily } };
-  const through = net.through(refusingTelegram);
+  const through = net.apart(refusingTelegram);
   const now = () => new Date();
   const credentials = createCredentialService({
     pool: db.pool("worker"),
@@ -373,9 +373,10 @@ async function checkWithPictures(address: string): Promise<void> {
     providers: pictured,
   });
   const job = { credentials, checker: createHealthChecker({ credentials, now }) };
-  const kept = { storage: createFsDriver(storageDir) };
+  const kept = { storage: createFsDriver(storageDir), mediaImportFetch: net.egress };
   const common = { pool: db.pool("worker"), logger, providers: pictured, limit: 50, inspectMs: undefined };
   await checkDueChannels({ ...common, ...job, ...kept });
+  expect(net.strays).toEqual([]);
 }
 
 /** A channel as one connected before stands: the network's address is stored and no copy is kept. */

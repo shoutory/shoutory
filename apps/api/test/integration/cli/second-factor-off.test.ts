@@ -16,7 +16,7 @@ import {
   tokenOf,
   totpAt,
 } from "../auth/harness.js";
-import { auditActions, configure, login, sessionCookieOf } from "../auth/social-fake.js";
+import { configure, login, sessionCookieOf } from "../auth/social-fake.js";
 import { attempt, company } from "../auth/sso-support.js";
 
 const CHANGED_SECRET = "session-secret-after-change-0123456789abcdef";
@@ -139,15 +139,15 @@ const ROADS: [string, Road, typeof plainAddress][] = [
   ["a company sign-in", bySso, companyAddress],
 ];
 
-/** Neither the app's code nor a recovery code gets past a challenge sealed under the former secret. */
-async function codesRefused(jar: Jar, enrolled: Enrolled): Promise<boolean[]> {
+/** Whether the app's code, then a recovery code, is refused at the challenge the browser holds. */
+async function codesRefused(jar: Jar, enrolled: Enrolled, on: Fixture = changed): Promise<boolean[]> {
   const tries: [string, string][] = [
     ["/api/auth/two-factor/verify-totp", totpAt(enrolled.secret, 1)],
     ["/api/auth/two-factor/verify-backup-code", enrolled.backupCodes[0] ?? ""],
   ];
   const refused: boolean[] = [];
   for (const [path, code] of tries) {
-    const done = await changed.request(path, { body: { code }, headers: jar.header });
+    const done = await on.request(path, { body: { code }, headers: jar.header });
     refused.push(done.status !== 200 && sessionCookieOf(done) === undefined);
   }
   return refused;
@@ -190,8 +190,17 @@ const written = () =>
     return found.rows[0] as Record<string, string>;
   });
 
-const factorChanges = async (email: string) =>
-  (await auditActions(fx, email)).filter((row) => row.action === "auth.factor_change").length;
+/** The audit rows of changes to the person's second factor, oldest first: those about them, whoever acted. */
+const factorChanges = (email: string) =>
+  fx.admin(async (client) => {
+    const found = await client.query(
+      `SELECT l.actor_ref AS actor, u.id::text AS person
+       FROM app.audit_logs l JOIN auth."user" u ON u.id::text = l.resource_id
+       WHERE u.email = $1 AND l.action = 'auth.factor_change' ORDER BY l.at, l.id`,
+      [email],
+    );
+    return found.rows as { actor: string; person: string }[];
+  });
 
 /** Every ending mail queued for the address: the stored rows, and the links they open to. */
 const endingMails = async (email: string) => {
@@ -215,7 +224,10 @@ describe("the command ends one named person's second factor, writes the audit ro
     expect([answer.code, answer.err]).toEqual([0, ""]);
     expect(await factorOf(named.email)).toEqual({ on: false, rows: 0 });
     expect(await factorOf(other.email)).toEqual({ on: true, rows: 1 });
-    expect(await factorChanges(named.email)).toBe(before + 1);
+    const after = await factorChanges(named.email);
+    expect(after).toHaveLength(before.length + 1);
+    // The operator did it: the row is about the person and does not say they did.
+    expect(after.at(-1)?.actor).not.toBe(after.at(-1)?.person);
     const mail = await endingMails(named.email);
     expect(mail.count).toBe(1);
     expect((await endingMails(other.email)).count).toBe(0);
@@ -263,5 +275,20 @@ describe("the command ends every session of that person and no other person's", 
     expect((await turnOff(named.email)).code).toBe(0);
     expect(await fx.sessionCount(named.email)).toBe(0);
     expect(await fx.sessionCount(other)).toBe(others);
+  });
+
+  it("lets no challenge opened before it be finished after it", async () => {
+    const named = await fx.enrolled(unique("open-challenge"));
+    const other = await fx.enrolled(unique("open-bystander"));
+    const held = new Jar().add(await withPassword(fx, named.email));
+    const others = new Jar().add(await withPassword(fx, other.email));
+    expect((await turnOff(named.email)).code).toBe(0);
+    expect(await codesRefused(held, named, fx)).toEqual([true, true]);
+    expect(await fx.sessionCount(named.email)).toBe(0);
+    const finished = await fx.request("/api/auth/two-factor/verify-totp", {
+      body: { code: totpAt(other.secret, 1) },
+      headers: others.header,
+    });
+    expect(finished.status).toBe(200);
   });
 });

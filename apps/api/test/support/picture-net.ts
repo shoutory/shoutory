@@ -1,10 +1,9 @@
 import { createServer, type ServerResponse } from "node:http";
 import { type EgressRequest, egressFetch } from "@shoutory/provider-sdk/egress";
-import { fetchOf } from "@shoutory/provider-sdk/egress/fetch-adapter";
 import { createOperatorPolicy } from "@shoutory/provider-sdk/egress/policy";
 import { listenLoopback } from "@shoutory/provider-sdk/loopback";
 import sharp from "sharp";
-import { png } from "./images.js";
+import { png, vastPng } from "./images.js";
 
 /** The host that serves pictures, and one whose name resolves to an address no member may reach. */
 const OPEN_HOST = "pictures.example.test";
@@ -61,11 +60,42 @@ export interface PictureNet {
   readonly asked: string[];
   /** The guarded egress under the operator's policy, as a member-named address leaves. */
   egress(request: EgressRequest): ReturnType<typeof egressFetch>;
-  /** A fetch that sends the two picture hosts through the guarded egress and everything else to `rest`. */
-  through(rest: typeof fetch): typeof fetch;
+  /**
+   * The network's own fetch, which may not reach a picture host: a picture address is named by the account, so it
+   * leaves only through `egress`. An attempt fails and is noted in `strays`; everything else goes to `rest`.
+   */
+  apart(rest: typeof fetch): typeof fetch;
+  readonly strays: string[];
   /** Each way a picture address can be refused, as a path already answering that way. */
   refused(): Promise<[string, string][]>;
   close(): Promise<void>;
+}
+
+/** Makes the server answer each path that must be refused, and names them. */
+async function refusedAddresses(
+  answer: PictureNet["answer"],
+  url: (path: string, host?: string) => string,
+): Promise<[string, string][]> {
+  const good = await goodPicture();
+  answer("/oversized.png", serve(await oversized(), "image/png"));
+  answer("/page.html", serve("<html></html>", "text/html"));
+  answer("/drawing.svg", serve(SVG, "image/svg+xml"));
+  answer("/claims.png", serve("these bytes are not an image", "image/png"));
+  answer("/short.png", cutShort(good, good.length + 5_000_000));
+  answer("/turns-inward.png", redirectTo(url("/good.png", PRIVATE_HOST)));
+  answer("/moved.png", redirectTo(url("/good.png")));
+  answer("/vast.png", serve(vastPng(10_000, 10_000), "image/png"));
+  return [
+    ["a redirect to a good public picture", url("/moved.png")],
+    ["a small file of enormous dimensions", url("/vast.png")],
+    ["an oversized one", url("/oversized.png")],
+    ["a page", url("/page.html")],
+    ["an SVG", url("/drawing.svg")],
+    ["bytes that only claim to be an image", url("/claims.png")],
+    ["a body shorter than its declared length", url("/short.png")],
+    ["a redirect to a private address", url("/turns-inward.png")],
+    ["a private address", url("/good.png", PRIVATE_HOST)],
+  ];
 }
 
 export async function pictureNet(): Promise<PictureNet> {
@@ -85,7 +115,7 @@ export async function pictureNet(): Promise<PictureNet> {
   });
   const egress = (request: EgressRequest) =>
     egressFetch(request, { request: { kind: "user_url" }, operator });
-  const guarded = fetchOf(egress, { timeoutMs: 5_000 });
+  const strays: string[] = [];
   const url = (path: string, host = OPEN_HOST) => `http://${host}:${port}${path}`;
   const answer = (path: string, how: Answer) => void answers.set(path, how);
   return {
@@ -93,29 +123,15 @@ export async function pictureNet(): Promise<PictureNet> {
     answer,
     asked,
     egress,
-    through: (rest) => (input, init) => {
+    apart: (rest) => async (input, init) => {
       const address = input instanceof Request ? input.url : String(input);
       const { hostname } = new URL(address);
-      return (hostname === OPEN_HOST || hostname === PRIVATE_HOST ? guarded : rest)(input, init);
+      if (hostname !== OPEN_HOST && hostname !== PRIVATE_HOST) return rest(input, init);
+      strays.push(address);
+      throw new Error("a picture address was asked for by the network's own fetch");
     },
-    refused: async () => {
-      const good = await goodPicture();
-      answer("/oversized.png", serve(await oversized(), "image/png"));
-      answer("/page.html", serve("<html></html>", "text/html"));
-      answer("/drawing.svg", serve(SVG, "image/svg+xml"));
-      answer("/claims.png", serve("these bytes are not an image", "image/png"));
-      answer("/short.png", cutShort(good, good.length + 5_000_000));
-      answer("/turns-inward.png", redirectTo(url("/good.png", PRIVATE_HOST)));
-      return [
-        ["an oversized one", url("/oversized.png")],
-        ["a page", url("/page.html")],
-        ["an SVG", url("/drawing.svg")],
-        ["bytes that only claim to be an image", url("/claims.png")],
-        ["a body shorter than its declared length", url("/short.png")],
-        ["a redirect to a private address", url("/turns-inward.png")],
-        ["a private address", url("/good.png", PRIVATE_HOST)],
-      ];
-    },
+    strays,
+    refused: () => refusedAddresses(answer, url),
     close: () =>
       new Promise((resolve) => {
         server.closeAllConnections();

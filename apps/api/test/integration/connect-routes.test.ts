@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { open, SealedSecret } from "@shoutory/core/crypto";
@@ -21,6 +21,7 @@ import { createCredentialService } from "../../src/channels/credentials.js";
 import { createLogger } from "../../src/logging/logger.js";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
 import { leaks } from "../support/canary.js";
+import { jpeg } from "../support/images.js";
 import { FAKE_CLIENT } from "../support/oauth-fake.js";
 import { goodPicture, serve } from "../support/picture-net.js";
 import { type Pictured, picturedProvider } from "../support/pictured-connect.js";
@@ -978,7 +979,33 @@ describe("an account picture is fetched and kept; an oversized or wrong-type one
     const control = await connectPictured(net.url("/good.png"));
     expect(await pictureKeyOf(control.channel)).toEqual(expect.any(String));
   }, 120_000);
+
+  it("leaves only the new object in storage when the account is connected again with another picture", async () => {
+    const { net } = pictured;
+    net.answer("/good.png", serve(await goodPicture(), "image/png"));
+    net.answer("/changed.jpg", serve(await jpeg({ width: 1200, height: 1200 }), "image/jpeg"));
+    const earlier = await storedObjects();
+    const added = async () => [...(await storedObjects())].filter(([name]) => !earlier.has(name));
+
+    const first = await connectPictured(net.url("/good.png"));
+    const before = await added();
+    const again = await pictured.connect(fx, admin.cookie, first.ws, net.url("/changed.jpg"));
+    const after = await added();
+
+    expect(again.channel).toBe(first.channel);
+    expect(before.length).toBeGreaterThan(0);
+    expect(after).toHaveLength(before.length);
+    expect(after.map(([, bytes]) => bytes)).not.toEqual(before.map(([, bytes]) => bytes));
+  }, 60_000);
 });
+
+/** Every file the storage driver holds, with its bytes. */
+async function storedObjects(): Promise<Map<string, string>> {
+  const found = await readdir(storageDir, { recursive: true, withFileTypes: true });
+  const files = found.filter((one) => one.isFile()).map((one) => join(one.parentPath, one.name));
+  const read = files.sort().map(async (name) => [name, await readFile(name, "base64")] as const);
+  return new Map(await Promise.all(read));
+}
 
 describe("secrets stay out of everything that is shown or logged", () => {
   it("the verifier, state and tokens are in no log, audit row, redirect URL or flow row", async () => {

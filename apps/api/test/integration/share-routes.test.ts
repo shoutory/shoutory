@@ -893,6 +893,23 @@ describe("which posts the pictures of a calendar link come from", () => {
     expect((await calendarPicture(mine.cookie, unlisted)).status).toBe(404);
   });
 
+  it("nor of a post it does not list in the window asked for: a deleted post's file", async () => {
+    const mine = await pictured();
+    const unlisted = await unlistedBeside(mine.content.ws, {});
+    // Served while its post stands, so the refusal below is for the deletion.
+    expect((await calendarPicture(mine.cookie, unlisted)).status).toBe(200);
+    await fx.admin((client) =>
+      client.query(
+        `UPDATE app.posts SET deleted_at = now()
+         WHERE id = (SELECT v.post_id FROM app.post_versions AS v
+                     WHERE v.snapshot #>> '{draft,variants,0,media,0,media_id}' = $1)`,
+        [unlisted],
+      ),
+    );
+    expect((await calendarPicture(mine.cookie, unlisted)).status).toBe(404);
+    expect((await calendarPicture(mine.cookie, mine.media)).status).toBe(200);
+  });
+
   it("nor of a post it does not list in the window asked for: a newer unfrozen edit's file", async () => {
     const mine = await pictured();
     const newer = await fx.admin(
@@ -963,6 +980,10 @@ describe("who gets the picture of a calendar link, and of which file", () => {
   it.each([
     ["deleted", "UPDATE app.media_assets SET state = 'deleted', deleted_at = now() WHERE id = $1"],
     ["refused", "UPDATE app.media_assets SET state = 'rejected' WHERE id = $1"],
+    [
+      "left without a ready thumb",
+      "UPDATE app.media_derivatives SET state = 'pending' WHERE media_id = $1 AND profile = 'thumb'",
+    ],
   ])(
     "a file %s after freezing is not served to the client calendar, and a ready one beside it is",
     async (_title, change) => {

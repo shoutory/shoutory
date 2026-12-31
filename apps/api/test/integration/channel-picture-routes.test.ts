@@ -168,6 +168,34 @@ describe("the picture of a channel a preview link shows", () => {
   }, 60_000);
 });
 
+/** The cookie of a browser that opened a calendar link of the workspace. */
+async function calendarSession(ws: string) {
+  const share = await plantShare(fx, ws, owner.id, "calendar");
+  const { response } = await postShareOpen(fx, share.token, "calendar", { peer: freshPeer() });
+  const device = cookieNamed(response, DEVICE_COOKIE)?.value;
+  expect(device).toEqual(expect.any(String));
+  return `${DEVICE_COOKIE}=${device}`;
+}
+
+describe("a session of one kind reads no picture of another kind", () => {
+  it("gives a calendar link and a review no preview picture, and a preview link no review picture", async () => {
+    const seen = await previewed();
+    const review = await reviewed();
+    expect((await get(seen.cookie, seen.path(seen.ref))).status).toBe(200);
+    expect((await get(review.cookie, review.path(review.request))).status).toBe(200);
+    const media = `${SHARE_MEDIA}/${randomUUID()}/thumb`;
+    for (const cookie of [await calendarSession(seen.ws), review.cookie]) {
+      const answer = await get(cookie, seen.path(seen.ref));
+      expect(answer.status).toBeGreaterThanOrEqual(400);
+      expect(await refusal(answer)).toEqual(await refusal(await get(cookie, media)));
+    }
+    const answer = await get(seen.cookie, review.path(review.request));
+    const unknown = `/api/portal/media/${randomUUID()}/thumb`;
+    expect(answer.status).toBeGreaterThanOrEqual(400);
+    expect(await refusal(answer)).toEqual(await refusal(await get(seen.cookie, unknown)));
+  }, 90_000);
+});
+
 /** One open request for the client's review on a new channel of the workspace. */
 async function plantRequest(client: Db, w: { ws: string; contact: string; grant: string; channel: string }) {
   const id = async (sql: string, params: unknown[]) => (await client.query(sql, params)).rows[0].id as string;
