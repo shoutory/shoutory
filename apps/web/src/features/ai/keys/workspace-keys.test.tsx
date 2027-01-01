@@ -7,6 +7,7 @@ import {
   closeApp,
   confirmPassword,
   json,
+  onPhone,
   openApp,
   optionTexts,
   pageOf,
@@ -125,6 +126,15 @@ describe("the keys of a workspace", () => {
       "No AI keys yet. Add your provider key to use AI features in this workspace.",
     );
     expect(byId("ai-key-add").textContent).toBe("Add key");
+  });
+
+  it("shows a key as a card on a phone, with its actions", async () => {
+    onPhone();
+    await open({ keys: [aiKey()] });
+    expect(section().querySelector("table")).toBeNull();
+    expect(row().tagName).toBe("LI");
+    expect(plain(row())).toContain("Main key");
+    expect(row().querySelector('[data-testid="ai-key-revoke"]')).not.toBeNull();
   });
 
   it("shows a key by its label, provider and last four characters, read left to right", async () => {

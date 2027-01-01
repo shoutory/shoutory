@@ -6,9 +6,10 @@ import { outcomeUnknown, request } from "../../../http/client";
 import type { Workspace } from "../../../shell/shell-data";
 import { Button } from "../../../ui/button";
 import { ConfirmChange, useHeadingFocus } from "../../../ui/change-actions";
+import { DataTable } from "../../../ui/data-table";
 import { UNCONFIRMED } from "../../../ui/unconfirmed";
 import { KeyDialog, type KeyTarget } from "./key-dialog";
-import { KeyTableRow, type Saved } from "./key-row";
+import { KeyScope, KeyTests, type Saved, useKeyColumns } from "./key-row";
 import { type KeyRow, openChoices, type ProviderChoice, providerOf, type Server } from "./keys-data";
 import { type OfflineLine, useOfflineLine, useOfflineWords } from "./offline-line";
 import { useReadAfterFailure } from "./use-read-after-failure";
@@ -31,38 +32,6 @@ interface Props {
 }
 
 type Open = { mode: "add" } | { mode: "replace" | "revoke" | "choose"; row: KeyRow } | null;
-
-function Head({ shared }: { shared: boolean }) {
-  return (
-    <thead>
-      <tr>
-        <th className="pe-5 text-start">
-          <Trans id="ai.keys.label">Label</Trans>
-        </th>
-        <th className="pe-5 text-start">
-          <Trans id="ai.keys.provider">Provider</Trans>
-        </th>
-        <th className="pe-5 text-start">
-          <Trans id="ai.keys.key">Key</Trans>
-        </th>
-        <th className="pe-5 text-start">
-          <Trans id="ai.keys.added_by">Added by</Trans>
-        </th>
-        {shared ? (
-          <th className="pe-5 text-start">
-            <Trans id="api_keys.col.workspaces">Workspaces</Trans>
-          </th>
-        ) : null}
-        <th className="pe-5 text-start">
-          <Trans id="ai.keys.col_state">State</Trans>
-        </th>
-        <th className="sr-only">
-          <Trans id="members.col_actions">Actions</Trans>
-        </th>
-      </tr>
-    </thead>
-  );
-}
 
 function RevokeKey({ base, row, onClose, onRevoked, onFailure }: RevokeProps) {
   const stepUp = useStepUp();
@@ -150,34 +119,34 @@ type TableProps = Props & { screen: Screen; setOpen: (open: Open) => void; offli
 function Table(props: TableProps) {
   const { t } = useLingui();
   const { base, servers, workspaces, screen, setOpen, offline } = props;
+  const columns = useKeyColumns({
+    workspaces,
+    offline,
+    onTested: props.onTested,
+    look: (row) => ({
+      choice: screen.revokedFor(row) ?? providerOf(row, servers),
+      saved: screen.savedOf(row),
+      revoked: screen.revokedFor(row) !== undefined,
+    }),
+    actionsFor: (row) => ({
+      replace: () => setOpen({ mode: "replace", row }),
+      revoke: () => setOpen({ mode: "revoke", row }),
+      ...(workspaces ? { choose: () => setOpen({ mode: "choose", row }) } : {}),
+    }),
+  });
   return (
-    <div className="relative overflow-x-auto" data-testid="ai-keys-scroll">
-      <table aria-label={t({ id: "ai.keys.title", message: "AI keys" })} className="w-full text-start">
-        <Head shared={workspaces !== undefined} />
-        <tbody>
-          {screen.rows.map((row) => (
-            <KeyTableRow
-              // A verdict is about one version of one key: another version draws the row anew.
-              key={`${row.id}:${screen.saved[row.id]?.revision ?? 0}:${row.updated_at}`}
-              base={base}
-              row={row}
-              choice={screen.revokedFor(row) ?? providerOf(row, servers)}
-              saved={screen.savedOf(row)}
-              revoked={screen.revokedFor(row) !== undefined}
-              offline={offline}
-              workspaces={workspaces}
-              onGone={props.refresh}
-              onTested={props.onTested}
-              actions={{
-                replace: () => setOpen({ mode: "replace", row }),
-                revoke: () => setOpen({ mode: "revoke", row }),
-                ...(workspaces ? { choose: () => setOpen({ mode: "choose", row }) } : {}),
-              }}
-            />
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <KeyTests.Provider value={{ base, onGone: props.refresh }}>
+      <DataTable
+        label={t({ id: "ai.keys.title", message: "AI keys" })}
+        testId="ai-keys-scroll"
+        rows={screen.rows}
+        // A verdict is about one version of one key: another version draws the row anew.
+        rowId={(row) => `${row.id}:${screen.saved[row.id]?.revision ?? 0}:${row.updated_at}`}
+        rowProps={(row) => ({ "data-testid": "ai-key-row", "data-key": row.id })}
+        rowScope={KeyScope}
+        columns={columns}
+      />
+    </KeyTests.Provider>
   );
 }
 

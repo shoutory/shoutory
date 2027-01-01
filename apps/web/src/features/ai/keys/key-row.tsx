@@ -1,6 +1,8 @@
-import { Trans } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import { createContext, type ReactNode, useContext } from "react";
 import type { Workspace } from "../../../shell/shell-data";
 import { Button } from "../../../ui/button";
+import type { Column } from "../../../ui/data-table";
 import { DirText, nameList } from "../../../ui/dir-text";
 import { ErrorPanel } from "../../../ui/error-panel";
 import { testCopy, useKeyTest, useVerdictWords } from "./key-test";
@@ -24,20 +26,6 @@ interface RowActions {
   readonly revoke: () => void;
   /** Present on the organization's screen, where a key serves chosen workspaces. */
   readonly choose?: () => void;
-}
-
-interface Props {
-  base: string;
-  row: KeyRow;
-  choice: ProviderChoice;
-  saved: Saved | undefined;
-  revoked: boolean;
-  workspaces: readonly Workspace[] | undefined;
-  actions: RowActions;
-  /** The server holds no such key any more. */
-  onGone: () => void;
-  onTested: (() => void) | undefined;
-  offline: OfflineLine;
 }
 
 function State({ saved, test, name }: { saved: Saved | undefined; test: Test; name: string }) {
@@ -117,66 +105,137 @@ function Served({ row, workspaces }: { row: KeyRow; workspaces: readonly Workspa
   return <>{nameList(names)}</>;
 }
 
-export function KeyTableRow(props: Props) {
-  const { base, row, choice, saved, revoked, workspaces, actions, onGone } = props;
+/** What testing a key needs from the screen. */
+export const KeyTests = createContext<{ base: string; onGone: () => void }>({
+  base: "",
+  onGone: () => undefined,
+});
+
+const RowTest = createContext<Test | null>(null);
+
+/** One test for each row, which its state and its buttons both read. */
+export function KeyScope({ row, children }: { row: KeyRow; children: ReactNode }) {
+  const { base, onGone } = useContext(KeyTests);
   const test = useKeyTest(base, (error) => {
     if (error.state === "not_found") onGone();
   });
   return (
-    <tr data-testid="ai-key-row" data-key={row.id} className="align-top">
-      <td className="py-2 pe-5">
+    <RowTest.Provider key={row.id} value={test}>
+      {children}
+    </RowTest.Provider>
+  );
+}
+
+function useRowTest(): Test {
+  const test = useContext(RowTest);
+  if (!test) throw new Error("a key's cell is outside its row");
+  return test;
+}
+
+function StateCell({ saved, name }: { saved: Saved | undefined; name: string }) {
+  return <State saved={saved} test={useRowTest()} name={name} />;
+}
+
+function ButtonsCell(props: Omit<ButtonsProps, "test">) {
+  return <Buttons {...props} test={useRowTest()} />;
+}
+
+function Provided({ choice, revoked }: { choice: ProviderChoice; revoked: boolean }) {
+  return (
+    <div className="max-w-64 break-words">
+      {choice.server_id === undefined ? choice.name : <DirText dir="ltr">{choice.name}</DirText>}
+      {revoked ? null : (
+        <span className="block">
+          <TermsLink choice={choice} />
+        </span>
+      )}
+    </div>
+  );
+}
+
+function AddedBy({ row }: { row: KeyRow }) {
+  return (
+    <div className="min-w-24 max-w-48 break-words">
+      {row.added_by === null ? (
+        <Trans id="api_keys.row.creator_gone">A member who has left</Trans>
+      ) : (
+        <DirText>{row.added_by}</DirText>
+      )}
+    </div>
+  );
+}
+
+export interface KeyColumns {
+  /** The organization's workspaces, where a key is shared with some of them. */
+  workspaces: readonly Workspace[] | undefined;
+  /** How the screen knows one key: its provider, what was saved about it here, and whether it was revoked. */
+  look: (row: KeyRow) => { choice: ProviderChoice; saved: Saved | undefined; revoked: boolean };
+  actionsFor: (row: KeyRow) => RowActions;
+  offline: OfflineLine;
+  onTested: (() => void) | undefined;
+}
+
+export function useKeyColumns({ workspaces, look, actionsFor, offline, onTested }: KeyColumns) {
+  const { t } = useLingui();
+  const shared: Column<KeyRow>[] = workspaces
+    ? [
+        {
+          id: "workspaces",
+          header: t({ id: "api_keys.col.workspaces", message: "Workspaces" }),
+          cell: (row) =>
+            look(row).revoked ? null : (
+              <div className="min-w-32 max-w-64 break-words">
+                <Served row={row} workspaces={workspaces} />
+              </div>
+            ),
+        },
+      ]
+    : [];
+  const columns: Column<KeyRow>[] = [
+    {
+      id: "label",
+      header: t({ id: "ai.keys.label", message: "Label" }),
+      rowHeader: true,
+      cell: (row) => (
         <div className="min-w-32 max-w-64 break-words">
           <DirText>{row.label}</DirText>
         </div>
-      </td>
-      <td className="py-2 pe-5">
-        <div className="max-w-64 break-words">
-          {choice.server_id === undefined ? choice.name : <DirText dir="ltr">{choice.name}</DirText>}
-          {revoked ? null : (
-            <span className="block">
-              <TermsLink choice={choice} />
-            </span>
-          )}
-        </div>
-      </td>
-      <td className="py-2 pe-5 whitespace-nowrap">
-        {row.last4 === null ? null : <code dir="ltr">…{row.last4}</code>}
-      </td>
-      <td className="py-2 pe-5">
-        <div className="min-w-24 max-w-48 break-words">
-          {row.added_by === null ? (
-            <Trans id="api_keys.row.creator_gone">A member who has left</Trans>
-          ) : (
-            <DirText>{row.added_by}</DirText>
-          )}
-        </div>
-      </td>
-      {workspaces && !revoked ? (
-        <td className="py-2 pe-5">
-          <div className="min-w-32 max-w-64 break-words">
-            <Served row={row} workspaces={workspaces} />
-          </div>
-        </td>
-      ) : null}
-      {workspaces && revoked ? <td /> : null}
-      <td className="py-2 pe-5">
-        {revoked ? (
-          <Trans id="ai.keys.revoked">Revoked</Trans>
-        ) : (
-          <State saved={saved} test={test} name={choice.name} />
-        )}
-      </td>
-      <td className="py-2">
-        {revoked ? null : (
-          <Buttons
-            row={row}
-            test={test}
-            actions={actions}
-            offline={props.offline}
-            onTested={props.onTested}
-          />
-        )}
-      </td>
-    </tr>
-  );
+      ),
+    },
+    {
+      id: "provider",
+      header: t({ id: "ai.keys.provider", message: "Provider" }),
+      cell: (row) => <Provided {...look(row)} />,
+    },
+    {
+      id: "key",
+      header: t({ id: "ai.keys.key", message: "Key" }),
+      className: "whitespace-nowrap",
+      cell: (row) => (row.last4 === null ? null : <code dir="ltr">…{row.last4}</code>),
+    },
+    {
+      id: "added_by",
+      header: t({ id: "ai.keys.added_by", message: "Added by" }),
+      cell: (row) => <AddedBy row={row} />,
+    },
+    ...shared,
+    {
+      id: "state",
+      header: t({ id: "ai.keys.col_state", message: "State" }),
+      cell: (row) => {
+        const { revoked, saved, choice } = look(row);
+        if (revoked) return <Trans id="ai.keys.revoked">Revoked</Trans>;
+        return <StateCell saved={saved} name={choice.name} />;
+      },
+    },
+    {
+      id: "actions",
+      header: t({ id: "members.col_actions", message: "Actions" }),
+      cell: (row) =>
+        look(row).revoked ? null : (
+          <ButtonsCell row={row} actions={actionsFor(row)} offline={offline} onTested={onTested} />
+        ),
+    },
+  ];
+  return columns;
 }

@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { createMemoryRouter, matchRoutes, type RouteObject, RouterProvider } from "react-router";
 import { vi } from "vitest";
 import { routes } from "../../src/routes";
+import { PHONE } from "../../src/ui/use-media-query";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -1381,6 +1382,19 @@ export function mount(element: React.ReactElement, locale: "en" | "ar" = "en") {
   root = createRoot(host);
   act(() => root?.render(createElement(I18nProvider, { i18n }, element)));
   return host;
+}
+
+/** From here the screens are drawn as on a phone; `vi.restoreAllMocks` ends it. */
+export function onPhone() {
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (query) =>
+      ({
+        matches: query === PHONE,
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }) as never,
+  );
 }
 
 export function closeApp() {
