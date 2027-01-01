@@ -7,6 +7,7 @@ import { Button } from "../../ui/button";
 import { useChange } from "../../ui/change-actions";
 import { Choice, Choices } from "../../ui/choices";
 import { ErrorPanel } from "../../ui/error-panel";
+import { keepPlace } from "../../ui/keep-place";
 import { useFormatPrefs } from "../../ui/localized";
 import { Switch } from "../../ui/switch";
 import { ErrorFileButton } from "./error-file";
@@ -68,11 +69,13 @@ function useCancel(
   }, onFailure);
 }
 
+type Behind = "fresh" | "reading" | "failed";
+
 // The counts of the job, which come from the server and never from the screen's own sums. They are behind from an edit
 // until the read after it answers, and stay marked so while that read fails.
 function useCounts(base: string, first: Validated) {
   const [job, setJob] = useState<Validated>(first);
-  const [behind, setBehind] = useState<"fresh" | "reading" | "failed">("fresh");
+  const [behind, setBehind] = useState<Behind>("fresh");
   const recount = () => {
     setBehind("reading");
     void request(jobSchema, `${base}/${first.id}`).then(
@@ -90,15 +93,20 @@ function useCounts(base: string, first: Validated) {
   return { job, behind, recount };
 }
 
-function Stale({ behind, recount }: { behind: "reading" | "failed"; recount: () => void }) {
+// The line is on the page before it has anything to say, so that a screen reader hears it arrive.
+function Stale({ behind, recount }: { behind: Behind; recount: () => void }) {
   return (
-    <div className="flex flex-wrap items-center gap-3" data-testid="import-counts-stale">
-      <p role="status">
-        <Trans id="import.review.counts_stale">These counts are from before your last change.</Trans>
-      </p>
-      <Button data-testid="import-recount" busy={behind === "reading"} onPress={recount}>
-        <Trans id="import.review.recount">Count again</Trans>
-      </Button>
+    <div role="status">
+      {behind === "fresh" ? null : (
+        <div ref={keepPlace} className="flex flex-wrap items-center gap-3" data-testid="import-counts-stale">
+          <p>
+            <Trans id="import.review.counts_stale">These counts are from before your last change.</Trans>
+          </p>
+          <Button data-testid="import-recount" busy={behind === "reading"} onPress={recount}>
+            <Trans id="import.review.recount">Count again</Trans>
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -298,7 +306,7 @@ export function ReviewStep({ workspace, job: first, onCommitted, onCancelled }: 
   return (
     <section className="flex flex-col gap-5" data-testid="import-review">
       <Counts job={job} />
-      {behind === "fresh" ? null : <Stale behind={behind} recount={recount} />}
+      <Stale behind={behind} recount={recount} />
       <ModeChoice mode={mode} onMode={setMode} />
       {job.invalid === 0 ? null : (
         <div className="flex flex-wrap items-center gap-5">

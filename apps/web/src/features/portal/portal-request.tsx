@@ -231,8 +231,7 @@ function ChangesNote({
   // The note is asked for from the bar at the bottom of a phone, which may be far above it.
   useEffect(() => note.current?.focus(), []);
   return (
-    // Room under the field, so that focusing it does not leave it behind the bar.
-    <div className="flex scroll-mb-32 flex-col gap-2">
+    <div className="flex flex-col gap-2">
       <TextArea
         inputRef={note}
         label={t({ id: "portal.changes.label", message: "What should change?" })}
@@ -273,7 +272,7 @@ function Decide({ view, onDecided }: { view: RequestView; onDecided: (notice: No
   return (
     <>
       {mode === "changes" ? <ChangesNote value={note} onChange={setNote} missing={noteMissing} /> : null}
-      <div className={DECIDE_BAR} data-testid="portal-decide">
+      <div className={DECIDE_BAR} data-testid="portal-decide" data-bottom-bar>
         <Button
           rank="primary"
           data-testid="portal-approve"

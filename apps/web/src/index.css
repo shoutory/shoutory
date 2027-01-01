@@ -109,6 +109,13 @@
   }
 }
 
+/* A bar held at the bottom of a phone must not cover what takes the focus above it. */
+@media (width < 48rem) {
+  :root:has([data-bottom-bar]) {
+    scroll-padding-block-end: 6rem;
+  }
+}
+
 /*
  * A bottom sheet covers the end of the page: room to scroll the last text above it, and focus scrolls clear of it. The
  * 60dvh are the sheet and, on a phone, the bar it stands on.

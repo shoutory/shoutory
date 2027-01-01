@@ -249,6 +249,8 @@ describe("the decision on a phone", () => {
     expect([...bar.classList]).toEqual(expect.arrayContaining(["max-md:sticky", "max-md:bottom-0"]));
     // A sticky part is held inside its parent, so it has to be a child of the page itself.
     expect(bar.parentElement?.tagName).toBe("MAIN");
+    // The page keeps room under what takes the focus, so the bar does not cover it.
+    expect(bar.hasAttribute("data-bottom-bar")).toBe(true);
   });
 
   it("puts the keyboard in the note when changes are asked for, so the note is on screen", async () => {

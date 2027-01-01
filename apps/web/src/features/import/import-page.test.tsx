@@ -1171,8 +1171,10 @@ describe("the import review marks stale counts, reads the job again after a lost
     await press("import-edit-save");
     expect(byId("import-counts-stale")?.textContent).toContain("before your last change");
     failing = false;
+    (byId("import-recount") as HTMLElement).focus();
     await press("import-recount");
     expect(byId("import-counts-stale")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it.each([
