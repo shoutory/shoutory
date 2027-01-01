@@ -154,7 +154,8 @@ export function CalendarGrid(props: GridProps) {
           events={props.events}
           displayEventTime={false}
           {...overflow}
-          columnEventClass="overflow-y-clip"
+          // Names a timed event for its card, which has to keep to the height of the event's time.
+          columnEventClass="overflow-y-clip calendar-timed"
           dayCellClass={weekendClass}
           dayLaneClass={weekendClass}
           dayHeaderClass={weekendClass}

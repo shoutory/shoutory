@@ -55,6 +55,13 @@ describe("the grid as a region", () => {
     expect(region?.getAttribute("tabindex")).toBe("0");
     expect(region?.className).not.toMatch(/\bh-\[|\bmin-h-/);
   });
+
+  it("marks the events of a time grid, whose cards have a height to keep to", async () => {
+    const host = mount({ view: "week" });
+    await vi.waitFor(() =>
+      expect(host.querySelector('.calendar-timed [data-testid="seeded"]')).not.toBeNull(),
+    );
+  });
 });
 
 describe("the day on a phone", () => {

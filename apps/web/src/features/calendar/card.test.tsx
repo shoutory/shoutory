@@ -106,6 +106,22 @@ describe("the calendar card shows member text safely", () => {
   });
 });
 
+// A timed event has the height of its time, and the card in it wraps what does not fit out of sight, so no line is
+// cut. Only a browser has heights: here, that the card says so, and what comes first.
+describe("a card in a time grid", () => {
+  it("drops whole parts, keeping the time and then one line of text", () => {
+    const host = render(<CalendarCard item={item({})} channel="Acme Page" />);
+    const card = host.querySelector('[data-testid="calendar-card"]') as HTMLElement;
+    for (const part of ["flex-wrap", "content-start", "overflow-hidden", "min-h-0", "flex-1", "*:shrink-0"])
+      expect(card.className).toContain(`in-[.calendar-timed]:${part}`);
+    const time = host.querySelector('[data-testid="card-time"]');
+    expect(time?.className).toContain("in-[.calendar-timed]:-order-2");
+    const label = host.querySelector('[data-testid="card-label"]');
+    expect(label?.className).toContain("in-[.calendar-timed]:-order-1");
+    expect(label?.querySelector("p")?.className).toContain("in-[.calendar-timed]:line-clamp-1");
+  });
+});
+
 describe("the times on a card", () => {
   const time = (host: HTMLElement) => host.querySelector('[data-testid="card-time"]')?.textContent ?? "";
 

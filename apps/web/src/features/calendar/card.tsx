@@ -28,6 +28,13 @@ export const CLOCK: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-d
 /** The class of a link in the calendar's text, shared by the screen and the quick view. */
 export const LINK = "min-h-6 pointer-coarse:min-h-11 link";
 
+// In a time grid the card is as tall as its event. A part that does not fit wraps whole into a column out of sight, so
+// that no line is cut; the time and one line of the text come first.
+const TIMED =
+  "in-[.calendar-timed]:min-h-0 in-[.calendar-timed]:flex-1 in-[.calendar-timed]:flex-wrap " +
+  "in-[.calendar-timed]:content-start in-[.calendar-timed]:gap-0 in-[.calendar-timed]:overflow-hidden " +
+  "in-[.calendar-timed]:py-0 in-[.calendar-timed]:*:w-full in-[.calendar-timed]:*:shrink-0";
+
 interface CardProps {
   item: CalendarItem;
   /** The channel and the platform, from the workspace's lists; a card without them still shows its text. */
@@ -48,7 +55,10 @@ function Times({ item, zone }: { item: CalendarItem; zone: string }) {
   const at = new Date(item.due_at);
   const post = item.due_tz !== zone;
   return (
-    <span className="text-xs text-text-muted" data-testid="card-time">
+    <span
+      className="text-xs text-text-muted in-[.calendar-timed]:-order-2 in-[.calendar-timed]:w-full"
+      data-testid="card-time"
+    >
       <DirText dir="ltr">{formatDate(at, prefs, zone, CLOCK)}</DirText>
       {post ? (
         <>
@@ -81,12 +91,13 @@ export function CalendarCard({
       data-state={item.state}
       data-variant={item.variant_id}
       {...(moving ? { "data-moving": "true" } : {})}
-      className={`flex min-w-0 flex-col gap-1 rounded-sm bg-surface px-2 py-1 text-start text-text ${ring}`}
+      className={`flex min-w-0 flex-col gap-1 rounded-sm bg-surface px-2 py-1 text-start text-text ${ring} ${TIMED}`}
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
+      {/* In a time grid the time and the channel are parts of their own, so the text comes between them. */}
+      <div className="flex min-w-0 flex-wrap items-center gap-2 in-[.calendar-timed]:contents">
         <Times item={item} zone={zone} />
         {channel === undefined ? null : (
-          <span className="min-w-0 text-xs wrap-anywhere">
+          <span className="min-w-0 text-xs wrap-anywhere in-[.calendar-timed]:w-full">
             <DirText>{channel}</DirText>
             <LocaleTag locale={item.locale} />
           </span>
@@ -95,9 +106,12 @@ export function CalendarCard({
       <div
         data-testid="card-label"
         data-colour={first === undefined ? undefined : colourOf(first.colour)}
-        className={`min-w-0 ${first === undefined ? "" : `border-s-4 ps-2 ${STRIPE[colourOf(first.colour)]}`}`}
+        className={`min-w-0 in-[.calendar-timed]:-order-1 ${first === undefined ? "" : `border-s-4 ps-2 ${STRIPE[colourOf(first.colour)]}`}`}
       >
-        <p dir="auto" className={`line-clamp-2 text-sm wrap-anywhere ${missed ? "line-through" : ""}`}>
+        <p
+          dir="auto"
+          className={`line-clamp-2 text-sm wrap-anywhere in-[.calendar-timed]:line-clamp-1 ${missed ? "line-through" : ""}`}
+        >
           {item.excerpt}
         </p>
       </div>

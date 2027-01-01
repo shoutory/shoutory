@@ -55,6 +55,37 @@ test("desk: a week opens with its first post's hour at the top of the region", a
   });
 });
 
+// A card holds to its event's height: each part of it is wholly shown or wholly out of sight, and the time and the text
+// are shown.
+for (const locale of LOCALES) {
+  test(`desk: no card of a week cuts a line in half (${locale})`, async ({ browser }) => {
+    const found = screenOf("calendar");
+    const options = { audience: found.audience, locale, theme: "light" as const, viewport: DESK };
+    await inPage(browser, options, async (page) => {
+      await openScreen(page, found, browser);
+      const cards = await page.locator(".calendar-timed [data-testid='calendar-card']").evaluateAll((all) =>
+        all.map((card) => {
+          const box = card.getBoundingClientRect();
+          const event = (card.closest(".calendar-timed") as HTMLElement).getBoundingClientRect();
+          const parts = [...card.querySelectorAll("p, span[data-testid]")].map((part) => {
+            const own = part.getBoundingClientRect();
+            const shown = own.left < box.right - 1 && own.right > box.left + 1;
+            return { shown, cut: shown && (own.bottom > box.bottom + 1 || own.top < box.top - 1) };
+          });
+          const text = card.querySelector("[data-testid='card-label']")?.getBoundingClientRect();
+          return {
+            cut: parts.filter((part) => part.cut).length,
+            outgrown: box.bottom > event.bottom + 1,
+            textShown: text !== undefined && text.left < box.right - 1 && text.bottom <= box.bottom + 1,
+          };
+        }),
+      );
+      expect(cards.length).toBeGreaterThan(0);
+      for (const card of cards) expect(card).toEqual({ cut: 0, outgrown: false, textShown: true });
+    });
+  });
+}
+
 // The dialog lists the newest hundred published posts, far more than a phone shows at once.
 test("phone: the add-post dialog of a pool keeps its buttons in reach of a hundred posts", async ({
   browser,
