@@ -11,6 +11,7 @@ import { NotFoundPage } from "../../pages/system-pages";
 import { useOnline } from "../../shell/offline-banner";
 import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
+import { type Column, DataTable } from "../../ui/data-table";
 import { Dialog } from "../../ui/dialog";
 import { DirText, isolate } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
@@ -202,33 +203,61 @@ function useChange(workspace: string, onDone: (feed: Feed | null, id: string) =>
   return { busy, refused, run, clear: () => setRefused(null) };
 }
 
-function FeedRow({
-  feed,
-  canEdit,
-  queues,
-  onQueue,
-  onAsk,
-  onResume,
-  resuming,
-}: {
-  feed: Feed;
-  canEdit: boolean;
-  queues: Queues;
-  onQueue: () => void;
-  onAsk: (kind: "pause" | "delete") => void;
-  onResume: () => void;
-  resuming: boolean;
-}) {
-  const { t } = useLingui();
-  const online = useOnline();
+function Address({ feed }: { feed: Feed }) {
   const every = formatNumber(feed.interval_minutes, useFormatPrefs());
-  const name = isolate(feed.url);
-  const locked = canEdit
+  return (
+    <>
+      <span className="block max-w-80 break-words">
+        <DirText dir="ltr">{feed.url}</DirText>
+      </span>
+      <p className="text-sm text-text-muted">
+        <Trans id="rss.every">Every {every} minutes</Trans>
+      </p>
+    </>
+  );
+}
+
+/** What a control says when the member may read feeds and not change them. */
+function useLocked(canEdit: boolean) {
+  const { t } = useLingui();
+  return canEdit
     ? {}
     : {
         "aria-disabled": true as const,
         reason: t({ id: "rss.read_only", message: "You can read feeds but cannot change them." }),
       };
+}
+
+function Targets({ feed, canEdit, queues, onQueue }: GridProps & { feed: Feed }) {
+  const { t } = useLingui();
+  const locked = useLocked(canEdit);
+  const name = isolate(feed.url);
+  return (
+    <>
+      {feed.channels.map((channel) => (
+        <div key={channel.id}>
+          <DirText>{channel.name}</DirText>
+        </div>
+      ))}
+      <p className="my-2 text-sm text-text-muted" data-testid="rss-destination">
+        <Destination feed={feed} queues={queues} />
+      </p>
+      <Button
+        data-testid="rss-queue-change"
+        aria-label={t({ id: "rss.queue.change_named", message: `Settings for ${name}` })}
+        onPress={() => onQueue(feed)}
+        {...locked}
+      >
+        <Trans id="rss.queue.change">Settings</Trans>
+      </Button>
+    </>
+  );
+}
+
+function FeedActions({ feed, canEdit, onAsk, onResume, resuming }: GridProps & { feed: Feed }) {
+  const { t } = useLingui();
+  const online = useOnline();
+  const locked = useLocked(canEdit);
   const offline = online
     ? {}
     : {
@@ -236,62 +265,25 @@ function FeedRow({
         reason: t({ id: "auth.offline", message: "You are offline. This needs the server." }),
       };
   return (
-    <tr ref={keepPlace} data-testid="rss-row" data-feed={feed.id} className="border-t border-border">
-      <td className="align-top py-3 pe-4">
-        <span className="block max-w-80 break-words">
-          <DirText dir="ltr">{feed.url}</DirText>
-        </span>
-        <p className="text-sm text-text-muted">
-          <Trans id="rss.every">Every {every} minutes</Trans>
-        </p>
-      </td>
-      <td className="align-top py-3 pe-4">
-        {feed.channels.map((channel) => (
-          <div key={channel.id}>
-            <DirText>{channel.name}</DirText>
-          </div>
-        ))}
-        <p className="my-2 text-sm text-text-muted" data-testid="rss-destination">
-          <Destination feed={feed} queues={queues} />
-        </p>
-        <Button
-          data-testid="rss-queue-change"
-          aria-label={t({ id: "rss.queue.change_named", message: `Settings for ${name}` })}
-          onPress={onQueue}
-          {...locked}
-        >
-          <Trans id="rss.queue.change">Settings</Trans>
+    <div className="flex flex-wrap gap-3">
+      {feed.active ? (
+        <Button data-testid="rss-pause" onPress={() => onAsk("pause", feed)} {...locked}>
+          <Trans id="rss.pause">Pause</Trans>
         </Button>
-      </td>
-      <td className="align-top py-3 pe-4" data-testid="rss-status">
-        <Status feed={feed} />
-        <Counts feed={feed} />
-      </td>
-      <td className={`align-top py-3 pe-4 ${DATE_CELL}`}>
-        <When at={feed.last_fetched_at} />
-      </td>
-      <td className="align-top py-3">
-        <div className="flex flex-wrap gap-3">
-          {feed.active ? (
-            <Button data-testid="rss-pause" onPress={() => onAsk("pause")} {...locked}>
-              <Trans id="rss.pause">Pause</Trans>
-            </Button>
-          ) : (
-            <Button
-              data-testid="rss-resume"
-              busy={resuming}
-              onPress={onResume}
-              {...(canEdit ? offline : locked)}
-            >
-              <Trans id="rss.resume">Resume</Trans>
-            </Button>
-          )}
-          <Button rank="danger" data-testid="rss-delete" onPress={() => onAsk("delete")} {...locked}>
-            <Trans id="rss.delete">Delete</Trans>
-          </Button>
-        </div>
-      </td>
-    </tr>
+      ) : (
+        <Button
+          data-testid="rss-resume"
+          busy={resuming}
+          onPress={() => onResume(feed)}
+          {...(canEdit ? offline : locked)}
+        >
+          <Trans id="rss.resume">Resume</Trans>
+        </Button>
+      )}
+      <Button rank="danger" data-testid="rss-delete" onPress={() => onAsk("delete", feed)} {...locked}>
+        <Trans id="rss.delete">Delete</Trans>
+      </Button>
+    </div>
   );
 }
 
@@ -358,39 +350,7 @@ function AskDialog({
   );
 }
 
-function FeedHead() {
-  return (
-    <thead>
-      <tr className="text-start text-sm text-text-muted">
-        <th scope="col" className="pb-2 pe-4 text-start font-medium">
-          <Trans id="rss.col.feed">Feed</Trans>
-        </th>
-        <th scope="col" className="pb-2 pe-4 text-start font-medium">
-          <Trans id="rss.col.channels">Channels</Trans>
-        </th>
-        <th scope="col" className="pb-2 pe-4 text-start font-medium">
-          <Trans id="rss.col.status">Last read</Trans>
-        </th>
-        <th scope="col" className="pb-2 pe-4 text-start font-medium">
-          <Trans id="rss.col.when">When</Trans>
-        </th>
-        <th scope="col" className="pb-2 text-start font-medium">
-          <Trans id="rss.col.actions">Actions</Trans>
-        </th>
-      </tr>
-    </thead>
-  );
-}
-
-function FeedGrid({
-  feeds,
-  canEdit,
-  queues,
-  onQueue,
-  onAsk,
-  onResume,
-  resuming,
-}: {
+interface GridProps {
   feeds: Feed[];
   canEdit: boolean;
   queues: Queues;
@@ -398,38 +358,53 @@ function FeedGrid({
   onAsk: (kind: "pause" | "delete", feed: Feed) => void;
   onResume: (feed: Feed) => void;
   resuming: boolean;
-}) {
+}
+
+function FeedGrid(props: GridProps) {
   const { t } = useLingui();
-  // A scroll box is a tab stop, so a keyboard user can scroll a wide table.
+  const columns: Column<Feed>[] = [
+    {
+      id: "feed",
+      header: t({ id: "rss.col.feed", message: "Feed" }),
+      rowHeader: true,
+      cell: (feed) => <Address feed={feed} />,
+    },
+    {
+      id: "channels",
+      header: t({ id: "rss.col.channels", message: "Channels" }),
+      cell: (feed) => <Targets {...props} feed={feed} />,
+    },
+    {
+      id: "status",
+      header: t({ id: "rss.col.status", message: "Last read" }),
+      cell: (feed) => (
+        <div data-testid="rss-status">
+          <Status feed={feed} />
+          <Counts feed={feed} />
+        </div>
+      ),
+    },
+    {
+      id: "when",
+      header: t({ id: "rss.col.when", message: "When" }),
+      className: DATE_CELL,
+      cell: (feed) => <When at={feed.last_fetched_at} />,
+    },
+    {
+      id: "actions",
+      header: t({ id: "rss.col.actions", message: "Actions" }),
+      cell: (feed) => <FeedActions {...props} feed={feed} />,
+    },
+  ];
   return (
-    <section
-      className="relative overflow-x-auto"
-      aria-label={t({ id: "rss.table.caption", message: "Feeds of this workspace" })}
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: the labelled region must be reachable to scroll it
-      tabIndex={0}
-      data-testid="rss-feeds-scroll"
-    >
-      <table className="w-full text-start" data-testid="rss-table">
-        <caption className="sr-only">
-          <Trans id="rss.table.caption">Feeds of this workspace</Trans>
-        </caption>
-        <FeedHead />
-        <tbody>
-          {feeds.map((feed) => (
-            <FeedRow
-              key={feed.id}
-              feed={feed}
-              canEdit={canEdit}
-              queues={queues}
-              onQueue={() => onQueue(feed)}
-              onAsk={(kind) => onAsk(kind, feed)}
-              onResume={() => onResume(feed)}
-              resuming={resuming}
-            />
-          ))}
-        </tbody>
-      </table>
-    </section>
+    <DataTable
+      label={t({ id: "rss.table.caption", message: "Feeds of this workspace" })}
+      testId="rss-feeds-scroll"
+      rows={props.feeds}
+      rowId={(feed) => feed.id}
+      rowProps={(feed) => ({ ref: keepPlace, "data-testid": "rss-row", "data-feed": feed.id })}
+      columns={columns}
+    />
   );
 }
 
