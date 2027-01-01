@@ -17,7 +17,17 @@ import {
 import { type FormPart, multipartOf } from "@shoutory/provider-sdk/multipart";
 import { errorResult, type ProviderResult, refusingFile } from "@shoutory/provider-sdk/result";
 import { z } from "zod";
-import { type Call, callApi, type Found, getMe, lost, mayPostIn, NO_EFFECT, type Reply } from "./api.js";
+import {
+  type Call,
+  callApi,
+  downloadFile,
+  type Found,
+  getMe,
+  lost,
+  mayPostIn,
+  NO_EFFECT,
+  type Reply,
+} from "./api.js";
 import { telegramManifest } from "./manifest.js";
 import { pollChallenge } from "./updates.js";
 
@@ -345,6 +355,32 @@ async function inspect(context: AdapterContext, input: InspectInput): Promise<Pr
 
 const readBack = async (): Promise<ProviderResult> => refusal("no_read_back");
 
+// `getChat` answers the chat's photo as file ids and `getFile` the path of one (core.telegram.org/bots/api#chatphoto
+// and #getfile, read 2027-01-01). A path is taken only as plain segments, so it can add nothing else to the address.
+const photoSchema = z.object({ photo: z.object({ small_file_id: z.string().max(512) }).optional() });
+const fileSchema = z.object({
+  file_path: z
+    .string()
+    .max(256)
+    .regex(/^[\w-]+(\/[\w-]+)*(\.\w+)?$/),
+});
+
+async function picture(context: AdapterContext, input: InspectInput): Promise<ProviderResult> {
+  const { accessToken: token, providerAccountId: chatId } = input;
+  if (chatId === undefined) return refusal("bad_request");
+  const chat = await callApi(context, token, { method: "getChat", kind: "read", json: { chat_id: chatId } });
+  if (!chat.ok) return chat.result;
+  const shown = photoSchema.safeParse(chat.result);
+  if (!shown.success) return errorResult({ ...NO_EFFECT, errorClass: "unknown" });
+  if (shown.data.photo === undefined) return { ok: true, ...NO_EFFECT };
+  const json = { file_id: shown.data.photo.small_file_id };
+  const named = await callApi(context, token, { method: "getFile", kind: "read", json });
+  if (!named.ok) return named.result;
+  const file = fileSchema.safeParse(named.result);
+  if (!file.success) return errorResult({ ...NO_EFFECT, errorClass: "unknown" });
+  return downloadFile(context, token, file.data.file_path);
+}
+
 const connect: ConnectAdapter = { verifySecret, pollChallenge };
 
 export const createTelegramAdapter = (): ProviderAdapter => ({
@@ -354,5 +390,6 @@ export const createTelegramAdapter = (): ProviderAdapter => ({
   edit,
   delete: remove,
   inspect,
+  picture,
   connect,
 });

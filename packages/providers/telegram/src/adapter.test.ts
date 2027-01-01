@@ -706,3 +706,25 @@ describe("inspecting the bot in the chat", () => {
     expect(result).toMatchObject(barred);
   });
 });
+
+describe("the chat's photo", () => {
+  const picture = (context: AdapterContext) => createTelegramAdapter().picture?.(context, account);
+
+  it("is none for a chat that has none", async () => {
+    const result = await picture(fake({ getChat: ok({ id: -1, type: "channel" }) }).context);
+    expect(result).toEqual({ ok: true, effect: "none" });
+  });
+
+  // The address of a file holds the token, so nothing but plain segments is ever added to it.
+  it.each(["../bot42/deleteWebhook", "photos/a.png?x=1", "photos/%2e%2e/a", "/etc/hosts", "a//b"])(
+    "is not fetched from the path %s",
+    async (path) => {
+      const { context, calls } = fake({
+        getChat: ok({ photo: { small_file_id: "small-1" } }),
+        getFile: ok({ file_path: path }),
+      });
+      expect(await picture(context)).toMatchObject({ ok: false, errorClass: "unknown" });
+      expect(calls.map((call) => call.method)).toEqual(["getChat", "getFile"]);
+    },
+  );
+});

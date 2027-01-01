@@ -137,7 +137,8 @@ function failureOf(response: Response, body: unknown, kind: Kind, now: Date): [P
   return [{ ...errorResult({ ...NO_EFFECT, errorClass: "permanent", providerCode: code }), ...base }, phrase];
 }
 
-async function answerJson(response: Response): Promise<unknown> {
+/** The body, or nothing where there is none or it is longer than `max`. */
+async function bodyWithin(response: Response, max: number): Promise<Buffer | undefined> {
   const reader = response.body?.getReader();
   if (reader === undefined) return undefined;
   const chunks: Uint8Array[] = [];
@@ -146,14 +147,20 @@ async function answerJson(response: Response): Promise<unknown> {
     const part = await reader.read();
     if (part.done) break;
     size += part.value.byteLength;
-    if (size > MAX_ANSWER_BYTES) {
+    if (size > max) {
       await reader.cancel();
       return undefined;
     }
     chunks.push(part.value);
   }
+  return Buffer.concat(chunks);
+}
+
+async function answerJson(response: Response): Promise<unknown> {
+  const body = await bodyWithin(response, MAX_ANSWER_BYTES);
+  if (body === undefined) return undefined;
   try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    return JSON.parse(body.toString("utf8"));
   } catch (error) {
     if (error instanceof SyntaxError) return undefined;
     throw error;
@@ -226,6 +233,29 @@ export async function getMe(context: AdapterContext, token: SealedSecret): Promi
   const bot = botSchema.safeParse(reply.result);
   if (!bot.success) return { found: false, result: errorResult({ ...NO_EFFECT, errorClass: "unknown" }) };
   return { found: true, value: bot.data };
+}
+
+// A chat's small photo is 160 pixels square; nothing near this is one.
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+
+/**
+ * The bytes of a file `getFile` named. Its address holds the token (core.telegram.org/bots/api#file, read 2027-01-01),
+ * so it is built here and goes nowhere: no result, message or log carries it, nor anything Telegram answered to it.
+ */
+export async function downloadFile(
+  context: AdapterContext,
+  token: SealedSecret,
+  path: string,
+): Promise<ProviderResult> {
+  try {
+    const response = await context.fetch(`https://api.telegram.org/file/bot${token.expose()}/${path}`);
+    const bytes = response.ok ? await bodyWithin(response, MAX_PHOTO_BYTES) : undefined;
+    if (bytes === undefined) return errorResult({ ...NO_EFFECT, errorClass: "unknown" });
+    const type = response.headers.get("content-type") ?? "application/octet-stream";
+    return { ok: true, ...NO_EFFECT, picture: { bytes, type } };
+  } catch (error) {
+    return networkFailure(error, "read");
+  }
 }
 
 export async function callApi(context: AdapterContext, token: SealedSecret, call: Call): Promise<Reply> {
