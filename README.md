@@ -37,6 +37,12 @@ this installation; running the last line again with `--email <address>` is how a
 - A hosting panel with a console inside the app's container, and no Compose, runs the command as
   `/nodejs/bin/node /app/apps/api/dist/main.js admin link`.
 
+**Last step, once the server has a public address: check it from outside.** Have something that runs elsewhere, such as
+an uptime monitor (a hosted one, or one you run on another machine), ask for `https://<your address>/readyz` every few
+minutes, and set it so that it mails you or rings your phone when it fails. `/readyz` answers 200 when the app can do
+its own work, and an error while a database migration is missing, the database cannot be reached or is a restored copy,
+or a key is not loaded. A stopped worker on another container does not show there: [`/statusz`](#running-the-api) does.
+
 The rest of this page is for people who work on the code, and the reference for running it.
 
 ## Requirements
@@ -227,7 +233,10 @@ Publishing that stands still, a lost key, uploads that fail and a bad release:
 
 ### Backup and restore
 
-What to keep, how to dump and restore, and how to test your backups: [docs/self-host/backup-restore.md](docs/self-host/backup-restore.md).
+Keep all of these: the database, the files, the ledger, both settings files, the release, the reverse proxy's settings,
+Compose override files, the `tls` folder, the DNS records and the cron job. What each is, what is lost without it, how
+to back up, restore and move to another server:
+[docs/self-host/backup-restore.md](docs/self-host/backup-restore.md).
 
 ### Release channels
 
@@ -341,7 +350,8 @@ a duplicate of it, and registers again if it is rejected. S3 keeps the parts of 
 aborted, so give the bucket a lifecycle rule that aborts incomplete multipart uploads after 7 days
 (`AbortIncompleteMultipartUpload`, `DaysAfterInitiation` 7); the app aborts the uploads it refuses itself. Save this as
 `rule.json` and apply it (the key needs permission to write the bucket's lifecycle configuration, which the app's own key
-does not need):
+does not need). Applying a file replaces every rule the bucket has, so if you keep old versions, use the file in the
+[backup guide](docs/self-host/backup-restore.md#with-s3-compatible-storage), which holds both rules:
 
 ```json
 {

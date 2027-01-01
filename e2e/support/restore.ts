@@ -10,6 +10,12 @@ type Step =
   | "copyOut"
   | "saveMedia"
   | "saveLedger"
+  | "removeDump"
+  | "listAlone"
+  | "checkCopy"
+  | "checkList"
+  | "checkRemove"
+  | "analyze"
   | "copyIn"
   | "restore"
   | "makeVolumes"
@@ -108,6 +114,7 @@ function onVolume(command: string): void {
 export function takeBackup(): void {
   guide(COMMANDS.dump);
   guide(COMMANDS.copyOut);
+  guide(COMMANDS.removeDump);
   onVolume(COMMANDS.saveMedia);
   onVolume(COMMANDS.saveLedger);
 }
@@ -127,9 +134,15 @@ export function loseTheMachine(): () => void {
 }
 
 export function restoreTheBackup(): void {
+  onVolume(COMMANDS.listAlone);
   composeInStack(["up", "--detach", "--wait", "--wait-timeout", "300", "postgres"]);
+  guide(COMMANDS.checkCopy);
+  guide(COMMANDS.checkList);
+  guide(COMMANDS.checkRemove);
   guide(COMMANDS.copyIn);
   guide(COMMANDS.restore);
+  guide(COMMANDS.removeDump);
+  guide(COMMANDS.analyze);
   guide(COMMANDS.makeVolumes);
   onVolume(COMMANDS.putMedia);
   onVolume(COMMANDS.putLedger);

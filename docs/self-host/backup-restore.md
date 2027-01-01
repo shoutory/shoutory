@@ -17,10 +17,20 @@ When something is wrong and you do not know yet that you need a restore, start w
 
 ## What to keep
 
-Keep these, and keep the settings **apart from the rest** (a dump next to its keys gives both to whoever finds one
-place):
+Keep all of these, and keep the settings **apart from the dump** (a dump next to its keys gives both to whoever finds
+one place):
 
-- **The two settings files** that `init` writes, `docker/.env` and `docker/keys.env`, or whatever environment you start
+- **The database**: accounts, workspaces, posts, schedules and connected channels. It goes into the dump, taken as
+  described next. Without it all of that is gone.
+- **The files**: pictures, videos and exports. With the filesystem driver they are in the media volume
+  (`shoutory-data`, mounted at `/data`), which is not in the dump. With S3-compatible storage they are in your bucket
+  ([below](#with-s3-compatible-storage)). Without them the posts come back without their pictures and videos.
+- **The ledger**: what happened after a backup was taken (erasures, access taken away, and how far the database had
+  got). It is in the ledger volume (`shoutory-ledger`, mounted at `/ledger`), or with S3 in the bucket. Without it a
+  restore brings back people who asked to be erased and access that was taken away. A copy of it is for the day the
+  volume itself is lost. Never put an older copy over a volume you still have. While it cannot be written, erasures and
+  purges wait: nothing is removed that could not be recorded. The log names the failure.
+- **Both settings files** that `init` writes, `docker/.env` and `docker/keys.env`, or whatever environment you start
   the stack with instead. `keys.env` holds the key-encryption keys (`SHOUTORY_KEK_*`) and the active key id; `.env`
   holds `SHOUTORY_SESSION_SECRET`, `SHOUTORY_HMAC_PEPPER` and every database password
   (`SHOUTORY_DATABASE_PASSWORD_*`, `SHOUTORY_POSTGRES_PASSWORD`). Without the session secret a stored second factor
@@ -28,19 +38,30 @@ place):
   lost for good. If you have changed the pepper, keep the old one in `SHOUTORY_HMAC_PEPPER_PREVIOUS` for as long as
   unsubscribed addresses, deletions still in their grace period or verified company domains made with it exist, and for
   35 days after the change in any case: `restore` checks each access entry under the pepper it was written with.
-- **The media volume** (`shoutory-data`, mounted at `/data`) when the storage driver is the filesystem. It is not in
-  the dump.
-- **The ledger volume** (`shoutory-ledger`, mounted at `/ledger`). It records what happened after a backup was taken:
-  erasures, access taken away, and how far the database had got. A copy of it is for the day the volume itself is
-  lost. Never put an older copy over a volume you still have. While it cannot be written, erasures and purges wait:
-  nothing is removed that could not be recorded. The log names the failure.
-- **The release you run**: its tag (`git tag --points-at HEAD` in the folder you built from). A backup is restored
-  with the same release.
-- **The dump**, taken as described next.
-
-With S3-compatible storage the media and the ledger are in your bucket, which is your provider's to back up.
+- **The release**: the version you run, which is its tag (`git tag --points-at HEAD` in the folder you built from), or
+  the exact image tag if you run a published image (a version such as `1.2.3`, not `stable`). A backup is restored with
+  the same release. Without it you do not know which one to get.
+- **The reverse proxy's settings**, with its certificates. Without them nobody can reach the app until you set the proxy
+  up again.
+- **Compose override files**, such as `compose.override.yml` or `database-tls.yml`, if you made any. Without them the
+  stack starts without what you added.
+- **The `tls` folder** in `docker`, if you set up [TLS for the database](scaling.md#tls-for-the-compose-database).
+  Without it you have to make new certificates, and until then other machines cannot connect.
+- **The DNS records**: the app's address, your [mail records](mail-authentication.md) and any company sign-in text
+  record. Without them the address stops leading to the server, mail may be treated as spam and a company domain stops
+  counting.
+- **The cron job**, or whatever else takes your backup on a timer, if you made one. Without it no new backup is taken,
+  and Shoutory does not tell you.
 
 ## Take a backup
+
+Back up every day. **You can lose everything made since the last copy**: posts, drafts, files, connected channels and
+settings. A post that was already sent stays on the network.
+
+Check the free disk space first (`df -h` on Linux). The dump is written inside the database container and then copied
+out, so for a moment it takes its room twice. `docker system df -v` lists the size of each volume
+([Docker](https://docs.docker.com/reference/cli/docker/system/df/), read 2027-01-01); to be safe, count on a dump or an
+archive as large as the volume it comes from.
 
 Dump as the database superuser. The application tables force row security, so a dump taken as the owner or any
 application role fails with an error (`pg_dump` turns `row_security` off and stops when a policy would hide a row;
@@ -67,10 +88,57 @@ docker run --rm -v <project>_shoutory-data:/from:ro -v "${PWD}:/to" --entrypoint
 docker run --rm -v <project>_shoutory-ledger:/from:ro -v "${PWD}:/to" --entrypoint tar postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5 -czf /to/shoutory-ledger.tar.gz -C /from .
 ```
 
-Store `shoutory.dump` and the two archives where the settings files are not. Delete your own backups after 35 days; an
-older one may hold data erased since, and the ledger no longer holds the access taken away before that.
+The last step: **move everything off this machine.** Put `shoutory.dump` and the two archives in one place. Put the
+settings files in a third place, neither this machine nor where the dump is, together with your proxy's settings, your
+override files and the `tls` folder (without `tls/ca.key`, which you already keep elsewhere). Note the release and your
+DNS records there too. Delete your own backups after 35 days; an older one may hold data erased since, and the ledger
+no longer holds the access taken away before that.
+
+## With S3-compatible storage
+
+The media and the ledger are in your bucket, and the volume commands above do not apply. Your database dump does not
+hold them. Turn on versioning, so that a file that is deleted or overwritten can be brought back with your provider's
+tools, and remove old versions after 35 days, like your backups. Not every S3-compatible server has both; check yours.
+
+```
+aws s3api put-bucket-versioning --bucket <bucket> --versioning-configuration Status=Enabled
+```
+
+Save this as `rule.json`. **Applying it replaces every lifecycle rule the bucket has**, so it also holds the
+[rule that drops unfinished uploads](../../README.md#storage); add any rule of your own to it:
+
+```json
+{
+  "Rules": [
+    {
+      "ID": "shoutory-abort-incomplete-uploads",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "" },
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 7 }
+    },
+    {
+      "ID": "shoutory-remove-old-versions",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "" },
+      "NoncurrentVersionExpiration": { "NoncurrentDays": 35 }
+    }
+  ]
+}
+```
+
+```
+aws s3api put-bucket-lifecycle-configuration --bucket <bucket> --lifecycle-configuration file://rule.json
+```
+
+Add `--endpoint-url <endpoint>` to both for a server other than AWS. Read 2027-01-01:
+[versioning](https://docs.aws.amazon.com/AmazonS3/latest/userguide/manage-versioning-examples.html),
+[removing old versions](https://docs.aws.amazon.com/AmazonS3/latest/userguide/intro-lifecycle-rules.html),
+[that the rules are replaced](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutBucketLifecycleConfiguration.html).
+Versions in the same bucket do not help when the bucket or the account is lost.
 
 ## Restore
+
+Restore with the release the backup was made with. Build that tag, or pull that exact image tag.
 
 The steps below start from a stack whose database still runs. Two other cases change some of them.
 
@@ -78,16 +146,21 @@ The steps below start from a stack whose database still runs. Two other cases ch
 there. In step 3, stop `shoutory worker postgres`, and copy the database volume aside only if it still exists (a damaged
 one is worth keeping). In step 4, remove only what exists. In step 9, there is no aside copy to delete if none was made.
 
-**Everything is lost, server and volumes.** First get the same release again: clone the repository, check out the
-release's tag and, from the repository's root, run only the `docker build` line of the
-[Quick start](../../README.md#quick-start). Run neither `init`, which writes new keys, nor `up`. Put the two settings
-files and your three backup files (`shoutory.dump`, `shoutory-data.tar.gz` and `shoutory-ledger.tar.gz`) in the
-`docker` folder, and check that `docker/.env` holds the Quick start's line for the image you have just built, adding it
-if it does not:
+**Everything is lost, server and volumes.** First get the same release again: clone the repository and check out the
+release's tag. Run neither `init`, which writes new keys, nor `up`. Put the two settings files, your override files,
+the `tls` folder and your three backup files (`shoutory.dump`, `shoutory-data.tar.gz` and `shoutory-ledger.tar.gz`) in
+the `docker` folder. Then get the image:
 
-```
-SHOUTORY_IMAGE=shoutory
-```
+- **You built it:** from the repository's root, run only the `docker build` line of the
+  [Quick start](../../README.md#quick-start), and check that `docker/.env` holds this line for the image, adding it if it
+  does not:
+
+  ```
+  SHOUTORY_IMAGE=shoutory
+  ```
+
+- **You run a published image:** set `SHOUTORY_IMAGE=ghcr.io/shoutory/shoutory:<version>` in `docker/.env`, with the
+  version the backup was made with, and run `docker compose pull` in the `docker` folder.
 
 In step 2, use the command for a database that is not there. Skip steps 3 and 4. In step 7, put **both** volumes back,
 the ledger from your backup copy: erasures and access taken away after that copy was made are then not replayed. In
@@ -119,13 +192,23 @@ step 9, there is no aside copy to delete.
    `docker volume rm <project>_postgres-data`.
 5. Start an empty database: `docker compose up --detach --wait postgres`. The first start creates the roles again
    from the environment, with row-security bypass off.
-6. Copy the dump in, restore it as the superuser and remove the copy in the container:
+6. Copy the dump in, restore it as the superuser, remove the copy in the container and run `ANALYZE`:
 
    ```
    docker compose cp ./shoutory.dump postgres:/tmp/shoutory.dump
    docker compose exec -T postgres pg_restore -U postgres -d shoutory --exit-on-error /tmp/shoutory.dump
    docker compose exec -T postgres rm /tmp/shoutory.dump
+   docker compose exec -T postgres psql -U postgres -d shoutory -c ANALYZE
    ```
+
+   `ANALYZE` gathers the figures PostgreSQL plans its queries with, which the dump does not carry: `pg_dump` leaves them
+   out unless asked ([pg_dump](https://www.postgresql.org/docs/18/app-pgdump.html), read 2027-01-01).
+
+   For a large database, add `--jobs=4` after `--exit-on-error` (about one for each processor core). It needs the dump as
+   a file, as here, not a pipe ([pg_restore](https://www.postgresql.org/docs/18/app-pgrestore.html), read 2027-01-01).
+
+   The disk needs room for the dump inside the container, the new database (about as large as the old one) and the copy
+   you set aside in step 3 (as large as the old one).
 
 7. With the filesystem driver, put the media back. The first command makes the volumes that are gone:
 
@@ -140,6 +223,10 @@ step 9, there is no aside copy to delete.
    ```
    docker run --rm -v <project>_shoutory-ledger:/to -v "${PWD}:/from:ro" --entrypoint tar postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5 -xzf /from/shoutory-ledger.tar.gz -C /to
    ```
+
+   **When step 5, 6 or 7 fails**, go back to step 4 and begin again with an empty database. Never restore into a
+   half-filled one. This holds in the cases above that skip step 4 too: remove what this try made. Do not do step 3
+   again, or the half-filled database replaces the copy you set aside.
 
 8. Run `restore` before the app or a worker starts, after every restore. The first command brings an older backup to the schema of
    the version you run:
@@ -162,6 +249,29 @@ step 9, there is no aside copy to delete.
     look before you send it again.
 
 Row security survives a restore: the dump records it with each table, and the restored roles are the same roles.
+
+## Move to another server
+
+A move is a planned backup and restore. Two servers that run the same installation would send every post twice, so the
+old one is ended for good before the new one starts.
+
+1. On the old server, stop what sends: `docker compose stop shoutory worker`, and the workers on
+   [other machines](scaling.md#a-second-machine) too.
+2. [Take a backup](#take-a-backup) now, after the stop, and copy the settings files, your proxy's settings, your
+   override files and the `tls` folder.
+3. End the old server: remove its backup cron job, then `docker compose down`. Keep its volumes until the new server
+   works, but never run `up` there again.
+4. On the new server, follow [Restore](#restore), the case "Everything is lost". `restore` does there what it does after
+   any restore: everyone signs in again, and nothing is posted until an Owner or Admin has answered (step 10).
+5. Point the DNS records at the new server and set up the reverse proxy.
+6. Set `SHOUTORY_TRUSTED_PROXIES` to the proxy's address as the new server's container sees it (it may differ), and
+   restart with `docker compose up --detach`.
+7. Point your [outside check](../../README.md#quick-start) at the new server and see it pass.
+8. Set up your backup cron job again, and take one backup on the new server now.
+
+**A trial copy**, to see that a restore works, must never use the live bucket or the live volumes: give it empty ones.
+`restore` writes a newer mark in the storage it is given, so the live server would take its own database for an old copy
+and stop. The copy also holds the real access to your channels, so do not start posting on it.
 
 ## What `restore` does
 

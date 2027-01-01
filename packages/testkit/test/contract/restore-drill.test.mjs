@@ -48,6 +48,27 @@ test("every PostgreSQL image the self-host guides run is the one the compose fil
   );
 });
 
+test("every command in the guide's backup and restore blocks is one the drill runs", () => {
+  const commands = new Set(Object.values(JSON.parse(read("e2e/support/restore-commands.json"))));
+  const guide = read("docs/self-host/backup-restore.md").replaceAll("\r\n", "\n");
+  const steps = guide.slice(
+    guide.indexOf("\n## Take a backup\n"),
+    guide.indexOf("\n## What `restore` does\n"),
+  );
+  const written = [...steps.matchAll(/^ *```\w*\n([\s\S]*?)^ *```$/gm)].flatMap((block) =>
+    block[1].split("\n").map((line) => line.trim()),
+  );
+  const run = read("e2e/support/restore.ts");
+  assert.ok(written.length > 10, "the blocks were not found");
+  assert.deepEqual(
+    written.filter((line) => line.startsWith("docker ") && !commands.has(line)),
+    [],
+  );
+  for (const name of Object.keys(JSON.parse(read("e2e/support/restore-commands.json")))) {
+    assert.match(run, new RegExp(`COMMANDS\\.${name}\\b`), `the drill never runs the ${name} command`);
+  }
+});
+
 test("every command the drill runs appears verbatim in the guide, and the guide says what secrets check says of a wrong key", () => {
   const commands = JSON.parse(read("e2e/support/restore-commands.json"));
   const guide = read("docs/self-host/backup-restore.md");
