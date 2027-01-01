@@ -1,4 +1,4 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Trans } from "@lingui/react/macro";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Link as AriaLink } from "react-aria-components";
 import { Link, Navigate, Outlet, useMatch, useParams, useRevalidator, useSearchParams } from "react-router";
@@ -13,7 +13,8 @@ import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
 import { LoadingStatus } from "../ui/loading-status";
-import { AccountMenu } from "./account-menu";
+import { PHONE, useMediaQuery } from "../ui/use-media-query";
+import { AccountMenu, HelpLink } from "./account-menu";
 import { AttentionProvider } from "./attention";
 import { AttentionList } from "./attention-list";
 import { lastWorkspace, rememberWorkspace } from "./last-workspace";
@@ -24,8 +25,6 @@ import { SectionNav } from "./section-nav";
 import { useCan, useShellData, useShellWorkspace, type Workspace } from "./shell-data";
 import { Switchers } from "./switcher";
 import { TodayCard } from "./today-cards";
-
-const HELP_URL = "https://docs.shoutory.com";
 
 // Every signed-in page waits for this file and what it imports. These two are for a person with no workspace and for an
 // archived one, so their code is asked for only then.
@@ -51,7 +50,7 @@ function ArchiveBanners() {
 const focusMain = () => document.getElementById("main")?.focus();
 
 function TopBar() {
-  const { t } = useLingui();
+  const phone = useMediaQuery(PHONE);
   const data = useShellData();
   const ws = useShellWorkspace();
   const { revalidate } = useRevalidator();
@@ -59,13 +58,13 @@ function TopBar() {
   return (
     // One row at every width: the switcher gives up its room first. Only a failed read's panel may take another line.
     <header
-      className={`flex items-center gap-3 border-b border-border bg-surface px-5 py-3 ${"error" in data ? "flex-wrap" : ""}`}
+      className={`flex items-center gap-3 border-b border-border bg-surface px-5 py-3 max-md:gap-2 max-md:px-3 ${"error" in data ? "flex-wrap" : ""}`}
     >
       <MenuButton />
       <span translate="no" className="font-heading text-lg max-sm:sr-only">
         Shoutory
       </span>
-      <div className="flex min-w-0 flex-1 items-center gap-3">
+      <div className="flex min-w-0 flex-1 items-center gap-3 max-md:min-w-32">
         {"error" in data ? (
           <ErrorPanel
             what={
@@ -84,15 +83,7 @@ function TopBar() {
         )}
       </div>
       {inWorkspace && ws !== undefined ? <NotificationBell key={ws} ws={ws} /> : null}
-      <a
-        href={HELP_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label={t({ id: "shell.help_label", message: "Help (opens in a new tab)" })}
-        className="min-h-6 pointer-coarse:min-h-11 link"
-      >
-        <Trans id="shell.help">Help</Trans>
-      </a>
+      {phone ? null : <HelpLink />}
       <AccountMenu />
     </header>
   );

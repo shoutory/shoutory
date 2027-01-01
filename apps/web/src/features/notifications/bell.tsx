@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import { readZone } from "../../account/prefs";
 import { formatNumber } from "../../i18n/i18n";
 import { useLiveStream } from "../../live/live-stream";
-import { Button } from "../../ui/button";
+import { Button, IN_PHONE_BAR } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
@@ -218,7 +218,7 @@ export function NotificationBell({ ws }: { ws: string }) {
           if (next) count.refresh();
         }}
       >
-        <Button data-testid="bell" aria-label={label}>
+        <Button data-testid="bell" aria-label={label} className={IN_PHONE_BAR}>
           <Trans id="notices.title">Notifications</Trans> <Count text={unread ? shown : ""} />
         </Button>
         <Popover className="max-w-[min(32rem,calc(100vw-2rem))] rounded-md border border-border bg-surface p-5 shadow-lg">

@@ -55,7 +55,11 @@ export function Switchers({
   if (phone) {
     return (
       <>
-        <ShownButton data-testid="switcher-workspace" className="min-w-0" onPress={() => setOpen(true)}>
+        <ShownButton
+          data-testid="switcher-workspace"
+          className="min-w-32 flex-1 max-md:px-2"
+          onPress={() => setOpen(true)}
+        >
           <span className="sr-only">
             <Trans id="shell.switcher.workspace">Workspace</Trans>{" "}
           </span>

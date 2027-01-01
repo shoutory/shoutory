@@ -25,6 +25,9 @@ export const CHOSEN_LOOK =
   "aria-pressed:data-[hovered]:bg-highlight " +
   "aria-[current]:border-border-control aria-[current]:bg-highlight aria-[current]:text-text aria-[current]:font-semibold";
 
+/** A button of the top bar on a phone, which gives its room to the workspace's name. */
+export const IN_PHONE_BAR = "max-md:gap-1 max-md:px-2 max-md:text-sm";
+
 const BASE =
   "inline-flex w-fit min-h-10 pointer-coarse:min-h-11 items-center justify-center gap-3 rounded-md border border-border-control " +
   `px-5 text-md font-medium outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus ${CHOSEN_LOOK}`;

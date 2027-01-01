@@ -7,9 +7,10 @@ import { forgetInvitations } from "../auth/invitation-token";
 import { forgetKeptWords } from "../features/composer/kept-words";
 import { ApiError, request } from "../http/client";
 import { SESSION_ROUTE_ID, type Session } from "../session/session";
-import { Button } from "../ui/button";
+import { Button, IN_PHONE_BAR } from "../ui/button";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
+import { PHONE, useMediaQuery } from "../ui/use-media-query";
 import { AttentionDot } from "./attention";
 import { forgetWorkspace } from "./last-workspace";
 import { useOnline } from "./offline-banner";
@@ -51,8 +52,26 @@ function useSignOut() {
   return { signOut, signingOut, failure };
 }
 
+/** In the top bar, and on a phone, where the bar has no room for it, in the account menu. */
+export function HelpLink({ onClick }: { onClick?: () => void }) {
+  const { t } = useLingui();
+  return (
+    <a
+      href="https://docs.shoutory.com"
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={t({ id: "shell.help_label", message: "Help (opens in a new tab)" })}
+      onClick={onClick}
+      className="min-h-6 pointer-coarse:min-h-11 link"
+    >
+      <Trans id="shell.help">Help</Trans>
+    </a>
+  );
+}
+
 export function AccountMenu() {
   const { t } = useLingui();
+  const phone = useMediaQuery(PHONE);
   const session = useRouteLoaderData<Session>(SESSION_ROUTE_ID);
   const online = useOnline();
   const data = useShellData();
@@ -68,7 +87,7 @@ export function AccountMenu() {
   return (
     <>
       <DialogTrigger isOpen={open} onOpenChange={setOpen}>
-        <Button data-testid="account-menu" ref={opener}>
+        <Button data-testid="account-menu" ref={opener} className={IN_PHONE_BAR}>
           <Trans id="shell.account">Account</Trans>
           {admin ? <AttentionDot /> : null}
         </Button>
@@ -97,6 +116,7 @@ export function AccountMenu() {
             <Link to="/about" onClick={() => setOpen(false)} className="link">
               <Trans id="system.about.link">About Shoutory</Trans>
             </Link>
+            {phone ? <HelpLink onClick={() => setOpen(false)} /> : null}
             {admin ? (
               <Link to="/admin" data-testid="nav-admin" onClick={() => setOpen(false)} className="link">
                 <Trans id="shell.nav.admin">Admin</Trans>

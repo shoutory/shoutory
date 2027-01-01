@@ -67,6 +67,41 @@ test("phone: the add-post dialog of a pool keeps its buttons in reach of a hundr
   });
 });
 
+for (const width of [390, 360]) {
+  for (const locale of LOCALES) {
+    test(`phone: no control of the top bar covers another at ${width} (${locale})`, async ({ browser }) => {
+      const found = screenOf("workspace");
+      const viewport = { width, height: 844 };
+      const options = { audience: found.audience, locale, theme: "light" as const, viewport };
+      await inPage(browser, options, async (page) => {
+        await openScreen(page, found, browser);
+        await expect(page.getByTestId("bell")).toBeVisible();
+        const bar = await page.locator("header").evaluate((header) => {
+          const boxes = [...header.querySelectorAll("a, button")]
+            .map((control) => control.getBoundingClientRect())
+            .filter((box) => box.width > 1 && box.height > 1);
+          const covered = boxes.filter((one, at) =>
+            boxes
+              .slice(at + 1)
+              .some(
+                (other) =>
+                  one.left < other.right - 1 &&
+                  other.left < one.right - 1 &&
+                  one.top < other.bottom - 1 &&
+                  other.top < one.bottom - 1,
+              ),
+          );
+          const outside = boxes.filter((box) => box.left < 0 || box.right > window.innerWidth);
+          return { covered: covered.length, outside: outside.length };
+        });
+        expect(bar).toEqual({ covered: 0, outside: 0 });
+        const name = await page.getByTestId("switcher-workspace").boundingBox();
+        expect(name?.width, "the room of the workspace's name").toBeGreaterThanOrEqual(128);
+      });
+    });
+  }
+}
+
 for (const locale of LOCALES) {
   test(`phone: a client can answer from the first screen of a long post (${locale})`, async ({ browser }) => {
     const found = screenOf("portal-request");

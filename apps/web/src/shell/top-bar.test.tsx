@@ -17,6 +17,23 @@ function onPhone() {
   );
 }
 
+const HELP = 'a[href="https://docs.shoutory.com"]';
+
+describe("Help", () => {
+  it.each([
+    ["a phone", true, 0],
+    ["a desk", false, 1],
+  ])("on %s stands in one place", async (_name, phone, inBar) => {
+    if (phone) onPhone();
+    stubApi();
+    const { host } = await openApp("/w/w1");
+    expect(host.querySelectorAll(`header ${HELP}`)).toHaveLength(inBar);
+    click(host.querySelector('[data-testid="account-menu"]') as HTMLElement);
+    await settle();
+    expect(document.querySelectorAll(`[role="dialog"] ${HELP}`)).toHaveLength(1 - inBar);
+  });
+});
+
 // The height of the bar is measured in a real browser; here, what it holds on a phone.
 describe("the switcher on a phone", () => {
   it("is one button that names the workspace and opens the workspaces in a sheet", async () => {
