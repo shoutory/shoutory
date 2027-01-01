@@ -70,6 +70,38 @@ describe("who may export a workspace", () => {
   });
 });
 
+describe("the picture of a channel in an export", () => {
+  it("is a copy the Owner downloads from the export, and an Editor does not", async () => {
+    const ws = await space();
+    const channel = randomUUID();
+    const key = `ws/${ws}/channels/${channel}/${randomUUID()}.webp`;
+    await fx.admin((a) =>
+      a.query(
+        `INSERT INTO app.channels (id, workspace_id, provider_id, account_kind, provider_account_id, display_name,
+           connection_state, picture_key)
+         VALUES ($1::uuid, $2, 'lifecycle-floor', 'profile', $1::text, 'pictured', 'connected', $3)`,
+        [channel, ws, key],
+      ),
+    );
+    await store.storage.put(key, bodyOf("webp-bytes"), 100);
+    const id = (await json(await ask(owner, exports(ws), { method: "POST" }))).data?.id as string;
+    await runExport(
+      { pool: worker(), storage: store.storage, now: new Date() },
+      { exportId: id, workspaceId: ws },
+    );
+    const manifest = await (await ask(owner, `${exports(ws)}/${id}/files/manifest.json`)).json();
+    expect(manifest).toMatchObject({ pictures: [`channel-${channel}.webp`] });
+    const path = `${exports(ws)}/${id}/files/channel-${channel}.webp`;
+    const copy = await ask(owner, path);
+    expect([copy.status, copy.headers.get("content-type"), await copy.text()]).toEqual([
+      200,
+      "image/webp",
+      "webp-bytes",
+    ]);
+    expect((await ask(editor, path)).status).toBe(403);
+  });
+});
+
 describe("who may read an export", () => {
   it("serves a table file and a medium to the Owner while the export lives, and 410 once it expired", async () => {
     const ws = await space();

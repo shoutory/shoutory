@@ -35,6 +35,8 @@ const manifest = z.object({
       }),
     )
     .default([]),
+  // Copies of the channels' pictures, files of the export itself.
+  pictures: z.array(z.string().regex(/^channel-[0-9a-f-]{36}\.webp$/)).default([]),
 });
 
 const POLL_MS = 5000;
@@ -45,6 +47,13 @@ const MEGABYTE = 1024 * 1024;
 // The manifest is a file, not an enveloped answer. A fixed function keeps the load from starting over on every render.
 const readFile = <T,>(schema: ZodType<T>, path: string) => request(schema, path, { envelope: false });
 
+// The files the export's own route serves, in the order they are listed.
+const namesOf = (listed: z.infer<typeof manifest>) => [
+  "manifest.json",
+  ...listed.files.map(({ table }) => `${table}.jsonl`),
+  ...listed.pictures,
+];
+
 function Files({ workspace, id }: { workspace: string; id: string }) {
   const base = `/api/v1/workspaces/${workspace}/data-exports/${id}/files`;
   const load = useLoad(manifest, `${base}/manifest.json`, 0, readFile);
@@ -52,16 +61,13 @@ function Files({ workspace, id }: { workspace: string; id: string }) {
     <Listed state={load.state} reload={load.reload} shape="rows">
       {(files) => (
         <ul className="flex flex-col gap-1">
-          {[{ table: "manifest" }, ...files.files].map(({ table }) => {
-            const name = table === "manifest" ? "manifest.json" : `${table}.jsonl`;
-            return (
-              <li key={table}>
-                <a className={LIST_LINK} href={`${base}/${name}`} download>
-                  {name}
-                </a>
-              </li>
-            );
-          })}
+          {namesOf(files).map((name) => (
+            <li key={name}>
+              <a className={LIST_LINK} href={`${base}/${name}`} download>
+                {name}
+              </a>
+            </li>
+          ))}
           {files.media.map((medium) => (
             <li key={medium.asset_id}>
               <a className={LIST_LINK} href={medium.path} download>

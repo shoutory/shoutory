@@ -102,6 +102,25 @@ describe("the export states", () => {
   });
 });
 
+describe("the channel pictures of an export", () => {
+  const picture = "channel-00000000-0000-4000-8000-000000000001.webp";
+  const linked = async (pictures: string[]) => {
+    const manifest = () => json({ format: "jsonl", files: [], pictures });
+    const { host } = await open({ lifecycle: { exports: pageOf([row({})]), manifest } });
+    const links = [...host.querySelectorAll('[data-testid="export-ready"] a')];
+    return links.map((link) => link.getAttribute("href"));
+  };
+
+  it("links each one the manifest names, and no name of another shape", async () => {
+    expect(await linked([picture])).toEqual([
+      `${EXPORTS}/e1/files/manifest.json`,
+      `${EXPORTS}/e1/files/${picture}`,
+    ]);
+    closeApp();
+    expect(await linked(["../../me"])).toEqual([]);
+  });
+});
+
 describe("an export being prepared", () => {
   it("keeps the list when a poll fails, and polls again", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });

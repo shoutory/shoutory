@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { type StorageDriver, StorageError } from "@shoutory/core/storage";
+import { withTenant } from "@shoutory/db/context";
 import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
 import { z } from "zod";
@@ -111,6 +113,36 @@ function mediaEntry(data: unknown, ids: { exportId: string; workspaceId: string 
   };
 }
 
+// The picture of a channel is small and is copied into the export, as a person's own is: a manifest entry would point at
+// an object the customer cannot read. Answers the names of the copies.
+async function copyPictures(
+  deps: ExportDeps,
+  workspaceId: string,
+  channels: readonly string[],
+  into: { folder: string; total: { bytes: number }; keepClaim: () => Promise<void> },
+): Promise<string[]> {
+  const names: string[] = [];
+  for (const channelId of channels) {
+    const ctx = { principalKind: "job", principalId: randomUUID(), workspaceIds: [workspaceId] } as const;
+    const held = await withTenant(deps.pool, ctx, (tx) =>
+      tx.query<{ picture_key: string | null }>("SELECT picture_key FROM app.channel_picture_read($1, $2)", [
+        workspaceId,
+        channelId,
+      ]),
+    );
+    const key = held.rows[0]?.picture_key;
+    const picture = key ? await deps.storage.get(key) : null;
+    if (picture === null) continue;
+    const name = `channel-${channelId}.webp`;
+    await into.keepClaim();
+    await putCounted(deps, `${into.folder}${name}`, picture, into.total);
+    names.push(name);
+  }
+  return names;
+}
+
+const channelRow = z.object({ id: z.uuid() });
+
 async function putCounted(
   deps: ExportDeps,
   key: string,
@@ -134,23 +166,27 @@ async function writeWorkspace(
   const total = { bytes: 0 };
   const files: { table: string; key: string }[] = [];
   const media: MediaEntry[] = [];
-  const collect = (data: unknown) => {
-    const entry = mediaEntry(data, ids);
-    if (entry) media.push(entry);
+  const channels: string[] = [];
+  // What a table's rows name besides themselves: the files of the media and the pictures of the channels.
+  const collect: Record<string, (data: unknown) => void> = {
+    media_assets: (data) => {
+      const entry = mediaEntry(data, ids);
+      if (entry) media.push(entry);
+    },
+    channels: (data) => {
+      const row = channelRow.safeParse(data);
+      if (row.success) channels.push(row.data.id);
+    },
   };
   for (const { table_name: table } of tables.rows) {
     const key = `${folder}${table}.jsonl`;
     await keepClaim();
-    await putCounted(
-      deps,
-      key,
-      tableStream(deps, ids, table, table === "media_assets" ? collect : undefined),
-      total,
-    );
+    await putCounted(deps, key, tableStream(deps, ids, table, collect[table]), total);
     files.push({ table, key });
   }
+  const pictures = await copyPictures(deps, ids.workspaceId, channels, { folder, total, keepClaim });
   const manifest = JSON.stringify(
-    { format: "jsonl", exported_at: deps.now.toISOString(), files, media },
+    { format: "jsonl", exported_at: deps.now.toISOString(), files, media, pictures },
     null,
     2,
   );

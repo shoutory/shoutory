@@ -22,7 +22,8 @@ const exportParams = z.strictObject({ workspace_id: uuid, export_id: uuid });
 const fileParams = z.strictObject({
   workspace_id: uuid,
   export_id: uuid,
-  name: z.string().regex(/^[a-z0-9_]{1,64}\.(jsonl|json)$/),
+  // A table file, the manifest, or the copy of a channel's picture.
+  name: z.string().regex(/^([a-z0-9_]{1,64}\.(jsonl|json)|channel-[0-9a-f-]{36}\.webp)$/),
 });
 const mediaParams = z.strictObject({ workspace_id: uuid, export_id: uuid, asset_id: uuid });
 const contactParams = z.strictObject({ workspace_id: uuid, contact_id: uuid });
@@ -76,10 +77,12 @@ async function readyExport(
   return row;
 }
 
-const tableType = (name: string) =>
-  name.endsWith(".jsonl") ? "application/x-ndjson; charset=utf-8" : "application/json; charset=utf-8";
+const tableType = (name: string) => {
+  if (name.endsWith(".webp")) return "image/webp";
+  return name.endsWith(".jsonl") ? "application/x-ndjson; charset=utf-8" : "application/json; charset=utf-8";
+};
 
-// A medium keeps the type it was stored with; a table file is JSON or JSON lines.
+// A medium keeps the type it was stored with; any other file of an export is JSON, JSON lines or a channel's picture.
 const fileResponse = (file: ReadableStream<Uint8Array>, name: string, type = tableType(name)): Response =>
   new Response(file, {
     status: 200,
