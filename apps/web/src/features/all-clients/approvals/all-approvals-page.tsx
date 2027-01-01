@@ -88,7 +88,7 @@ function Request({
         <span className="size-6 shrink-0 pointer-coarse:size-11" />
       )}
       <div className="flex min-w-0 flex-col">
-        <Link to={`/w/${row.workspace_id}/approvals/${row.request_id}`} className="link">
+        <Link to={`/w/${row.workspace_id}/approvals/${row.request_id}`} className="link-alone">
           <DirText>
             {row.preview === "" ? t({ id: "approval.inbox.no_text", message: "(no text)" }) : row.preview}
           </DirText>

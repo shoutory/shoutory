@@ -54,7 +54,7 @@ export function WebAddress({ value }: { value: string }) {
       href={value}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center self-start text-sm link wrap-anywhere"
+      className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center self-start text-sm link-alone wrap-anywhere"
     >
       <DirText dir="ltr">{value}</DirText>
       <span className="sr-only">

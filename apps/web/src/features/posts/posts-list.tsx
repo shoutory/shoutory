@@ -262,7 +262,7 @@ function Row({ row, ws, names, bulk, readAt }: RowProps) {
         {bulk === null ? null : <Choose row={row} bulk={bulk} />}
         <Link
           to={`/w/${ws}/posts/${row.id}`}
-          className="min-h-6 pointer-coarse:min-h-11 min-w-0 wrap-anywhere link"
+          className="min-h-6 pointer-coarse:min-h-11 min-w-0 wrap-anywhere link-alone"
         >
           {row.excerpt ? <DirText>{row.excerpt}</DirText> : <Trans id="posts.row.no_text">No text yet</Trans>}
         </Link>

@@ -41,7 +41,7 @@ const manifest = z.object({
 
 const POLL_MS = 5000;
 // A link that stands alone in a list keeps a 24 px target.
-const LIST_LINK = "inline-flex min-h-6 min-w-6 pointer-coarse:min-h-11 items-center link";
+const LIST_LINK = "inline-flex min-h-6 min-w-6 pointer-coarse:min-h-11 items-center link-alone";
 const MEGABYTE = 1024 * 1024;
 
 // The manifest is a file, not an enveloped answer. A fixed function keeps the load from starting over on every render.

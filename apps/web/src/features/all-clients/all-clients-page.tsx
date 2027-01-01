@@ -21,7 +21,7 @@ import { AllClientsFrame, ClientDot, ListBody } from "./all-clients-view";
 // One row for each client the person reaches. A figure that cannot be known for a client (no post scheduled, no
 // channel checked yet) says "not available" in its own cell, never zero.
 const page = pageOf(clientRow);
-const ROW_LINK = "inline-flex min-h-6 min-w-6 pointer-coarse:min-h-11 items-center link";
+const ROW_LINK = "inline-flex min-h-6 min-w-6 pointer-coarse:min-h-11 items-center link-alone";
 
 function NotAvailable() {
   return (

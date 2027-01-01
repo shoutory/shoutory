@@ -219,7 +219,7 @@ export function SocialErrorPage({
   return (
     <AuthFrame title={<Trans id="auth.social.error.title">We could not sign you in</Trans>}>
       <ErrorPanel focusOnMount {...words} />
-      <Link to="/sign-in" className="min-h-6 pointer-coarse:min-h-11 self-start link">
+      <Link to="/sign-in" className="min-h-6 pointer-coarse:min-h-11 self-start link-alone">
         <Trans id="auth.social.error.back">Back to sign in</Trans>
       </Link>
     </AuthFrame>

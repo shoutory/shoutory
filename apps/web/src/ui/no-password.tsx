@@ -37,7 +37,7 @@ function SetOne() {
   return (
     <>
       <Trans id="step_up.none.set">You have no password yet. Set one to confirm this.</Trans>{" "}
-      <Link to="/forgot" className="link">
+      <Link to="/forgot" className="link-alone">
         <Trans id="step_up.none.link">Set a password</Trans>
       </Link>
     </>

@@ -5,7 +5,7 @@ import { request } from "../../http/client";
 // The limits the server enforces, repeated so a file that cannot be accepted is not sent at all.
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;
 export const IMPORT_TIMEOUT_MS = 60_000;
-export const LINK = "min-h-6 pointer-coarse:min-h-11 inline-flex items-center link";
+export const LINK = "min-h-6 pointer-coarse:min-h-11 inline-flex items-center link-alone";
 
 export const startedSchema = z.object({ state: z.string() });
 export const stagedSchema = z.object({ id: z.string(), state: z.string(), total: z.number() });

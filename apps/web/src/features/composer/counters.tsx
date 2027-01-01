@@ -251,7 +251,7 @@ export function ValidationPanel({
                 <PlainButton
                   data-testid="check-go"
                   onPress={() => onGo(issue)}
-                  className="min-h-6 pointer-coarse:min-h-11 link outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"
+                  className="min-h-6 pointer-coarse:min-h-11 link-alone outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"
                 >
                   <Trans id="composer.checks.go">Go to field</Trans>
                 </PlainButton>

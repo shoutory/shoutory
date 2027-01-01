@@ -115,7 +115,7 @@ export function QueuePostRow({
       </time>
       <Link
         to={`/w/${ws}/posts/${post.post_id}`}
-        className="min-h-6 pointer-coarse:min-h-11 min-w-0 grow basis-48 wrap-anywhere link"
+        className="min-h-6 pointer-coarse:min-h-11 min-w-0 grow basis-48 wrap-anywhere link-alone"
       >
         <DirText>{name}</DirText>
       </Link>

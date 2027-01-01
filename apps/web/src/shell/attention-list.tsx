@@ -61,7 +61,7 @@ function Items({ ws, items, locale }: { ws: string; items: Item[]; locale: "en" 
             <When item={item} />
             <Link
               to={fixPath(ws, item)}
-              className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center link"
+              className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center link-alone"
             >
               {item.next_step[locale]}
             </Link>

@@ -266,7 +266,7 @@ function ChannelDetail({ ws, id }: { ws: string; id: string }) {
     <div data-testid="detail-state-root" data-state={state.status} className="flex flex-col gap-5">
       <Link
         to={`/w/${ws}/channels`}
-        className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center self-start link"
+        className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center self-start link-alone"
       >
         <Trans id="channels.detail.back">All channels</Trans>
       </Link>

@@ -172,7 +172,7 @@ function Scheduled({ ws, impact }: { ws: string; impact: Impact }) {
             <li key={row.variantId}>
               <Link
                 to={`/w/${ws}/posts/${row.postId}`}
-                className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center link"
+                className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center link-alone"
               >
                 {due === null ? (
                   <Trans id="channels.disconnect.post_no_time">Post with no time set</Trans>
@@ -218,7 +218,7 @@ function QueuesUsing({ ws, queues }: { ws: string; queues: Impact["queues"] }) {
           <li key={queue.id}>
             <Link
               to={`/w/${ws}/queues`}
-              className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center link"
+              className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center link-alone"
             >
               <DirText>{queue.name}</DirText>
             </Link>
@@ -243,7 +243,7 @@ function RecurrencesUsing({ ws, rules }: { ws: string; rules: Impact["recurrence
           <li key={rule.id}>
             <Link
               to={`/w/${ws}/recurring`}
-              className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center link"
+              className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center link-alone"
             >
               <DirText>{rule.name}</DirText>
             </Link>
@@ -309,7 +309,7 @@ function Waiting({
           <li key={item.id}>
             <Link
               to={`/w/${ws}/posts/${item.postId}`}
-              className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center gap-2 link"
+              className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center gap-2 link-alone"
             >
               <DirText>{item.channelName}</DirText>
               {": "}
@@ -323,7 +323,10 @@ function Waiting({
         ))}
       </ul>
       {truncated ? <Truncated /> : null}
-      <Link to={`/w/${ws}/posts`} className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center link">
+      <Link
+        to={`/w/${ws}/posts`}
+        className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center link-alone"
+      >
         <Trans id="channels.disconnect.open_posts">Open posts</Trans>
       </Link>
     </div>

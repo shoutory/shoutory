@@ -158,7 +158,7 @@ function Footer({
         to={`/w/${ws}/notifications`}
         onClick={close}
         data-testid="bell-all"
-        className="min-h-6 pointer-coarse:min-h-11 link"
+        className="min-h-6 pointer-coarse:min-h-11 link-alone"
       >
         <Trans id="notices.see_all">See all notifications</Trans>
       </Link>

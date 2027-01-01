@@ -237,7 +237,7 @@ function OutNote({ sending, stuck }: { sending: boolean; stuck: boolean }) {
       {stuck ? (
         <Trans id="composer.out.decide">
           The last change to this channel needs a decision.{" "}
-          <Link to=".." relative="path" className="link">
+          <Link to=".." relative="path" className="link-alone">
             Settle it on the post
           </Link>
           .

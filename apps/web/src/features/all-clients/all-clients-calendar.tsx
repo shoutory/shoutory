@@ -36,7 +36,7 @@ function Card({ item }: { item: CalendarItem }) {
         {" · "}
         <LocalizedDateTime value={new Date(item.due_at)} timeZone={item.due_tz} />
       </span>
-      <Link to={`/w/${item.workspace_id}/posts/${item.post_id}`} className="link">
+      <Link to={`/w/${item.workspace_id}/posts/${item.post_id}`} className="link-alone">
         <DirText>
           {item.excerpt === null || item.excerpt === ""
             ? t({ id: "approval.inbox.no_text", message: "(no text)" })

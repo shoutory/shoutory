@@ -56,7 +56,7 @@ export function useUnfinishedSteps(ws: string, permissions: readonly string[]) {
 // Connecting a channel is what everything else waits on, so that step is the page's one primary act.
 const LOOKS = {
   channel: `${buttonLook("primary")} w-fit`,
-  post: "inline-flex min-h-6 pointer-coarse:min-h-11 items-center link",
+  post: "inline-flex min-h-6 pointer-coarse:min-h-11 items-center link-alone",
 };
 
 export function UnfinishedSteps({ ws, setup }: { ws: string; setup: ReturnType<typeof useUnfinishedSteps> }) {

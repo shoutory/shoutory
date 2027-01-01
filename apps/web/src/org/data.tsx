@@ -14,7 +14,7 @@ import { ErrorPanel } from "../ui/error-panel";
 import { LocalizedDateTime } from "../ui/localized";
 
 // A link that stands alone in a list keeps a 24 px target.
-const LIST_LINK = "inline-flex min-h-6 min-w-6 pointer-coarse:min-h-11 items-center link";
+const LIST_LINK = "inline-flex min-h-6 min-w-6 pointer-coarse:min-h-11 items-center link-alone";
 
 const graceSchema = z.object({ requested_at: z.string().nullable(), purge_after: z.string().nullable() });
 const started = z.object({ id: z.string(), purge_after: z.string() });

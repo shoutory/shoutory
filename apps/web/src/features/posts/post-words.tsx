@@ -706,7 +706,7 @@ export function PostLink({ address, provider }: { address: string; provider: str
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="min-h-6 pointer-coarse:min-h-11 link"
+      className="min-h-6 pointer-coarse:min-h-11 link-alone"
     >
       <Trans id="posts.link.open">
         Open the post on <DirText>{provider}</DirText> (opens in a new tab)

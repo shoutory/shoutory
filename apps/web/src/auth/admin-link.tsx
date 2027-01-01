@@ -220,7 +220,7 @@ function Done({ signedIn, handed }: { signedIn: boolean; handed: boolean }) {
           <Trans id="auth.admin_link.done">This account is now an admin.</Trans>
         )}
       </p>
-      <Link to={signedIn ? "/" : "/sign-in"} className="link">
+      <Link to={signedIn ? "/" : "/sign-in"} className="link-alone">
         {signedIn ? (
           <Trans id="auth.admin_link.continue">Continue</Trans>
         ) : (

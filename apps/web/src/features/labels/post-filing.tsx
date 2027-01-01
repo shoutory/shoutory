@@ -119,7 +119,7 @@ function LabelPicker({
     return (
       <p data-testid="filing-no-labels">
         <Trans id="labels.filing.none_yet">There are no labels yet.</Trans>{" "}
-        <Link to={`/w/${workspace}/labels`} className="link">
+        <Link to={`/w/${workspace}/labels`} className="link-alone">
           <Trans id="labels.filing.create">Create one</Trans>
         </Link>
       </p>

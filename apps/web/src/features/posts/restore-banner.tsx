@@ -27,7 +27,7 @@ export function RestoreBanner() {
             <Link
               to={`/w/${current.id}/restore-hold`}
               data-testid="restore-banner-link"
-              className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center link"
+              className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center link-alone"
             >
               <Trans id="restore.banner_link">See the coming posts</Trans>
             </Link>

@@ -108,7 +108,7 @@ function Choices({ ws, base, row, onChange, signatures, presets }: ChoicesProps)
         <p className="text-sm" data-testid="channel-signature-none-yet">
           <Trans id="channels.defaults.no_signature">
             No signatures yet.{" "}
-            <Link to={`/w/${ws}/posts/new`} className="link">
+            <Link to={`/w/${ws}/posts/new`} className="link-alone">
               Write one under Saved text in a new post
             </Link>
             .
@@ -128,7 +128,7 @@ function Choices({ ws, base, row, onChange, signatures, presets }: ChoicesProps)
         <p className="text-sm" data-testid="channel-utm-none-yet">
           <Trans id="channels.defaults.no_utm">
             No UTM presets yet.{" "}
-            <Link to={`/w/${ws}/utm-presets`} className="link">
+            <Link to={`/w/${ws}/utm-presets`} className="link-alone">
               Make one
             </Link>
             .

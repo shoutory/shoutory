@@ -24,7 +24,7 @@ export function HeldNote({ ws, view }: { ws: string; view: RequestAnswer }) {
           <Trans id="approval.held.not_sent_on">Approving does not send it on {channels}.</Trans>
         )}
       </p>
-      <Link to={`/w/${ws}/posts/${view.post_id}`} className="min-h-6 pointer-coarse:min-h-11 link">
+      <Link to={`/w/${ws}/posts/${view.post_id}`} className="min-h-6 pointer-coarse:min-h-11 link-alone">
         <Trans id="notices.open_post">Open the post</Trans>
       </Link>
     </div>

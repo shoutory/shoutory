@@ -356,7 +356,7 @@ function Loaded({
   };
   return (
     <>
-      <Link to="/portal" className="self-start link">
+      <Link to="/portal" className="self-start link-alone">
         <Trans id="portal.back">Back to your list</Trans>
       </Link>
       <h1 className="font-heading text-2xl">
@@ -420,7 +420,7 @@ export function RequestPage() {
           <h1 className="font-heading text-2xl">
             <Trans id="portal.missing.title">This post is not on your list</Trans>
           </h1>
-          <Link to="/portal" className="self-start link">
+          <Link to="/portal" className="self-start link-alone">
             <Trans id="portal.back">Back to your list</Trans>
           </Link>
         </section>

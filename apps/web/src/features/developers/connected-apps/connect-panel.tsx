@@ -13,7 +13,7 @@ import { type ClientSnippet, clientSnippets, OTHER_CLIENTS } from "./client-snip
 import type { AppGroup } from "./connected-apps-data";
 
 const PLUGIN = "https://github.com/shoutory/shoutory/tree/main/integrations/claude-plugin";
-const LINK = "inline-flex min-h-6 pointer-coarse:min-h-11 items-center link";
+const LINK = "inline-flex min-h-6 pointer-coarse:min-h-11 items-center link-alone";
 
 // The steps of a client that is set up through its own screens; the others only take the text.
 const STEPS: Record<string, ReactNode> = {

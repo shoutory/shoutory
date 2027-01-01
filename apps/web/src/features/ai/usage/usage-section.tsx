@@ -11,7 +11,7 @@ import { aiPath, usageSchema } from "./usage-data";
 import { useOffline } from "./words";
 
 const KeysLink = () => (
-  <a className="inline-flex pointer-coarse:min-h-11 items-center self-start link" href="#ai-keys">
+  <a className="inline-flex pointer-coarse:min-h-11 items-center self-start link-alone" href="#ai-keys">
     <Trans id="ai.keys.title">AI keys</Trans>
   </a>
 );

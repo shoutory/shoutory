@@ -92,7 +92,7 @@ function ComingRow({ ws, row, focus }: { ws: string; row: Page["data"][number]; 
       <Link
         ref={link}
         to={`/w/${ws}/posts/${row.post_id}`}
-        className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center link"
+        className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center link-alone"
       >
         {row.excerpt ? <DirText>{row.excerpt}</DirText> : <Trans id="posts.row.no_text">No text yet</Trans>}
       </Link>

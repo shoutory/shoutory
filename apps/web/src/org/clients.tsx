@@ -174,7 +174,7 @@ function AddClient({
 }
 
 // A link in a table cell is not exempt from the target size rule: 24 px each way, 44 px on a touch screen.
-const ROW_LINK = "inline-flex min-h-6 min-w-6 pointer-coarse:min-h-11 items-center link";
+const ROW_LINK = "inline-flex min-h-6 min-w-6 pointer-coarse:min-h-11 items-center link-alone";
 
 function ClientName({ client }: { client: Workspace }) {
   return (

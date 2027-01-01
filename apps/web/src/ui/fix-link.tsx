@@ -45,7 +45,7 @@ function PageLink({ catalog, fix, refusedFile }: { catalog: Catalog; fix: Fix; r
   // A file a post refuses is taken off in its composer, so the post's own page mends nothing from there.
   if (refusedFile && pathname === `${path}/edit`) return null;
   return (
-    <Link to={path} className="min-h-6 pointer-coarse:min-h-11 self-start text-sm link">
+    <Link to={path} className="min-h-6 pointer-coarse:min-h-11 self-start text-sm link-alone">
       <Trans id="system.error.open_page">Open the page</Trans>
     </Link>
   );

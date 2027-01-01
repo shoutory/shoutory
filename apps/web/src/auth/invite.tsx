@@ -127,14 +127,14 @@ const ORGANIZATION_MEMBER = {
 function WayOn({ outcome, signedIn }: { outcome: Outcome; signedIn: boolean }) {
   if (outcome === "used" && !signedIn) {
     return (
-      <Link to="/sign-in" className="link">
+      <Link to="/sign-in" className="link-alone">
         <Trans id="system.sign_in.title">Sign in</Trans>
       </Link>
     );
   }
   if (outcome !== "used" && outcome !== "member") return null;
   return (
-    <Link to="/" className="link">
+    <Link to="/" className="link-alone">
       <Trans id="auth.setup.start">Go to the start page</Trans>
     </Link>
   );
@@ -200,11 +200,11 @@ function SignedOut({
         </p>
       ) : null}
       <div className="flex flex-wrap gap-5">
-        <Link to={signInPath(path)} className="link">
+        <Link to={signInPath(path)} className="link-alone">
           <Trans id="system.sign_in.title">Sign in</Trans>
         </Link>
         {mail ? (
-          <Link to="/sign-up" className="link">
+          <Link to="/sign-up" className="link-alone">
             <Trans id="auth.sign_up.submit">Create account</Trans>
           </Link>
         ) : null}

@@ -180,7 +180,7 @@ function DangerBody({ workspace, name }: { workspace: string; name: string }) {
           )}
           <p>
             <Trans id="danger.export_first">Export the data first if you want to keep a copy.</Trans>{" "}
-            <Link className="link" to={`/w/${workspace}/settings/data`}>
+            <Link className="link-alone" to={`/w/${workspace}/settings/data`}>
               <Trans id="danger.export_link">Go to the data export</Trans>
             </Link>
           </p>

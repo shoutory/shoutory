@@ -127,7 +127,7 @@ function Buttons({
 }
 
 const connectedApps = (
-  <Link to="/account/connected-apps" className="link">
+  <Link to="/account/connected-apps" className="link-alone">
     <Trans id="connected_apps.title">Connected apps</Trans>
   </Link>
 );

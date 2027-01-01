@@ -104,7 +104,7 @@ function ChannelBoxes({
     return (
       <p data-testid="rss-no-channels">
         <Trans id="rss.add.no_channels">A feed posts to channels, and this workspace has none.</Trans>{" "}
-        <Link to={`/w/${workspace}/channels`} className="link">
+        <Link to={`/w/${workspace}/channels`} className="link-alone">
           <Trans id="rss.add.connect">Connect a channel</Trans>
         </Link>
       </p>

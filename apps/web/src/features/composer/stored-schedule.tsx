@@ -60,7 +60,7 @@ export function StoredSchedule({ targets, nameOf, postPath }: Props) {
         </p>
       ))}
       {waiting.some((one) => one.actions.includes("unschedule")) ? (
-        <Link to={postPath} className="min-h-6 pointer-coarse:min-h-11 link">
+        <Link to={postPath} className="min-h-6 pointer-coarse:min-h-11 link-alone">
           <Trans id="composer.stored.unschedule">Open the post to unschedule it</Trans>
         </Link>
       ) : null}

@@ -287,7 +287,7 @@ function FirstPostStep({ workspace, channel }: { workspace: string; channel: str
   const prefs = useFormatPrefs();
   if (state.status !== "done" || state.data.length > 0) return null;
   const [step, total] = [formatNumber(3, prefs), formatNumber(3, prefs)];
-  const link = "min-h-6 pointer-coarse:min-h-11 inline-flex items-center link";
+  const link = "min-h-6 pointer-coarse:min-h-11 inline-flex items-center link-alone";
   return (
     <section data-testid="first-post-step" className="flex flex-col gap-2">
       <h2 className="font-heading text-lg">
@@ -358,7 +358,7 @@ export function ConnectResultPage() {
     <Link
       to={workspace === undefined ? "/" : `/w/${workspace}/channels`}
       data-testid="connect-link"
-      className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center self-start link"
+      className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center self-start link-alone"
     >
       {workspace === undefined ? (
         <Trans id="connect.result.link.home">Go to home</Trans>

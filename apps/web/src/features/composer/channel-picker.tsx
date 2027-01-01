@@ -75,7 +75,7 @@ function ChannelRow({ channel, workspace }: { channel: Channel; workspace: strin
       {RECONNECTABLE.has(channel.connection_state) ? (
         <Link
           to={`/w/${workspace}/channels/${channel.id}`}
-          className="min-h-6 pointer-coarse:leading-11 link"
+          className="min-h-6 pointer-coarse:leading-11 link-alone"
         >
           <Trans id="composer.picker.reconnect">Reconnect</Trans>
         </Link>

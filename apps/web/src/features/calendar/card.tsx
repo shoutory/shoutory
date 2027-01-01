@@ -26,7 +26,7 @@ const STRIPE: Record<Colour, string> = {
 export const CLOCK: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
 
 /** The class of a link in the calendar's text, shared by the screen and the quick view. */
-export const LINK = "min-h-6 pointer-coarse:min-h-11 link";
+export const LINK = "min-h-6 pointer-coarse:min-h-11 link-alone";
 
 // In a time grid the card is as tall as its event. A part that does not fit wraps whole into a column out of sight, so
 // that no line is cut; the time and one line of the text come first.

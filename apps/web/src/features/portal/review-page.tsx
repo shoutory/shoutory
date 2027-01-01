@@ -147,7 +147,7 @@ function Body({ review }: { review: Review }) {
           <Link
             to="/portal"
             data-testid="review-go"
-            className="min-h-6 pointer-coarse:min-h-11 self-start link"
+            className="min-h-6 pointer-coarse:min-h-11 self-start link-alone"
           >
             <Trans id="portal.review.go">See what is waiting for you</Trans>
           </Link>

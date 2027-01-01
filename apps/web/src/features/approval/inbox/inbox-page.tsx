@@ -133,7 +133,7 @@ function PostSummary({ ws, item, why }: { ws: string; item: InboxItem; why: Why 
       <div className="flex min-w-0 flex-col">
         {/* The press stays on the link: with a selection, the row around it would select as well. */}
         <Pressable>
-          <Link to={`/w/${ws}/approvals/${item.request_id}`} className="link">
+          <Link to={`/w/${ws}/approvals/${item.request_id}`} className="link-alone">
             <DirText>
               {item.preview === "" ? t({ id: "approval.inbox.no_text", message: "(no text)" }) : item.preview}
             </DirText>

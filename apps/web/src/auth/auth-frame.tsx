@@ -35,7 +35,7 @@ export function AuthFrame({
         {title}
       </h1>
       {children}
-      <Link to="/about" className="min-h-6 pointer-coarse:min-h-11 self-start link">
+      <Link to="/about" className="min-h-6 pointer-coarse:min-h-11 self-start link-alone">
         <Trans id="system.about.link">About Shoutory</Trans>
       </Link>
     </main>

@@ -169,7 +169,7 @@ function AskAnAdmin() {
       >
         <Trans id="onboarding.member_body">Ask an admin to invite you, or start your own organization.</Trans>
       </EmptyState>
-      <Link to="/?new=1" className="link">
+      <Link to="/?new=1" className="link-alone">
         <Trans id="onboarding.start_own">Start your own organization</Trans>
       </Link>
     </>

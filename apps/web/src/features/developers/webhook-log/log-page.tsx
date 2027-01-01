@@ -194,7 +194,7 @@ function Attempts({ workspace, endpoint }: { workspace: string; endpoint: string
     <>
       <Link
         to={`/w/${workspace}/settings/webhooks`}
-        className="inline-flex min-h-6 items-center pointer-coarse:min-h-11 link"
+        className="inline-flex min-h-6 items-center pointer-coarse:min-h-11 link-alone"
       >
         <Trans id="webhooks.log.back">Back to webhooks</Trans>
       </Link>
@@ -208,7 +208,7 @@ function Attempts({ workspace, endpoint }: { workspace: string; endpoint: string
         <a
           href={SIGNATURE_GUIDE}
           data-testid="signature-guide"
-          className="inline-flex min-h-6 items-center pointer-coarse:min-h-11 link"
+          className="inline-flex min-h-6 items-center pointer-coarse:min-h-11 link-alone"
         >
           <Trans id="webhooks.log.guide">How to verify the signature</Trans>
         </a>

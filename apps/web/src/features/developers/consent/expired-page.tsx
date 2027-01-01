@@ -25,11 +25,11 @@ export function ExpiredRegistrationPage() {
       </p>
       <a
         href="https://github.com/shoutory/shoutory/blob/main/docs/developers/mcp.md#when-an-apps-link-has-expired"
-        className="min-h-6 pointer-coarse:min-h-11 self-start link"
+        className="min-h-6 pointer-coarse:min-h-11 self-start link-alone"
       >
         <Trans id="oauth.expired.help">How to add the app again</Trans>
       </a>
-      <Link to="/account/connected-apps" className="min-h-6 pointer-coarse:min-h-11 self-start link">
+      <Link to="/account/connected-apps" className="min-h-6 pointer-coarse:min-h-11 self-start link-alone">
         <Trans id="oauth.expired.connected_apps">See the apps connected to your account</Trans>
       </Link>
     </AuthFrame>

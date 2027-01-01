@@ -325,7 +325,7 @@ export function NotificationSettingsLink({ workspace }: { workspace: string }) {
     <Link
       to={`/w/${workspace}/settings/notifications`}
       data-testid="notification-settings-link"
-      className="inline-flex min-h-6 w-fit pointer-coarse:min-h-11 items-center link underline-offset-2"
+      className="inline-flex min-h-6 w-fit pointer-coarse:min-h-11 items-center link-alone"
     >
       <Trans id="settings.notifications.link">Notification settings</Trans>
     </Link>

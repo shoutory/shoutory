@@ -15,7 +15,7 @@ import { AllClientsFrame, ClientDot, ListBody } from "./all-clients-view";
 // The channels of the person's clients that need someone: waiting for a reconnect before their deadline, or connected
 // with access that ends within 7 days and cannot renew itself. Reconnecting starts in the row's own client.
 const page = pageOf(channelRow);
-const ROW_LINK = "inline-flex min-h-6 min-w-6 pointer-coarse:min-h-11 items-center link";
+const ROW_LINK = "inline-flex min-h-6 min-w-6 pointer-coarse:min-h-11 items-center link-alone";
 
 function Deadline({ row, zone }: { row: ChannelRow; zone: string }) {
   const waiting = RECONNECTABLE.has(row.connection_state);

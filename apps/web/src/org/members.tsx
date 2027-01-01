@@ -460,14 +460,14 @@ function Members({ org }: { org: Organization }) {
         </h1>
         {canManage ? (
           <div className="flex flex-col items-start gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
-            <Link to={`/o/${org.id}/sso`} className="min-h-6 pointer-coarse:min-h-11 link">
+            <Link to={`/o/${org.id}/sso`} className="min-h-6 pointer-coarse:min-h-11 link-alone">
               <Trans id="org.sso.title">Company sign-in</Trans>
             </Link>
             {org.type === "personal" ? null : (
               <Link
                 to={`/o/${org.id}/branding`}
                 data-testid="org-branding-link"
-                className="min-h-6 pointer-coarse:min-h-11 link"
+                className="min-h-6 pointer-coarse:min-h-11 link-alone"
               >
                 <Trans id="org.branding.title">Branding</Trans>
               </Link>

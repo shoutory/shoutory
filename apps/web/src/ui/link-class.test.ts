@@ -2,7 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// A link's colour and underline come from one class, so that links read the same everywhere. No screen sets its own.
+// A link's colour and underline come from two classes, one inside a sentence and one for a link that stands alone, so
+// that links read the same everywhere. No screen sets its own.
 const source = join(import.meta.dirname, "..");
 const files = readdirSync(source, { recursive: true, encoding: "utf8" }).filter(
   (name) => /\.tsx?$/.test(name) && !name.includes(".test."),
@@ -28,9 +29,30 @@ function openings(text: string): string[] {
   });
 }
 
-describe("one class for links", () => {
-  it("gives the colour and the underline in the stylesheet", () => {
-    expect(read("index.css")).toMatch(/@utility link \{[^}]*--color-link[^}]*underline/);
+// The body of a utility, to the brace at the start of a line that closes it.
+const utility = (name: string) =>
+  new RegExp(`@utility ${name} \\{\\n([\\s\\S]*?)\\n\\}`).exec(read("index.css"))?.[1] ?? "";
+
+describe("the two classes for links", () => {
+  it("underline a link inside a sentence at rest, with a thin line clear of the letters", () => {
+    for (const line of [
+      "color: var(--color-link);",
+      "text-decoration-line: underline;",
+      "text-decoration-thickness: 1px;",
+      "text-underline-offset: 0.2em;",
+    ])
+      expect(utility("link")).toContain(line);
+  });
+
+  it("draw no line at rest under a link that stands alone, which has the weight instead", () => {
+    const [rest = ""] = utility("link-alone").split("&");
+    expect(rest).toContain("color: var(--color-link);");
+    expect(rest).toContain("font-weight: 500;");
+    expect(rest).toContain("text-decoration-line: none;");
+  });
+
+  it.each([":hover", ":focus-visible"])("draw its line on %s", (state) => {
+    expect(utility("link-alone")).toMatch(new RegExp(`&${state} \\{\\s*text-decoration-line: underline;`));
   });
 
   it("is the only place a screen takes them from", () => {

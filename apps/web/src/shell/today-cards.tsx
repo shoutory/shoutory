@@ -36,7 +36,7 @@ const schema = z.object({
 });
 type Row = z.infer<typeof schema>["items"][number];
 
-const LINK = "inline-flex min-h-6 pointer-coarse:min-h-11 items-center link";
+const LINK = "inline-flex min-h-6 pointer-coarse:min-h-11 items-center link-alone";
 
 // The time of a failed or missed post is the one it was planned for; when it failed is not known here. A held post
 // keeps its time too, and will not go out at it.

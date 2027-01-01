@@ -62,7 +62,7 @@ export function HelpLink({ onClick }: { onClick?: () => void }) {
       rel="noopener noreferrer"
       aria-label={t({ id: "shell.help_label", message: "Help (opens in a new tab)" })}
       onClick={onClick}
-      className="min-h-6 pointer-coarse:min-h-11 link"
+      className="min-h-6 pointer-coarse:min-h-11 link-alone"
     >
       <Trans id="shell.help">Help</Trans>
     </a>
@@ -101,24 +101,24 @@ export function AccountMenu() {
                 <DirText dir="ltr">{session.user.email}</DirText>
               </span>
             ) : null}
-            <Link to="/account/profile" onClick={() => setOpen(false)} className="link">
+            <Link to="/account/profile" onClick={() => setOpen(false)} className="link-alone">
               <Trans id="shell.profile">Profile</Trans>
             </Link>
-            <Link to="/account/security" onClick={() => setOpen(false)} className="link">
+            <Link to="/account/security" onClick={() => setOpen(false)} className="link-alone">
               <Trans id="shell.security">Security</Trans>
             </Link>
-            <Link to="/account/connected-apps" onClick={() => setOpen(false)} className="link">
+            <Link to="/account/connected-apps" onClick={() => setOpen(false)} className="link-alone">
               <Trans id="connected_apps.title">Connected apps</Trans>
             </Link>
-            <Link to="/account/data" onClick={() => setOpen(false)} className="link">
+            <Link to="/account/data" onClick={() => setOpen(false)} className="link-alone">
               <Trans id="account.data.title">Your data</Trans>
             </Link>
-            <Link to="/about" onClick={() => setOpen(false)} className="link">
+            <Link to="/about" onClick={() => setOpen(false)} className="link-alone">
               <Trans id="system.about.link">About Shoutory</Trans>
             </Link>
             {phone ? <HelpLink onClick={() => setOpen(false)} /> : null}
             {admin ? (
-              <Link to="/admin" data-testid="nav-admin" onClick={() => setOpen(false)} className="link">
+              <Link to="/admin" data-testid="nav-admin" onClick={() => setOpen(false)} className="link-alone">
                 <Trans id="shell.nav.admin">Admin</Trans>
                 <AttentionDot />
               </Link>
