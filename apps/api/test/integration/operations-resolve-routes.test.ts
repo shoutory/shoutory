@@ -632,19 +632,20 @@ const operationsOfVariant = async (op: string) =>
 // With the id the post can be edited and deleted later, so only a link that names the channel gives one.
 describe("a link given when a person confirms a post", () => {
   it.each([
-    ["this channel", undefined, "posted-1"],
-    ["another account", "someone-else", null],
-  ])("naming %s gives the post the id it holds, or none", async (_name, another, id) => {
+    ["this channel", undefined, false, "posted-1"],
+    ["another account", "someone-else", false, null],
+    ["this channel, for an id another post of it holds", undefined, true, null],
+  ])("naming %s gives the post the id it holds, or none", async (_name, another, held, id) => {
     const op = await plantOp({ author: user("writer").id });
     const planted = await fx.admin((client) =>
       client.query(
-        `SELECT c.provider_account_id AS account, v.post_id FROM app.operations AS o
+        `SELECT c.id AS channel, c.provider_account_id AS account, v.post_id FROM app.operations AS o
            JOIN app.channels AS c ON c.id = o.channel_id JOIN app.post_variants AS v ON v.id = o.variant_id
            WHERE o.id = $1`,
         [op],
       ),
     );
-    const { account, post_id: postId } = planted.rows[0];
+    const { channel, account, post_id: postId } = planted.rows[0];
     // The post page reads the post's current version, which a planted post does not name.
     await fx.admin((client) =>
       client.query(
@@ -654,6 +655,10 @@ describe("a link given when a person confirms a post", () => {
       ),
     );
     const permalink = `https://fixture.example/${another ?? account}/posted-1`;
+    if (held) {
+      const other = await plantOp({ author: user("writer").id, on: channel });
+      await post(user("admin"), routeA(ws, other), { kind: "attest_published", permalink });
+    }
     const done = await post(user("admin"), routeA(ws, op), { kind: "attest_published", permalink });
     expect(done.status).toBe(200);
     const kept = await fx.admin((client) =>

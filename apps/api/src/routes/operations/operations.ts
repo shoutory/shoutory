@@ -133,8 +133,15 @@ const CHANNEL_OF = `SELECT c.provider_id, c.provider_account_id, c.instance_host
   JOIN app.channels AS c ON c.workspace_id = o.workspace_id AND c.id = o.channel_id
   WHERE o.workspace_id = $1 AND o.id = $2`;
 
+// Every part a channel sent keeps its id on its operation; a channel holds one variant of a post.
+const HELD_BY_ANOTHER = `SELECT 1 FROM app.operations AS mine
+  JOIN app.operations AS other ON other.workspace_id = mine.workspace_id AND other.channel_id = mine.channel_id
+    AND other.variant_id <> mine.variant_id
+  WHERE mine.workspace_id = $1 AND mine.id = $2 AND other.external_id = $3 LIMIT 1`;
+
 // The id the link of a confirmed post holds, where the network's own code reads it and the link names this channel.
-// Without one the link is kept as evidence alone.
+// Without one the link is kept as evidence alone. So is a link to another post of the channel: with its id, a later
+// delete would remove that other post.
 async function idFromLink(
   tx: TenantTx,
   workspaceId: string,
@@ -150,7 +157,9 @@ async function idFromLink(
     ...(channel.instance_host === null ? {} : { instanceHost: channel.instance_host }),
     ...(channel.handle === null ? {} : { handle: channel.handle }),
   });
-  return id === undefined ? {} : { external_id: id };
+  if (id === undefined) return {};
+  const held = await tx.query(HELD_BY_ANOTHER, [workspaceId, operationId, id]);
+  return held.rows.length === 0 ? { external_id: id } : {};
 }
 
 function registerResolve<K extends readonly [string, ...string[]]>(
