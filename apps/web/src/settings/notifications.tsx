@@ -10,6 +10,7 @@ import { useNeedsServer, useOnline } from "../shell/offline-banner";
 import { isUnknownWorkspace, useAiWriting, useShellData } from "../shell/shell-data";
 import { Banner } from "../ui/banner";
 import { Button } from "../ui/button";
+import { type Column, DataTable } from "../ui/data-table";
 import { ErrorPanel } from "../ui/error-panel";
 import { LoadingStatus } from "../ui/loading-status";
 import { Select } from "../ui/select";
@@ -97,9 +98,61 @@ function ChannelSwitch({
   );
 }
 
-function Matrix({ workspace, initial }: { workspace: string; initial: Preferences["groups"] }) {
+type Preference = Preferences["groups"][number];
+
+interface ColumnProps {
+  workspace: string;
+  offlineReasonId: string | undefined;
+  onSaved: (group: Group, channel: Channel) => (enabled: boolean) => void;
+  onFailed: (error: ApiError) => void;
+}
+
+function useMatrixColumns({ workspace, offlineReasonId, onSaved, onFailed }: ColumnProps) {
   const { t } = useLingui();
   const names = useGroupNames();
+  const channels: [Channel, string][] = [
+    ["in_app", t({ id: "settings.notifications.channel.in_app", message: "In the app" })],
+    ["email", t({ id: "settings.notifications.channel.email", message: "Email" })],
+    ["digest", t({ id: "settings.notifications.channel.digest", message: "Digest" })],
+  ];
+  const columns: Column<Preference>[] = [
+    {
+      id: "group",
+      header: t({ id: "settings.notifications.matrix.group", message: "Event" }),
+      rowHeader: true,
+      cell: (row) => names[row.event_group],
+    },
+    ...channels.map(
+      ([channel, name]): Column<Preference> => ({
+        id: channel,
+        header: name,
+        cell: (row) => (
+          <ChannelSwitch
+            workspace={workspace}
+            group={row.event_group}
+            channel={channel}
+            label={`${names[row.event_group]}: ${name}`}
+            value={row[channel]}
+            fallback={row[`default_${channel}`]}
+            offlineReasonId={offlineReasonId}
+            onSaved={onSaved(row.event_group, channel)}
+            onFailed={onFailed}
+          />
+        ),
+      }),
+    ),
+    {
+      id: "push",
+      header: t({ id: "settings.notifications.channel.push", message: "Web push" }),
+      className: "text-sm text-text-muted",
+      cell: () => <Trans id="settings.notifications.push.later">Coming later</Trans>,
+    },
+  ];
+  return columns;
+}
+
+function Matrix({ workspace, initial }: { workspace: string; initial: Preferences["groups"] }) {
+  const { t } = useLingui();
   const headingId = useId();
   const reasonId = useId();
   const needsServer = useNeedsServer();
@@ -107,77 +160,35 @@ function Matrix({ workspace, initial }: { workspace: string; initial: Preference
   const [rows, setRows] = useState(initial);
   const aiWriting = useAiWriting(workspace);
   const [failure, setFailure] = useState<ApiError | null>(null);
-  const channels: [Channel, string][] = [
-    ["in_app", t({ id: "settings.notifications.channel.in_app", message: "In the app" })],
-    ["email", t({ id: "settings.notifications.channel.email", message: "Email" })],
-    ["digest", t({ id: "settings.notifications.channel.digest", message: "Digest" })],
-  ];
-  const saved = (group: Group, channel: Channel) => (enabled: boolean) => {
-    setFailure(null);
-    setRows(rows.map((row) => (row.event_group === group ? { ...row, [channel]: enabled } : row)));
-  };
+  const columns = useMatrixColumns({
+    workspace,
+    offlineReasonId: offlineReason === undefined ? undefined : reasonId,
+    onSaved: (group, channel) => (enabled) => {
+      setFailure(null);
+      setRows(rows.map((row) => (row.event_group === group ? { ...row, [channel]: enabled } : row)));
+    },
+    onFailed: setFailure,
+  });
+  const title = t({ id: "settings.notifications.matrix.title", message: "What reaches you" });
   return (
     <section className="flex flex-col gap-3" data-testid="notification-matrix">
       <h2 id={headingId} className="font-heading text-xl">
-        <Trans id="settings.notifications.matrix.title">What reaches you</Trans>
+        {title}
       </h2>
       {offlineReason === undefined ? null : (
         <p id={reasonId} className="text-sm text-text-muted">
           {offlineReason}
         </p>
       )}
-      <div className="relative overflow-x-auto" data-testid="notification-matrix-scroll">
-        <table aria-labelledby={headingId} className="w-full text-start">
-          <thead>
-            <tr>
-              <th scope="col" className="py-2 pe-4 text-start font-medium">
-                <Trans id="settings.notifications.matrix.group">Event</Trans>
-              </th>
-              {channels.map(([channel, name]) => (
-                <th key={channel} scope="col" className="py-2 pe-4 text-start font-medium">
-                  {name}
-                </th>
-              ))}
-              <th scope="col" className="py-2 text-start font-medium text-text-muted">
-                <Trans id="settings.notifications.channel.push">Web push</Trans>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows
-              .filter((row) => offered(row.event_group, aiWriting))
-              .map((row) => (
-                <tr
-                  key={row.event_group}
-                  data-testid={`group-${row.event_group}`}
-                  className="border-t border-border"
-                >
-                  <th scope="row" className="py-2 pe-4 text-start font-normal">
-                    {names[row.event_group]}
-                  </th>
-                  {channels.map(([channel, name]) => (
-                    <td key={channel} className="py-2 pe-4">
-                      <ChannelSwitch
-                        workspace={workspace}
-                        group={row.event_group}
-                        channel={channel}
-                        label={`${names[row.event_group]}: ${name}`}
-                        value={row[channel]}
-                        fallback={row[`default_${channel}`]}
-                        offlineReasonId={offlineReason === undefined ? undefined : reasonId}
-                        onSaved={saved(row.event_group, channel)}
-                        onFailed={setFailure}
-                      />
-                    </td>
-                  ))}
-                  <td className="py-2 text-sm text-text-muted">
-                    <Trans id="settings.notifications.push.later">Coming later</Trans>
-                  </td>
-                </tr>
-              ))}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        label={title}
+        labelledBy={headingId}
+        testId="notification-matrix-scroll"
+        rows={rows.filter((row) => offered(row.event_group, aiWriting))}
+        rowId={(row) => row.event_group}
+        rowProps={(row) => ({ "data-testid": `group-${row.event_group}` })}
+        columns={columns}
+      />
       <p className="text-sm text-text-muted">
         <Trans id="settings.notifications.matrix.note">
           An event switched off in the app still counts for your digest.

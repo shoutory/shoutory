@@ -1,5 +1,5 @@
 import { Trans } from "@lingui/react/macro";
-import { type ComponentType, Fragment, type ReactNode, type Ref, type RefCallback } from "react";
+import type { ComponentType, ReactNode, Ref, RefCallback } from "react";
 import { Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 import { Button } from "./button";
 import { Card } from "./card";
@@ -31,6 +31,8 @@ export type RowProps = {
 interface Props<Row> {
   /** What the table lists; it names the table. */
   label: string;
+  /** The id of a heading on the screen that says the same, which then names the wide table. */
+  labelledBy?: string;
   rows: readonly Row[];
   rowId: (row: Row) => string;
   /** The words that tell one row's actions from another's to a screen reader. */
@@ -73,7 +75,7 @@ function ActionMenu({ name, actions }: { name: string; actions: readonly RowActi
 
 function Scoped<Row>({ table, row, children }: { table: Props<Row>; row: Row; children: ReactNode }) {
   const Scope = table.rowScope;
-  return Scope ? <Scope row={row}>{children}</Scope> : <Fragment>{children}</Fragment>;
+  return Scope ? <Scope row={row}>{children}</Scope> : children;
 }
 
 function CardRow<Row>({ table, row }: { table: Props<Row>; row: Row }) {
@@ -159,15 +161,19 @@ function GridRow<Row>({ table, row }: { table: Props<Row>; row: Row }) {
 function Grid<Row>(table: Props<Row>) {
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset would group form fields; this is a scrolling region
-    // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region has to take the keyboard to be scrolled
     <div
       role="group"
       aria-label={table.label}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region has to take the keyboard to be scrolled
       tabIndex={0}
       data-testid={table.testId}
       className="overflow-x-auto"
     >
-      <table aria-label={table.label} className="w-full text-sm">
+      <table
+        aria-label={table.labelledBy ? undefined : table.label}
+        aria-labelledby={table.labelledBy}
+        className="w-full text-sm"
+      >
         <caption className="sr-only">{table.label}</caption>
         <GridHead {...table} />
         <tbody>

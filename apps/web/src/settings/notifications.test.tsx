@@ -1,6 +1,6 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { click, closeApp, json, openApp, refusal, roleOf, settle } from "../../test/support/app";
+import { click, closeApp, json, onPhone, openApp, refusal, roleOf, settle } from "../../test/support/app";
 import { byId, type Call, callsOf, stubComposerApi } from "../../test/support/composer-api";
 
 // The notification settings (T-05): the matrix of event groups by route, each switch saving on its own and showing its
@@ -140,6 +140,14 @@ describe("the states of the notification settings", () => {
     ]).toEqual([true, true, false]);
     expect(document.querySelectorAll("th[scope='col']")).toHaveLength(5);
     expect(byId("digest-failed")).toBeNull();
+  });
+
+  it("is a card for each group on a phone, with its three switches", async () => {
+    onPhone();
+    await open();
+    expect(document.querySelector("table")).toBeNull();
+    expect(document.querySelectorAll('li[data-testid^="group-"]')).toHaveLength(10);
+    expect(document.querySelectorAll('[data-testid="group-post_failed"] input')).toHaveLength(3);
   });
 
   it("opens in Arabic with the same matrix", async () => {
