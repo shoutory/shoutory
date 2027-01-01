@@ -65,6 +65,24 @@ async function harness(): Promise<MatrixHarness> {
   };
 }
 
+// A real PDS answers a second write of one key with 500 and keeps the one record: the 500 is an unknown outcome, and
+// reading the key back names the record.
+describe("a second write of one record key", () => {
+  it("is answered as unknown, and the key read back names the one record", async () => {
+    const net = await network({ nonces: false, duplicateRkey: "error" });
+    sim = net.sim;
+    const adapter = createBlueskyAdapter();
+    const account = accountOf(makeKeys());
+    const post = { idempotencyKey: "one-key", text: "t", account };
+    const first = await adapter.commit(net.context, post);
+    const second = await adapter.commit(net.context, post);
+    expect(second).toMatchObject({ ok: false, effect: "possible" });
+    const read = await adapter.readBack(net.context, { idempotencyKey: "one-key", account });
+    expect(read).toMatchObject({ ok: true, externalId: first.externalId });
+    expect(net.sim.effects()).toBe(1);
+  });
+});
+
 describe("the Bluesky provider passes the fault matrix", () => {
   it("declares a manifest the schema accepts, with text, media, thread, first comment, delete and refresh", () => {
     expect(manifestSchema.parse(blueskyManifest)).toMatchObject({

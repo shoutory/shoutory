@@ -102,6 +102,44 @@ describe("a rate limit from the provider", () => {
   );
 });
 
+// Where the record key is ours a lost answer is settled by reading that key back; the post is never sent again.
+describe("a lost answer where the record key is ours", () => {
+  const OURS = {
+    idempotency: { mechanism: "natural_key", keyWindowSeconds: 0, resendAfterUnknown: "read_back_only" },
+  };
+  const ABSENT = { ok: false, effect: "none", errorClass: "permanent", absent: true } as const;
+
+  it.each([
+    ["the post is there", { ok: true, effect: "confirmed", externalId: "made-by-key" } as const, "published"],
+    ["the post is not seen yet", ABSENT, "unknown_external_state"],
+  ])("reads it back by the key when %s", async (_name, answer, state) => {
+    const asked: (string | undefined)[][] = [];
+    const e = await makeEnv({
+      manifest: OURS,
+      adapter: (built) => ({
+        ...built,
+        readBack: async (_context, post) => {
+          asked.push([post.externalId, post.idempotencyKey]);
+          return answer;
+        },
+      }),
+    });
+    try {
+      const id = await plant(e, { state: "unknown_external_state", effect: "possible", reconcile: true });
+      await e.tick();
+      const [operation] = await rows(
+        "SELECT idempotency_marker AS marker FROM app.operations WHERE id = $1",
+        [id],
+      );
+      expect(asked).toEqual([[undefined, operation?.marker]]);
+      expect(await opOf(id)).toMatchObject({ state });
+      expect(e.commits.count).toBe(0);
+    } finally {
+      await e.close();
+    }
+  });
+});
+
 describe("a refused grant after refusals for the limit", () => {
   // The fifth counted refusal is the guard: it ends the post as before.
   it.each([

@@ -7,17 +7,20 @@ export interface ReconcileFacts {
   readonly maxInFlightSeconds: number;
   readonly readBackGapSeconds: number;
   readonly absentAnswers: readonly { readonly status?: number }[];
+  /** The record key is made from the operation's marker, so a post is read back by it where no id is held. */
+  readonly readsByKey: boolean;
 }
 
 export type ReconcilePlan =
-  | { kind: "read_back"; externalId: string }
+  /** With no id, the read is by the operation's own key. */
+  | { kind: "read_back"; externalId?: string }
   | { kind: "resend" }
   | { kind: "wait" }
   | { kind: "needs_human"; reason?: "no_remote_id" };
 
-// An id we hold is read back, never resent. A provider that reads back only by id and cannot resend holds nothing to read
-// when the answer was lost, so it goes to a person at once; the other classes keep waiting, as they may read back by
-// other means.
+// An id we hold is read back, never resent. Where a lost answer left none, a key that is ours is read back instead. A
+// provider that reads back only by id and cannot resend holds nothing to read then, so it goes to a person at once; the
+// other classes keep waiting, as they may read back by other means.
 export function planReconcile(
   facts: ReconcileFacts,
   state: { externalId?: string | undefined; firstEffectAgoSeconds: number },
@@ -29,6 +32,7 @@ export function planReconcile(
     facts.resendAfterUnknown === "same_key_in_window" &&
     state.firstEffectAgoSeconds <= facts.keyWindowSeconds;
   if (mayResend) return { kind: "resend" };
+  if (facts.readBackMode === "A" && facts.readsByKey) return { kind: "read_back" };
   if (facts.readBackMode === "A") return { kind: "needs_human", reason: "no_remote_id" };
   return { kind: "wait" };
 }

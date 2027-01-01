@@ -61,6 +61,7 @@ const factsOf = (manifest: Manifest): ReconcileFacts => ({
   maxInFlightSeconds: manifest.maxInFlightSeconds,
   readBackGapSeconds: manifest.readBackGapSeconds,
   absentAnswers: manifest.absentAnswers,
+  readsByKey: manifest.idempotency.mechanism === "natural_key",
 });
 
 // Providers run side by side, so a read-back that hangs in one never delays another; a failure that is not a row's own
@@ -255,7 +256,7 @@ interface Asked {
 async function ask(
   deps: Caller,
   held: Held,
-  externalId: string,
+  externalId: string | undefined,
   history: History,
   timeout: number,
 ): Promise<Asked | null> {
@@ -263,8 +264,10 @@ async function ask(
     startAttempt(sqlOf(tx), { ...call(deps, held), step: "read_back" }),
   );
   if (started.outcome !== "started") return null;
+  const named =
+    externalId === undefined ? { idempotencyKey: held.operation.idempotency_marker } : { externalId };
   const result: CallResult = await deps.adapter.readBack(contextFor(deps, held, timeout), {
-    externalId,
+    ...named,
     account: deps.account,
   });
   if (held.signal.aborted) return null;

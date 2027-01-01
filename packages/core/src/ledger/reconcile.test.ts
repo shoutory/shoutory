@@ -9,6 +9,7 @@ const A: ReconcileFacts = {
   maxInFlightSeconds: 60,
   readBackGapSeconds: 30,
   absentAnswers: [{ status: 404 }],
+  readsByKey: false,
 };
 const without = (over: Partial<ReconcileFacts>): ReconcileFacts => ({ ...A, ...over });
 
@@ -40,6 +41,12 @@ describe("planReconcile", () => {
       without({ resendAfterUnknown: "read_back_only" }),
       { firstEffectAgoSeconds: 10 },
       { kind: "needs_human", reason: "no_remote_id" },
+    ],
+    [
+      "a provider whose record key is ours reads a lost answer back by it, and never resends",
+      without({ resendAfterUnknown: "read_back_only", readsByKey: true }),
+      { firstEffectAgoSeconds: 10 },
+      { kind: "read_back" },
     ],
     [
       "read-back mode B never resends after an unknown",
