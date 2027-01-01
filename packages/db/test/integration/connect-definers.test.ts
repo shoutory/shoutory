@@ -172,7 +172,7 @@ describe("a spent state whose flow connected a channel", () => {
   it("is answered with the channel to the member whose flow it is, and to no one else", async () => {
     const state = `done-${randomUUID()}`;
     await plantFlow({ state });
-    const channel = randomUUID();
+    const channel = await plantChannel(WA);
     const take = async (who: string, request = `req-${randomUUID()}`) =>
       (await commitAs(db.pool("app"), who, ...takeCall(state, "fixture_oauth", null, request)))[0];
     expect(await take(U.admin)).toMatchObject({ outcome: "ok" });
@@ -195,8 +195,20 @@ describe("a spent state whose flow connected a channel", () => {
   it("records nothing on a flow that is not spent yet", async () => {
     const state = `early-${randomUUID()}`;
     await plantFlow({ state });
-    await commitAs(db.pool("app"), U.admin, RECORD, [(await flowOf(state))?.id, randomUUID()]);
+    await commitAs(db.pool("app"), U.admin, RECORD, [(await flowOf(state))?.id, await plantChannel(WA)]);
     expect((await flowOf(state))?.connected_channel_id).toBeNull();
+  });
+
+  it("records only a channel of the flow's own workspace", async () => {
+    const state = `elsewhere-${randomUUID()}`;
+    await plantFlow({ state, consumed: true });
+    const flow = (await flowOf(state))?.id;
+    await commitAs(db.pool("app"), U.admin, RECORD, [flow, await plantChannel(WB)]);
+    await commitAs(db.pool("app"), U.admin, RECORD, [flow, randomUUID()]);
+    expect((await flowOf(state))?.connected_channel_id).toBeNull();
+    const own = await plantChannel(WA);
+    await commitAs(db.pool("app"), U.admin, RECORD, [flow, own]);
+    expect((await flowOf(state))?.connected_channel_id).toBe(own);
   });
 });
 

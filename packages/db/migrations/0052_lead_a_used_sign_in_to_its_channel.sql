@@ -1,9 +1,15 @@
 -- A network may answer one Authorize twice. The second answer found the state spent and said that nothing was saved,
 -- though the first had connected the channel. A member's flow now keeps the channel it connected, and the same member
--- answering that state again is told which.
+-- answering that state again is told which. Only a channel of the flow's own workspace is recorded.
 
 ALTER TABLE app.oauth_flows ADD COLUMN connected_channel_id uuid;
 GRANT UPDATE(connected_channel_id) ON TABLE app.oauth_flows TO shoutory_definer;
+
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
+  ('channels', 'select', 'oauth_flow_take', false)
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
+CALL app.rebuild_definer_policies('channels');
 
 SET LOCAL check_function_bodies = false;
 
@@ -22,7 +28,8 @@ BEGIN
   END IF;
   PERFORM set_config('app.job_purpose', 'oauth_flow_take', true);
   UPDATE app.oauth_flows AS f SET connected_channel_id = p_channel
-    WHERE f.id = p_flow AND f.user_id = caller AND f.consumed_at IS NOT NULL;
+    WHERE f.id = p_flow AND f.user_id = caller AND f.consumed_at IS NOT NULL
+      AND EXISTS (SELECT 1 FROM app.channels AS c WHERE c.workspace_id = f.workspace_id AND c.id = p_channel);
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
