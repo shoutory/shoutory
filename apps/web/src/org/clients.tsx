@@ -15,6 +15,7 @@ import { WorkspaceAvatar } from "../settings/workspace-avatar";
 import { ArchivedMark } from "../shell/choice-list";
 import { type Organization, useShellData, type Workspace } from "../shell/shell-data";
 import { Button } from "../ui/button";
+import { type Column, DataTable } from "../ui/data-table";
 import { Dialog } from "../ui/dialog";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
@@ -175,72 +176,70 @@ function AddClient({
 // A link in a table cell is not exempt from the target size rule: 24 px each way, 44 px on a touch screen.
 const ROW_LINK = "inline-flex min-h-6 min-w-6 pointer-coarse:min-h-11 items-center link";
 
-function ClientRow({ client, noteId }: { client: Workspace; noteId: string | undefined }) {
-  const { i18n } = useLingui();
+function ClientName({ client }: { client: Workspace }) {
   return (
-    <tr data-archived={client.archived_at ? "true" : undefined}>
-      <td className="py-2 pe-5">
-        <span className="flex min-w-40 max-w-80 items-center gap-3 break-words *:min-w-0">
-          <WorkspaceAvatar workspace={client} />
-          <Link to={`/w/${client.id}`} className={ROW_LINK}>
-            <DirText>{client.name}</DirText>
-          </Link>
-          <ArchivedMark choice={client} />
+    <span className="flex min-w-40 max-w-80 items-center gap-3 break-words *:min-w-0">
+      <WorkspaceAvatar workspace={client} />
+      <Link to={`/w/${client.id}`} className={ROW_LINK}>
+        <DirText>{client.name}</DirText>
+      </Link>
+      <ArchivedMark choice={client} />
+    </span>
+  );
+}
+
+function ClientActions({ client, noteId }: { client: Workspace; noteId: string | undefined }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <Link to={`/w/${client.id}/settings/general`} className={ROW_LINK}>
+        <Trans id="org.clients.settings">Settings</Trans>
+        <span className="sr-only">
+          {" "}
+          <DirText>{client.name}</DirText>
         </span>
-      </td>
-      <td className="py-2 pe-5">
-        <DirText dir="ltr">{client.slug}</DirText>
-      </td>
-      <td className="py-2 pe-5">{roleLabel(i18n, client.role, client.role_name)}</td>
-      <td className="py-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <Link to={`/w/${client.id}/settings/general`} className={ROW_LINK}>
-            <Trans id="org.clients.settings">Settings</Trans>
-            <span className="sr-only">
-              {" "}
-              <DirText>{client.name}</DirText>
-            </span>
-          </Link>
-          <ArchiveControl workspace={client} noteId={noteId} />
-        </div>
-      </td>
-    </tr>
+      </Link>
+      <ArchiveControl workspace={client} noteId={noteId} />
+    </div>
   );
 }
 
 function ClientTable({ clients }: { clients: Workspace[] }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const reasonId = useId();
   const noteId = archiveBlockedIn(clients) ? reasonId : undefined;
+  const columns: Column<Workspace>[] = [
+    {
+      id: "name",
+      header: t({ id: "org.clients.col_name", message: "Name" }),
+      cell: (client) => <ClientName client={client} />,
+    },
+    {
+      id: "slug",
+      header: t({ id: "org.clients.col_slug", message: "Address name" }),
+      cell: (client) => <DirText dir="ltr">{client.slug}</DirText>,
+    },
+    {
+      id: "role",
+      header: t({ id: "org.clients.col_role", message: "Your role" }),
+      cell: (client) => roleLabel(i18n, client.role, client.role_name),
+    },
+    {
+      id: "action",
+      header: t({ id: "org.clients.col_action", message: "Action" }),
+      cell: (client) => <ClientActions client={client} noteId={noteId} />,
+    },
+  ];
   return (
     <>
       {noteId ? <ArchiveReason id={noteId} /> : null}
-      {/* Positioned, so the hidden names of the row buttons stay inside the scroll box instead of widening the page. */}
-      <div className="relative overflow-x-auto" data-testid="clients-scroll">
-        <table aria-label={t({ id: "org.clients.title", message: "Clients" })} className="w-full text-start">
-          <thead>
-            <tr>
-              <th className="pe-5 text-start">
-                <Trans id="org.clients.col_name">Name</Trans>
-              </th>
-              <th className="pe-5 text-start">
-                <Trans id="org.clients.col_slug">Address name</Trans>
-              </th>
-              <th className="pe-5 text-start">
-                <Trans id="org.clients.col_role">Your role</Trans>
-              </th>
-              <th className="sr-only">
-                <Trans id="org.clients.col_action">Action</Trans>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {clients.map((client) => (
-              <ClientRow key={client.id} client={client} noteId={noteId} />
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        label={t({ id: "org.clients.title", message: "Clients" })}
+        testId="clients-scroll"
+        rows={clients}
+        rowId={(client) => client.id}
+        rowProps={(client) => ({ "data-archived": client.archived_at ? "true" : undefined })}
+        columns={columns}
+      />
     </>
   );
 }

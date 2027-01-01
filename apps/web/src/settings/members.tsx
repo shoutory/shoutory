@@ -11,6 +11,7 @@ import { SESSION_ROUTE_ID, type Session } from "../session/session";
 import { useShellData, type Workspace } from "../shell/shell-data";
 import { Button } from "../ui/button";
 import { ConfirmChange, changeCopy, Listed, useChange, useHeadingFocus } from "../ui/change-actions";
+import { type Column, DataTable } from "../ui/data-table";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { Select } from "../ui/select";
@@ -238,107 +239,124 @@ function LeaveWorkspace({ workspace }: { workspace: Workspace }) {
   );
 }
 
-function MemberRow({ member, actor, approval }: { member: Member; actor: Actor; approval: boolean }) {
-  const { i18n } = useLingui();
+/** What the person looking may do with one member's row. */
+function reachOf(member: Member, actor: Actor) {
   const self = member.user_id === actor.me;
-  const isOwner = member.permissions.includes(OWNER_CODE);
-  // Someone whose codes are a strict subset of the person's own: never an equal peer, never someone above.
-  const below = !self && holdsStrictlyMore(actor.workspace.permissions, member.permissions);
-  // Only the stored Owner may hand the workspace on; an organization admin is never one here.
-  const transferable =
-    actor.workspace.permissions.includes(OWNER_CODE) && !self && member.status === "active";
+  return {
+    self,
+    isOwner: member.permissions.includes(OWNER_CODE),
+    // Someone whose codes are a strict subset of the person's own: never an equal peer, never someone above.
+    below: !self && holdsStrictlyMore(actor.workspace.permissions, member.permissions),
+    // Only the stored Owner may hand the workspace on; an organization admin is never one here.
+    transferable: actor.workspace.permissions.includes(OWNER_CODE) && !self && member.status === "active",
+  };
+}
+
+function MemberName({ member, actor }: { member: Member; actor: Actor }) {
   return (
-    <tr>
-      <td className="py-2 pe-5">
-        <div className="min-w-40 max-w-80 break-words">
-          <DirText>{member.name}</DirText>
-          {self ? (
-            <>
-              {" "}
-              <Trans id="members.you">(you)</Trans>
-            </>
-          ) : null}
-        </div>
-      </td>
-      <td className="py-2 pe-5 wrap-normal break-normal">
-        {below && member.status === "active" ? (
-          <RoleCell member={member} actor={actor} />
-        ) : (
-          roleLabel(i18n, member.role, member.role_name)
-        )}
-        {isOwner ? (
-          <p className="text-sm text-text-muted">
-            <Trans id="members.one_owner">A workspace needs one Owner.</Trans>
-          </p>
-        ) : null}
-      </td>
-      <td className="py-2 pe-5">
-        {member.status === "suspended" ? (
-          <Trans id="members.status_suspended">Suspended</Trans>
-        ) : (
-          <Trans id="members.status_active">Active</Trans>
-        )}
-      </td>
-      {approval ? (
-        <td className="py-2 pe-5">
-          {member.switchable ? (
-            <ApprovalSwitch
-              workspaceId={actor.workspace.id}
-              userId={member.user_id}
-              name={member.name}
-              needsApproval={member.needs_approval}
-              refresh={actor.refresh}
-              onFailure={whenForbidden(actor)}
-            />
-          ) : null}
-        </td>
+    <div className="min-w-40 max-w-80 break-words">
+      <DirText>{member.name}</DirText>
+      {reachOf(member, actor).self ? (
+        <>
+          {" "}
+          <Trans id="members.you">(you)</Trans>
+        </>
       ) : null}
-      <td className="py-2">
-        <div className="flex gap-2 [&_button]:whitespace-nowrap">
-          {transferable ? <MakeOwnerCell member={member} actor={actor} /> : null}
-          {below ? <RemoveCell member={member} actor={actor} /> : null}
-          {self && !isOwner ? <LeaveWorkspace workspace={actor.workspace} /> : null}
-        </div>
-      </td>
-    </tr>
+    </div>
   );
+}
+
+function MemberRole({ member, actor }: { member: Member; actor: Actor }) {
+  const { i18n } = useLingui();
+  const { below, isOwner } = reachOf(member, actor);
+  return (
+    <>
+      {below && member.status === "active" ? (
+        <RoleCell member={member} actor={actor} />
+      ) : (
+        roleLabel(i18n, member.role, member.role_name)
+      )}
+      {isOwner ? (
+        <p className="text-sm text-text-muted">
+          <Trans id="members.one_owner">A workspace needs one Owner.</Trans>
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function MemberActions({ member, actor }: { member: Member; actor: Actor }) {
+  const { self, isOwner, below, transferable } = reachOf(member, actor);
+  return (
+    <div className="flex flex-wrap gap-2 [&_button]:whitespace-nowrap">
+      {transferable ? <MakeOwnerCell member={member} actor={actor} /> : null}
+      {below ? <RemoveCell member={member} actor={actor} /> : null}
+      {self && !isOwner ? <LeaveWorkspace workspace={actor.workspace} /> : null}
+    </div>
+  );
+}
+
+function useApprovalColumn(actor: Actor): Column<Member> {
+  const { t } = useLingui();
+  return {
+    id: "approval",
+    header: t({ id: "members.col_approval", message: "Approval" }),
+    cell: (member) =>
+      member.switchable ? (
+        <ApprovalSwitch
+          workspaceId={actor.workspace.id}
+          userId={member.user_id}
+          name={member.name}
+          needsApproval={member.needs_approval}
+          refresh={actor.refresh}
+          onFailure={whenForbidden(actor)}
+        />
+      ) : null,
+  };
 }
 
 function MemberTable({ members, actor }: { members: Member[]; actor: Actor }) {
   const { t } = useLingui();
+  const approvalColumn = useApprovalColumn(actor);
   // Only an Owner or Admin is offered the switch, and only on someone who is neither.
   const approval = members.some((member) => member.switchable);
+  const columns: Column<Member>[] = [
+    {
+      id: "name",
+      header: t({ id: "members.col_name", message: "Name" }),
+      cell: (member) => <MemberName member={member} actor={actor} />,
+    },
+    {
+      id: "role",
+      header: t({ id: "members.col_role", message: "Role" }),
+      className: "wrap-normal break-normal",
+      cell: (member) => <MemberRole member={member} actor={actor} />,
+    },
+    {
+      id: "status",
+      header: t({ id: "members.col_status", message: "Status" }),
+      cell: (member) =>
+        member.status === "suspended" ? (
+          <Trans id="members.status_suspended">Suspended</Trans>
+        ) : (
+          <Trans id="members.status_active">Active</Trans>
+        ),
+    },
+    ...(approval ? [approvalColumn] : []),
+    {
+      id: "actions",
+      header: t({ id: "members.col_actions", message: "Actions" }),
+      cell: (member) => <MemberActions member={member} actor={actor} />,
+    },
+  ];
   const table = (
-    <div className="relative overflow-x-auto" data-testid="members-scroll">
-      <table aria-label={t({ id: "members.title", message: "Members" })} className="w-full text-start">
-        <thead>
-          <tr>
-            <th className="pe-5 text-start">
-              <Trans id="members.col_name">Name</Trans>
-            </th>
-            <th className="pe-5 text-start">
-              <Trans id="members.col_role">Role</Trans>
-            </th>
-            <th className="pe-5 text-start">
-              <Trans id="members.col_status">Status</Trans>
-            </th>
-            {approval ? (
-              <th className="pe-5 text-start">
-                <Trans id="members.col_approval">Approval</Trans>
-              </th>
-            ) : null}
-            <th className="sr-only">
-              <Trans id="members.col_actions">Actions</Trans>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {members.map((member) => (
-            <MemberRow key={member.user_id} member={member} actor={actor} approval={approval} />
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      label={t({ id: "members.title", message: "Members" })}
+      testId="members-scroll"
+      rows={members}
+      rowId={(member) => member.user_id}
+      columns={columns}
+    />
   );
   return approval ? <WithApprovalNote workspaceId={actor.workspace.id}>{table}</WithApprovalNote> : table;
 }
