@@ -63,6 +63,10 @@ msgid "posts.meaning.need_you"
 msgstr "{0, plural, one {1 needs you.} other {{need} need you.}}"
 
 #. js-lingui-explicit-id
+msgid "composer.publish.fix"
+msgstr "{blocking, plural, one {Fix {blocking} problem in the checks first.} other {Fix {blocking} problems in the checks first.}}"
+
+#. js-lingui-explicit-id
 #. placeholder {0}: bulk.undoable
 msgid "posts.bulk.deleted"
 msgstr "{count, plural, one {1 post deleted. You can undo this for ten minutes.} other {{shown} posts deleted. You can undo this for ten minutes.}}"
@@ -6056,10 +6060,6 @@ msgstr "Fit each channel"
 #. js-lingui-explicit-id
 msgid "media.fit.ok"
 msgstr "Fits"
-
-#. js-lingui-explicit-id
-msgid "composer.publish.fix"
-msgstr "Fix {blocking} problems in the checks first."
 
 #. js-lingui-explicit-id
 msgid "admin.flags.col_flag"

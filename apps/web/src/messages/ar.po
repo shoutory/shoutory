@@ -63,6 +63,10 @@ msgid "posts.meaning.need_you"
 msgstr "{0, plural, zero {لا شيء يحتاج إليك.} one {واحد يحتاج إليك.} two {اثنان يحتاجان إليك.} few {{need} تحتاج إليك.} many {{need} يحتاج إليك.} other {{need} يحتاج إليك.}}"
 
 #. js-lingui-explicit-id
+msgid "composer.publish.fix"
+msgstr "{blocking, plural, zero {أصلح المشكلات في الفحوص أولًا.} one {أصلح مشكلة واحدة في الفحوص أولًا.} two {أصلح مشكلتين في الفحوص أولًا.} few {أصلح {blocking} مشكلات في الفحوص أولًا.} many {أصلح {blocking} مشكلةً في الفحوص أولًا.} other {أصلح {blocking} مشكلة في الفحوص أولًا.}}"
+
+#. js-lingui-explicit-id
 #. placeholder {0}: bulk.undoable
 msgid "posts.bulk.deleted"
 msgstr "{count, plural, zero {حُذف {shown} منشور. يمكنك التراجع خلال عشر دقائق.} one {حُذف منشور واحد. يمكنك التراجع خلال عشر دقائق.} two {حُذف منشوران. يمكنك التراجع خلال عشر دقائق.} few {حُذفت {shown} منشورات. يمكنك التراجع خلال عشر دقائق.} many {حُذف {shown} منشورًا. يمكنك التراجع خلال عشر دقائق.} other {حُذف {shown} منشور. يمكنك التراجع خلال عشر دقائق.}}"
@@ -6056,10 +6060,6 @@ msgstr "صياغة تناسب كل قناة"
 #. js-lingui-explicit-id
 msgid "media.fit.ok"
 msgstr "يناسب"
-
-#. js-lingui-explicit-id
-msgid "composer.publish.fix"
-msgstr "أصلح {blocking} مشكلات في الفحوص أولًا."
 
 #. js-lingui-explicit-id
 msgid "admin.flags.col_flag"

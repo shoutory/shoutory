@@ -17,6 +17,7 @@ import {
   toDraft,
   variantKey,
 } from "./composer-data";
+import { useFixFirst } from "./counters";
 import { useValues } from "./helpers/variables-context";
 import { PublishRefusal } from "./publish-refusal";
 
@@ -132,6 +133,7 @@ function Intro() {
 // Why the change cannot be sent now; the server takes no edit of a post while one of its channels is being written.
 function useWhyNot(props: EditProps, changed: boolean, blocking: number): string | null {
   const { t } = useLingui();
+  const fixFirst = useFixFirst();
   if (!props.online) return t({ id: "auth.offline", message: "You are offline. This needs the server." });
   if (props.targets.some(isStuck)) {
     return t({
@@ -146,7 +148,7 @@ function useWhyNot(props: EditProps, changed: boolean, blocking: number): string
     return t({ id: "composer.publish.wait_save", message: "Wait for your changes to be saved first." });
   }
   if (blocking > 0) {
-    return t({ id: "composer.publish.fix", message: `Fix ${blocking} problems in the checks first.` });
+    return fixFirst(blocking);
   }
   return changed ? null : t({ id: "composer.edit.unchanged", message: "There are no changes to send." });
 }

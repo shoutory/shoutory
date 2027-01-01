@@ -26,7 +26,7 @@ import { LinkNote } from "../links/link-note";
 import { keptLong } from "../links/links-data";
 import { type Approval, type Issue, type Target, variantKey } from "./composer-data";
 import type { SaveState } from "./composer-save";
-import { OffLines } from "./counters";
+import { OffLines, useFixFirst } from "./counters";
 import { useMediaFacts } from "./media-state";
 import { idsSchema, scheduledSchema } from "./publish-calls";
 import { PublishRefusal } from "./publish-refusal";
@@ -103,6 +103,7 @@ type Availability = { ids: string[]; reason: null } | { ids: []; reason: string 
 // and nothing in the checks blocks it. The reason is shown beside the button that is not available.
 function useAvailability(props: PublishProps): (action: string) => Availability {
   const { t } = useLingui();
+  const fixFirst = useFixFirst();
   return (action) => {
     const to = (reason: string): Availability => ({ ids: [], reason });
     const covered = props.selected.every((key) =>
@@ -128,7 +129,7 @@ function useAvailability(props: PublishProps): (action: string) => Availability 
     const channels = new Set(usable.map((target) => target.channel_id));
     const blocking = props.issues.filter((issue) => channels.has(issue.channelId)).length;
     if (blocking > 0) {
-      return to(t({ id: "composer.publish.fix", message: `Fix ${blocking} problems in the checks first.` }));
+      return to(fixFirst(blocking));
     }
     return { ids: [...new Set(usable.map((target) => target.variant_id))], reason: null };
   };

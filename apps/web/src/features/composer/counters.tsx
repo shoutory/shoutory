@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ReactNode, RefObject } from "react";
 import { Button as PlainButton } from "react-aria-components";
@@ -51,6 +52,19 @@ export function CounterLine({ counters, testId }: { counters: readonly Counter[]
       </span>
     </span>
   );
+}
+
+/** Why a send waits: how many of the checks have to be fixed first. */
+export function useFixFirst() {
+  const { t } = useLingui();
+  return (blocking: number) =>
+    t({
+      id: "composer.publish.fix",
+      message: plural(blocking, {
+        one: `Fix ${blocking} problem in the checks first.`,
+        other: `Fix ${blocking} problems in the checks first.`,
+      }),
+    });
 }
 
 export function useIssueWords() {

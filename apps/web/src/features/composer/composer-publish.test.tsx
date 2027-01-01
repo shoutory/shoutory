@@ -211,6 +211,16 @@ describe("scheduling in the workspace zone", () => {
   });
 });
 
+describe("the reason a send waits for the checks", () => {
+  it.each([
+    ["en", "Fix 1 problem in the checks first."],
+    ["ar", "أصلح مشكلة واحدة في الفحوص أولًا."],
+  ] as const)("names one problem as one, in %s", async (locale, words) => {
+    await open({ detail: () => detailOf([variantRow(CH.short, "x".repeat(32))]) }, locale);
+    expect(reasonOf("publish-now")).toBe(words);
+  });
+});
+
 const issues = [{ variant: 0, key: "text", reason: "too_long" }];
 const withLists = (details: Record<string, unknown>, status: number, code: string) =>
   json({ error: { code, message: "words the user must never see", requestId: "req-42", details } }, status);
