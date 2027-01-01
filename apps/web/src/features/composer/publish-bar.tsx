@@ -160,7 +160,13 @@ interface Confirms {
 const NOTHING_CONFIRMED: Confirms = { reset: false, hold: false };
 
 // `started` is set when an Undo found that the sending had begun.
-type Sent = { ids: string[]; started: boolean; keptLong: number } | null;
+export type Sent = { ids: string[]; started: boolean; keptLong: number } | null;
+
+/** What was sent now, held by the page: the fields take no writing while it is on its way. */
+export interface SentState {
+  sent: Sent;
+  setSent: Dispatch<SetStateAction<Sent>>;
+}
 
 interface Scheduled {
   at: Date;
@@ -722,9 +728,8 @@ function Prompts({ confirms, onCancel }: { confirms: Confirms; onCancel: () => v
   );
 }
 
-export function PublishBar(props: PublishProps) {
+export function PublishBar({ sent, setSent, ...props }: PublishProps & SentState) {
   const navigate = useNavigate();
-  const [sent, setSent] = useState<Sent>(null);
   const actions = usePublishActions(props, setSent, sent);
   const { call, scheduled, awaiting } = actions;
   const detail = `/w/${props.workspace}/posts/${props.postId}`;

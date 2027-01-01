@@ -15675,6 +15675,10 @@ msgid "calendar.move.in_flight"
 msgstr "هذا المنشور قيد الإرسال الآن فلا يمكن نقله."
 
 #. js-lingui-explicit-id
+msgid "composer.going.started"
+msgstr "هذا المنشور قيد الإرسال، فلا يمكن تعديله الآن."
+
+#. js-lingui-explicit-id
 msgid "posts.refused.restore.what"
 msgstr "هذا المنشور موقوف بعد استعادة النسخة"
 
@@ -15693,6 +15697,10 @@ msgstr "هذا المنشور لا ينتظر موافقتك الآن."
 #. js-lingui-explicit-id
 msgid "portal.refused.not_waiting.what"
 msgstr "المنشور لا ينتظر الإرسال"
+
+#. js-lingui-explicit-id
+msgid "composer.going.queued"
+msgstr "هذا المنشور في طريقه إلى النشر، فلا يمكن تعديله الآن. اضغط «تراجع» لتواصل الكتابة."
 
 #. js-lingui-explicit-id
 msgid "composer.out.post_fixed"

@@ -24,6 +24,7 @@ import {
   type Issue,
   isEditing,
   isLive,
+  isOnItsWay,
   isSending,
   isStuck,
   issuesOf,
@@ -51,7 +52,8 @@ import { useVariables } from "./helpers/use-variables";
 import { VariablesProvider } from "./helpers/variables-context";
 import { useMediaFacts } from "./media-state";
 import { Preview } from "./preview";
-import { PublishBar } from "./publish-bar";
+import { PublishBar, type Sent } from "./publish-bar";
+import { useReadWhile } from "./read-while";
 import { RestoreOffer, SaveFailure, SaveIndicator, UnsavedNote } from "./save-status";
 import { type Channels, VariantEditor } from "./variant-editor";
 import { VersionsPanel } from "./versions-panel";
@@ -558,6 +560,52 @@ function PostOutNote({ targets }: { targets: readonly Target[] }) {
   );
 }
 
+// What "Publish now" sent. Until it is out its fields take no writing: a change saved then would not be the one sent.
+function useSending(targets: readonly Target[], onRefresh: () => Promise<void>) {
+  const [sent, setSent] = useState<Sent>(null);
+  const going = sent !== null && isOnItsWay(targets, sent.ids);
+  useReadWhile(going, () => void onRefresh());
+  return { sent, setSent, going };
+}
+
+function GoingNote({ started }: { started: boolean }) {
+  return (
+    <p data-testid="post-going" className="text-sm text-text-muted">
+      {started ? (
+        <Trans id="composer.going.started">This post is being sent, so it cannot be changed now.</Trans>
+      ) : (
+        <Trans id="composer.going.queued">
+          This post is on its way, so it cannot be changed now. Press Undo to write on.
+        </Trans>
+      )}
+    </p>
+  );
+}
+
+interface NotesProps {
+  workspace: string;
+  canEdit: boolean;
+  targets: readonly Target[];
+  roads: ReturnType<typeof useRoads>;
+  sending: ReturnType<typeof useSending>;
+}
+
+// Why some or all of the writing is closed to a person who may edit.
+function WritingNotes({ workspace, canEdit, targets, roads, sending }: NotesProps) {
+  const done = roads.out && !roads.editing;
+  if (!canEdit) return null;
+  return (
+    <>
+      {roads.editing ? <LockedNote /> : null}
+      {done ? <PostOutNote targets={targets} /> : null}
+      {roads.held ? <HeldNote workspace={workspace} request={roads.held} /> : null}
+      {sending.going && !done && roads.held === null ? (
+        <GoingNote started={sending.sent?.started === true} />
+      ) : null}
+    </>
+  );
+}
+
 // A save takes a waiting edit back, so while one waits nothing is written here.
 function HeldNote({ workspace, request }: { workspace: string; request: string }) {
   return (
@@ -650,7 +698,11 @@ function useComposerState(args: {
   const draft = useDraft({ ...args, values });
   const checks = useChecks(args.workspace, draft.doc, values, args.channels);
   const held = useHeldLinks();
-  const issues = [...checks.issues, ...heldIssues(draft.doc, held.links)];
+  // A channel that is out for good has nothing left to fix.
+  const out = outKeys(args.targets);
+  const issues = [...checks.issues, ...heldIssues(draft.doc, held.links)].filter(
+    (one) => !out.has(one.variant),
+  );
   const changeDoc = (next: Doc) => {
     draft.setDoc(next);
     setRefused([]);
@@ -711,19 +763,16 @@ export function Composer({
   });
   const { doc, setDoc, saver, roads, values, copy } = state;
   const view = useFields(doc, saver, setDoc);
-  // Every channel has the post and none lists an edit: there is nothing left to write or to press.
-  const done = roads.out && !roads.editing;
-  const out = outKeys(targets);
-  const issues = state.issues.filter((one) => !out.has(one.variant));
-  const mayWrite = canEdit && !done && roads.held === null;
+  const { issues } = state;
+  // Every channel having the post with no edit listed leaves nothing to write or to press.
+  const mayWrite = canEdit && (!roads.out || roads.editing) && roads.held === null;
+  const sending = useSending(targets, onRefresh);
   return (
     <VariablesProvider value={values}>
       <div className="flex flex-col gap-6">
         <ReadOnlyNote reason={reason} />
         <DroppedNote nameOf={channels.nameOf} />
-        {roads.editing && canEdit ? <LockedNote /> : null}
-        {done && canEdit ? <PostOutNote targets={targets} /> : null}
-        {roads.held && canEdit ? <HeldNote workspace={workspace.id} request={roads.held} /> : null}
+        <WritingNotes {...{ canEdit, targets, roads, sending }} workspace={workspace.id} />
         <EditLocked value={roads.editing}>
           <HeldLinks value={state.held}>
             <Writing
@@ -742,7 +791,7 @@ export function Composer({
               issues={issues}
               warnings={state.warnings}
               onChanged={state.reread}
-              readOnly={!mayWrite}
+              readOnly={!mayWrite || sending.going}
             />
           </HeldLinks>
         </EditLocked>
@@ -759,6 +808,7 @@ export function Composer({
           approval={approval}
           issues={issues}
           canEdit={mayWrite}
+          sending={sending}
           edit={{ listed: roads.editing, both: roads.both, onSent: state.edited }}
           actions={{ onIssues: state.setRefused, onDuplicate: copy.duplicate, onRefresh }}
         />
@@ -779,6 +829,7 @@ function Footer({
   approval,
   issues,
   canEdit,
+  sending,
   edit,
   actions,
 }: {
@@ -792,6 +843,7 @@ function Footer({
   approval: Approval;
   issues: readonly Issue[];
   canEdit: boolean;
+  sending: ReturnType<typeof useSending>;
   /** Whether a channel takes an edit now, and whether other channels are still to go. */
   edit: { listed: boolean; both: boolean; onSent: (answer: EditAnswer) => void };
   actions: { onIssues: (issues: Issue[]) => void; onDuplicate: () => void; onRefresh: () => Promise<void> };
@@ -819,7 +871,7 @@ function Footer({
         />
       ) : null}
       {canEdit && edit.both ? <PublishChannels targets={targets} nameOf={channels.nameOf} /> : null}
-      {saver.postId && !isLive(targets) ? (
+      {saver.postId && !isLive(targets) && !sending.going ? (
         <VersionsPanel
           workspace={workspace}
           postId={saver.postId}
@@ -850,6 +902,7 @@ function Footer({
           onEdit={actions.onRefresh}
           onDuplicate={actions.onDuplicate}
           onChanged={actions.onRefresh}
+          {...sending}
         />
       ) : null}
     </>

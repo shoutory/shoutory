@@ -706,6 +706,39 @@ describe("publish now and the Undo", () => {
   });
 });
 
+describe("the fields while a post sent now is on its way", () => {
+  const base = () => byId("composer-base") as HTMLTextAreaElement;
+
+  it("take no writing until Undo, so nothing is saved that will not be sent", async () => {
+    await published();
+    expect(base().readOnly).toBe(true);
+    expect(byId("post-going")?.textContent).toContain("Undo");
+    await press("publish-undo");
+    expect(base().readOnly).toBe(false);
+    expect(byId("post-going")).toBeNull();
+  });
+
+  it("are read again until the post is out, and then the sending line gives way to it", async () => {
+    let out = false;
+    await published({
+      detail: () =>
+        out
+          ? detailOf([variantRow(CH.short, "Short words")], ["duplicate"], {
+              schedule_state: "published",
+              published_at: "2026-11-28T10:00:05.000Z",
+            })
+          : detailOf([variantRow(CH.short, "Short words")]),
+    });
+    out = true;
+    await after(6_000);
+    await settle();
+    expect(byId("post-out")).not.toBeNull();
+    expect(byId("publish-sent")).toBeNull();
+    expect(byId("save-failure")).toBeNull();
+    expect(document.querySelector('[role="alert"]')?.textContent ?? "").not.toContain("already live");
+  });
+});
+
 describe("an Undo that came too late", () => {
   it("says sending has started and offers the Cancel the server lists", async () => {
     const OPERATION = "0190a000-0000-7000-8000-0000000006b1";

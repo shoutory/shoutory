@@ -15675,6 +15675,10 @@ msgid "calendar.move.in_flight"
 msgstr "This post is being sent right now, so it cannot be moved."
 
 #. js-lingui-explicit-id
+msgid "composer.going.started"
+msgstr "This post is being sent, so it cannot be changed now."
+
+#. js-lingui-explicit-id
 msgid "posts.refused.restore.what"
 msgstr "This post is held after a restore"
 
@@ -15693,6 +15697,10 @@ msgstr "This post is not waiting for you now."
 #. js-lingui-explicit-id
 msgid "portal.refused.not_waiting.what"
 msgstr "This post is not waiting to be sent"
+
+#. js-lingui-explicit-id
+msgid "composer.going.queued"
+msgstr "This post is on its way, so it cannot be changed now. Press Undo to write on."
 
 #. js-lingui-explicit-id
 msgid "composer.out.post_fixed"

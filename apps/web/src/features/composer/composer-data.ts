@@ -133,6 +133,15 @@ export const isSending = (one: Target): boolean =>
 /** Such a change that waits for a person or a reconnection, so it does not end by itself. */
 export const isStuck = (one: Target): boolean => isSending(one) && needsDecision(one.operation?.state ?? "");
 
+/** A post sent now that is not out yet, and whose sending has neither ended nor stopped for a person. */
+export const isOnItsWay = (targets: readonly Target[], sent: readonly string[]): boolean =>
+  targets.some(
+    (one) =>
+      sent.includes(one.variant_id) &&
+      one.published_at === null &&
+      (one.operation === null || !(hasEnded(one.operation.state) || needsDecision(one.operation.state))),
+  );
+
 /** The variant keys of the channels that are out for good. */
 export const outKeys = (targets: readonly Target[]): ReadonlySet<string> =>
   new Set(

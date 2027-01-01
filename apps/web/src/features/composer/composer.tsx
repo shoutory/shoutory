@@ -25,9 +25,9 @@ import {
   profileSchema,
   providerSchema,
   startingWhen,
-  type Target,
   withChannels,
 } from "./composer-data";
+import { useReadWhile } from "./read-while";
 
 export const providerList = z.array(providerSchema);
 const channelList = z.array(channelSchema);
@@ -39,27 +39,6 @@ function useDetail(base: string, postId: string | undefined) {
   const read: (schema: z.ZodType<Detail | null>, path: string) => Promise<Detail | null> =
     postId === undefined ? nobody : request;
   return useLoad(detailOrNone, `${base}/posts/${postId ?? "new"}`, 0, read);
-}
-
-const SENDING_MS = 5000;
-
-// While a change is being sent the page takes no writing, so the post is read again until the sending ends.
-function useWhileSending(targets: readonly Target[], read: () => void) {
-  const sending = targets.some((one) => isSending(one) && !isStuck(one));
-  const latest = useRef(read);
-  latest.current = read;
-  useEffect(() => {
-    if (!sending) return;
-    const again = () => {
-      if (!document.hidden) latest.current();
-    };
-    const timer = setInterval(again, SENDING_MS);
-    document.addEventListener("visibilitychange", again);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", again);
-    };
-  }, [sending]);
 }
 
 function Failure({ error }: { error: ApiError }) {
@@ -179,7 +158,11 @@ function ComposerLoader({ workspace, postId }: { workspace: Workspace; postId: s
   const { refs, failed } = useRefs(base);
   const { state: detail, refresh, poll } = useDetail(base, postId);
   const targets = detail.status === "done" && detail.data ? detail.data.targets : [];
-  useWhileSending(targets, poll);
+  // While a change is being sent the page takes no writing, so the post is read again until the sending ends.
+  useReadWhile(
+    targets.some((one) => isSending(one) && !isStuck(one)),
+    poll,
+  );
   const [query] = useSearchParams();
   const { boot, markCreated } = useBoot(postId, detail, refs, query.get("channel"), query.get("date"));
   const failure = failed ?? (detail.status === "failed" ? detail : undefined);
