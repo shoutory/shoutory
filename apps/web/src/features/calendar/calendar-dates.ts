@@ -35,7 +35,11 @@ export function headingOf(view: View, date: string, prefs: FormatPrefs, firstDay
   if (view === "month") return format({ month: "long", year: "numeric" }).format(atNoon(day));
   if (view === "day") return format({ dateStyle: "full" }).format(atNoon(day));
   const first = day.subtract({ days: (day.dayOfWeek - firstDay + 7) % 7 });
-  return format({ dateStyle: "medium" }).formatRange(atNoon(first), atNoon(first.add({ days: 6 })));
+  // The month is asked for by name: the medium date style writes it as a number in Arabic.
+  return format({ day: "numeric", month: "short", year: "numeric" }).formatRange(
+    atNoon(first),
+    atNoon(first.add({ days: 6 })),
+  );
 }
 
 /** Where a new post would be planned for a click on an empty cell: 09:00 of that day in the month view, else the cell's time. */
