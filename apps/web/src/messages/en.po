@@ -5527,6 +5527,10 @@ msgid "composer.setting.link_invalid"
 msgstr "Enter a full link that starts with https:// or http://."
 
 #. js-lingui-explicit-id
+msgid "links.shortener.key_refused.body"
+msgstr "Enter a key the shortener accepts in the field above, then save. Posts keep their long links until then."
+
+#. js-lingui-explicit-id
 msgid "composer.language.invalid"
 msgstr "Enter a language tag such as en, ar or fr-CA."
 
@@ -5589,6 +5593,10 @@ msgstr "Enter an address and choose at least one event."
 #. js-lingui-explicit-id
 msgid "ai.usage.cap_range"
 msgstr "Enter an amount from {min} to {max}."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.key_unusable.body"
+msgstr "Enter the key again in the field above, then save. Posts keep their long links until then."
 
 #. js-lingui-explicit-id
 msgid "ai.keys.whole_address"
@@ -14665,6 +14673,10 @@ msgid "start.llms"
 msgstr "The same list for AI tools (llms.txt)"
 
 #. js-lingui-explicit-id
+msgid "links.shortener.key_unusable.title"
+msgstr "The saved key can no longer be read"
+
+#. js-lingui-explicit-id
 msgid "org.sso.secret_note"
 msgstr "The secret is kept sealed and never shown again; enter it again to change anything here."
 
@@ -14719,6 +14731,10 @@ msgstr "The shortener answered with a link. It is ready to use."
 #. js-lingui-explicit-id
 msgid "links.shortener.test.timeout"
 msgstr "The shortener did not answer in time. Try again later."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.key_refused.title"
+msgstr "The shortener refused the key"
 
 #. js-lingui-explicit-id
 msgid "links.shortener.test.bad_status"

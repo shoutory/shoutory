@@ -27,7 +27,7 @@ export const shortenerSchema = z.discriminatedUnion("configured", [
 ]);
 export type Shortener = z.infer<typeof shortenerSchema>;
 
-const VERDICTS = ["ok", "bad_status", "bad_path", "timeout", "refused"] as const;
+const VERDICTS = ["ok", "key_refused", "bad_status", "bad_path", "timeout", "refused"] as const;
 export const verdictSchema = z.object({ verdict: z.enum(VERDICTS) });
 
 export const presetsPath = (workspace: string) => `/api/v1/workspaces/${workspace}/utm-presets`;

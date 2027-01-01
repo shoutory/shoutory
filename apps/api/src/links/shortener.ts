@@ -27,7 +27,7 @@ import type { Logger } from "../logging/logger.js";
 
 export type ShortenerFetch = (request: EgressRequest) => Promise<EgressResponse>;
 
-type Verdict = "ok" | "bad_status" | "bad_path" | "timeout" | "refused";
+type Verdict = "ok" | "key_refused" | "bad_status" | "bad_path" | "timeout" | "refused";
 
 export interface ShortenerConfig {
   readonly id: string;
@@ -136,6 +136,7 @@ const REFUSED_CLASSES: ReadonlySet<string> = new Set([
 const decoder = new TextDecoder("utf-8", { fatal: false });
 
 function pathValue(config: ShortenerConfig, response: EgressResponse): Shortened {
+  if (response.status === 401 || response.status === 403) return { verdict: "key_refused" };
   if (response.status < 200 || response.status > 299) return { verdict: "bad_status" };
   let body: unknown;
   try {

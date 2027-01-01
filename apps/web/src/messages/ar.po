@@ -5527,6 +5527,10 @@ msgid "composer.setting.link_invalid"
 msgstr "أدخل رابطًا كاملًا يبدأ بـ https:// أو http://."
 
 #. js-lingui-explicit-id
+msgid "links.shortener.key_refused.body"
+msgstr "أدخل في الحقل أعلاه مفتاحًا يقبله المقصِّر ثم احفظ. تبقى روابط المنشورات طويلة إلى أن تفعل."
+
+#. js-lingui-explicit-id
 msgid "composer.language.invalid"
 msgstr "أدخل رمز لغة مثل en أو ar أو fr-CA."
 
@@ -5589,6 +5593,10 @@ msgstr "أدخل عنوانًا واختر حدثًا واحدًا على الأ
 #. js-lingui-explicit-id
 msgid "ai.usage.cap_range"
 msgstr "أدخل مبلغًا من {min} إلى {max}."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.key_unusable.body"
+msgstr "أدخل المفتاح مرة أخرى في الحقل أعلاه ثم احفظ. تبقى روابط المنشورات طويلة إلى أن تفعل."
 
 #. js-lingui-explicit-id
 msgid "ai.keys.whole_address"
@@ -14665,6 +14673,10 @@ msgid "start.llms"
 msgstr "القائمة نفسها لأدوات الذكاء الاصطناعي (llms.txt)"
 
 #. js-lingui-explicit-id
+msgid "links.shortener.key_unusable.title"
+msgstr "تعذّرت قراءة المفتاح المحفوظ"
+
+#. js-lingui-explicit-id
 msgid "org.sso.secret_note"
 msgstr "يُحفظ السرّ مختومًا ولا يُعرض مرة أخرى؛ أدخله من جديد لتغيير أي شيء هنا."
 
@@ -14719,6 +14731,10 @@ msgstr "ردّ المقصِّر برابط. هو جاهز للاستخدام."
 #. js-lingui-explicit-id
 msgid "links.shortener.test.timeout"
 msgstr "لم يردّ المقصِّر في الوقت المحدد. حاول لاحقًا."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.key_refused.title"
+msgstr "رفض المقصِّر المفتاح"
 
 #. js-lingui-explicit-id
 msgid "links.shortener.test.bad_status"

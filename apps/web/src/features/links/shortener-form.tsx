@@ -38,7 +38,40 @@ const fieldsOf = (saved: Shortener): Fields =>
       }
     : START;
 
+// A key that cannot work is mended by entering another in the field above, whatever made it so.
+function KeyPanel({ testId, title, children }: { testId: string; title: ReactNode; children: ReactNode }) {
+  return (
+    <div data-testid={testId} className="flex flex-col gap-1">
+      <strong>{title}</strong>
+      <p>{children}</p>
+    </div>
+  );
+}
+
+const refusedKey = (
+  <KeyPanel
+    testId="shortener-key-refused"
+    title={<Trans id="links.shortener.key_refused.title">The shortener refused the key</Trans>}
+  >
+    <Trans id="links.shortener.key_refused.body">
+      Enter a key the shortener accepts in the field above, then save. Posts keep their long links until then.
+    </Trans>
+  </KeyPanel>
+);
+
+const unusableKey = (
+  <KeyPanel
+    testId="shortener-key-unusable"
+    title={<Trans id="links.shortener.key_unusable.title">The saved key can no longer be read</Trans>}
+  >
+    <Trans id="links.shortener.key_unusable.body">
+      Enter the key again in the field above, then save. Posts keep their long links until then.
+    </Trans>
+  </KeyPanel>
+);
+
 function TestResult({ verdict }: { verdict: string }) {
+  if (verdict === "key_refused") return refusedKey;
   if (verdict === "ok") {
     return (
       <p data-testid="shortener-test-ok">
@@ -231,7 +264,9 @@ function TestOutcome({ test }: { test: ReturnType<typeof useTest> }) {
   return (
     <div role="status" aria-live="polite">
       {test.verdict === null ? null : <TestResult verdict={test.verdict} />}
-      {test.failure === null ? null : (
+      {test.failure?.details?.reason === "key_unusable" ? (
+        unusableKey
+      ) : test.failure === null ? null : (
         <ErrorPanel
           error={test.failure}
           what={<Trans id="links.shortener.test_error.what">We could not run the test</Trans>}

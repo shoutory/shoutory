@@ -99,6 +99,8 @@ describe("one shortener call", () => {
 
   it.each([
     ["a 500", () => json({ link: "https://s.example.test/a" }, 500), "bad_status"],
+    ["a 401", () => json({}, 401), "key_refused"],
+    ["a 403", () => json({}, 403), "key_refused"],
     ["a missing path", () => json({ other: 1 }), "bad_path"],
     ["a number at the path", () => json({ link: 12 }), "bad_path"],
     ["a javascript link", () => json({ link: "javascript:alert(1)" }), "bad_path"],

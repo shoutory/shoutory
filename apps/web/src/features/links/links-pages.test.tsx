@@ -297,6 +297,30 @@ describe("testing and removing the link shortener", () => {
     expect(byId("shortener-test-ok")).toBeNull();
   });
 
+  it.each([
+    [
+      "a key the shortener refused",
+      () => json({ data: { verdict: "key_refused" } }),
+      "shortener-key-refused",
+      "The shortener refused the key",
+    ],
+    [
+      "a saved key that cannot be opened",
+      () => refusal("conflict", 409, { reason: "key_unusable" }),
+      "shortener-key-unusable",
+      "The saved key can no longer be read",
+    ],
+  ])("gives %s a panel of its own that says to enter a key", async (_name, answer, id, title) => {
+    await open("/w/w1/settings/link-shortener", {
+      answer: (call) =>
+        call.method === "POST" && call.path === "link-shortener/test" ? answer() : undefined,
+    });
+    await press("shortener-test");
+    expect(byId(id)?.textContent).toContain(title);
+    expect(byId(id)?.textContent).toContain("Enter");
+    expect(document.body.textContent).not.toContain("signing secret");
+  });
+
   it("says too many tests when the throttle answers 429 and shows a passed test as ready", async () => {
     let verdict: Response = refusal("too_many_requests", 429);
     await open("/w/w1/settings/link-shortener", {
