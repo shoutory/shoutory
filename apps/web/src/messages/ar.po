@@ -671,6 +671,10 @@ msgid "org.branding.ph.colour"
 msgstr "#1a73e8"
 
 #. js-lingui-explicit-id
+msgid "ui.table.actions"
+msgstr "الإجراءات"
+
+#. js-lingui-explicit-id
 msgid "posts.meaning.did_not_go"
 msgstr "تعذّر نشر <0/>"
 

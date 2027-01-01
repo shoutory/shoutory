@@ -9,8 +9,9 @@ import "@fullcalendar/react/themes/classic/theme.css";
 import timeGridPlugin from "@fullcalendar/react/timegrid";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { type ReactNode, useEffect, useRef, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import type { LoadingShape } from "../../ui/loading-status";
+import { useMediaQuery } from "../../ui/use-media-query";
 import "./calendar.css";
 import { FC_VIEW, type View } from "./query-range";
 import { fcFirstDay } from "./week-info";
@@ -80,16 +81,6 @@ const isoDay = (dow: number) => (dow === 0 ? 7 : dow);
 
 // A phone, or a desktop at 200%: posts near one time would sit side by side as slivers, so the day is read as a list.
 const NARROW = "(max-width: 40rem)";
-function useNarrow(): boolean {
-  return useSyncExternalStore(
-    (changed) => {
-      const query = window.matchMedia(NARROW);
-      query.addEventListener("change", changed);
-      return () => query.removeEventListener("change", changed);
-    },
-    () => window.matchMedia(NARROW).matches,
-  );
-}
 
 export const LOADING_SHAPE: Record<View, LoadingShape> = {
   month: "month",
@@ -118,7 +109,7 @@ export function CalendarGrid(props: GridProps) {
   const { t } = useLingui();
   const ref = useRef<CalendarRef>(null);
   const { view, date } = props;
-  const narrow = useNarrow();
+  const narrow = useMediaQuery(NARROW);
   const overflow = useOverflow(props.tag);
   const shown = view === "day" && narrow ? "listDay" : FC_VIEW[view];
   useEffect(() => {
