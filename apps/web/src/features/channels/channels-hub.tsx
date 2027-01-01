@@ -28,6 +28,7 @@ import { Switch } from "../../ui/switch";
 import {
   CapabilityChips,
   type Channel,
+  ChannelTag,
   channelSchema,
   dateOf,
   ExpiryHint,
@@ -329,32 +330,6 @@ function Names({ row, context, nameId }: { row: Channel; context: CardContext; n
   );
 }
 
-// The words carry the meaning; the mark lets a list be read by eye, so each kind has its own shape.
-const MARKS = {
-  good: "M3 8.5l3.5 3.5L13 4.5",
-  attention: "M8 2.5l6 11H2zM8 6.5v3M8 11.5v.5",
-  off: "M3 8h10",
-};
-
-function markOf(state: string, health: string | null): keyof typeof MARKS {
-  if (state === "disabled" || state === "unknown") return "off";
-  const working = state === "connected" && health !== "degraded" && health !== "failing";
-  return working ? "good" : "attention";
-}
-
-function Mark({ kind }: { kind: keyof typeof MARKS }) {
-  return (
-    <svg
-      aria-hidden="true"
-      data-mark={kind}
-      viewBox="0 0 16 16"
-      className={`size-4 shrink-0 fill-none stroke-current stroke-2 ${kind === "attention" ? "text-danger" : ""}`}
-    >
-      <path d={MARKS[kind]} />
-    </svg>
-  );
-}
-
 function Status({ row, context }: { row: Channel; context: CardContext }) {
   const { words, zone } = context;
   const state = CONNECTION_STATES.find((known) => known === row.connection_state) ?? "unknown";
@@ -363,10 +338,9 @@ function Status({ row, context }: { row: Channel; context: CardContext }) {
   const deadline = RECONNECTABLE.has(state) ? dateOf(row.reconnect_deadline) : null;
   return (
     <p data-testid="card-status" className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <Mark kind={markOf(state, health)} />
-      <span data-testid="card-state" data-state={state}>
+      <ChannelTag data-testid="card-state" data-state={state} state={state} health={health}>
         {words.state.get(state) ?? words.unknownState}
-      </span>
+      </ChannelTag>
       {health === null ? null : (
         <span data-testid="card-health" data-health={health}>
           {words.health.get(health)}

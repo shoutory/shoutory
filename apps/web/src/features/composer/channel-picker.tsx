@@ -5,35 +5,29 @@ import { Link, useNavigate } from "react-router";
 import { Box, BoxLocked } from "../../ui/box";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
-import { CapabilityChips, type Channel, RECONNECTABLE, useWords } from "../channels/channel-facts";
+import {
+  CapabilityChips,
+  type Channel,
+  ChannelTag,
+  RECONNECTABLE,
+  useWords,
+} from "../channels/channel-facts";
 import type { Provider } from "./composer-data";
-
-function PlugIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4 fill-none stroke-current stroke-2">
-      <path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3" />
-    </svg>
-  );
-}
 
 function ChannelState({ channel, id }: { channel: Channel; id: string }) {
   const words = useWords();
-  if (RECONNECTABLE.has(channel.connection_state)) {
-    return (
-      <span id={id} data-testid="picker-reconnect" className="flex items-center gap-2 text-sm text-attention">
-        <PlugIcon />
-        <Trans id="composer.picker.reconnect_needed">Reconnect needed</Trans>
-      </span>
-    );
-  }
-  const word =
-    channel.connection_state === "connected"
-      ? words.health.get(channel.health ?? "unknown")
-      : words.state.get(channel.connection_state);
+  const state = channel.connection_state;
+  const reconnect = RECONNECTABLE.has(state);
+  const word = state === "connected" ? words.health.get(channel.health ?? "unknown") : words.state.get(state);
   return (
-    <span id={id} data-testid="picker-state" className="flex items-center gap-2 text-sm text-text-muted">
-      <span aria-hidden="true" className="size-2 rounded-full bg-current" />
-      {word ?? words.unknownState}
+    <span id={id} data-testid={reconnect ? "picker-reconnect" : "picker-state"} className="flex">
+      <ChannelTag state={state} health={channel.health}>
+        {reconnect ? (
+          <Trans id="composer.picker.reconnect_needed">Reconnect needed</Trans>
+        ) : (
+          (word ?? words.unknownState)
+        )}
+      </ChannelTag>
     </span>
   );
 }

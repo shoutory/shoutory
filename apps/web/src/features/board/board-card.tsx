@@ -5,10 +5,13 @@ import { readZone } from "../../account/prefs";
 import { CARD } from "../../ui/card";
 import { DirText, SrName } from "../../ui/dir-text";
 import { LocalizedDateTime, LocalizedNumber } from "../../ui/localized";
+import { TagRow } from "../../ui/tag";
 import { reasonWords } from "../calendar/move-reason";
 import { dateOf } from "../channels/channel-facts";
 import { LabelChip } from "../labels/label-chip";
 import { LINK, type Place } from "../posts/post-effects";
+import type { HeadlineKey } from "../posts/post-facts";
+import { HeadlineTag } from "../posts/post-tags";
 import type { Card } from "./board-data";
 import { useStatusWord } from "./board-words";
 import { MoveMenu } from "./move-menu";
@@ -102,17 +105,17 @@ export function BoardCard({ ws, card, readAt, canEdit, place }: Props) {
       <Link to={`/w/${ws}/posts/${card.id}`} className="min-h-6 pointer-coarse:min-h-11 link-alone">
         {card.excerpt ? <DirText>{card.excerpt}</DirText> : noText}
       </Link>
-      {statusWord ? <span className="text-sm font-medium">{statusWord}</span> : null}
+      {/* Only a status that is also a headline has a word here. */}
+      {statusWord ? <HeadlineTag status={card.status as HeadlineKey}>{statusWord}</HeadlineTag> : null}
       <Approval card={card} />
       <When card={card} readAt={readAt} />
       {card.labels.length > 0 ? (
-        <ul className="flex flex-wrap gap-2">
-          {card.labels.map((label) => (
-            <li key={label.id}>
-              <LabelChip name={label.name} colour={label.colour} />
-            </li>
-          ))}
-        </ul>
+        <TagRow
+          tags={card.labels.map((label) => ({
+            key: label.id,
+            tag: <LabelChip name={label.name} colour={label.colour} />,
+          }))}
+        />
       ) : null}
       {refused ? <p className="text-sm text-text-muted">{refused}</p> : null}
       <div className="flex flex-wrap items-center gap-2">

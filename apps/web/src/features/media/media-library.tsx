@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Checkbox, GridList, GridListItem, Button as PlainButton, Pressable } from "react-aria-components";
+import { Checkbox, GridList, GridListItem, Pressable } from "react-aria-components";
 import { Link, useParams } from "react-router";
 import { z } from "zod";
 import { type ApiError, request } from "../../http/client";
@@ -17,6 +17,7 @@ import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
 import { SearchBox } from "../../ui/search-box";
 import { Select } from "../../ui/select";
+import { LabelTag, TagRow } from "../../ui/tag";
 import { Uploads } from "../composer/uploads";
 import { NotKept, UploadButton, useKeptUploads } from "./library-upload";
 import {
@@ -262,19 +263,19 @@ function Tile({ media, ws, words, onTag, selectable, kept }: TileProps) {
           </span>
         )}
         <KeptWords kept={kept} />
-        <span className="flex flex-wrap gap-1">
-          {media.tags.map((tag) => (
-            <PlainButton
-              key={tag}
-              data-testid="tile-tag"
-              aria-label={t({ id: "media.filter.by_tag", message: `Show only files tagged ${tag}` })}
-              onPress={() => onTag(tag)}
-              className="min-h-6 pointer-coarse:min-h-11 rounded-full border border-border px-2 text-sm outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"
-            >
-              <DirText>{tag}</DirText>
-            </PlainButton>
-          ))}
-        </span>
+        <TagRow
+          tags={media.tags.map((tag) => ({
+            key: tag,
+            tag: (
+              <LabelTag
+                data-testid="tile-tag"
+                name={tag}
+                aria-label={t({ id: "media.filter.by_tag", message: `Show only files tagged ${tag}` })}
+                onPress={() => onTag(tag)}
+              />
+            ),
+          }))}
+        />
       </div>
     </div>
   );

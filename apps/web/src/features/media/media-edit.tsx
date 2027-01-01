@@ -12,6 +12,7 @@ import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { useFormatPrefs } from "../../ui/localized";
+import { LabelTag } from "../../ui/tag";
 import { TextField } from "../../ui/text-field";
 import { toasts } from "../../ui/toast";
 import {
@@ -139,17 +140,19 @@ function TagList({ tags, remove }: { tags: string[]; remove: (tag: string) => vo
   if (tags.length === 0) return null;
   return (
     <ul data-testid="edit-tags" className="flex flex-wrap gap-2">
+      {/* All of them are shown: a tag being edited is never left behind a count. */}
       {tags.map((tag) => (
-        <li key={tag} className="flex items-center gap-1 rounded-full border border-border ps-3 pe-1 text-sm">
-          <DirText>{tag}</DirText>
-          <PlainButton
-            data-testid="edit-tag-remove"
-            aria-label={t({ id: "media.edit.remove_tag", message: `Remove tag ${tag}` })}
-            onPress={() => remove(tag)}
-            className="size-6 pointer-coarse:size-11 rounded-full outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"
-          >
-            ×
-          </PlainButton>
+        <li key={tag}>
+          <LabelTag name={tag}>
+            <PlainButton
+              data-testid="edit-tag-remove"
+              aria-label={t({ id: "media.edit.remove_tag", message: `Remove tag ${tag}` })}
+              onPress={() => remove(tag)}
+              className="size-6 pointer-coarse:size-11 rounded-full outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"
+            >
+              ×
+            </PlainButton>
+          </LabelTag>
         </li>
       ))}
     </ul>

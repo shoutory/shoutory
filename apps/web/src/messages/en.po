@@ -562,6 +562,10 @@ msgid "notices.needs_human"
 msgstr "{reminded, select, yes {Reminder: A post to {who} needs your decision.} other {A post to {who} needs your decision.}}"
 
 #. js-lingui-explicit-id
+msgid "ui.tags.more"
+msgstr "{rest, plural, one {Show 1 more} other {Show # more}}"
+
+#. js-lingui-explicit-id
 msgid "import.review.schedulable"
 msgstr "{schedulable, plural, =0 {No row can be scheduled; valid rows can be kept as drafts} one {1 row can be scheduled} other {{schedulableShown} rows can be scheduled}}"
 

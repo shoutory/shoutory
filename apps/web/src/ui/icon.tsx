@@ -1,4 +1,5 @@
 import type { LucideIcon } from "lucide-react";
+import Archive from "lucide-react/icons/archive";
 import BadgeCheck from "lucide-react/icons/badge-check";
 import Bell from "lucide-react/icons/bell";
 import Building2 from "lucide-react/icons/building-2";
@@ -6,18 +7,29 @@ import Calendar from "lucide-react/icons/calendar";
 import ChevronLeft from "lucide-react/icons/chevron-left";
 import ChevronRight from "lucide-react/icons/chevron-right";
 import ChevronsUpDown from "lucide-react/icons/chevrons-up-down";
+import CircleCheck from "lucide-react/icons/circle-check";
+import CircleMinus from "lucide-react/icons/circle-minus";
+import CirclePause from "lucide-react/icons/circle-pause";
+import CircleQuestionMark from "lucide-react/icons/circle-question-mark";
+import CircleX from "lucide-react/icons/circle-x";
+import Clock from "lucide-react/icons/clock";
 import Ellipsis from "lucide-react/icons/ellipsis";
+import Hourglass from "lucide-react/icons/hourglass";
 import House from "lucide-react/icons/house";
 import Image from "lucide-react/icons/image";
 import Layers from "lucide-react/icons/layers";
 import Lightbulb from "lucide-react/icons/lightbulb";
+import LoaderCircle from "lucide-react/icons/loader-circle";
 import Megaphone from "lucide-react/icons/megaphone";
 import Menu from "lucide-react/icons/menu";
 import Newspaper from "lucide-react/icons/newspaper";
+import PencilLine from "lucide-react/icons/pencil-line";
 import Radio from "lucide-react/icons/radio";
 import Settings from "lucide-react/icons/settings";
 import Share2 from "lucide-react/icons/share-2";
 import SquarePen from "lucide-react/icons/square-pen";
+import Trash2 from "lucide-react/icons/trash-2";
+import TriangleAlert from "lucide-react/icons/triangle-alert";
 import Users from "lucide-react/icons/users";
 
 interface Drawn {
@@ -49,6 +61,18 @@ const ICONS = named({
   menu: { glyph: Menu },
   switch: { glyph: ChevronsUpDown },
   notifications: { glyph: Bell },
+  done: { glyph: CircleCheck },
+  scheduled: { glyph: Clock },
+  waiting: { glyph: Hourglass },
+  working: { glyph: LoaderCircle },
+  paused: { glyph: CirclePause },
+  attention: { glyph: TriangleAlert },
+  failed: { glyph: CircleX },
+  draft: { glyph: PencilLine },
+  archived: { glyph: Archive },
+  removed: { glyph: Trash2 },
+  unknown: { glyph: CircleQuestionMark },
+  off: { glyph: CircleMinus },
   previous: { glyph: ChevronLeft, turns: true },
   next: { glyph: ChevronRight, turns: true },
 });

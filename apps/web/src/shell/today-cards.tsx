@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { z } from "zod";
 import { readZone } from "../account/prefs";
 import { useLoad } from "../account/use-load";
+import { WordTag } from "../features/posts/post-tags";
 import {
   HeldClientWords,
   HeldMediaWords,
@@ -88,9 +89,9 @@ function PostRow({ ws, row }: { ws: string; row: Row }) {
       {row.channel_name === null ? null : <DirText>{row.channel_name}</DirText>}
       <UnscheduledMark shown={row.unscheduled_change} />
       {row.state === "scheduled" ? null : (
-        <span className="font-medium">
+        <WordTag word={row.state}>
           <TargetLabel word={row.state} provider="" channel="" />
-        </span>
+        </WordTag>
       )}
       <span className="text-sm">
         <When row={row} />

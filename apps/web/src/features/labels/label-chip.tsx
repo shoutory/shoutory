@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { DirText } from "../../ui/dir-text";
+import { LabelTag } from "../../ui/tag";
 import type { Colour } from "./label-data";
 
 // Full class names, so the stylesheet scan finds each one.
@@ -20,22 +20,14 @@ export function ColourDot({ colour, large = false }: { colour: Colour; large?: b
     <span
       aria-hidden="true"
       data-colour={colour}
-      className={`inline-block shrink-0 rounded-pill ${large ? "size-6" : "size-3"} ${DOT[colour]}`}
+      className={`inline-block shrink-0 rounded-pill ${large ? "size-6" : "size-2"} ${DOT[colour]}`}
     />
   );
 }
 
 /** A label or a campaign: the dot and the name, which is always shown and reads in its own direction. */
 export function LabelChip({ name, colour }: { name: string; colour: Colour }) {
-  return (
-    <span
-      data-testid="label-chip"
-      className="inline-flex items-center gap-2 rounded-pill border border-border px-3 py-1 text-sm text-text"
-    >
-      <ColourDot colour={colour} />
-      <DirText>{name}</DirText>
-    </span>
-  );
+  return <LabelTag data-testid="label-chip" name={name} dot={<ColourDot colour={colour} />} />;
 }
 
 /** The name of each colour for a person, in the page's language. */

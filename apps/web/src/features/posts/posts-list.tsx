@@ -20,6 +20,7 @@ import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime, LocalizedNumber } from "../../ui/localized";
 import { SearchBox } from "../../ui/search-box";
 import { Select } from "../../ui/select";
+import { StatusTag, TagRow } from "../../ui/tag";
 import { dateOf } from "../channels/channel-facts";
 import { LabelChip } from "../labels/label-chip";
 import { NarrowFilters } from "../labels/narrow-filters";
@@ -27,6 +28,7 @@ import { BulkBar } from "./bulk-bar";
 import { BulkResults } from "./bulk-results";
 import { factsOfList, headlineOf, type ListRow, listRowSchema, needsAPerson, wordOf } from "./post-facts";
 import { useNames } from "./post-names";
+import { HeadlineTag } from "./post-tags";
 import { HeadlineWord, LocaleTag, Summary, TargetLabel, UnscheduledMark } from "./post-words";
 import { PostsExport } from "./posts-export";
 import { type Bulk, useBulk } from "./use-bulk";
@@ -269,13 +271,13 @@ function Row({ row, ws, names, bulk, readAt }: RowProps) {
       </div>
       <ExcerptOf row={row} names={names} />
       <div className="flex flex-wrap items-center gap-3">
-        <span data-testid="post-headline" className="font-medium">
+        <HeadlineTag data-testid="post-headline" status={headline.key}>
           <HeadlineWord headline={headline} />
-        </span>
+        </HeadlineTag>
         {facts.some(needsAPerson) ? (
-          <span data-testid="post-attention" className="rounded-full border border-danger px-3 text-sm">
+          <StatusTag data-testid="post-attention" tone="attention" mark="attention">
             <Trans id="posts.row.attention">Needs you</Trans>
-          </span>
+          </StatusTag>
         ) : null}
       </div>
       {headline.m > 1 ? (
@@ -284,13 +286,13 @@ function Row({ row, ws, names, bulk, readAt }: RowProps) {
         </p>
       ) : null}
       {row.labels.length > 0 ? (
-        <ul data-testid="post-labels" className="flex flex-wrap gap-2">
-          {row.labels.map((label) => (
-            <li key={label.id}>
-              <LabelChip name={label.name} colour={label.colour} />
-            </li>
-          ))}
-        </ul>
+        <TagRow
+          data-testid="post-labels"
+          tags={row.labels.map((label) => ({
+            key: label.id,
+            tag: <LabelChip name={label.name} colour={label.colour} />,
+          }))}
+        />
       ) : null}
       <ul className="flex flex-col gap-1 text-sm">
         {row.targets.map((one) => {

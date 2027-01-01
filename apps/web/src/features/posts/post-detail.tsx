@@ -40,6 +40,7 @@ import {
 } from "./post-facts";
 import { useAttemptWords } from "./post-labels";
 import { type Names, useNames } from "./post-names";
+import { WordTag } from "./post-tags";
 import {
   EvidenceWords,
   HeadlineMeaning,
@@ -419,8 +420,10 @@ function TargetSummary({ target, named, unapprovable, readAt }: SummaryProps) {
   const context = { provider: named.provider, channel: named.channel };
   return (
     <>
-      <p data-testid="target-word" className="font-medium">
-        <TargetLabel word={word} {...context} pauseReason={pause} />
+      <p data-testid="target-word">
+        <WordTag word={word}>
+          <TargetLabel word={word} {...context} pauseReason={pause} />
+        </WordTag>
       </p>
       <p data-testid="target-meaning" className="text-sm">
         <TargetMeaning

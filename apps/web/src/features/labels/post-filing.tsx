@@ -13,6 +13,7 @@ import { isolate } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { Select } from "../../ui/select";
+import { TagRow } from "../../ui/tag";
 import { ColourDot, LabelChip } from "./label-chip";
 import { campaignSchema, type Filing, filingSchema, labelSchema } from "./label-data";
 
@@ -293,13 +294,12 @@ export function PostFiling({
             <Trans id="labels.filing.no_labels">No labels</Trans>
           </p>
         ) : (
-          <ul className="flex flex-wrap gap-2">
-            {filing.labels.map((label) => (
-              <li key={label.id}>
-                <LabelChip name={label.name} colour={label.colour} />
-              </li>
-            ))}
-          </ul>
+          <TagRow
+            tags={filing.labels.map((label) => ({
+              key: label.id,
+              tag: <LabelChip name={label.name} colour={label.colour} />,
+            }))}
+          />
         )}
         {canEdit ? (
           <div className="flex flex-col items-start gap-2">

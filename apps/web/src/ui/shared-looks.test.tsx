@@ -57,6 +57,20 @@ describe("a notice is not marked by a thick bar on one side", () => {
   });
 });
 
+describe("a tag, chip or status is the shared one", () => {
+  // A small box with words in it, drawn by a screen: a span, list item or button that is a pill or a rounded one with
+  // a border or a fill of its own.
+  const HAND_TAG =
+    /<(?:span|li|PlainButton)\b[^<]*?"(?=[^"]*\brounded-(?:full|pill|sm|md)\b)(?=[^"]*(?:\bborder\b|\bbg-(?:highlight|surface-2)\b))(?=[^"]*\bpx-[23]\b)(?=[^"]*\btext-sm\b)[^"]*"/;
+
+  it("and no screen draws its own", () => {
+    const screens = readdirSync(source, { recursive: true, encoding: "utf8" }).filter(
+      (name) => name.endsWith(".tsx") && !name.includes(".test.") && !/^ui[\\/]/.test(name),
+    );
+    expect(screens.filter((name) => HAND_TAG.test(read(name)))).toEqual([]);
+  });
+});
+
 describe("the type of every screen", () => {
   const screens = readdirSync(source, { recursive: true, encoding: "utf8" }).filter(
     (name) => /\.tsx?$/.test(name) && !name.includes(".test."),

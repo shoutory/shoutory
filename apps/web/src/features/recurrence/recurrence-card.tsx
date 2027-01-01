@@ -13,6 +13,7 @@ import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { keepPlace } from "../../ui/keep-place";
 import { useFormatPrefs } from "../../ui/localized";
+import { StatusTag } from "../../ui/tag";
 import { useTemporal } from "../../zones/zone-pair";
 import { cityOf } from "../../zones/zone-picker";
 import { pausedSchema, type Rule, ruleSchema, weekdayDate } from "./recurrence-data";
@@ -502,9 +503,9 @@ export function RecurrenceCard({
           <DirText>{rule.name}</DirText>
         </h2>
         {rule.active ? null : (
-          <span data-testid="recurring-paused" className="rounded-sm bg-highlight px-2 text-sm">
+          <StatusTag data-testid="recurring-paused" tone="attention" mark="paused">
             <Trans id="recurring.paused">Paused</Trans>
-          </span>
+          </StatusTag>
         )}
       </div>
       {rule.active ? null : (

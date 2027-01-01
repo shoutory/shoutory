@@ -19,6 +19,7 @@ import { ListSearch } from "../../ui/list-search";
 import { LoadingStatus } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
 import { Switch } from "../../ui/switch";
+import { StatusTag } from "../../ui/tag";
 import { ImpactDialog } from "../labels/impact-dialog";
 import { LabelChip } from "../labels/label-chip";
 import { type Campaign, campaignSchema } from "../labels/label-data";
@@ -61,9 +62,9 @@ function CampaignRow({
           })}
         </span>
         {archived ? (
-          <span data-testid="campaign-archived" className="rounded-sm bg-surface-2 px-2 text-sm">
+          <StatusTag data-testid="campaign-archived" tone="neutral" mark="archived">
             <Trans id="campaigns.row.archived">Archived</Trans>
-          </span>
+          </StatusTag>
         ) : null}
       </div>
       {canEdit && !archived ? (

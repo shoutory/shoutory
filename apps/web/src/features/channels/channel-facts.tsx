@@ -1,8 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { z } from "zod";
 import { ApiError, request } from "../../http/client";
+import type { IconName } from "../../ui/icon";
 import { LocalizedDateTime } from "../../ui/localized";
+import { LabelTag, StatusTag, TagRow, type Tone } from "../../ui/tag";
 
 /** Where a pasted secret is found, in the words of the network's own package. */
 export const secretSourceSchema = z.object({ en: z.string(), ar: z.string() }).nullable().default(null);
@@ -167,22 +169,47 @@ export function useWords() {
 }
 export type Words = ReturnType<typeof useWords>;
 
+const CHANNEL_LOOKS = {
+  good: ["success", "done"],
+  attention: ["attention", "attention"],
+  off: ["neutral", "off"],
+} as const satisfies Record<string, readonly [Tone, IconName]>;
+
+function kindOfChannel(state: string, health: string | null): keyof typeof CHANNEL_LOOKS {
+  if (state === "disabled" || state === "unknown") return "off";
+  const working = state === "connected" && health !== "degraded" && health !== "failing";
+  return working ? "good" : "attention";
+}
+
+/** The state of a channel's connection in words, on the tint of its kind: working, needs a person, or off. */
+export function ChannelTag({
+  state,
+  health,
+  children,
+  ...marks
+}: {
+  state: string;
+  health: string | null;
+  children: ReactNode;
+  readonly [data: `data-${string}`]: string | undefined;
+}) {
+  const kind = kindOfChannel(state, health);
+  const [tone, mark] = CHANNEL_LOOKS[kind];
+  return (
+    <StatusTag {...marks} data-mark={kind} tone={tone} mark={mark}>
+      {children}
+    </StatusTag>
+  );
+}
+
 // A capability the page has no word for is not shown: a raw id is never a label.
 export function CapabilityChips({ capabilities, words }: { capabilities: readonly string[]; words: Words }) {
   const shown = capabilities.flatMap((one) => words.capability.get(one) ?? []);
   if (shown.length === 0) return null;
   return (
-    <ul className="flex flex-wrap gap-2">
-      {shown.map((word) => (
-        <li
-          key={word}
-          data-testid="card-capability"
-          className="rounded-full border border-border px-3 text-sm text-text-muted"
-        >
-          {word}
-        </li>
-      ))}
-    </ul>
+    <TagRow
+      tags={shown.map((word) => ({ key: word, tag: <LabelTag data-testid="card-capability" name={word} /> }))}
+    />
   );
 }
 

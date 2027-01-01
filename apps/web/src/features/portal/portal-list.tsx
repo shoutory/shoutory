@@ -15,6 +15,7 @@ import { EmptyState } from "../../ui/empty-state";
 import { LoadingStatus } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
 import { MediaStill } from "../../ui/media-still";
+import { StatusTag } from "../../ui/tag";
 import { type ListItem, readList, thumbPath, useDates, usePortalLoad, videoPath } from "./portal-data";
 import { IdentityDialog } from "./portal-decide";
 import { PortalFailure } from "./portal-shell";
@@ -74,8 +75,10 @@ function PostCard({
         </span>
         <span className="text-sm text-text-muted">{nameList(item.channels)}</span>
         {item.held ? (
-          <span className="self-start rounded-md border border-border-control px-2 text-sm font-medium">
-            <Trans id="portal.send.on_hold">On hold</Trans>
+          <span className="self-start">
+            <StatusTag tone="attention" mark="paused">
+              <Trans id="portal.send.on_hold">On hold</Trans>
+            </StatusTag>
           </span>
         ) : null}
       </div>

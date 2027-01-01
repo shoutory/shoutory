@@ -8,6 +8,7 @@ import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { isolate } from "../../ui/dir-text";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
+import { LabelTag } from "../../ui/tag";
 import { useProviderName } from "../ai/usage/words";
 
 const noticeSchema = z.object({
@@ -462,6 +463,7 @@ export function NoticeItem({
   onMarkRead?: (notice: Notice) => void;
   onFollow?: () => void;
 }) {
+  const { t } = useLingui();
   const step = nextStep(notice, ws);
   const when = new Date(notice.created_at);
   const unread = notice.read_at === null;
@@ -473,11 +475,7 @@ export function NoticeItem({
       data-read={unread ? "no" : "yes"}
       className="flex flex-col items-start gap-1"
     >
-      {unread ? (
-        <span className="rounded-full border border-border px-3 text-sm font-medium">
-          <Trans id="notices.unread">Unread</Trans>
-        </span>
-      ) : null}
+      {unread ? <LabelTag name={t({ id: "notices.unread", message: "Unread" })} /> : null}
       <p>{sentence(notice)}</p>
       {Number.isNaN(when.getTime()) ? null : (
         <span className="text-sm text-text-muted">

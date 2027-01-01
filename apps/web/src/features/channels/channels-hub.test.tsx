@@ -220,9 +220,9 @@ describe("the state line of a card", () => {
     expect(line.contains(part(host, 1, "card-state") as HTMLElement)).toBe(true);
     const health = part(host, 1, "card-health");
     if (health) expect(line.contains(health)).toBe(true);
-    const drawn = line.querySelector("svg");
-    expect(drawn?.getAttribute("data-mark")).toBe(mark);
-    expect(drawn?.getAttribute("aria-hidden")).toBe("true");
+    const tag = line.querySelector("[data-mark]");
+    expect(tag?.getAttribute("data-mark")).toBe(mark);
+    expect(tag?.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
   });
 });
 

@@ -14,6 +14,7 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
+import { StatusTag } from "../../ui/tag";
 import { UNCONFIRMED } from "../../ui/unconfirmed";
 import { browserKnowsZone } from "../../zones/known-zone";
 import { UnknownZoneNote } from "../../zones/unknown-zone";
@@ -431,9 +432,9 @@ export function QueueCard({
           <DirText>{queue.name}</DirText>
         </h2>
         {queue.paused ? (
-          <span data-testid="queue-paused" className="rounded-sm bg-highlight px-2 text-sm">
+          <StatusTag data-testid="queue-paused" tone="attention" mark="paused">
             <Trans id="queues.paused">Queue paused</Trans>
-          </span>
+          </StatusTag>
         ) : null}
       </div>
       <p className="text-sm text-text-muted">

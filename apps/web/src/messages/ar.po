@@ -562,6 +562,10 @@ msgid "notices.needs_human"
 msgstr "{reminded, select, yes {تذكير: منشور على {who} ينتظر قرارك.} other {منشور على {who} ينتظر قرارك.}}"
 
 #. js-lingui-explicit-id
+msgid "ui.tags.more"
+msgstr "{rest, plural, zero {لا عناصر أخرى} one {إظهار عنصر آخر} two {إظهار عنصرين آخرين} few {إظهار # عناصر أخرى} many {إظهار # عنصرًا آخر} other {إظهار # عنصر آخر}}"
+
+#. js-lingui-explicit-id
 msgid "import.review.schedulable"
 msgstr "{schedulable, plural, =0 {لا يمكن جدولة أي صف؛ يمكن الاحتفاظ بالصفوف الصحيحة كمسودات} zero {يمكن جدولة {schedulableShown} صف} one {يمكن جدولة صف واحد} two {يمكن جدولة صفين} few {يمكن جدولة {schedulableShown} صفوف} many {يمكن جدولة {schedulableShown} صفًا} other {يمكن جدولة {schedulableShown} صف}}"
 
