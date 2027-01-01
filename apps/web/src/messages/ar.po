@@ -15579,6 +15579,10 @@ msgid "upload.used"
 msgstr "استُخدم هذا الرابط من قبل. اطلب من التطبيق أن يتحقق من وصول الملف قبل أن ترسله مرة أخرى."
 
 #. js-lingui-explicit-id
+msgid "composer.warning.still"
+msgstr "ستظهر هذه الصورة المتحركة ثابتة على {channel}. يمكن جدولة المنشور مع ذلك."
+
+#. js-lingui-explicit-id
 msgid "step_up.none.title"
 msgstr "هذا الإجراء يحتاج إلى كلمة مرور لتأكيده"
 

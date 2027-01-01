@@ -126,6 +126,7 @@ export function registerProviders(
         capabilities: provider.manifest.capabilities,
         counting: provider.manifest.counting,
         limits: composerLimits(provider),
+        ...(provider.manifest.animationTypes && { animation_types: provider.manifest.animationTypes }),
         follow_up_roles: provider.manifest.followUpRoles,
         follow_ups_are_messages: provider.manifest.followUpsAreMessages === true,
         mention_syntax: provider.manifest.mentionSyntax?.template ?? null,

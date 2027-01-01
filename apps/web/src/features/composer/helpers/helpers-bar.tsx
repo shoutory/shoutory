@@ -6,7 +6,7 @@ import { formatNumber } from "../../../i18n/i18n";
 import { Button } from "../../../ui/button";
 import { useFormatPrefs } from "../../../ui/localized";
 import type { Preset } from "../../links/links-data";
-import { type Doc, type HashtagWarning, toDraft } from "../composer-data";
+import { type Doc, toDraft, type Warned } from "../composer-data";
 import { Warnings } from "../counters";
 import type { Channels } from "../variant-editor";
 import { HelpersDrawer } from "./helpers-drawer";
@@ -73,7 +73,7 @@ export function HelpersBar({
   tab: string;
   channels: Channels;
   /** Hashtag counts over what a channel documents, said again once text has been inserted. */
-  warnings: readonly HashtagWarning[];
+  warnings: readonly Warned[];
   onDoc: (doc: Doc) => void;
   onTab: (tab: string) => void;
   onChanged: () => void;

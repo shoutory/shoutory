@@ -32,16 +32,18 @@ interface Setup {
   channel?: Record<string, unknown>;
   variant?: Record<string, unknown>;
   fit?: Record<string, unknown>;
+  /** What the attached file's own read says on top of the usual one. */
+  file?: Record<string, unknown>;
 }
 
-async function open({ provider = {}, channel = {}, variant = {}, fit }: Setup) {
+async function open({ provider = {}, channel = {}, variant = {}, fit, file = {} }: Setup) {
   const providers = PROVIDER_LIST.map((one) => (one.id === "thread_net" ? { ...one, ...provider } : one));
   const channels = CHANNELS.map((one) => (one.id === CH.thread ? { ...one, ...channel } : one));
   stubComposerApi({
     providers: () => json({ data: providers }),
     channelList: () => channelPage(channels, null, []),
     mediaList: () => mediaPage([mediaRow({ id: FILE })]),
-    medium: () => json({ data: { ...mediaRow({ id: FILE }), post_count: 0 } }),
+    medium: () => json({ data: { ...mediaRow({ id: FILE }), post_count: 0, ...file } }),
     mediaFit: () => mediaPage(fit ? [{ channel_id: CH.thread, ok: true, ...fit }] : []),
     answer: (call) =>
       call.method === "GET" && call.path === `posts/${POST}`
@@ -89,6 +91,27 @@ describe("alt text is asked only where the network carries it", () => {
   ])("a channel with %s", async (_name, length, most) => {
     await open({ provider: { limits: { alt_length: length } }, variant: { media: attached } });
     expect(altField()?.getAttribute("maxlength") ?? null).toBe(most);
+  });
+});
+
+// A network that moves only some kinds of file takes the others as a still picture, which is said before it goes.
+describe("a moving picture that will stand still", () => {
+  const GIF_ONLY = { animation_types: ["image/gif"] };
+
+  it.each([
+    ["a WebP where only a GIF moves", GIF_ONLY, "image/webp", true],
+    ["a GIF there", GIF_ONLY, "image/gif", false],
+    ["a WebP where every moving file moves", {}, "image/webp", false],
+  ])("is said of %s", async (_name, provider, mime, said) => {
+    await open({ provider, variant: { media: attached }, file: { mime, animated: true } });
+    const warnings = allById("check-warning").map((one) => one.textContent ?? "");
+    expect(warnings.some((words) => /will stand still on .Thread One/.test(words))).toBe(said);
+    expect(allById("check-issue")).toHaveLength(0);
+  });
+
+  it("is not said of a picture that does not move", async () => {
+    await open({ provider: GIF_ONLY, variant: { media: attached }, file: { mime: "image/webp" } });
+    expect(allById("check-warning")).toHaveLength(0);
   });
 });
 

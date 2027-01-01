@@ -48,6 +48,8 @@ export const providerSchema = z.object({
   follow_up_roles: z.array(z.string()),
   follow_ups_are_messages: z.boolean().default(false),
   settings_in_text_limit: z.array(z.string()).default([]),
+  /** The only kinds of file that go out moving; absent where every moving file does. */
+  animation_types: z.array(z.string()).optional(),
   edit_settings: z.array(z.string()).default([]),
   settings: z
     .array(
@@ -704,7 +706,10 @@ function variantIssues(variant: VariantDoc, sent: Variant, provider: Provider): 
 }
 
 /** What is known of the files of a draft, by id. */
-export type FileKinds = ReadonlyMap<string, { readonly mime: string }>;
+export type FileKinds = ReadonlyMap<
+  string,
+  { readonly mime: string; readonly animated?: boolean | undefined }
+>;
 
 const COUNT_LIMITS = {
   mediaMaxCount: "media_max_count",
@@ -760,6 +765,35 @@ export interface HashtagWarning {
   variant: string;
   count: number;
   cap: number;
+}
+
+export interface StillWarning {
+  channelId: string;
+  variant: string;
+  still: true;
+}
+export type Warned = HashtagWarning | StillWarning;
+
+/**
+ * The channels that move only some kinds of file and are sent a moving picture of another, which arrives still; a
+ * warning, never a block.
+ */
+export function stillWarningsOf(
+  doc: Doc,
+  providerOf: (channelId: string) => Provider | undefined,
+  files: FileKinds,
+): StillWarning[] {
+  const sent = toDraft(doc).variants;
+  return doc.variants.flatMap((variant, at): StillWarning[] => {
+    const moves = providerOf(variant.channelId)?.animation_types;
+    const stands = sent[at]?.media.some(({ media_id }) => {
+      const file = files.get(media_id);
+      return (
+        file?.animated === true && file.mime.startsWith("image/") && moves?.includes(file.mime) === false
+      );
+    });
+    return stands ? [{ channelId: variant.channelId, variant: variantKey(variant), still: true }] : [];
+  });
 }
 
 /** The channels whose text holds more hashtags than the provider documents; a warning, never a block. */

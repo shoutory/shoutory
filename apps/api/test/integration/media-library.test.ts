@@ -52,6 +52,14 @@ beforeAll(async () => {
             providerDefault: { max_length: 280, sensitive: false, tag: "x" },
           }),
         },
+        fixture_gif_only: {
+          adapter: createFixtureAdapter({ baseUrl: "http://127.0.0.1:1" }),
+          manifest: manifestSchema.parse({
+            ...fixtureOAuthManifest,
+            id: "fixture_gif_only",
+            animationTypes: ["image/gif"],
+          }),
+        },
       },
       fetch,
       pepper: new SealedSecret(PEPPER),
@@ -259,6 +267,30 @@ describe("GET .../media/{media_id} with a key or token (floor)", () => {
     const id = await plantReady(ws);
     const answer = await read(await keyWith(["media:read"]), path(id));
     expect(answer.status).toBe(401);
+  });
+});
+
+// The composer says before a post goes that a network will show a moving picture still.
+describe("that a picture moves", () => {
+  it("is told to a signed-in reader, and the read of a key is as it was", async () => {
+    const id = await plantReady(ws, "image/webp");
+    await fx.admin((client) =>
+      client.query(`UPDATE app.media_assets SET codec_facts = '{"animated": true}' WHERE id = $1`, [id]),
+    );
+    const path = `${base(ws)}/${id}`;
+    expect(await dataOf(await send(user("viewer"), "GET", path))).toMatchObject({ animated: true });
+    const key = (await mintKey({ fx, org, ws, owner: user("owner") }, ["media:read"])).key;
+    expect(await dataOf(await fx.request(path, { headers: bearer(key) }))).not.toHaveProperty("animated");
+    const still = `${base(ws)}/${await plantReady(ws)}`;
+    expect(await dataOf(await send(user("viewer"), "GET", still))).not.toHaveProperty("animated");
+  });
+
+  it("is judged against the kinds the network moves, which the composer is told where it names them", async () => {
+    const answer = await send(user("owner"), "GET", `/api/v1/workspaces/${ws}/providers`);
+    expect(answer.status).toBe(200);
+    const listed = ((await answer.json()) as { data: { id: string; animation_types?: string[] }[] }).data;
+    const kinds = Object.fromEntries(listed.map((one) => [one.id, one.animation_types]));
+    expect(kinds).toEqual({ fixture_gif_only: ["image/gif"], fixture_oauth: undefined });
   });
 });
 

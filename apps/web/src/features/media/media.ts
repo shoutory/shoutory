@@ -20,6 +20,8 @@ export const mediaSchema = z.object({
   alt_text: z.string().nullable(),
   derivatives: z.record(z.string(), z.string()),
   actions: z.array(z.string()),
+  /** A picture that moves; said by the read of one file, and only of such a one. */
+  animated: z.boolean().optional(),
 });
 export type Media = z.infer<typeof mediaSchema>;
 

@@ -44,7 +44,7 @@ Optional manifest fields, each left out where the network has no such thing:
 | Field                    | What it declares                                                                                                 |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------- |
 | `mediaTypes`             | The only file types the network takes. Without it, every type of a kind the capabilities name                    |
-| `animationTypes`         | The types the `animatedMaxBytes` limit covers. Without it, every file that moves                                  |
+| `animationTypes`         | The types that go out moving and fall under `animatedMaxBytes`; others arrive still. Without it, all that move    |
 | `filesInPrepare`         | The files are uploaded in `prepare`, so the commit sends none of their bytes                                     |
 | `settingsInTextLimit`    | Settings whose text the network counts in the text limit of every message                                        |
 | `warningSetting`         | The text setting that is the post's content warning; previews cover the post with it                             |

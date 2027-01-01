@@ -15579,6 +15579,10 @@ msgid "upload.used"
 msgstr "This link was used already. Ask the app to check whether the file arrived before you send it again."
 
 #. js-lingui-explicit-id
+msgid "composer.warning.still"
+msgstr "This moving picture will stand still on {channel}. It can still be scheduled."
+
+#. js-lingui-explicit-id
 msgid "step_up.none.title"
 msgstr "This needs a password to confirm"
 

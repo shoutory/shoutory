@@ -174,7 +174,8 @@ const manifestShape = z.strictObject({
   limits: z.record(name, limitSchema),
   // The only file types the network takes; absent means every type of a kind the capabilities name.
   mediaTypes: z.array(z.string().max(255)).min(1).max(32).optional(),
-  // The types `animatedMaxBytes` covers; absent means every file that moves.
+  // The types that go out moving, which `animatedMaxBytes` covers; a moving file of another type arrives as a still
+  // picture, and the composer says so. Absent means every file that moves.
   animationTypes: z.array(z.string().max(255)).min(1).max(8).optional(),
   // Settings whose text the network counts in the text limit of every message, links at their full length.
   settingsInTextLimit: z.array(name).min(1).max(8).optional(),

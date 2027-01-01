@@ -19,7 +19,6 @@ import {
   type Approval,
   asStored,
   type Doc,
-  type HashtagWarning,
   hashtagWarningsOf,
   type Issue,
   isEditing,
@@ -35,10 +34,12 @@ import {
   type Provider,
   revertLocales,
   sentKeys,
+  stillWarningsOf,
   substitute,
   type Target,
   toDraft,
   variantKey,
+  type Warned,
   withChannels,
 } from "./composer-data";
 import { useSaver } from "./composer-save";
@@ -310,7 +311,7 @@ interface FieldsProps {
   };
   refused: readonly Issue[];
   targets: readonly Target[];
-  warnings: readonly HashtagWarning[];
+  warnings: readonly Warned[];
   /** A saved row of the drawer changed, so the values of the variables are read again. */
   onChanged: () => void;
   readOnly: boolean;
@@ -679,7 +680,13 @@ function useChecks(
   const used = shown.variants.flatMap((variant) => mediaOf(shown, variant).map((one) => one.media_id));
   const { facts } = useMediaFacts(workspace, [...new Set(used)]);
   const issues = useMemo(() => issuesOf(shown, channels.providerOf, facts), [shown, channels, facts]);
-  const warnings = useMemo(() => hashtagWarningsOf(shown, channels.providerOf), [shown, channels]);
+  const warnings = useMemo(
+    () => [
+      ...hashtagWarningsOf(shown, channels.providerOf),
+      ...stillWarningsOf(shown, channels.providerOf, facts),
+    ],
+    [shown, channels, facts],
+  );
   return { issues, warnings };
 }
 

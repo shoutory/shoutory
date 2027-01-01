@@ -73,13 +73,15 @@ async function one(tx: TenantTx, scope: AuthorizedScope, id: string) {
   const found = await tx.query(
     `SELECT ${ANSWER}, (SELECT count(DISTINCT v.post_id)::int FROM app.post_media AS m
        JOIN app.post_variants AS v ON v.workspace_id = m.workspace_id AND v.id = m.variant_id
-       WHERE m.workspace_id = a.workspace_id AND m.media_id = a.id) AS post_count
+       WHERE m.workspace_id = a.workspace_id AND m.media_id = a.id) AS post_count,
+       a.codec_facts -> 'animated' = 'true'::jsonb AS animated
      FROM app.media_assets AS a WHERE a.workspace_id = $1 AND a.id = $2 AND a.state <> 'deleted'`,
     [scope.workspaceId, id],
   );
   const row = found.rows[0];
   if (!row) throw new Refusal("not_found", "media row not visible");
-  return { ...row, actions: actionsOf(scope, row.state) };
+  const { animated, ...medium } = row;
+  return { ...medium, actions: actionsOf(scope, row.state), ...(animated === true && { animated }) };
 }
 
 function registerList(app: App): void {
@@ -109,6 +111,8 @@ function registerList(app: App): void {
     scope: "media:read",
     publicApi: true,
     output: mediumOutput,
+    // Also whether the picture moves, which the composer weighs against what each channel moves.
+    sessionOutput: mediumOutput.extend({ animated: z.boolean().optional() }),
     access: VIEW_SPLIT,
     params: mediaParams,
     handler: ({ scoped, params }) => scoped(false, (tx, scope) => one(tx, scope, params.media_id)),

@@ -5,7 +5,7 @@ import { Button as PlainButton } from "react-aria-components";
 import { DirText, isolate } from "../../ui/dir-text";
 import { LocalizedNumber } from "../../ui/localized";
 import { useSettingWords } from "../../ui/setting-words";
-import { type Counter, type Doc, type HashtagWarning, type Issue, overBy } from "./composer-data";
+import { type Counter, type Doc, type Issue, overBy, type Warned } from "./composer-data";
 
 function Warning() {
   return (
@@ -121,32 +121,45 @@ export function useIssueWords() {
   };
 }
 
-/** A hashtag count over what the provider documents: said, never a reason to refuse the post. */
+function useWarningWords(nameOf: (channelId: string) => string) {
+  const { t } = useLingui();
+  return (warning: Warned) => {
+    const channel = isolate(nameOf(warning.channelId));
+    if ("still" in warning)
+      return t({
+        id: "composer.warning.still",
+        message: `This moving picture will stand still on ${channel}. It can still be scheduled.`,
+      });
+    const { cap, count } = warning;
+    return t({
+      id: "composer.warning.hashtags",
+      message: `${channel} takes ${cap} hashtags and this text has ${count}. It can still be scheduled.`,
+    });
+  };
+}
+
+/** What a channel will make of the post that the person may not expect: said, never a reason to refuse it. */
 export function Warnings({
   warnings,
   nameOf,
 }: {
-  warnings: readonly HashtagWarning[];
+  warnings: readonly Warned[];
   nameOf: (channelId: string) => string;
 }) {
-  const { t } = useLingui();
+  const words = useWarningWords(nameOf);
   if (warnings.length === 0) return null;
   return (
     <ul className="flex flex-col gap-2" data-testid="check-warnings">
-      {warnings.map((warning) => {
-        const [channel, cap, count] = [isolate(nameOf(warning.channelId)), warning.cap, warning.count];
-        return (
-          <li key={warning.variant} data-testid="check-warning" className="flex items-center gap-3">
-            <Warning />
-            <span>
-              {t({
-                id: "composer.warning.hashtags",
-                message: `${channel} takes ${cap} hashtags and this text has ${count}. It can still be scheduled.`,
-              })}
-            </span>
-          </li>
-        );
-      })}
+      {warnings.map((warning) => (
+        <li
+          key={`${warning.variant}:${"still" in warning ? "still" : "hashtags"}`}
+          data-testid="check-warning"
+          className="flex items-center gap-3"
+        >
+          <Warning />
+          <span>{words(warning)}</span>
+        </li>
+      ))}
     </ul>
   );
 }
@@ -189,7 +202,7 @@ export function ValidationPanel({
   /** Nothing is written yet, so there is nothing to call fine. */
   unwritten: boolean;
   issues: readonly Issue[];
-  warnings: readonly HashtagWarning[];
+  warnings: readonly Warned[];
   doc: Doc;
   /** Says the latest changes are not saved: then nothing here says the post is fine. */
   unsaved: ReactNode;
