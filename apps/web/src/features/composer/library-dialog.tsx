@@ -28,6 +28,8 @@ function Loading({ retry }: { retry: () => void }) {
 function ListFailure({ error, onRetry }: { error: ApiError; onRetry?: () => void }) {
   return (
     <ErrorPanel
+      // The button that asked may be gone with the failure, so the error takes the focus.
+      focusOnMount
       error={error}
       what={<Trans id="composer.library.failed.what">We could not load your files</Trans>}
       {...(onRetry ? { onRetry } : {})}

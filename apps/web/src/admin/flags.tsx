@@ -150,7 +150,8 @@ function FlagTable({ flags, refresh }: { flags: Flag[]; refresh: () => void }) {
         "data-testid": `flag-${flag.key}`,
         "data-state": flag.effective ? "on" : "off",
         "data-expired": expired(flag) ? "true" : undefined,
-        className: expired(flag) ? "bg-attention-bg" : undefined,
+        // Marked important, so that it also wins over the card's own background on a phone.
+        className: expired(flag) ? "bg-attention-bg!" : undefined,
       })}
       columns={columns}
     />
