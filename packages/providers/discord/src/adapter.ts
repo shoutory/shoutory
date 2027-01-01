@@ -214,10 +214,22 @@ const webhookAnswer = z.object({
   id: z.string().regex(SNOWFLAKE),
   type: z.number(),
   name: z.string().max(256).nullable().optional(),
+  // A hash of the webhook's own picture, taken only as plain characters since it goes into an address.
+  avatar: z
+    .string()
+    .regex(/^\w{1,64}$/)
+    .nullable()
+    .optional()
+    .catch(undefined),
 });
 
 type Found =
-  | { readonly found: true; readonly id: string; readonly name: string | null }
+  | {
+      readonly found: true;
+      readonly id: string;
+      readonly name: string | null;
+      readonly avatar: string | null;
+    }
   | {
       readonly found: false;
       readonly result: ProviderResult;
@@ -236,8 +248,14 @@ async function readWebhook(context: AdapterContext, hook: Webhook): Promise<Foun
     });
     return { found: false, result: refused };
   }
-  return { found: true, id: parsed.data.id, name: parsed.data.name ?? null };
+  const { id, name, avatar } = parsed.data;
+  return { found: true, id, name: name ?? null, avatar: avatar ? pictureAddress(id, avatar) : null };
 }
+
+// https://docs.discord.com/developers/reference#image-formatting (read 2027-01-01): public, and no part of the
+// webhook's URL.
+const pictureAddress = (id: string, hash: string): string =>
+  `https://cdn.discordapp.com/avatars/${id}/${hash}.png?size=256`;
 
 async function verifySecret(context: AdapterContext, input: VerifySecretInput): Promise<ProviderResult> {
   const hook = input.kind === "webhook_url" ? webhookOf(input.secret.expose()) : undefined;
@@ -251,6 +269,7 @@ async function verifySecret(context: AdapterContext, input: VerifySecretInput): 
       providerAccountId: read.id,
       accountKind: "channel",
       displayName: read.name ?? read.id,
+      ...(read.avatar === null ? {} : { avatar: read.avatar }),
     },
   };
 }
@@ -259,7 +278,7 @@ async function inspect(context: AdapterContext, input: InspectInput): Promise<Pr
   const hook = webhookOf(input.accessToken.expose());
   if (hook === undefined) return refusedInput();
   const read = await readWebhook(context, hook);
-  return read.found ? { ok: true, ...NO_EFFECT, health: "ok" } : read.result;
+  return read.found ? { ok: true, ...NO_EFFECT, health: "ok", avatar: read.avatar } : read.result;
 }
 
 const connect: ConnectAdapter = { verifySecret };

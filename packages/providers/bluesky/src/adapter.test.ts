@@ -709,6 +709,46 @@ describe("the account check", () => {
   });
 });
 
+// The profile record holds the picture as a blob, which anyone may read from the account's server.
+describe("the account's picture", () => {
+  const CID = "bafkreialicepicture";
+  const address = `https://${PDS}/xrpc/com.atproto.sync.getBlob?did=${encodeURIComponent(DID)}&cid=${CID}`;
+  const check = async (arming: Arming) => {
+    const net = await network({ nonces: false, ...arming });
+    const { accessToken, dpopKey } = accountOf(makeKeys());
+    const input = { accessToken, instanceHost: PDS, providerAccountId: DID };
+    const answer = await createBlueskyAdapter().inspect(net.context, {
+      ...input,
+      ...(dpopKey ? { dpopKey } : {}),
+    });
+    return { answer, net };
+  };
+
+  it("is named at the sign-in and at the check, and said to be none where there is none", async () => {
+    const signedIn = await exchange({ nonces: false, avatar: CID });
+    expect(signedIn.answer.identity?.avatar).toBe(address);
+    expect((await check({ avatar: CID })).answer.avatar).toBe(address);
+    expect((await check({})).answer.avatar).toBeNull();
+  });
+
+  it("leaves the check's verdict where the profile cannot be read", async () => {
+    const net = await network({ nonces: false, avatar: CID });
+    net.sim.faults.failNext("GET /xrpc/com.atproto.repo.getRecord", {
+      kind: "respond",
+      status: 500,
+      body: { error: "InternalServerError" },
+    });
+    const { accessToken, dpopKey } = accountOf(makeKeys());
+    const answer = await createBlueskyAdapter().inspect(net.context, {
+      accessToken,
+      instanceHost: PDS,
+      providerAccountId: DID,
+      ...(dpopKey ? { dpopKey } : {}),
+    });
+    expect([answer.ok, answer.health, answer.avatar]).toEqual([true, "ok", undefined]);
+  });
+});
+
 const TID = /^[234567abcdefghij][234567a-z]{12}$/;
 
 describe("the record key", () => {

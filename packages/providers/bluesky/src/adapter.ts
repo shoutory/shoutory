@@ -138,15 +138,30 @@ export async function authorize(
   }
 }
 
-const profileRecord = z.object({ value: z.object({ displayName: z.string().max(640).optional() }) });
+const profileRecord = z.object({
+  value: z.object({
+    displayName: z.string().max(640).optional(),
+    avatar: blobRef.optional().catch(undefined),
+  }),
+});
 
-// The name shown for the account. The profile record is cosmetic, so an answer that is not a usable profile leaves the
-// handle (or the DID) as the name; the grant itself has already been checked.
-async function displayNameOf(
+interface Profile {
+  readonly displayName?: string | undefined;
+  /** The address of the account's picture; null where it shows none. */
+  readonly avatar: string | null;
+}
+
+// `com.atproto.sync.getBlob` needs no sign-in (its lexicon, read 2027-01-01), so the address holds no secret.
+const blobAddress = (pds: string, did: string, cid: string): string =>
+  `https://${pds}/xrpc/com.atproto.sync.getBlob?${new URLSearchParams({ did, cid })}`;
+
+// The account's name and picture. The profile record is cosmetic, so a read that is not a usable profile says nothing;
+// an account with no record shows neither.
+async function profileOf(
   context: AdapterContext,
-  account: { readonly did: string; readonly pds: string; readonly handle?: string | undefined },
+  account: { readonly did: string; readonly pds: string },
   grant: { readonly accessToken: string; readonly key: ReturnType<typeof keyOf> },
-): Promise<string> {
+): Promise<Profile | undefined> {
   const query = new URLSearchParams({
     repo: account.did,
     collection: "app.bsky.actor.profile",
@@ -156,10 +171,12 @@ async function displayNameOf(
   const reply = await call(context.now, () =>
     dpopFetch(context, { key: grant.key, url, init: { method: "GET" }, accessToken: grant.accessToken }),
   );
-  const parsed = reply.ok ? profileRecord.safeParse(reply.json) : undefined;
-  return parsed?.success && parsed.data.value.displayName
-    ? parsed.data.value.displayName
-    : (account.handle ?? account.did);
+  if (!reply.ok) return errorName(reply.json) === "RecordNotFound" ? { avatar: null } : undefined;
+  const parsed = profileRecord.safeParse(reply.json);
+  if (!parsed.success) return undefined;
+  const { displayName, avatar } = parsed.data.value;
+  const address = avatar === undefined ? null : blobAddress(account.pds, account.did, avatar.ref.$link);
+  return { displayName, avatar: address };
 }
 
 export async function exchangeCode(context: AdapterContext, input: ExchangeInput): Promise<ProviderResult> {
@@ -183,7 +200,7 @@ export async function exchangeCode(context: AdapterContext, input: ExchangeInput
     if (!reply.ok) return reply.result;
     const token = tokenOf(reply);
     if (token.sub !== account.did) return refused("sub_mismatch");
-    const displayName = await displayNameOf(context, account, { accessToken: token.access_token, key });
+    const profile = await profileOf(context, account, { accessToken: token.access_token, key });
     return {
       ok: true,
       ...NO_EFFECT,
@@ -197,9 +214,10 @@ export async function exchangeCode(context: AdapterContext, input: ExchangeInput
       identity: {
         providerAccountId: account.did,
         accountKind: "profile",
-        displayName,
+        displayName: profile?.displayName || (account.handle ?? account.did),
         instanceHost: account.pds,
         ...(account.handle === undefined ? {} : { handle: account.handle }),
+        ...(profile?.avatar ? { avatar: profile.avatar } : {}),
       },
     };
   } catch (error) {
@@ -502,7 +520,10 @@ async function inspect(context: AdapterContext, input: InspectInput): Promise<Pr
   const access = accessOf(input);
   if (access === undefined) return refusedInput();
   await serviceToken(context, access, LIMITS_TOKEN);
-  return { ok: true, ...NO_EFFECT, health: "ok" };
+  const account = { did: access.did, pds: access.host };
+  const profile = await profileOf(context, account, { accessToken: access.token, key: access.key });
+  const picture = profile === undefined ? {} : { avatar: profile.avatar };
+  return { ok: true, ...NO_EFFECT, health: "ok", ...picture };
 }
 
 // The answer's OAuth error name is the code, and the manifest maps only `invalid_grant` to a revoked sign-in. Any other 4xx

@@ -435,7 +435,9 @@ async function inspect(context: AdapterContext, input: InspectInput): Promise<Pr
   const who = await verified(context, input.instanceHost, input.accessToken);
   if (!who.found) return who.result;
   const limits = await instanceLimits(context, input.instanceHost);
-  return { ok: true, ...NO_EFFECT, health: "ok", ...(limits.found ? limits.value : {}) };
+  const { avatar } = who.value;
+  const picture = avatar === undefined ? {} : { avatar };
+  return { ok: true, ...NO_EFFECT, health: "ok", ...picture, ...(limits.found ? limits.value : {}) };
 }
 
 // Built from https://docs.joinmastodon.org/methods/accounts/ (GET /api/v1/accounts/search with `q`, `limit` and `resolve`,

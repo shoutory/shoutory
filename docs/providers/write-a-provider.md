@@ -79,6 +79,13 @@ media poll, `mediaPoll.resend` says the network gave the file up and takes it ag
 The fault matrix takes two options for such networks: `filesInCommit` where a video is sent inside the commit, so there is
 no upload to fail, and `unlinkedFollowUps` where follow-ups name no parent.
 
+## The account's picture
+
+The server keeps its own small copy of an account's picture. Where the network's address of it is one anyone may read,
+answer it as `identity.avatar` at the connect and as `avatar` on the result of `inspect` (`null` where the account has
+none); the server fetches it. Where the address holds a secret, as a bot token, never answer the address: implement
+`picture` and answer the bytes, or an `ok` without them for an account with none.
+
 ## The id in a post's link
 
 A person who confirms by hand that a post went out can give its link. Where the network's link holds the whole id of a

@@ -218,6 +218,29 @@ describe("a file refused before anything is sent", () => {
   });
 });
 
+// A webhook may have a picture of its own; its address is built from the id and the hash alone.
+describe("the webhook's picture", () => {
+  const HASH = "0123456789abcdef0123456789abcdef";
+  const address = `https://cdn.discordapp.com/avatars/${WEBHOOK_ID}/${HASH}.png?size=256`;
+  const answering = (avatar: string | null) => scripted([json(200, { ...webhook, avatar })]).context;
+  const connected = async (avatar: string | null) => {
+    const secret = new SealedSecret(WEBHOOK_URL);
+    const answer = await adapter.connect?.verifySecret?.(answering(avatar), { kind: "webhook_url", secret });
+    return answer?.identity?.avatar;
+  };
+  const checked = async (avatar: string | null) =>
+    (await adapter.inspect(answering(avatar), { accessToken: new SealedSecret(WEBHOOK_URL) })).avatar;
+
+  it("is named at the connect and at the check, and said to be none where there is none", async () => {
+    expect([await connected(HASH), await checked(HASH)]).toEqual([address, address]);
+    expect([await connected(null), await checked(null)]).toEqual([undefined, null]);
+  });
+
+  it("takes no hash that would add to the address", async () => {
+    expect(await checked("../../../evil")).toBeNull();
+  });
+});
+
 describe("the webhook URL is in no result, error or log line (floor)", () => {
   it.each(ROWS)("%s with %s", async (_call, name, run, reply) => {
     const { context } = scripted([reply]);

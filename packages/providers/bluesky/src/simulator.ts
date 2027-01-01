@@ -71,6 +71,8 @@ export interface SimulatorSettings {
   readonly authServer?: "no_s256";
   /** An error body repeats the request it answers, as a careless server might. */
   readonly echo?: boolean;
+  /** The CID of the picture the account's profile record holds; without it the account has no profile record. */
+  readonly avatar?: string;
 }
 
 export interface BlueskySimulatorOptions extends SimulatorSettings {
@@ -489,10 +491,20 @@ function createRecord(state: State, request: Request, context: Context): SimRepl
   return { status: 200, body: body200 };
 }
 
+// The account's own profile (app.bsky.actor.profile, key `self`), its picture as a blob reference.
+function profileOf(cid: string): SimReply {
+  const avatar = { $type: "blob", ref: { $link: cid }, mimeType: "image/jpeg", size: 1024 };
+  const uri = `at://${WORLD.did}/app.bsky.actor.profile/self`;
+  return { status: 200, body: { uri, cid, value: { $type: "app.bsky.actor.profile", avatar } } };
+}
+
 function getRecord(state: State, request: Request): SimReply {
   const refused = guard(state, "pds", request);
   if (refused) return refused;
   const rkey = request.query.get("rkey") ?? "";
+  const profile = request.query.get("collection") === "app.bsky.actor.profile" && rkey === "self";
+  const { avatar } = state.settings;
+  if (profile && avatar !== undefined && request.query.get("repo") === WORLD.did) return profileOf(avatar);
   const known = request.query.get("repo") === WORLD.did && request.query.get("collection") === POST;
   const found = known ? state.records.get(rkey) : undefined;
   return found === undefined ? fail(400, "RecordNotFound") : { status: 200, body: found };

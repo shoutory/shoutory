@@ -33,6 +33,18 @@ describe("the id a post's link holds", () => {
   });
 });
 
+describe("the account read of a channel check", () => {
+  it("answers the address of the account's picture", async () => {
+    const avatar = "https://files.social.example/accounts/avatars/7/new.png";
+    const send: typeof fetch = async (input) =>
+      String(input instanceof Request ? input.url : input).endsWith("/verify_credentials")
+        ? Response.json({ id: "7", username: "ann", avatar })
+        : new Response(null, { status: 404 });
+    const context = { fetch: throughTransport(send), now: () => new Date("2026-11-27T00:00:00Z") };
+    expect(await createMastodonAdapter().inspect(context, account)).toMatchObject({ ok: true, avatar });
+  });
+});
+
 // The instance, not the adapter, turns text into a status: what the person wrote must arrive as it was written.
 describe("the text of a post reaches the instance byte for byte", () => {
   it.each([
