@@ -289,7 +289,7 @@ describe("an archived workspace", () => {
     const banner = shown();
     expect(banner?.textContent).toMatch(/acme one is archived\. it is read-only/i);
     expect(banner?.querySelector('[data-testid="workspace-restore"]')).not.toBeNull();
-    click(byText(host, "button", "Ctrl/Cmd+K"));
+    press(document.body, "k", { ctrlKey: true });
     const marks = [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent);
     expect(marks.slice(0, 2)).toEqual(["Acme One (Archived)", "Acme Two"]);
     closeApp();

@@ -1,4 +1,3 @@
-import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   byText,
@@ -54,14 +53,14 @@ describe("an archived workspace in the switcher", () => {
     stubApi({ workspaces: page(rows) });
     const { host } = await openApp("/w/w1");
     openList(combobox(host, "Workspace"));
-    expect(options()).toEqual(["Acme One", "Acme Two (Archived)"]);
+    expect(options()).toEqual(["Acme One", "Acme Two (Archived)", "Beta Main"]);
   });
 });
 
-describe("the switchers", () => {
-  it.each<[string, Organization[], Workspace[], boolean, boolean]>([
-    ["an agency with two workspaces", ORGS, WORKSPACES.slice(0, 2), true, true],
-    ["an agency with one workspace", [ORGS[0] as Organization], WORKSPACES.slice(0, 1), true, false],
+describe("the one switcher", () => {
+  it.each<[string, Organization[], Workspace[], boolean]>([
+    ["an agency with two workspaces", ORGS, WORKSPACES.slice(0, 2), true],
+    ["an agency with one workspace", [ORGS[0] as Organization], WORKSPACES.slice(0, 1), false],
     [
       "a personal organization with two workspaces",
       [PERSONAL],
@@ -70,43 +69,26 @@ describe("the switchers", () => {
         organization_id: "o1",
         organization_type: "personal" as const,
       })),
-      false,
       true,
     ],
-    ["a personal organization with one workspace", [PERSONAL], WORKSPACES.slice(0, 1), false, false],
-  ])("%s", async (_name, orgs, workspaces, orgSwitcher, workspaceSwitcher) => {
+    ["a personal organization with one workspace", [PERSONAL], WORKSPACES.slice(0, 1), false],
+  ])("%s", async (_name, orgs, workspaces, shown) => {
     stubApi({ organizations: page(orgs), workspaces: page(workspaces) });
     const { host } = await openApp("/w/w1");
-    expect(has(host, "Organization")).toBe(orgSwitcher);
-    expect(has(host, "Workspace")).toBe(workspaceSwitcher);
+    expect(has(host, "Workspace")).toBe(shown);
+    expect(has(host, "Organization")).toBe(false);
   });
 
-  it("lists the workspaces of the current organization and navigates to /w/:id on choosing one", async () => {
+  it("lists every workspace under its organization and navigates on choosing one", async () => {
     stubApi();
     const { host, router } = await openApp("/w/w1");
     openList(combobox(host, "Workspace"));
-    expect(options()).toEqual(["Acme One", "Acme Two"]);
-    click(byText(document.body, '[role="option"]', "Acme Two"));
-    expect(router.state.location.pathname).toBe("/w/w2");
-  });
-
-  it("choosing another organization only filters the workspace list", async () => {
-    stubApi();
-    const { host, router } = await openApp("/w/w1");
-    openList(combobox(host, "Organization"));
-    click(byText(document.body, '[role="option"]', "Beta Team"));
-    expect(router.state.location.pathname).toBe("/w/w1");
-    openList(combobox(host, "Workspace"));
-    expect(options()).toEqual(["Beta Main"]);
-  });
-
-  it("the chosen organization follows the current workspace after navigation", async () => {
-    stubApi();
-    const { host, router } = await openApp("/w/w1");
-    openList(combobox(host, "Organization"));
-    click(byText(document.body, '[role="option"]', "Beta Team"));
-    await act(() => router.navigate("/w/w2"));
-    openList(combobox(host, "Workspace"));
-    expect(options()).toEqual(["Acme One", "Acme Two"]);
+    expect(options()).toEqual(["Acme One", "Acme Two", "Beta Main"]);
+    expect([...document.querySelectorAll('[role="listbox"] header')].map((one) => one.textContent)).toEqual([
+      "Acme Agency",
+      "Beta Team",
+    ]);
+    click(byText(document.body, '[role="option"]', "Beta Main"));
+    expect(router.state.location.pathname).toBe("/w/w3");
   });
 });

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { byText, click, closeApp, openApp, press, stubApi, type } from "../../test/support/app";
+import { closeApp, openApp, press, stubApi, type } from "../../test/support/app";
 
 afterEach(closeApp);
 
@@ -30,13 +30,6 @@ describe("the command palette", () => {
     press(document.body, "k", modifiers);
     const name = document.getElementById(dialog()?.getAttribute("aria-labelledby") ?? "")?.textContent;
     expect(name).toBe("Switch workspace");
-  });
-
-  it("opens from its visible button, which shows the shortcut", async () => {
-    stubApi();
-    const { host } = await openApp("/w/w1");
-    click(byText(host, "button", "Ctrl/Cmd+K"));
-    expect(dialog()).not.toBeNull();
   });
 
   it("typing filters the workspaces, Enter switches to the chosen one and closes it", async () => {

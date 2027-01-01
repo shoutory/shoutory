@@ -463,7 +463,7 @@ function topBarCase(locale: "en" | "ar", width: number) {
         inputs: [...header.querySelectorAll("input")].map((e) => Math.round(e.getBoundingClientRect().width)),
         overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       }));
-      expect(seen.inputs.length, "both switchers are in the bar").toBe(2);
+      expect(seen.inputs.length, "the one switcher is in the bar").toBe(1);
       expect(Math.min(...seen.inputs), `input widths ${seen.inputs.join(", ")}`).toBeGreaterThanOrEqual(
         MIN_INPUT,
       );
