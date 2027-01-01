@@ -156,11 +156,30 @@ const inCalls = (ids: readonly string[]) =>
     post_ids: ids.slice(at * BULK_MAX, (at + 1) * BULK_MAX),
   }));
 
+// A delete and its undo, and a count of the answers to them, so the screen can follow each one with the focus.
+function useRemoval(call: ReturnType<typeof useBulkCall>["call"], offer: ReturnType<typeof useUndoable>) {
+  const [undoable, setUndoable] = offer;
+  const [followed, setFollowed] = useState(0);
+  const remove = async (ids: readonly string[]) => {
+    const answered = await call("delete", [{ post_ids: ids }]);
+    setFollowed((now) => now + 1);
+    const gone = answered.filter((row) => row.outcome === "done");
+    if (gone.length > 0)
+      setUndoable((now) => new Map([...now, ...gone.map((row) => [row.post_id, row.name] as const)]));
+  };
+  const undo = async () => {
+    const answered = await call("undo", inCalls([...undoable.keys()]));
+    const over = new Set(answered.map((row) => row.post_id));
+    setUndoable((now) => new Map([...now].filter(([id]) => !over.has(id))));
+    setFollowed((now) => now + 1);
+  };
+  return { remove, undo, followed };
+}
+
 export function useBulk(ws: string, rows: readonly ListRow[] | null, view: string, reload: () => void) {
   const choice = useChoice(rows, view);
-  const [undoable, setUndoable] = useUndoable();
-  // Counts the deletes and undos that were answered, so the screen can follow each one with the focus.
-  const [followed, setFollowed] = useState(0);
+  const offer = useUndoable();
+  const [undoable] = offer;
   const { call, show, outcomes, failed, busy } = useBulkCall({
     ws,
     nameOf: (id) =>
@@ -186,25 +205,13 @@ export function useBulk(ws: string, rows: readonly ListRow[] | null, view: strin
     if (asked.size > 0) choice.setReset({ days, rows: from.filter((row) => asked.has(row.id)) });
   };
 
-  const remove = async () => {
-    const answered = await call("delete", [{ post_ids: pickedIds() }]);
-    setFollowed((now) => now + 1);
-    const gone = answered.filter((row) => row.outcome === "done");
-    if (gone.length > 0)
-      setUndoable((now) => new Map([...now, ...gone.map((row) => [row.post_id, row.name] as const)]));
-  };
-
-  const undo = async () => {
-    const answered = await call("undo", inCalls([...undoable.keys()]));
-    const over = new Set(answered.map((row) => row.post_id));
-    setUndoable((now) => new Map([...now].filter(([id]) => !over.has(id))));
-    setFollowed((now) => now + 1);
-  };
+  const { remove, undo, followed } = useRemoval(call, offer);
 
   return {
     chosen: new Set(pickedIds()),
     earliest: earliestDay(choice.picked),
-    ...{ outcomes, failed, busy, followed, remove, undo },
+    remove: () => remove(pickedIds()),
+    ...{ outcomes, failed, busy, followed, undo },
     reset: choice.covered,
     choose: choice.choose,
     undoable: undoable.size,

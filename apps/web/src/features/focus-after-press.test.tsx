@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { click, closeApp, json, openApp, refusal, roleOf, settle, uuidWorkspaces } from "../../test/support/app";
+import {
+  click,
+  closeApp,
+  json,
+  openApp,
+  refusal,
+  roleOf,
+  settle,
+  uuidWorkspaces,
+} from "../../test/support/app";
 import { allById, byId, callsOf, stubComposerApi } from "../../test/support/composer-api";
 import { listRow, POST_WS, postId, stubPostApi } from "../../test/support/post-api";
 
