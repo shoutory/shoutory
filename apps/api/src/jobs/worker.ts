@@ -192,6 +192,8 @@ type UpkeepDeps = Pick<WorkerOptions, "pool" | "logger" | "ledger" | "media" | "
   readonly providers: Readonly<Record<string, ChannelProvider>>;
   readonly limits: ProviderLimits;
   readonly fetchFor: NonNullable<WorkerOptions["fetchFor"]>;
+  /** The egress of an address a member names, which a channel's picture is fetched with; absent, none is. */
+  readonly pictureFetch: ImportFetch | undefined;
   readonly closing: AbortSignal;
 };
 
@@ -337,6 +339,8 @@ function channelUpkeep(deps: UpkeepDeps): Upkeep[] {
   const now = () => new Date();
   const checker = createHealthChecker({ credentials, now });
   const limit = CHECK_BATCH;
+  const { storage, scratchDir } = deps.media;
+  const pictures = { storage, scratchDir, mediaImportFetch: deps.pictureFetch, credentials };
   const poll = { pool, logger, providers, keys: mail.keys, fetchFor, resolveTxt, now, closing };
   const pollForARun = async () => {
     const end = Date.now() + CHALLENGE_POLL_WINDOW_MS;
@@ -352,7 +356,7 @@ function channelUpkeep(deps: UpkeepDeps): Upkeep[] {
     },
     {
       queue: "channel_check",
-      run: () => checkDueChannels({ pool, logger, checker, providers, limit, closing }),
+      run: () => checkDueChannels({ pool, logger, checker, providers, limit, closing, ...pictures }),
     },
     {
       queue: "connect_challenge_poll",
@@ -530,7 +534,8 @@ export async function startWorker({
     // Idempotent: a provider added without `shoutory migrate` must not stall admission on a queue that is missing.
     for (const name of [ADMIT_QUEUE, ...registry.allQueueNames()])
       await boss.createQueue(name, PROVIDER_QUEUE_OPTIONS);
-    const given = { ...relayDeps, ...egress, mail, feedFetch, sso, auditEnv, limits };
+    const pictureFetch = importMedia?.getFile;
+    const given = { ...relayDeps, ...egress, mail, feedFetch, sso, auditEnv, limits, pictureFetch };
     await scheduleUpkeep(boss, logger, upkeepOf({ ...given, closing: closing.signal }));
     await subscribePublish({ ...sends, owner: `worker-${workerId}`, closing: closing.signal });
     // Fetched each second, so a wake-up deferred to a moment is not held back for the queue's default poll.

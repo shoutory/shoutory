@@ -26,7 +26,14 @@ export function createHealthChecker(deps: HealthCheckerDeps) {
     provider: HealthProvider,
     stored: StoredLimits,
     limitMs?: number,
-  ) {
+  ): Promise<{
+    health: Health;
+    snapshot: ReturnType<typeof snapshotWith>;
+    refused: boolean;
+    revoked: boolean;
+    /** The account's picture as the read saw it (`ProviderResult.avatar`). */
+    avatar?: string | null | undefined;
+  }> {
     // What was found without the network's own refusal shows on the channel, but is told to nobody.
     const failing = (health: Health) => ({
       health,
@@ -49,6 +56,7 @@ export function createHealthChecker(deps: HealthCheckerDeps) {
         snapshot: snapshotWith(provider, stored, result),
         refused: health === "failing",
         revoked: !result.ok && result.errorClass === "auth_revoked",
+        avatar: result.avatar,
       };
     } catch (error) {
       // A channel with no usable credential cannot be read: that is a failing channel, not a fault of the request.

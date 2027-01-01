@@ -1,11 +1,15 @@
 import { randomUUID } from "node:crypto";
+import type { StorageDriver } from "@shoutory/core/storage";
 import { type TenantCtx, type TenantTx, withTenant } from "@shoutory/db/context";
 import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
 import { z } from "zod";
+import type { CredentialService } from "../channels/credentials.js";
 import type { HealthChecker, HealthProvider } from "../channels/health.js";
+import { type PictureOf, pictureKeeper } from "../channels/picture.js";
 import { storedLimits } from "../channels/stored-limits.js";
 import type { Logger } from "../logging/logger.js";
+import type { ImportFetch } from "../media/fetch.js";
 
 // The most checks that wait on a network at one moment.
 const AT_ONCE = 5;
@@ -23,6 +27,19 @@ export interface ChannelCheckJob {
   readonly limit: number;
   readonly inspectMs?: number | undefined;
   readonly closing?: AbortSignal | undefined;
+  readonly credentials: CredentialService;
+  /** Where the pictures of accounts are kept; absent, a check keeps none. */
+  readonly storage?: StorageDriver | undefined;
+  /** The egress of an address a member names; absent, no picture given as an address is fetched. */
+  readonly mediaImportFetch?: ImportFetch | undefined;
+  readonly scratchDir?: string | undefined;
+}
+
+// After the verdict is written, so a picture that cannot be read changes nothing of it.
+async function keepPicture(job: ChannelCheckJob, of: PictureOf): Promise<void> {
+  const { storage, mediaImportFetch: getFile, pool, logger, credentials, scratchDir } = job;
+  if (storage === undefined) return;
+  await pictureKeeper({ pool, storage, getFile, credentials, logger, scratchDir })(of);
 }
 
 function asJob<T>(pool: AppPool, workspaceId: string, run: (tx: TenantTx) => Promise<T>): Promise<T> {
@@ -63,6 +80,7 @@ async function check(job: ChannelCheckJob, due: Due): Promise<void> {
       reading.refused,
     ]),
   );
+  await keepPicture(job, { workspaceId: ws, channelId: id, provider, address: reading.avatar });
 }
 
 // One channel's fault never stops the others. The error's name alone is logged: its message may quote the network.
