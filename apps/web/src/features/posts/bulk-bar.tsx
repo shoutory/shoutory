@@ -31,6 +31,17 @@ const offFor = (reason: string | undefined) => ({
   ...(reason === undefined ? {} : { reason }),
 });
 
+// Delete takes posts that never went out; for the others the way is on the post.
+function useDeleteStopped(stopped: string | undefined, deletable: boolean): string | undefined {
+  const { t } = useLingui();
+  if (stopped !== undefined || deletable) return stopped;
+  return t({
+    id: "posts.bulk.none_deletable",
+    message:
+      "None of the chosen posts can be deleted here: each is published, or may be. Open a post and use “Delete from” to take it off a channel.",
+  });
+}
+
 function LabelsFailed({ retry }: { retry: () => void }) {
   return (
     <div className="flex flex-wrap items-center gap-3">
@@ -146,6 +157,7 @@ export function BulkBar({ ws, bulk }: { ws: string; bulk: Bulk }) {
   const count = bulk.chosen.size;
   const shown = formatNumber(count, useFormatPrefs());
   const stopped = useStopped(count);
+  const deleteStopped = useDeleteStopped(stopped, bulk.deletable);
   return (
     <>
       <Reset bulk={bulk} />
@@ -168,7 +180,7 @@ export function BulkBar({ ws, bulk }: { ws: string; bulk: Bulk }) {
             <Button
               rank="danger"
               data-testid="bulk-delete"
-              {...offFor(stopped)}
+              {...offFor(deleteStopped)}
               onPress={() => setAsking(true)}
             >
               <Trans id="posts.bulk.delete">Delete</Trans>

@@ -8914,6 +8914,10 @@ msgid "ideas.refused.no_channel"
 msgstr "None of the channels you picked can be reached"
 
 #. js-lingui-explicit-id
+msgid "posts.bulk.none_deletable"
+msgstr "None of the chosen posts can be deleted here: each is published, or may be. Open a post and use “Delete from” to take it off a channel."
+
+#. js-lingui-explicit-id
 msgid "posts.bulk.no_times"
 msgstr "None of the chosen posts has a coming time to move."
 

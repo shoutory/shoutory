@@ -139,6 +139,17 @@ function useChoice(rows: readonly ListRow[] | null, view: string) {
   };
 }
 
+// A post that is out, or may be, is never deleted from the list: its delete on the channel is on the post itself.
+const MAY_BE_OUT: ReadonlySet<string> = new Set([
+  "published",
+  "unknown_external_state",
+  "reconciling",
+  "unverified",
+  "superseded_after_unknown_outcome",
+]);
+const deletable = (row: ListRow) =>
+  row.targets.every((one) => one.published_at === null && !MAY_BE_OUT.has(one.operation_state ?? ""));
+
 // What a move sends, and the posts that have no time to move from.
 function movesOf(picked: readonly ListRow[]) {
   const timed = picked.flatMap((row) => {
@@ -210,6 +221,7 @@ export function useBulk(ws: string, rows: readonly ListRow[] | null, view: strin
   return {
     chosen: new Set(pickedIds()),
     earliest: earliestDay(choice.picked),
+    deletable: choice.picked.some(deletable),
     remove: () => remove(pickedIds()),
     ...{ outcomes, failed, busy, followed, undo },
     reset: choice.covered,

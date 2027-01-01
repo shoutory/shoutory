@@ -182,6 +182,25 @@ describe("a button that cannot be used yet", () => {
     expect(reasonOf("bulk-label-add")).toContain("Choose a label first");
   });
 
+  it.each([
+    ["published", { schedule_state: "settled", published_at: "2026-12-01T10:00:00+00:00" }],
+    ["being confirmed", { schedule_state: "settled", operation_state: "unknown_external_state" }],
+  ])("turns Delete off, with the way, when every chosen post is %s", async (_name, state) => {
+    const rows = () => [
+      listRow(1, { status: "published", targets: [listTarget(state)] }),
+      listRow(2, { status: "published", targets: [listTarget(state)] }),
+      ...ROWS.slice(2),
+    ];
+    await visit(() => [], { rows });
+    await choose(0);
+    await choose(1);
+    expect(byId("bulk-delete")?.getAttribute("aria-disabled")).toBe("true");
+    expect(reasonOf("bulk-delete")).toContain("Delete from");
+    // One that can go keeps the button ready: the others are refused one by one, as before.
+    await choose(2);
+    expect(byId("bulk-delete")?.getAttribute("aria-disabled")).toBeNull();
+  });
+
   it("says that Move, Add label and Delete need the server when offline, and sends nothing", async () => {
     const { sent, host } = await visit(() => []);
     await choose(0);

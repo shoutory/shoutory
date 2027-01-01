@@ -8914,6 +8914,10 @@ msgid "ideas.refused.no_channel"
 msgstr "لا يمكن الوصول إلى أي قناة من القنوات التي اخترتها"
 
 #. js-lingui-explicit-id
+msgid "posts.bulk.none_deletable"
+msgstr "لا يمكن حذف أي من المنشورات المختارة من هنا: كلها منشورة أو قد تكون. افتح المنشور واستخدم «حذف من» لإزالته من القناة."
+
+#. js-lingui-explicit-id
 msgid "posts.bulk.no_times"
 msgstr "ليس لأي من المنشورات المختارة موعد قادم لنقله."
 
