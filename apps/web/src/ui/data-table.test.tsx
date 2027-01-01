@@ -133,6 +133,16 @@ describe("a card", () => {
   });
 });
 
+describe.each([
+  { at: "a wide screen", phone: false, holder: "tbody tr:nth-child(2) td[colspan]" },
+  { at: "a phone", phone: true, holder: "li" },
+])("what a row opens under itself, on $at", ({ phone, holder }) => {
+  it("is drawn with its row", () => {
+    const { host } = open(phone, { detail: (row) => <p>More of {row.id}</p> });
+    expect(host.querySelector(holder)?.textContent).toContain("More of k1");
+  });
+});
+
 describe("the parts of a wide table", () => {
   it("has a caption, a header for each row and the class a column asks for", () => {
     const { host } = openRich(false);

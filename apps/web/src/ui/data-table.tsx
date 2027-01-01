@@ -37,6 +37,8 @@ interface Props<Row> {
   labelledBy?: string;
   /** The caption alone names the wide table, where the region around it is read with the same words. */
   captionNames?: boolean;
+  /** For a screen whose heading and region name already say what is listed, so a caption would say it again. */
+  uncaptioned?: boolean;
   rows: readonly Row[];
   rowId: (row: Row) => string;
   /** The words that tell one row's actions from another's to a screen reader. */
@@ -50,6 +52,10 @@ interface Props<Row> {
   rowProps?: (row: Row) => RowProps;
   /** Holds what several cells of one row share; it must draw no element of its own. */
   rowScope?: ComponentType<{ row: Row; children: ReactNode }>;
+  /** What a row has opened under itself, across its whole width; nothing while it is closed. */
+  detail?: (row: Row) => ReactNode;
+  /** Names the wide table itself, where the region's name is already taken. */
+  tableTestId?: string;
 }
 
 function ActionMenu({ name, actions }: { name: string; actions: readonly RowAction[] }) {
@@ -102,6 +108,7 @@ function CardRow<Row>({ table, row }: { table: Props<Row>; row: Row }) {
           })}
         </dl>
         {offered.length > 0 ? <ActionMenu name={table.rowName?.(row) ?? ""} actions={offered} /> : null}
+        {table.detail?.(row)}
       </Card>
     </li>
   );
@@ -169,33 +176,49 @@ function GridRow<Row>({ table, row }: { table: Props<Row>; row: Row }) {
   );
 }
 
+function Detail<Row>({ table, row }: { table: Props<Row>; row: Row }) {
+  const detail = table.detail?.(row);
+  if (!detail) return null;
+  return (
+    <tr className="border-b border-border">
+      <td colSpan={table.columns.length + (table.actions ? 1 : 0)} className="p-3">
+        {detail}
+      </td>
+    </tr>
+  );
+}
+
 function Grid<Row>(table: Props<Row>) {
   return (
-    // biome-ignore lint/a11y/useSemanticElements: a fieldset would group form fields; this is a scrolling region
-    <div
+    // A section with its role said, so what looks for either finds the region. Positioned, so hidden words inside it
+    // stay in the scroll box instead of widening the page.
+    <section
+      // biome-ignore lint/a11y/noRedundantRoles: the role is read from the attribute
       role="region"
       aria-label={table.label}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region has to take the keyboard to be scrolled
       tabIndex={0}
       data-testid={table.testId}
-      className="overflow-x-auto"
+      className="relative overflow-x-auto"
     >
       <table
         aria-label={table.labelledBy || table.captionNames ? undefined : table.label}
         aria-labelledby={table.labelledBy}
+        data-testid={table.tableTestId}
         className="w-full text-sm"
       >
-        <caption className="sr-only">{table.label}</caption>
+        {table.uncaptioned ? null : <caption className="sr-only">{table.label}</caption>}
         <GridHead {...table} />
         <tbody>
           {table.rows.map((row) => (
             <Scoped key={table.rowId(row)} table={table} row={row}>
               <GridRow table={table} row={row} />
+              <Detail table={table} row={row} />
             </Scoped>
           ))}
         </tbody>
       </table>
-    </div>
+    </section>
   );
 }
 

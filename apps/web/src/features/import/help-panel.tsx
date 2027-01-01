@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { IMPORT_LIMITS } from "@shoutory/core/import/columns";
 import type { ReactNode } from "react";
+import { type Column, DataTable } from "../../ui/data-table";
 import { DirText, nameList } from "../../ui/dir-text";
 import { LoadingStatus } from "../../ui/loading-status";
 import {
@@ -10,7 +11,7 @@ import {
   useProviders,
 } from "../channels/channel-facts";
 
-interface Column {
+interface FileColumn {
   name: string;
   required: boolean;
   format: ReactNode;
@@ -24,7 +25,7 @@ const Example = ({ children }: { children: string }) => (
   </code>
 );
 
-const COLUMNS: readonly Column[] = [
+const COLUMNS: readonly FileColumn[] = [
   {
     name: "channels",
     required: true,
@@ -164,50 +165,42 @@ const COLUMNS: readonly Column[] = [
 
 function ColumnTable() {
   const { t } = useLingui();
-  const label = t({ id: "import.help.caption", message: "Columns of the file" });
+  const columns: Column<FileColumn>[] = [
+    {
+      id: "name",
+      header: t({ id: "import.help.col_name", message: "Column" }),
+      rowHeader: true,
+      cell: (column) => (
+        <span dir="ltr" className="font-mono">
+          {column.name}
+        </span>
+      ),
+    },
+    {
+      id: "need",
+      header: t({ id: "import.help.col_need", message: "Needed" }),
+      cell: (column) =>
+        column.required ? (
+          <Trans id="import.help.required">Required</Trans>
+        ) : (
+          <Trans id="import.help.optional">Optional</Trans>
+        ),
+    },
+    {
+      id: "format",
+      header: t({ id: "import.help.col_format", message: "What to write" }),
+      cell: (column) => column.format,
+    },
+  ];
   return (
-    <section
-      className="relative overflow-x-auto"
-      aria-label={label}
-      // A scroll box is a tab stop, so a keyboard user can scroll a wide table.
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: the labelled region must be reachable to scroll it
-      tabIndex={0}
-      data-testid="import-columns-scroll"
-    >
-      <table className="w-full text-start" data-testid="import-columns">
-        <caption className="sr-only">{label}</caption>
-        <thead>
-          <tr>
-            <th scope="col" className="pe-5 text-start">
-              <Trans id="import.help.col_name">Column</Trans>
-            </th>
-            <th scope="col" className="pe-5 text-start">
-              <Trans id="import.help.col_need">Needed</Trans>
-            </th>
-            <th scope="col" className="text-start">
-              <Trans id="import.help.col_format">What to write</Trans>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {COLUMNS.map((column) => (
-            <tr key={column.name} className="align-top">
-              <th scope="row" className="pe-5 text-start font-mono font-normal" dir="ltr">
-                {column.name}
-              </th>
-              <td className="pe-5">
-                {column.required ? (
-                  <Trans id="import.help.required">Required</Trans>
-                ) : (
-                  <Trans id="import.help.optional">Optional</Trans>
-                )}
-              </td>
-              <td>{column.format}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
+    <DataTable
+      label={t({ id: "import.help.caption", message: "Columns of the file" })}
+      testId="import-columns-scroll"
+      tableTestId="import-columns"
+      rows={COLUMNS}
+      rowId={(column) => column.name}
+      columns={columns}
+    />
   );
 }
 

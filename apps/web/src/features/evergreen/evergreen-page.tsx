@@ -8,6 +8,7 @@ import { NotFoundPage } from "../../pages/system-pages";
 import { useOnline } from "../../shell/offline-banner";
 import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
+import { type Column, DataTable } from "../../ui/data-table";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -201,43 +202,59 @@ function PoolCard({
   );
 }
 
-function ItemRow({
-  pool,
-  item,
-  canEdit,
-  onAsk,
-}: {
+function PostCell({ item }: { item: PoolItem }) {
+  return (
+    <>
+      <DirText>{item.text === "" ? item.post_id : item.text}</DirText>
+      {item.blocked === "source_deleted" ? (
+        <p className="text-sm text-text-muted">
+          <Trans id="evergreen.item.source_deleted">Passed over: the post was removed from a channel.</Trans>
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+interface PoolRow {
   pool: Pool;
   item: PoolItem;
-  canEdit: boolean;
-  onAsk: (asking: Asking) => void;
-}) {
+}
+
+function useItemColumns(canEdit: boolean, onAsk: (asking: Asking) => void): Column<PoolRow>[] {
+  const { t } = useLingui();
   const gate = useGate(canEdit);
-  const uses = formatNumber(item.uses, useFormatPrefs());
-  return (
-    <tr ref={keepPlace} data-testid="evergreen-item" className="border-t border-border">
-      <td className="align-top py-3 pe-4">
-        <DirText>{item.text === "" ? item.post_id : item.text}</DirText>
-        {item.blocked === "source_deleted" ? (
-          <p className="text-sm text-text-muted">
-            <Trans id="evergreen.item.source_deleted">
-              Passed over: the post was removed from a channel.
-            </Trans>
-          </p>
-        ) : null}
-      </td>
-      <td className="align-top py-3 pe-4">
-        <DirText>{pool.queue_name}</DirText>
-      </td>
-      <td className={`align-top py-3 pe-4 ${DATE_CELL}`}>
-        {item.uses === 0 ? (
+  const prefs = useFormatPrefs();
+  return [
+    {
+      id: "post",
+      header: t({ id: "evergreen.col.post", message: "Post" }),
+      cell: ({ item }) => <PostCell item={item} />,
+    },
+    {
+      id: "pool",
+      header: t({ id: "evergreen.col.pool", message: "Pool" }),
+      cell: ({ pool }) => <DirText>{pool.queue_name}</DirText>,
+    },
+    {
+      id: "last",
+      header: t({ id: "evergreen.col.last", message: "Last used" }),
+      className: DATE_CELL,
+      cell: ({ item }) =>
+        item.uses === 0 ? (
           <Trans id="evergreen.never_used">Not used yet</Trans>
         ) : (
           <When at={item.last_used_at} />
-        )}
-      </td>
-      <td className="align-top py-3 pe-4">{uses}</td>
-      <td className="align-top py-3">
+        ),
+    },
+    {
+      id: "uses",
+      header: t({ id: "evergreen.col.uses", message: "Uses" }),
+      cell: ({ item }) => formatNumber(item.uses, prefs),
+    },
+    {
+      id: "actions",
+      header: t({ id: "evergreen.col.actions", message: "Actions" }),
+      cell: ({ pool, item }) => (
         <Button
           data-testid="evergreen-remove"
           onPress={() => onAsk({ kind: "remove-item", pool, item })}
@@ -245,9 +262,9 @@ function ItemRow({
         >
           <Trans id="evergreen.remove">Remove</Trans>
         </Button>
-      </td>
-    </tr>
-  );
+      ),
+    },
+  ];
 }
 
 function ItemTable({
@@ -260,49 +277,20 @@ function ItemTable({
   onAsk: (asking: Asking) => void;
 }) {
   const { t } = useLingui();
+  const columns = useItemColumns(canEdit, onAsk);
   const rows = pools.flatMap((pool) => pool.items.map((item) => ({ pool, item })));
   if (rows.length === 0) return null;
   return (
-    <section
-      className="relative overflow-x-auto"
-      aria-label={t({ id: "evergreen.table.caption", message: "Posts in the pools of this workspace" })}
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: the labelled region must be reachable to scroll it
-      tabIndex={0}
-      data-testid="evergreen-items-scroll"
-    >
-      <table className="w-full text-start" data-testid="evergreen-table">
-        <thead>
-          <tr className="text-start text-sm text-text-muted">
-            {[
-              <Trans key="p" id="evergreen.col.post">
-                Post
-              </Trans>,
-              <Trans key="q" id="evergreen.col.pool">
-                Pool
-              </Trans>,
-              <Trans key="l" id="evergreen.col.last">
-                Last used
-              </Trans>,
-              <Trans key="u" id="evergreen.col.uses">
-                Uses
-              </Trans>,
-              <Trans key="a" id="evergreen.col.actions">
-                Actions
-              </Trans>,
-            ].map((label) => (
-              <th key={label.key} scope="col" className="pb-2 pe-4 text-start font-medium">
-                {label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(({ pool, item }) => (
-            <ItemRow key={item.id} pool={pool} item={item} canEdit={canEdit} onAsk={onAsk} />
-          ))}
-        </tbody>
-      </table>
-    </section>
+    <DataTable
+      label={t({ id: "evergreen.table.caption", message: "Posts in the pools of this workspace" })}
+      testId="evergreen-items-scroll"
+      tableTestId="evergreen-table"
+      uncaptioned
+      rows={rows}
+      rowId={({ item }) => item.id}
+      rowProps={() => ({ ref: keepPlace, "data-testid": "evergreen-item" })}
+      columns={columns}
+    />
   );
 }
 

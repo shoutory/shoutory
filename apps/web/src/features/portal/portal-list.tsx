@@ -8,6 +8,7 @@ import { formatNumber } from "../../i18n/i18n";
 import { Banner } from "../../ui/banner";
 import { Box } from "../../ui/box";
 import { Button } from "../../ui/button";
+import { type Column, DataTable } from "../../ui/data-table";
 import { nameList } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { LoadingStatus } from "../../ui/loading-status";
@@ -191,6 +192,7 @@ function DecisionWord({ decision }: { decision: ListItem["decision"] }) {
 
 function Decided({ items }: { items: ListItem[] }) {
   const { both } = useDates();
+  const { t } = useLingui();
   if (items.length === 0) {
     return (
       <EmptyState
@@ -201,48 +203,52 @@ function Decided({ items }: { items: ListItem[] }) {
       </EmptyState>
     );
   }
+  const columns: Column<ListItem>[] = [
+    {
+      id: "post",
+      header: t({ id: "portal.history.post", message: "Post" }),
+      cell: (item) => <PostLink item={item} />,
+    },
+    {
+      id: "decision",
+      header: t({ id: "portal.history.decision", message: "Your decision" }),
+      cell: (item) => (
+        <span data-testid="portal-history-decision" data-decision={item.decision}>
+          <DecisionWord decision={item.decision} />
+        </span>
+      ),
+    },
+    {
+      id: "date",
+      header: t({ id: "portal.history.date", message: "Date" }),
+      className: "min-w-52",
+      cell: (item) =>
+        item.decided_at === null ? null : (
+          <span data-testid="portal-history-date">{both(item.decided_at)}</span>
+        ),
+    },
+  ];
   return (
-    <table className="w-full text-start" data-testid="portal-history">
-      <thead>
-        <tr>
-          <th className="py-2 pe-5 text-start">
-            <Trans id="portal.history.post">Post</Trans>
-          </th>
-          <th className="py-2 pe-5 text-start">
-            <Trans id="portal.history.decision">Your decision</Trans>
-          </th>
-          <th className="py-2 text-start">
-            <Trans id="portal.history.date">Date</Trans>
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {items.map((item) => (
-          <tr key={item.request_id} data-testid="portal-history-row" className="border-t border-border">
-            <td className="py-3 pe-5">
-              <Link
-                to={`/portal/r/${item.request_id}`}
-                className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center link"
-                dir="auto"
-              >
-                {item.preview === "" ? (
-                  <Trans id="portal.card.no_text">A post without text</Trans>
-                ) : (
-                  item.preview
-                )}
-              </Link>
-            </td>
-            <td className="py-3 pe-5" data-testid="portal-history-decision" data-decision={item.decision}>
-              <DecisionWord decision={item.decision} />
-            </td>
-            {/* This table has no box that scrolls, so a phone is not made to hold the column open. */}
-            <td className="py-3 sm:min-w-52" data-testid="portal-history-date">
-              {item.decided_at === null ? null : both(item.decided_at)}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <DataTable
+      label={t({ id: "portal.history.title", message: "Decided" })}
+      tableTestId="portal-history"
+      rows={items}
+      rowId={(item) => item.request_id}
+      rowProps={() => ({ "data-testid": "portal-history-row" })}
+      columns={columns}
+    />
+  );
+}
+
+function PostLink({ item }: { item: ListItem }) {
+  return (
+    <Link
+      to={`/portal/r/${item.request_id}`}
+      className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center link"
+      dir="auto"
+    >
+      {item.preview === "" ? <Trans id="portal.card.no_text">A post without text</Trans> : item.preview}
+    </Link>
   );
 }
 

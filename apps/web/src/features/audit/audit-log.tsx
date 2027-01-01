@@ -1,8 +1,9 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { AUDIT_ACTIONS } from "@shoutory/core/audit/actions";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
+import { type Column, DataTable } from "../../ui/data-table";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -11,6 +12,7 @@ import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime } from "../../ui/localized";
 import { Select } from "../../ui/select";
 import { TextField } from "../../ui/text-field";
+import { UNDER_DESK } from "../../ui/use-media-query";
 import { type AuditRow, type Filters, NO_FILTERS, useAuditLog } from "./audit-data";
 
 const ANY_ACTION = "any";
@@ -105,100 +107,95 @@ interface ColumnOptions {
   readonly names: ReadonlyMap<string, string> | undefined;
 }
 
-function Row({ row, columns }: { row: AuditRow; columns: ColumnOptions }) {
+const Code = ({ children }: { children: ReactNode }) => (
+  <span dir="ltr" className="font-mono">
+    {children}
+  </span>
+);
+
+function useAuditColumns({ names }: ColumnOptions, open: ReadonlySet<string>, toggle: (id: string) => void) {
   const { t } = useLingui();
-  const [open, setOpen] = useState(false);
-  const span = columns.names === undefined ? 6 : 7;
-  return (
-    <>
-      <tr data-testid="audit-row" className="border-b border-border align-top">
-        <td className="p-2 whitespace-nowrap">
-          <LocalizedDateTime value={new Date(row.at)} />
-        </td>
-        <td className="p-2">
-          <Who row={row} />
-        </td>
-        {columns.names === undefined ? null : (
-          <td className="p-2" data-testid="audit-row-workspace">
-            <WorkspaceCell row={row} names={columns.names} />
-          </td>
-        )}
-        <td className="p-2 font-mono text-sm" dir="ltr">
-          {row.action}
-        </td>
-        <td className="p-2 font-mono text-sm" dir="ltr">
+  const workspace: Column<AuditRow>[] = names
+    ? [
+        {
+          id: "workspace",
+          header: t({ id: "audit.col.workspace", message: "Workspace" }),
+          cell: (row) => (
+            <span data-testid="audit-row-workspace">
+              <WorkspaceCell row={row} names={names} />
+            </span>
+          ),
+        },
+      ]
+    : [];
+  const columns: Column<AuditRow>[] = [
+    {
+      id: "when",
+      header: t({ id: "audit.col.when", message: "When" }),
+      className: "whitespace-nowrap",
+      cell: (row) => <LocalizedDateTime value={new Date(row.at)} />,
+    },
+    { id: "who", header: t({ id: "audit.col.who", message: "Who" }), cell: (row) => <Who row={row} /> },
+    ...workspace,
+    {
+      id: "what",
+      header: t({ id: "audit.col.what", message: "What" }),
+      cell: (row) => <Code>{row.action}</Code>,
+    },
+    {
+      id: "target",
+      header: t({ id: "audit.col.target", message: "Target" }),
+      cell: (row) => (
+        <Code>
           {row.resource_kind} {row.resource_id}
-        </td>
-        <td className="p-2 font-mono text-sm" dir="ltr">
-          {row.request_id ?? ""}
-        </td>
-        <td className="p-2">
-          <Button
-            data-testid="audit-row-toggle"
-            aria-expanded={open}
-            aria-label={t({ id: "audit.detail.toggle", message: "Details of this entry" })}
-            onPress={() => setOpen(!open)}
-          >
-            {open ? "−" : "+"}
-          </Button>
-        </td>
-      </tr>
-      {open ? (
-        <tr className="border-b border-border">
-          <td colSpan={span} className="p-2">
-            <Detail row={row} />
-          </td>
-        </tr>
-      ) : null}
-    </>
-  );
+        </Code>
+      ),
+    },
+    {
+      id: "request",
+      header: t({ id: "audit.col.request", message: "Request" }),
+      cell: (row) => <Code>{row.request_id ?? ""}</Code>,
+    },
+    {
+      id: "details",
+      header: t({ id: "audit.col.details", message: "Details" }),
+      cell: (row) => (
+        <Button
+          data-testid="audit-row-toggle"
+          aria-expanded={open.has(row.id)}
+          aria-label={t({ id: "audit.detail.toggle", message: "Details of this entry" })}
+          onPress={() => toggle(row.id)}
+        >
+          {open.has(row.id) ? "−" : "+"}
+        </Button>
+      ),
+    },
+  ];
+  return columns;
 }
 
 function Table({ rows, columns }: { rows: readonly AuditRow[]; columns: ColumnOptions }) {
   const { t } = useLingui();
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (id: string) =>
+    setOpen((now) => {
+      const next = new Set(now);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  const shown = useAuditColumns(columns, open, toggle);
   return (
-    // Positioned, so the screen-reader-only text of the details column stays inside the scroll region instead of
-    // sitting at the table's far edge and widening the page.
-    // Positioned, so the screen-reader-only text of the details column stays inside the scroll region instead of
-    // sitting at the table's far edge and widening the page.
-    <div className="relative overflow-x-auto" data-testid="audit-scroll">
-      <table className="w-full text-start" aria-label={t({ id: "audit.table", message: "Audit log" })}>
-        <thead>
-          <tr className="text-start text-sm">
-            <th scope="col" className="p-2 text-start">
-              <Trans id="audit.col.when">When</Trans>
-            </th>
-            <th scope="col" className="p-2 text-start">
-              <Trans id="audit.col.who">Who</Trans>
-            </th>
-            {columns.names === undefined ? null : (
-              <th scope="col" className="p-2 text-start">
-                <Trans id="audit.col.workspace">Workspace</Trans>
-              </th>
-            )}
-            <th scope="col" className="p-2 text-start">
-              <Trans id="audit.col.what">What</Trans>
-            </th>
-            <th scope="col" className="p-2 text-start">
-              <Trans id="audit.col.target">Target</Trans>
-            </th>
-            <th scope="col" className="p-2 text-start">
-              <Trans id="audit.col.request">Request</Trans>
-            </th>
-            <th scope="col" className="p-2 text-start">
-              <span className="sr-only">
-                <Trans id="audit.col.details">Details</Trans>
-              </span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <Row key={row.id} row={row} columns={columns} />
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      label={t({ id: "audit.table", message: "Audit log" })}
+      testId="audit-scroll"
+      // Seven columns of codes do not fit beside the menu on a tablet.
+      cardsAt={UNDER_DESK}
+      rows={rows}
+      rowId={(row) => row.id}
+      rowProps={() => ({ "data-testid": "audit-row" })}
+      columns={shown}
+      detail={(row) => (open.has(row.id) ? <Detail row={row} /> : null)}
+    />
   );
 }
 
