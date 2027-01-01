@@ -16,11 +16,18 @@ type Props = Omit<ButtonProps, "isDisabled"> & {
   ref?: Ref<HTMLButtonElement>;
 };
 
+/**
+ * The one look of what is chosen, a view, filter, tab or page: a fill, an outline and weight, so that the ring stays
+ * focus alone. The pointer leaves it as it is.
+ */
+export const CHOSEN_LOOK =
+  "aria-pressed:border-border-control aria-pressed:bg-highlight aria-pressed:text-text aria-pressed:font-semibold " +
+  "aria-pressed:data-[hovered]:bg-highlight " +
+  "aria-[current]:border-border-control aria-[current]:bg-highlight aria-[current]:text-text aria-[current]:font-semibold";
+
 const BASE =
   "inline-flex w-fit min-h-10 pointer-coarse:min-h-11 items-center justify-center gap-3 rounded-md border border-border-control " +
-  "px-5 text-md font-medium outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus " +
-  // The chosen view or filter: a fill and weight, so that the ring stays focus alone.
-  "aria-pressed:bg-surface-2 aria-pressed:font-semibold";
+  `px-5 text-md font-medium outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus ${CHOSEN_LOOK}`;
 
 const RANKS: Record<ButtonRank, { look: string; hover: string }> = {
   primary: {

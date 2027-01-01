@@ -66,4 +66,11 @@ describe("the current page", () => {
       expect(current[0]?.className).toContain(`aria-[current]:${part}`);
     expect(current[0]?.className).not.toContain("link");
   });
+
+  it("is the only link the pointer leaves as it is: every other one fills under it", async () => {
+    stubApi();
+    const { host } = await openApp("/w/w1/media");
+    const other = nav(host).querySelector('[data-testid="nav-calendar"]') as HTMLElement;
+    expect(other.className).toContain("not-aria-[current]:hover:bg-surface-2");
+  });
 });

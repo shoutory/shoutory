@@ -30,9 +30,19 @@ describe("a chosen view does not look like keyboard focus", () => {
 
   it("by the fill and weight of the pressed button", () => {
     const button = read("ui/button.tsx");
-    for (const name of ["aria-pressed:bg-surface-2", "aria-pressed:font-semibold"]) {
+    for (const name of ["aria-pressed:bg-highlight", "aria-pressed:font-semibold"]) {
       expect(button).toContain(name);
     }
+  });
+
+  it("by one shared look, which keeps its fill under the pointer", () => {
+    const own = readdirSync(source, { recursive: true, encoding: "utf8" })
+      .filter((name) => /\.tsx?$/.test(name) && !name.includes(".test."))
+      .filter((name) =>
+        /(?<!not-)aria-(?:pressed|\[current\]|current):(?:[\w-]+(?:\[\w+\])?:)?bg-/.test(read(name)),
+      );
+    expect(own.map((name) => name.replaceAll("\\", "/"))).toEqual(["ui/button.tsx"]);
+    expect(read("ui/button.tsx")).toContain("aria-pressed:data-[hovered]:bg-highlight");
   });
 });
 

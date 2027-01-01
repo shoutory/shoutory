@@ -267,7 +267,7 @@ describe("the page a client is on", () => {
     stubPortal({});
     const { host } = await openApp("/portal");
     const current = host.querySelector('header nav a[aria-current="page"]') as HTMLElement;
-    expect(current.className).toContain("aria-[current]:bg-surface-2");
+    expect(current.className).toContain("aria-[current]:bg-highlight");
     expect(current.className).toContain("aria-[current]:font-semibold");
   });
 });
