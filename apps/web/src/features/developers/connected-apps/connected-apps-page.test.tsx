@@ -3,6 +3,7 @@ import {
   click,
   closeApp,
   json,
+  onPhone,
   openApp,
   pageOf,
   refusal,
@@ -91,16 +92,39 @@ describe("the list of connected apps", () => {
     expect(groups).toHaveLength(1);
     expect(byId("app-unverified").textContent).toBe("Not verified");
     const rows = [...(groups[0]?.querySelectorAll('[data-testid="grant-row"]') ?? [])];
-    // Each value carries its column label for the stacked layout of a narrow screen.
-    expect(rows.map((row) => row.querySelector("td")?.textContent)).toEqual([
-      "WorkspaceAcme One",
-      "WorkspaceAcme Two",
+    // On a wide screen the column header labels each value.
+    expect([...(groups[0]?.querySelectorAll("th") ?? [])].map((head) => head.textContent)).toEqual([
+      "Workspace",
+      "Can do",
+      "Connected",
+      "Last used",
+      "Actions",
     ]);
-    expect(rows[0]?.textContent).toContain("Can doRead posts, Stay connected until you remove it");
+    expect(rows.map((row) => row.querySelector("td")?.textContent)).toEqual(["Acme One", "Acme Two"]);
+    expect(rows[0]?.textContent).toContain("Read posts, Stay connected until you remove it");
     expect(rows[0]?.textContent).not.toContain("Never used");
     expect(rows[1]?.textContent).toContain("Never used");
   });
+});
 
+describe("the list of connected apps on a phone", () => {
+  it("names each value by its term in the card", async () => {
+    onPhone();
+    stub({ mine: () => [app("a1", [grant("g1")])] });
+    await open();
+    const terms = [...byId("grant-row").querySelectorAll("dt")].map((term) => [
+      term.textContent,
+      term.nextElementSibling?.textContent,
+    ]);
+    expect(terms.slice(0, 2)).toEqual([
+      ["Workspace", "Acme One"],
+      ["Can do", "Read posts, Stay connected until you remove it"],
+    ]);
+    expect(document.querySelector("table")).toBeNull();
+  });
+});
+
+describe("a list with nothing to show", () => {
   it("says no apps are connected, and an owner sees no member section when nobody has connected one", async () => {
     stub();
     const { host } = await open();

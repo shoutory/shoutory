@@ -1555,10 +1555,6 @@ msgid "connected_apps.region"
 msgstr "وصول {0}"
 
 #. js-lingui-explicit-id
-msgid "connected_apps.table"
-msgstr "وصول التطبيق"
-
-#. js-lingui-explicit-id
 msgid "connect.result.state.revoked_by_provider"
 msgstr "سُحب الإذن"
 

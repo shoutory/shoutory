@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { z } from "zod";
 import { readZone } from "../../../account/prefs";
 import { useLoad } from "../../../account/use-load";
@@ -9,6 +9,7 @@ import { formatNumber } from "../../../i18n/i18n";
 import { useShellData } from "../../../shell/shell-data";
 import { Button } from "../../../ui/button";
 import { ConfirmChange, Listed, useHeadingFocus } from "../../../ui/change-actions";
+import { type Column, DataTable } from "../../../ui/data-table";
 import { DirText } from "../../../ui/dir-text";
 import { EmptyState } from "../../../ui/empty-state";
 import { DATE_CELL, LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
@@ -62,83 +63,108 @@ function Publisher({ app }: { app: AppGroup }) {
   );
 }
 
-// Below the small breakpoint a grant is a block of label and value pairs; the column headings are then read from the labels.
-function Cell({ label, date, children }: { label: ReactNode; date?: true; children: ReactNode }) {
+function ScopesWithNote({ grant }: { grant: AppGrant }) {
   return (
-    <td className={`py-2 pe-5 max-sm:block max-sm:py-1 max-sm:pe-0 ${date ? DATE_CELL : ""}`}>
-      <span className="block text-sm text-text-muted sm:hidden">{label}</span>
-      <div className="max-w-80 break-words">{children}</div>
-    </td>
+    <div className="max-w-80 wrap-anywhere">
+      <ScopesCell scopes={grant.scopes} />
+      {grant.delete_not_live ? (
+        <span data-testid="grant-delete-not-live" className="block text-sm font-medium">
+          <Trans id="connected_apps.delete_not_live">
+            Deleting is not in effect: this person is no longer an Owner or Admin here.
+          </Trans>
+        </span>
+      ) : null}
+    </div>
   );
 }
 
-function GrantRow({
+function GrantActions({
   app,
   grant,
-  zone,
-  withMember,
   onRevoke,
   onEdit,
 }: {
   app: AppGroup;
   grant: AppGrant;
-  zone: string;
-  withMember: boolean;
   onRevoke: () => void;
   onEdit: () => void;
 }) {
+  const named = (
+    <span className="sr-only">
+      {" "}
+      <DirText>{appName(app)}</DirText> / <DirText>{grant.workspace_name}</DirText>
+    </span>
+  );
   return (
-    <tr data-testid="grant-row" className="max-sm:block max-sm:border-b max-sm:border-border max-sm:py-3">
-      {withMember ? (
-        <Cell label={<Trans id="connected_apps.col.member">Member</Trans>}>
-          {grant.user_name === null ? (
-            <Trans id="connected_apps.member_gone">A member who has left</Trans>
-          ) : (
-            <DirText>{grant.user_name}</DirText>
-          )}
-        </Cell>
-      ) : null}
-      <Cell label={<Trans id="connected_apps.col.workspace">Workspace</Trans>}>
-        <DirText>{grant.workspace_name}</DirText>
-      </Cell>
-      <Cell label={<Trans id="connected_apps.col.scopes">Can do</Trans>}>
-        <ScopesCell scopes={grant.scopes} />
-        {grant.delete_not_live ? (
-          <span data-testid="grant-delete-not-live" className="block text-sm font-medium">
-            <Trans id="connected_apps.delete_not_live">
-              Deleting is not in effect: this person is no longer an Owner or Admin here.
-            </Trans>
-          </span>
-        ) : null}
-      </Cell>
-      <Cell label={<Trans id="connected_apps.col.granted">Connected</Trans>} date>
-        <When at={grant.granted_at} zone={zone} />
-      </Cell>
-      <Cell label={<Trans id="connected_apps.col.last_used">Last used</Trans>} date>
-        {grant.last_used_at === null ? (
+    <div className="flex flex-wrap gap-3">
+      <Button data-testid={`grant-edit-${grant.id}`} onPress={onEdit}>
+        <Trans id="connected_apps.edit">Edit permissions</Trans>
+        {named}
+      </Button>
+      <Button data-testid={`grant-revoke-${grant.id}`} onPress={onRevoke}>
+        <Trans id="connected_apps.revoke">Revoke</Trans>
+        {named}
+      </Button>
+    </div>
+  );
+}
+
+interface GrantHandlers {
+  withMember: boolean;
+  onRevoke: (grant: AppGrant) => void;
+  onEdit: (grant: AppGrant) => void;
+}
+
+function useGrantColumns(app: AppGroup, { withMember, onRevoke, onEdit }: GrantHandlers): Column<AppGrant>[] {
+  const { t } = useLingui();
+  const zone = readZone();
+  const member: Column<AppGrant> = {
+    id: "member",
+    header: t({ id: "connected_apps.col.member", message: "Member" }),
+    cell: (grant) =>
+      grant.user_name === null ? (
+        <Trans id="connected_apps.member_gone">A member who has left</Trans>
+      ) : (
+        <DirText>{grant.user_name}</DirText>
+      ),
+  };
+  return [
+    ...(withMember ? [member] : []),
+    {
+      id: "workspace",
+      header: t({ id: "connected_apps.col.workspace", message: "Workspace" }),
+      cell: (grant) => <DirText>{grant.workspace_name}</DirText>,
+    },
+    {
+      id: "scopes",
+      header: t({ id: "connected_apps.col.scopes", message: "Can do" }),
+      cell: (grant) => <ScopesWithNote grant={grant} />,
+    },
+    {
+      id: "granted",
+      header: t({ id: "connected_apps.col.granted", message: "Connected" }),
+      className: DATE_CELL,
+      cell: (grant) => <When at={grant.granted_at} zone={zone} />,
+    },
+    {
+      id: "last_used",
+      header: t({ id: "connected_apps.col.last_used", message: "Last used" }),
+      className: DATE_CELL,
+      cell: (grant) =>
+        grant.last_used_at === null ? (
           <Trans id="connected_apps.never_used">Never used</Trans>
         ) : (
           <When at={grant.last_used_at} zone={zone} />
-        )}
-      </Cell>
-      <td className="py-2 max-sm:block">
-        <Button className="me-2" data-testid={`grant-edit-${grant.id}`} onPress={onEdit}>
-          <Trans id="connected_apps.edit">Edit permissions</Trans>
-          <span className="sr-only">
-            {" "}
-            <DirText>{appName(app)}</DirText> / <DirText>{grant.workspace_name}</DirText>
-          </span>
-        </Button>
-        <Button data-testid={`grant-revoke-${grant.id}`} onPress={onRevoke}>
-          <Trans id="connected_apps.revoke">Revoke</Trans>
-          <span className="sr-only">
-            {" "}
-            <DirText>{appName(app)}</DirText> / <DirText>{grant.workspace_name}</DirText>
-          </span>
-        </Button>
-      </td>
-    </tr>
-  );
+        ),
+    },
+    {
+      id: "actions",
+      header: t({ id: "members.col_actions", message: "Actions" }),
+      cell: (grant) => (
+        <GrantActions app={app} grant={grant} onRevoke={() => onRevoke(grant)} onEdit={() => onEdit(grant)} />
+      ),
+    },
+  ];
 }
 
 function AppCard({
@@ -155,7 +181,11 @@ function AppCard({
   onEditGrant: (editing: Editing) => void;
 }) {
   const { t } = useLingui();
-  const zone = readZone();
+  const columns = useGrantColumns(app, {
+    withMember,
+    onRevoke: onRevokeGrant,
+    onEdit: (grant) => onEditGrant({ app: appName(app), grant, own: !withMember }),
+  });
   return (
     <section className="flex flex-col gap-3" data-testid="app-group" data-client={app.client_id}>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -175,56 +205,15 @@ function AppCard({
           </Button>
         ) : null}
       </div>
-      <section
-        className="relative overflow-x-auto"
-        data-testid="connected-apps-scroll"
-        // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region has to take the keyboard to be scrolled
-        tabIndex={0}
-        aria-label={t({ id: "connected_apps.region", message: `Access of ${appName(app)}` })}
-      >
-        <table
-          aria-label={t({ id: "connected_apps.table", message: "Access of an app" })}
-          className="w-full text-start max-sm:block"
-        >
-          <thead className="max-sm:sr-only">
-            <tr>
-              {withMember ? (
-                <th className="pe-5 text-start">
-                  <Trans id="connected_apps.col.member">Member</Trans>
-                </th>
-              ) : null}
-              <th className="pe-5 text-start">
-                <Trans id="connected_apps.col.workspace">Workspace</Trans>
-              </th>
-              <th className="pe-5 text-start">
-                <Trans id="connected_apps.col.scopes">Can do</Trans>
-              </th>
-              <th className="pe-5 text-start">
-                <Trans id="connected_apps.col.granted">Connected</Trans>
-              </th>
-              <th className="pe-5 text-start">
-                <Trans id="connected_apps.col.last_used">Last used</Trans>
-              </th>
-              <th className="sr-only">
-                <Trans id="members.col_actions">Actions</Trans>
-              </th>
-            </tr>
-          </thead>
-          <tbody className="max-sm:block">
-            {app.grants.map((grant) => (
-              <GrantRow
-                key={grant.id}
-                app={app}
-                grant={grant}
-                zone={zone}
-                withMember={withMember}
-                onRevoke={() => onRevokeGrant(grant)}
-                onEdit={() => onEditGrant({ app: appName(app), grant, own: !withMember })}
-              />
-            ))}
-          </tbody>
-        </table>
-      </section>
+      <DataTable
+        label={t({ id: "connected_apps.region", message: `Access of ${appName(app)}` })}
+        uncaptioned
+        testId="connected-apps-scroll"
+        rows={app.grants}
+        rowId={(grant) => grant.id}
+        rowProps={() => ({ "data-testid": "grant-row" })}
+        columns={columns}
+      />
     </section>
   );
 }

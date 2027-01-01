@@ -1555,10 +1555,6 @@ msgid "connected_apps.region"
 msgstr "Access of {0}"
 
 #. js-lingui-explicit-id
-msgid "connected_apps.table"
-msgstr "Access of an app"
-
-#. js-lingui-explicit-id
 msgid "connect.result.state.revoked_by_provider"
 msgstr "Access removed"
 
