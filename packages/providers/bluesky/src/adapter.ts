@@ -57,7 +57,7 @@ import {
   usableToken,
 } from "./oauth.js";
 import { type Access, accessOf, blobRef, xrpc } from "./pds.js";
-import { jobIdOf, pollVideos, uploadVideo, videoBlob } from "./video.js";
+import { jobIdOf, LIMITS_TOKEN, pollVideos, serviceToken, uploadVideo, videoBlob } from "./video.js";
 
 // Built from https://atproto.com/specs/oauth, /specs/handle, /specs/did, /specs/tid and /specs/record-key (all read
 // 2026-11-27). The client is confidential: its one key belongs to the instance and its public part is served at the
@@ -494,17 +494,14 @@ async function pollMedia(context: AdapterContext, input: PollInput): Promise<Pro
   return pollVideos(context, jobIds);
 }
 
-const sessionAnswer = z.object({ did: z.string().max(512) });
-
-// An authenticated read that names the account, so a token the PDS no longer takes shows as revoked. The page for
-// com.atproto.server.getSession does not say whether the `transition:generic` scope allows it: VERIFY at the live run.
+// An authenticated call the PDS answers itself, so a sign-in it no longer takes shows as revoked: a token for one call,
+// dropped unused, which the video upload asks for the same way. `getSession` would name the account, but a hosted PDS
+// hands it on to its sign-in server, which takes no DPoP token
+// (https://github.com/bluesky-social/atproto/discussions/3528, read 2027-01-01).
 async function inspect(context: AdapterContext, input: InspectInput): Promise<ProviderResult> {
   const access = accessOf(input);
   if (access === undefined) return refusedInput();
-  const answer = await xrpc(context, access, "com.atproto.server.getSession", { method: "GET" }, false);
-  if (!answer.ok) return answer.result;
-  const session = sessionAnswer.safeParse(answer.json);
-  if (!session.success || session.data.did !== access.did) return unusable();
+  await serviceToken(context, access, LIMITS_TOKEN);
   return { ok: true, ...NO_EFFECT, health: "ok" };
 }
 

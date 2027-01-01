@@ -699,7 +699,7 @@ describe("the account check", () => {
     const dpopKey = accountOf(makeKeys()).dpopKey;
     const ok = await adapter.inspect(net.context, { ...input, ...(dpopKey ? { dpopKey } : {}) });
     expect([ok.ok, ok.health]).toEqual([true, "ok"]);
-    net.sim.faults.failNext("GET /xrpc/com.atproto.server.getSession", {
+    net.sim.faults.failNext("GET /xrpc/com.atproto.server.getServiceAuth", {
       kind: "respond",
       status: 401,
       body: { error: "ExpiredToken" },

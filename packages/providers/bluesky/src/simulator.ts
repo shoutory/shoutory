@@ -567,8 +567,14 @@ export async function startBlueskySimulator(options: BlueskySimulatorOptions): P
     [ROUTES.delete]: (request, context) => deleteRecord(state, request, context),
     [ROUTES.upload]: (request) => uploadBlob(state, request),
     ...videoRoutes(state.blobs, (request) => guard(state, "pds", request)),
+    // A hosted PDS hands this one on to its sign-in server, which takes no DPoP token
+    // (https://github.com/bluesky-social/atproto/discussions/3528, the maintainer's answer of 2025-02-13, read
+    // 2027-01-01). VERIFY: no live recording of it.
     "GET /xrpc/com.atproto.server.getSession": (request) =>
-      guard(state, "pds", request) ?? { status: 200, body: { did: WORLD.did, handle: WORLD.handle } },
+      guard(state, "pds", request) ?? {
+        status: 400,
+        body: { error: "InvalidRequest", message: "DPoP requests cannot be proxied" },
+      },
   } satisfies Record<string, Handler>;
   const simulator = await startSimulator(routes, { maxBodyBytes });
   return {

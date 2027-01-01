@@ -59,7 +59,8 @@ function serviceFailure(reply: Extract<Reply, { readonly ok: false }>): Provider
   return signIn === undefined ? result : { ...result, providerCode: signIn };
 }
 
-async function serviceToken(
+/** A token the PDS signs for one call of another service; a refusal or an unusable answer is thrown as its result. */
+export async function serviceToken(
   context: AdapterContext,
   access: Access,
   query: Record<string, string>,
@@ -98,9 +99,11 @@ function uploaded(found: Job): ProviderResult {
   };
 }
 
+/** What a token for the video service's own limits is asked with. */
+export const LIMITS_TOKEN = { aud: SERVICE_DID, lxm: "app.bsky.video.getUploadLimits" };
+
 async function checkQuota(context: AdapterContext, access: Access): Promise<ProviderResult | undefined> {
-  const query = { aud: SERVICE_DID, lxm: "app.bsky.video.getUploadLimits" };
-  const headers = await serviceToken(context, access, query);
+  const headers = await serviceToken(context, access, LIMITS_TOKEN);
   const reply = await videoCall(context, "getUploadLimits", {}, { method: "GET", headers });
   if (!reply.ok) return serviceFailure(reply);
   const limits = limitsAnswer.safeParse(reply.json);
