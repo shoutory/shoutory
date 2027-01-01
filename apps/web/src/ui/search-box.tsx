@@ -44,7 +44,8 @@ export function SearchBox({
   useEffect(() => setText(initial), [initial]);
   // Outside the field: a button inside it takes the field's clear-button behaviour and name.
   return (
-    <div className="flex max-w-full items-end gap-1">
+    // The reason said while offline takes a line of its own where the row is narrow.
+    <div className={`flex max-w-full items-end gap-1${online ? "" : " flex-wrap"}`}>
       <SearchField
         value={text}
         onChange={setText}
