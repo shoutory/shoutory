@@ -123,13 +123,13 @@ describe("the notice in a tab that stays open", () => {
 });
 
 describe("the Calendar link", () => {
-  it("sits after Posts and New post in the rail, goes to the workspace's calendar, and is in More, not the bar", async () => {
+  it("sits after Home in the rail, goes to the workspace's calendar, and is in More, not the bar", async () => {
     stubApi();
     const { host } = await openApp("/w/w1");
     const rail = [...(host.querySelector("nav")?.querySelectorAll("a") ?? [])].map(
       (link) => link.textContent,
     );
-    expect(rail.slice(0, 5)).toEqual(["Home", "Channels", "Posts", "New post", "Calendar"]);
+    expect(rail.slice(0, 5)).toEqual(["New post", "Home", "Calendar", "Board", "Posts"]);
     const link = [...host.querySelectorAll<HTMLAnchorElement>("nav a")].find(
       (one) => one.textContent === "Calendar",
     );

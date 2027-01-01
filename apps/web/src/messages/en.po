@@ -1943,6 +1943,30 @@ msgid "shell.nav.admin"
 msgstr "Admin"
 
 #. js-lingui-explicit-id
+msgid "shell.group.today"
+msgstr "Today"
+
+#. js-lingui-explicit-id
+msgid "shell.group.publishing"
+msgstr "Publishing"
+
+#. js-lingui-explicit-id
+msgid "shell.group.library"
+msgstr "Library"
+
+#. js-lingui-explicit-id
+msgid "shell.group.clients"
+msgstr "Clients"
+
+#. js-lingui-explicit-id
+msgid "shell.group.workspace"
+msgstr "Workspace"
+
+#. js-lingui-explicit-id
+msgid "shell.group.organization"
+msgstr "Organization"
+
+#. js-lingui-explicit-id
 msgid "role.admin"
 msgstr "Admin"
 
