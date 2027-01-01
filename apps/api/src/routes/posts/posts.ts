@@ -179,6 +179,7 @@ const signedInListed = listedPost.extend({
   approval_notice: approvalNotice.nullable(),
   author_name: nullableText,
   excerpt_channel_id: nullableText,
+  confirmed_by_person: z.boolean(),
 });
 
 function registerList(app: App): void {

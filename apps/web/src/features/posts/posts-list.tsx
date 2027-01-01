@@ -191,7 +191,11 @@ function RowTime({ row, readAt }: { row: ListRow; readAt: Date }) {
     .flatMap((one) => dateOf(one.published_at) ?? [])
     .sort((a, b) => b.getTime() - a.getTime())[0];
   if (published) {
-    return (
+    return row.confirmed_by_person ? (
+      <Trans id="posts.target.confirmed_at">
+        Confirmed as published <LocalizedDateTime value={published} timeZone={readZone()} />
+      </Trans>
+    ) : (
       <Trans id="posts.row.published_at">
         Published <LocalizedDateTime value={published} timeZone={readZone()} />
       </Trans>

@@ -47,6 +47,8 @@ export const listRowSchema = z.object({
   excerpt_channel_id: z.string().nullish(),
   targets: z.array(listTargetSchema),
   labels: z.array(chipSchema).default([]),
+  /** The latest send is out by a person's word, so its time is the time of that word. */
+  confirmed_by_person: z.boolean().optional(),
 });
 export type ListRow = z.infer<typeof listRowSchema>;
 

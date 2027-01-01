@@ -83,6 +83,17 @@ describe("the names on a posts list row", () => {
   });
 });
 
+describe("the time of a post that is out", () => {
+  it.each([
+    ["a person's word", { confirmed_by_person: true }, "Confirmed as published"],
+    ["the network's answer", {}, "Published"],
+  ])("is named as %s", async (_name, change, named) => {
+    const targets = [target(1, { published_at: "2026-11-20T09:00:00.000Z" })];
+    const { host } = await visit({ postList: () => page([listRow(1, { targets, ...change })]) });
+    expect(host.textContent).toContain(`${named} November 20`);
+  });
+});
+
 describe("whose words a row shows", () => {
   it.each([
     ["channels whose texts differ", { excerpt_channel_id: listTarget().channel_id }, true],

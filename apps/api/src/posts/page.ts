@@ -25,6 +25,13 @@ export const speaks = (o: string) =>
         AND live.variant_id = ${o}.variant_id AND live.kind = 'publish' AND live.part_index = ${o}.part_index
         AND live.state = 'published'))`;
 
+// Whether a person's word is what says the variant went out: the time then kept is the time of that word.
+export const confirmedByPerson = (workspace: string, variant: string) =>
+  `EXISTS (SELECT 1 FROM app.operations AS o JOIN app.operation_evidence AS e
+      ON e.workspace_id = o.workspace_id AND e.operation_id = o.id
+    WHERE o.workspace_id = ${workspace} AND o.variant_id = ${variant} AND o.kind = 'publish'
+      AND o.state = 'published' AND o.part_index = 0 AND e.kind = 'human_confirmed' AND e.outcome_kind = 'post')`;
+
 const DRAFT_TEXT = `(SELECT v.snapshot -> 'draft' -> 'variants' -> 0 ->> 'text' FROM app.post_versions AS v
       WHERE v.workspace_id = p.workspace_id AND v.id = p.current_version_id)`;
 
@@ -116,6 +123,8 @@ const LIST_POSTS = `
         WHERE v.workspace_id = p.workspace_id AND v.id = p.current_version_id) > 1
       THEN coalesce(t.sent_channel, (SELECT v.snapshot #>> '{draft,variants,0,channel_id}' FROM app.post_versions AS v
         WHERE v.workspace_id = p.workspace_id AND v.id = p.current_version_id)) END AS excerpt_channel_id,
+    -- Asked of the latest send only, whose time the row shows.
+    ${confirmedByPerson("p.workspace_id", "t.latest_out")} AS confirmed_by_person,
     t.targets, t.published_count, t.target_count, ${LABELS_COLUMN}, ${APPROVAL_NOTICE}
   FROM app.posts AS p
   LEFT JOIN app.posts AS c ON c.workspace_id = $1 AND c.id = $3
@@ -136,7 +145,8 @@ const LIST_POSTS = `
       ORDER BY s.id), '[]'::jsonb) AS targets,
       count(*)::int AS target_count, count(s.published_at)::int AS published_count,
       (array_agg(b.body ->> 'text' ORDER BY s.id) FILTER (WHERE b.body IS NOT NULL))[1] AS sent_text,
-      (array_agg(s.channel_id::text ORDER BY s.id) FILTER (WHERE b.body IS NOT NULL))[1] AS sent_channel
+      (array_agg(s.channel_id::text ORDER BY s.id) FILTER (WHERE b.body IS NOT NULL))[1] AS sent_channel,
+      (array_agg(s.id ORDER BY s.published_at DESC, s.id) FILTER (WHERE s.published_at IS NOT NULL))[1] AS latest_out
     FROM app.post_variants AS s
       CROSS JOIN LATERAL (SELECT ${SENT_BODY} AS body OFFSET 0) AS b
     WHERE s.workspace_id = p.workspace_id AND s.post_id = p.id) AS t

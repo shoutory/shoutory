@@ -2026,6 +2026,24 @@ describe("a post a person said went out, with no id from the network", () => {
       confirmed_by_person: true,
     });
   });
+
+  // The list shows the time of the latest send, and names it as the post's page does.
+  it("says in the list whose word the time is", async () => {
+    const [word, answer] = [await plant("published"), await plant("published")];
+    await fx.admin((client) =>
+      client.query(
+        `INSERT INTO app.operation_evidence (workspace_id, operation_id, part_index, kind, level, outcome_kind, source)
+           SELECT workspace_id, id, 0, 'human_confirmed', 'human', 'post', 'resolver'
+             FROM app.operations WHERE variant_id = $1`,
+        [word.variant],
+      ),
+    );
+    const listed = (await (await send(user("editor"), "GET", `${base(ws)}?limit=100`)).json()) as {
+      data: { id: string; confirmed_by_person?: boolean }[];
+    };
+    const said = (p: Planted) => listed.data.find((row) => row.id === p.post)?.confirmed_by_person;
+    expect([said(word), said(answer)]).toEqual([true, false]);
+  });
 });
 
 // Runs before the block below, which confirms posts of the same organization and so ends the wait of any later one.

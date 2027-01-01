@@ -1,7 +1,7 @@
 import type { AuthorizedScope } from "@shoutory/core/authz/scope";
 import type { TenantTx } from "@shoutory/db/context";
 import type { HealthProvider } from "../../channels/health.js";
-import { HOLD_REASON, SENT_BODY, speaks } from "../../posts/page.js";
+import { confirmedByPerson, HOLD_REASON, SENT_BODY, speaks } from "../../posts/page.js";
 import {
   type ActionFacts,
   mayResolve,
@@ -81,10 +81,7 @@ export const TARGETS_COLUMN = `
         || CASE WHEN s.published_at IS NOT NULL AND s.external_id IS NULL
           THEN jsonb_build_object('no_remote_id', true) ELSE '{}'::jsonb END
         -- A person's word that it went out: the time kept is the time of that word, not of the post.
-        || CASE WHEN EXISTS (SELECT 1 FROM app.operations AS o JOIN app.operation_evidence AS e
-              ON e.workspace_id = o.workspace_id AND e.operation_id = o.id
-            WHERE o.workspace_id = s.workspace_id AND o.variant_id = s.id AND o.kind = 'publish'
-              AND o.state = 'published' AND o.part_index = 0 AND e.kind = 'human_confirmed' AND e.outcome_kind = 'post')
+        || CASE WHEN ${confirmedByPerson("s.workspace_id", "s.id")}
           THEN jsonb_build_object('confirmed_by_person', true) ELSE '{}'::jsonb END
         || coalesce((${THREAD_PARTS}), '{}'::jsonb)
         -- A client's hold under a restore's, which the reason above hides; it never leaves the server.
