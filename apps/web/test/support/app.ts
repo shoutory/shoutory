@@ -1461,7 +1461,7 @@ export const click = (element: HTMLElement) => act(() => element.click());
 
 /** Opens the switcher's list and answers the words of what it offers. */
 export async function openSwitcher(): Promise<(string | null)[]> {
-  press(document.querySelector('header input[role="combobox"]') as HTMLElement, "ArrowDown");
+  await click(document.querySelector('header [data-testid="switcher-workspace"]') as HTMLElement);
   await settle();
   return [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent);
 }

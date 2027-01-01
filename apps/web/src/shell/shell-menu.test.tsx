@@ -82,6 +82,46 @@ describe("the current page", () => {
   });
 });
 
+const iconsOf = (links: Iterable<Element>) =>
+  [...links].map((link) => [
+    link.textContent,
+    link.querySelector('svg[aria-hidden="true"]')?.getAttribute("data-icon"),
+  ]);
+
+describe("the icons of the menu", () => {
+  it("stand beside the words of every item, each its own", async () => {
+    stubApi();
+    const { host } = await openApp("/w/w1");
+    expect(iconsOf(nav(host).querySelectorAll("a"))).toEqual([
+      ["New post", "write"],
+      ["Home", "home"],
+      ["Calendar", "calendar"],
+      ["Posts", "posts"],
+      ["Queues", "queues"],
+      ["Campaigns", "campaigns"],
+      ["Media", "media"],
+      ["Ideas", "ideas"],
+      ["All clients", "clients"],
+      ["Approvals", "approvals"],
+      ["Share links", "share"],
+      ["Channels", "channels"],
+      ["Members", "members"],
+      ["Settings", "settings"],
+    ]);
+  });
+
+  it("stand in the phone's More menu too, and on the button that opens it", async () => {
+    stubApi();
+    const { host } = await openApp("/w/w1");
+    const more = host.querySelector('[data-testid="nav-more"]') as HTMLElement;
+    expect(more.querySelector('svg[data-icon="more"]')).not.toBeNull();
+    press(more, "Enter");
+    await settle();
+    for (const item of document.querySelectorAll('[role="menuitem"]'))
+      expect(item.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+  });
+});
+
 describe("a group's name in the menu", () => {
   it("is written at 14 px or more, at 500", async () => {
     stubApi();

@@ -3,14 +3,16 @@ import { useId, useState } from "react";
 import { useLocation } from "react-router";
 import { Button, buttonLook } from "../ui/button";
 import { Dialog } from "../ui/dialog";
+import { Icon } from "../ui/icon";
 import { PHONE, TABLET, useMediaQuery } from "../ui/use-media-query";
 import { GROUPS, type Group, itemAt, type MenuItem, useMenu } from "./menu";
 import { MoreMenu } from "./more-menu";
 import { CHOSEN, PageLink } from "./page-link";
 
+// In the phone's bar the icon stands over its word, so that five items fit a narrow screen.
 const IN_BAR =
-  "max-md:min-w-0 max-md:flex-1 max-md:justify-center max-md:px-1 max-md:text-center max-md:text-sm";
-const ITEM = `flex min-h-6 pointer-coarse:min-h-11 items-center px-3 ${CHOSEN} ${IN_BAR}`;
+  "max-md:min-w-0 max-md:flex-1 max-md:flex-col max-md:justify-center max-md:gap-0 max-md:px-1 max-md:text-center max-md:text-sm";
+const ITEM = `flex min-h-6 pointer-coarse:min-h-11 items-center gap-3 px-3 ${CHOSEN} ${IN_BAR}`;
 // New post is what the app is for, so it leads wherever the menu shows it.
 const COMPOSE = `${buttonLook("primary")} ${IN_BAR}`;
 
@@ -19,6 +21,7 @@ function Item({ item, here }: { item: MenuItem; here: boolean }) {
   return (
     <PageLink
       page={item}
+      icon={item.icon}
       here={here}
       testId={`nav-${item.key}`}
       className={item.bar ? look : `${look} max-md:hidden`}
@@ -113,6 +116,7 @@ export function MenuButton() {
   return (
     <>
       <Button data-testid="menu-open" onPress={() => setOpenedOn(pathname)}>
+        <Icon name="menu" />
         {words}
       </Button>
       <Dialog

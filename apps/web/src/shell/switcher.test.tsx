@@ -3,13 +3,12 @@ import {
   byText,
   click,
   closeApp,
-  combobox,
   json,
   ORGS,
   type Organization,
   openApp,
   pagesOf,
-  press,
+  settle,
   stubApi,
   WORKSPACES,
   type Workspace,
@@ -20,14 +19,11 @@ afterEach(closeApp);
 const page = (rows: unknown[]) => () => json({ data: rows, meta: { next_cursor: null } });
 const PERSONAL: Organization = { id: "o1", name: "Me", slug: "me", type: "personal", org_role: "owner" };
 const options = () => [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent);
-const openList = (input: HTMLInputElement) => press(input, "ArrowDown");
-
-const has = (host: Element, name: string) =>
-  [...host.querySelectorAll('input[role="combobox"]')].some((input) =>
-    (input.getAttribute("aria-labelledby") ?? "")
-      .split(" ")
-      .some((id) => document.getElementById(id)?.textContent?.includes(name)),
-  );
+const switchers = (host: Element) => host.querySelectorAll('header [data-testid="switcher-workspace"]');
+const openList = async (host: Element) => {
+  click(switchers(host)[0] as HTMLElement);
+  await settle();
+};
 
 describe("a workspace list longer than one page", () => {
   it("a workspace past the first 100 opens and is listed", async () => {
@@ -39,7 +35,7 @@ describe("a workspace list longer than one page", () => {
     }));
     stubApi({ workspaces: pagesOf(many.slice(0, 100), many.slice(100)) });
     const { host } = await openApp("/w/wp149");
-    openList(combobox(host, "Workspace"));
+    await openList(host);
     expect(options().filter((name) => name?.startsWith("Paged "))).toHaveLength(150);
     expect(options()).toContain("Paged 149");
   });
@@ -52,7 +48,7 @@ describe("an archived workspace in the switcher", () => {
     );
     stubApi({ workspaces: page(rows) });
     const { host } = await openApp("/w/w1");
-    openList(combobox(host, "Workspace"));
+    await openList(host);
     expect(options().slice(0, 3)).toEqual(["Acme One", "Acme Two (Archived)", "Beta Main"]);
   });
 });
@@ -76,14 +72,14 @@ describe("the one switcher", () => {
   ])("%s", async (_name, orgs, workspaces, shown) => {
     stubApi({ organizations: page(orgs), workspaces: page(workspaces) });
     const { host } = await openApp("/w/w1");
-    expect(has(host, "Workspace")).toBe(shown);
-    expect(has(host, "Organization")).toBe(false);
+    expect(switchers(host)).toHaveLength(shown ? 1 : 0);
+    expect(host.querySelectorAll('header [data-testid^="switcher-"]')).toHaveLength(shown ? 1 : 0);
   });
 
   it("lists every workspace under its organization and navigates on choosing one", async () => {
     stubApi();
     const { host, router } = await openApp("/w/w1");
-    openList(combobox(host, "Workspace"));
+    await openList(host);
     expect(options().slice(0, 3)).toEqual(["Acme One", "Acme Two", "Beta Main"]);
     expect([...document.querySelectorAll('[role="listbox"] header')].map((one) => one.textContent)).toEqual([
       "Acme Agency",
@@ -91,6 +87,7 @@ describe("the one switcher", () => {
       "Organization",
     ]);
     click(byText(document.body, '[role="option"]', "Beta Main"));
+    await settle();
     expect(router.state.location.pathname).toBe("/w/w3");
   });
 });

@@ -17,6 +17,7 @@
     "@lingui/core": "6.13.0",
     "@lingui/react": "6.13.0",
     "@shoutory/core": "workspace:*",
+    "lucide-react": "1.94.0",
     "react": "19.3.1",
     "react-aria-components": "1.23.0",
     "react-dom": "19.3.1",

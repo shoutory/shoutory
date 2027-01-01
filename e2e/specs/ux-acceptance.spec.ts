@@ -430,7 +430,7 @@ for (const locale of ["en", "ar"] as const) {
 // moves the whole page when the web font arrives. The web fonts are blocked and the text is spaced wider than any
 // face would set it, so the check is the same on every machine.
 const WIDE_TEXT = 0.1;
-const MIN_INPUT = 80;
+const MIN_SWITCHER = 80;
 let secondWorkspace: Promise<unknown> | undefined;
 const withSecondWorkspace = (browser: Browser) => {
   secondWorkspace ??= inPage(browser, { audience: "founder", locale: "en", theme: "light" }, (page) =>
@@ -473,7 +473,9 @@ function topBarCase(locale: "en" | "ar", width: number) {
         controlHeight: Math.max(
           ...[...header.querySelectorAll("button, input, a")].map((e) => e.getBoundingClientRect().height),
         ),
-        inputs: [...header.querySelectorAll("input")].map((e) => Math.round(e.getBoundingClientRect().width)),
+        switchers: [...header.querySelectorAll('[data-testid="switcher-workspace"]')].map((e) =>
+          Math.round(e.getBoundingClientRect().width),
+        ),
         overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         // Pairs of controls whose boxes cross, such as the bell lying over the switcher.
         crossed: [...header.querySelectorAll("button, input, a")]
@@ -483,9 +485,8 @@ function topBarCase(locale: "en" | "ar", width: number) {
             all.slice(at + 1).filter((two) => one.left < two.right - 1 && two.left < one.right - 1),
           ).length,
       }));
-      // A phone has the switcher as a button; wider screens as a field.
-      expect(seen.inputs.length, "the one switcher is in the bar").toBe(width < 768 ? 0 : 1);
-      for (const input of seen.inputs) expect(input).toBeGreaterThanOrEqual(MIN_INPUT);
+      expect(seen.switchers.length, "the one switcher is in the bar").toBe(1);
+      for (const switcher of seen.switchers) expect(switcher).toBeGreaterThanOrEqual(MIN_SWITCHER);
       expect(seen.overflow, "the page scrolls sideways by this many px").toBeLessThanOrEqual(0);
       expect(seen.crossed, "controls lying over each other").toBe(0);
       expect(

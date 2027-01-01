@@ -12,6 +12,7 @@ import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus, useSettled } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
+import { Named } from "../../ui/tooltip";
 import { useNames } from "../posts/post-names";
 import { refusalWords } from "../posts/post-words";
 import type { CalendarItem } from "./calendar-data";
@@ -52,20 +53,26 @@ function Toolbar({
       <Button data-testid="calendar-today" onPress={() => onGo({ date: todayIn(zone) })}>
         <Trans id="calendar.today">Today</Trans>
       </Button>
-      <Button
-        data-testid="calendar-previous"
-        aria-label={t({ id: "calendar.previous", message: "Previous" })}
-        onPress={() => onGo({ date: stepOf(view, date, -1) })}
-      >
-        <Chevron dir="previous" />
-      </Button>
-      <Button
-        data-testid="calendar-next"
-        aria-label={t({ id: "calendar.next", message: "Next" })}
-        onPress={() => onGo({ date: stepOf(view, date, 1) })}
-      >
-        <Chevron dir="next" />
-      </Button>
+      <Named name={t({ id: "calendar.previous", message: "Previous" })}>
+        <Button
+          data-testid="calendar-previous"
+          alone
+          aria-label={t({ id: "calendar.previous", message: "Previous" })}
+          onPress={() => onGo({ date: stepOf(view, date, -1) })}
+        >
+          <Chevron dir="previous" />
+        </Button>
+      </Named>
+      <Named name={t({ id: "calendar.next", message: "Next" })}>
+        <Button
+          data-testid="calendar-next"
+          alone
+          aria-label={t({ id: "calendar.next", message: "Next" })}
+          onPress={() => onGo({ date: stepOf(view, date, 1) })}
+        >
+          <Chevron dir="next" />
+        </Button>
+      </Named>
       <h2 className="font-heading text-xl" data-testid="calendar-heading" aria-live="polite">
         {heading}
       </h2>

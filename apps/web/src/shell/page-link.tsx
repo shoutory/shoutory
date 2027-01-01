@@ -2,6 +2,7 @@ import { useContext } from "react";
 import { Link, matchRoutes, UNSAFE_DataRouterContext, useLocation } from "react-router";
 import { isChunkFailure } from "../stale-chunk";
 import { CHOSEN_LOOK } from "../ui/button";
+import { Icon, type IconName } from "../ui/icon";
 import type { Page } from "./menu";
 
 // A link to a page that loads its code when opened starts that download as soon as the pointer or the keyboard reaches
@@ -30,12 +31,15 @@ export function PageLink({
   testId,
   here = false,
   mark,
+  icon,
 }: {
   page: Page;
   className: string;
   testId: string;
   here?: boolean;
   mark?: React.ReactNode;
+  /** A menu's item stands with its icon; a section's tab has none. */
+  icon?: IconName;
 }) {
   const prefetch = usePrefetch();
   const { pathname } = useLocation();
@@ -49,6 +53,7 @@ export function PageLink({
       onFocus={() => prefetch(page.to)}
       className={className}
     >
+      {icon ? <Icon name={icon} /> : null}
       {page.label}
       {mark}
     </Link>

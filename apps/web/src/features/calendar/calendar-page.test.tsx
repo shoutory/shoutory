@@ -118,6 +118,19 @@ describe("the Previous and Next buttons", () => {
       expect(button.getAttribute("aria-label")).toMatch(/^(Previous|Next)$/);
     },
   );
+
+  it.each([
+    ["calendar-previous", "Previous"],
+    ["calendar-next", "Next"],
+  ])("%s says %s in a tooltip under the keyboard", async (id, name) => {
+    await openCalendar(WEEK);
+    await waitForCards();
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+      (byId(id) as HTMLElement).focus();
+    });
+    await vi.waitFor(() => expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(name));
+  });
 });
 
 describe("the week and the view the screen opens with", () => {

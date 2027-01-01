@@ -57,7 +57,7 @@ describe("the organization and settings routes", () => {
 
 // The organization's pages are in the switcher; a person with nowhere else to go has no list to open.
 const inSwitcher = async (host: ParentNode, key: string) => {
-  if (!host.querySelector('header input[role="combobox"]')) return null;
+  if (!host.querySelector('header [data-testid="switcher-workspace"]')) return null;
   if (!document.querySelector('[role="option"]')) await openSwitcher();
   return switcherPage(key)?.textContent ?? null;
 };

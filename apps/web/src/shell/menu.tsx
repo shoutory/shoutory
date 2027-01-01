@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useParams } from "react-router";
+import type { IconName } from "../ui/icon";
 import {
   useAiWriting,
   useCan,
@@ -22,6 +23,7 @@ export interface Page {
 
 export interface MenuItem extends Page {
   readonly group: Group;
+  readonly icon: IconName;
   /** Kept in the bottom bar below 768 px; every other item is in More there. */
   readonly bar?: true;
   /** The pages inside the item; from two on they show as tabs on each of them. The item opens the first. */
@@ -38,13 +40,13 @@ const page = (to: string, key: string, label: string, allowed = true): Page[] =>
 // An item the person may open no page of is not offered.
 function item(
   group: Group,
-  key: string,
+  [key, icon]: readonly [string, IconName],
   label: string,
   tabs: readonly Page[],
   flags: Partial<Pick<MenuItem, "bar" | "end" | "under">> = {},
 ): MenuItem[] {
   const first = tabs[0];
-  return first ? [{ group, key, label, to: first.to, tabs, under: [], ...flags }] : [];
+  return first ? [{ group, key, icon, label, to: first.to, tabs, under: [], ...flags }] : [];
 }
 
 function useDailyItems(ws: string): MenuItem[] {
@@ -56,15 +58,23 @@ function useDailyItems(ws: string): MenuItem[] {
   const write = t({ id: "posts.new", message: "New post" });
   const posts = t({ id: "posts.title", message: "Posts" });
   return [
-    ...item("today", "home", home, page(at(""), "home", home), { bar: true, end: true }),
-    ...item("today", "calendar", calendar, page(at("/calendar"), "calendar", calendar), { bar: true }),
-    ...item("publishing", "new-post", write, page(at("/posts/new"), "new-post", write, canCompose), {
+    ...item("today", ["home", "home"], home, page(at(""), "home", home), { bar: true, end: true }),
+    ...item("today", ["calendar", "calendar"], calendar, page(at("/calendar"), "calendar", calendar), {
       bar: true,
-      end: true,
     }),
     ...item(
       "publishing",
-      "posts",
+      ["new-post", "write"],
+      write,
+      page(at("/posts/new"), "new-post", write, canCompose),
+      {
+        bar: true,
+        end: true,
+      },
+    ),
+    ...item(
+      "publishing",
+      ["posts", "posts"],
       posts,
       [
         ...page(at("/posts"), "posts", posts),
@@ -83,19 +93,19 @@ function usePublishingItems(ws: string): MenuItem[] {
   const media = t({ id: "shell.nav.media", message: "Media" });
   const ideas = t({ id: "shell.nav.ideas", message: "Ideas" });
   return [
-    ...item("publishing", "queues", queues, [
+    ...item("publishing", ["queues", "queues"], queues, [
       ...page(at("/queues"), "queues", queues),
       ...page(at("/recurring"), "recurring", t({ id: "shell.nav.recurring", message: "Recurring posts" })),
       ...page(at("/evergreen"), "evergreen", t({ id: "shell.nav.evergreen", message: "Evergreen" })),
       ...page(at("/rss"), "rss", t({ id: "shell.nav.rss", message: "Feeds" })),
     ]),
-    ...item("publishing", "campaigns", campaigns, [
+    ...item("publishing", ["campaigns", "campaigns"], campaigns, [
       ...page(at("/campaigns"), "campaigns", campaigns),
       ...page(at("/labels"), "labels", t({ id: "shell.nav.labels", message: "Labels" })),
       ...page(at("/utm-presets"), "utm-presets", t({ id: "shell.nav.utm_presets", message: "UTM presets" })),
     ]),
-    ...item("library", "media", media, page(at("/media"), "media", media)),
-    ...item("library", "ideas", ideas, page(at("/ideas"), "ideas", ideas)),
+    ...item("library", ["media", "media"], media, page(at("/media"), "media", media)),
+    ...item("library", ["ideas", "ideas"], ideas, page(at("/ideas"), "ideas", ideas)),
   ];
 }
 
@@ -123,16 +133,22 @@ function useClientItems(ws: string): MenuItem[] {
   const approvals = t({ id: "approval.inbox.title", message: "Approvals" });
   const links = t({ id: "share_links.title", message: "Share links" });
   return [
-    ...item("clients", "all-clients", all, page(everyone, "all-clients", all, admin || reaches > 1), {
-      end: true,
-      under: ["calendar", "approvals", "channels"].map((view) => `${everyone}/${view}`),
-    }),
+    ...item(
+      "clients",
+      ["all-clients", "clients"],
+      all,
+      page(everyone, "all-clients", all, admin || reaches > 1),
+      {
+        end: true,
+        under: ["calendar", "approvals", "channels"].map((view) => `${everyone}/${view}`),
+      },
+    ),
     ...(current === undefined || current.organization_type === "personal"
       ? []
       : [
           ...item(
             "clients",
-            "approvals",
+            ["approvals", "approvals"],
             approvals,
             // The policy is a button in the inbox; who may not read posts but manages settings goes to it directly.
             canView ? page(inbox, "approvals", approvals) : page(policy, "approvals", approvals, canManage),
@@ -140,7 +156,7 @@ function useClientItems(ws: string): MenuItem[] {
           ),
           ...item(
             "clients",
-            "share-links",
+            ["share-links", "share"],
             links,
             page(`/w/${ws}/settings/share-links`, "share-links", links, canShare),
           ),
@@ -199,8 +215,8 @@ function useWorkspaceItems(ws: string): MenuItem[] {
   const channels = t({ id: "shell.nav.channels", message: "Channels" });
   const members = t({ id: "shell.nav.members", message: "Members" });
   return [
-    ...item("workspace", "channels", channels, page(`/w/${ws}/channels`, "channels", channels)),
-    ...item("workspace", "members", members, [
+    ...item("workspace", ["channels", "channels"], channels, page(`/w/${ws}/channels`, "channels", channels)),
+    ...item("workspace", ["members", "members"], members, [
       ...page(`/w/${ws}/settings/members`, "members", members, shared),
       ...page(
         `/w/${ws}/settings/roles`,
@@ -209,7 +225,12 @@ function useWorkspaceItems(ws: string): MenuItem[] {
         shared && canManage,
       ),
     ]),
-    ...item("workspace", "settings", t({ id: "shell.nav.settings", message: "Settings" }), settings),
+    ...item(
+      "workspace",
+      ["settings", "settings"],
+      t({ id: "shell.nav.settings", message: "Settings" }),
+      settings,
+    ),
   ];
 }
 

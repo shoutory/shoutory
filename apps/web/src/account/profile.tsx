@@ -9,7 +9,7 @@ import { ApiError, outcomeUnknown, request } from "../http/client";
 import { activateLocale, applyLocale, type Digits, type Locale, storeLocale } from "../i18n/i18n";
 import { signInPath } from "../session/return-to";
 import { SESSION_ROUTE_ID, type Session } from "../session/session";
-import { initialOf } from "../settings/workspace-avatar";
+import { Avatar, personPicture } from "../ui/avatar";
 import { Button } from "../ui/button";
 import { useChange } from "../ui/change-actions";
 import { Choice, Choices } from "../ui/choices";
@@ -282,31 +282,6 @@ function pictureCopy(error: ApiError): ShellWords {
     : shellCopy("link", error);
 }
 
-/** The person's picture, or the first letter of their name when there is none or it cannot be shown. */
-function Picture({ name, at }: { name: string; at: string | null }) {
-  const [broken, setBroken] = useState<string | null>(null);
-  return (
-    <span
-      aria-hidden="true"
-      data-testid="profile-picture"
-      className="inline-flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-2 text-xl font-medium"
-    >
-      {at && broken !== at ? (
-        <img
-          src={`${PICTURE}?v=${encodeURIComponent(at)}`}
-          alt=""
-          width={64}
-          height={64}
-          className="size-full object-cover"
-          onError={() => setBroken(at)}
-        />
-      ) : (
-        initialOf(name)
-      )}
-    </span>
-  );
-}
-
 type Outcome = "saved" | "removed";
 
 function usePictureSave(onRemoved: () => void) {
@@ -371,7 +346,7 @@ function PictureField({ name, at }: { name: string; at: string | null }) {
       <h2 className="text-md">
         <Trans id="account.picture.title">Picture</Trans>
       </h2>
-      <Picture name={name} at={at} />
+      <Avatar name={name} src={personPicture(at)} size={64} testId="profile-picture" />
       <div className="flex flex-wrap gap-3">
         <FileTrigger acceptedFileTypes={PICTURE_TYPES} onSelect={choose}>
           <Button

@@ -7,9 +7,11 @@ import { forgetInvitations } from "../auth/invitation-token";
 import { forgetKeptWords } from "../features/composer/kept-words";
 import { ApiError, request } from "../http/client";
 import { SESSION_ROUTE_ID, type Session } from "../session/session";
-import { Button, IN_PHONE_BAR } from "../ui/button";
+import { Avatar, personPicture } from "../ui/avatar";
+import { Button } from "../ui/button";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
+import { Named } from "../ui/tooltip";
 import { PHONE, useMediaQuery } from "../ui/use-media-query";
 import { AttentionDot } from "./attention";
 import { forgetWorkspace } from "./last-workspace";
@@ -80,6 +82,8 @@ export function AccountMenu() {
   const [shortcuts, setShortcuts] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const { signOut, signingOut, failure } = useSignOut();
+  // A person who gave no name stands under the first letter of their address.
+  const person = session?.user.name || session?.user.email || "";
   const unavailable = signingOut || !online;
   const reason = signingOut
     ? t({ id: "shell.signing_out", message: "Signing out" })
@@ -87,10 +91,19 @@ export function AccountMenu() {
   return (
     <>
       <DialogTrigger isOpen={open} onOpenChange={setOpen}>
-        <Button data-testid="account-menu" ref={opener} className={IN_PHONE_BAR}>
-          <Trans id="shell.account">Account</Trans>
-          {admin ? <AttentionDot /> : null}
-        </Button>
+        <Named name={t({ id: "shell.account", message: "Account" })}>
+          <Button data-testid="account-menu" ref={opener} alone className="relative">
+            <Avatar name={person} src={personPicture(session?.user.avatarAt ?? null)} size={24} />
+            <span className="sr-only">
+              <Trans id="shell.account">Account</Trans>
+            </span>
+            {admin ? (
+              <span className="absolute top-0 end-0 flex">
+                <AttentionDot />
+              </span>
+            ) : null}
+          </Button>
+        </Named>
         <Popover className="rounded-md border border-border bg-surface p-5 shadow-lg">
           <Dialog
             aria-label={t({ id: "shell.account", message: "Account" })}

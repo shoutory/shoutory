@@ -11,9 +11,9 @@ import { NotFoundPage } from "../pages/system-pages";
 import { signInPath } from "../session/return-to";
 import { ArchiveControl, ArchiveReason, archiveBlockedIn } from "../settings/archive";
 import { roleLabel } from "../settings/roles";
-import { WorkspaceAvatar } from "../settings/workspace-avatar";
 import { ArchivedMark } from "../shell/choice-list";
 import { type Organization, useShellData, type Workspace } from "../shell/shell-data";
+import { Avatar, workspacePicture } from "../ui/avatar";
 import { Button } from "../ui/button";
 import { type Column, DataTable } from "../ui/data-table";
 import { Dialog } from "../ui/dialog";
@@ -179,7 +179,7 @@ const ROW_LINK = "inline-flex min-h-6 min-w-6 pointer-coarse:min-h-11 items-cent
 function ClientName({ client }: { client: Workspace }) {
   return (
     <span className="flex min-w-40 max-w-80 items-center gap-3 break-words *:min-w-0">
-      <WorkspaceAvatar workspace={client} />
+      <Avatar name={client.name} src={workspacePicture(client)} testId="workspace-avatar" />
       <Link to={`/w/${client.id}`} className={ROW_LINK}>
         <DirText>{client.name}</DirText>
       </Link>

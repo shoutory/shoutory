@@ -8,6 +8,7 @@ import { shellCopy } from "../auth/auth-copy";
 import { useAction } from "../auth/auth-frame";
 import { type ApiError, request } from "../http/client";
 import type { Workspace } from "../shell/shell-data";
+import { Avatar, workspacePicture } from "../ui/avatar";
 import { Button } from "../ui/button";
 import { useChange } from "../ui/change-actions";
 import { Dialog } from "../ui/dialog";
@@ -20,35 +21,7 @@ type Image = z.infer<typeof image>;
 const imagePage = z.object({ data: z.array(image), meta: z.object({ next_cursor: z.string().nullable() }) });
 const saved = z.object({ id: z.string() });
 
-const thumbOf = (ws: string, id: string) => `/api/v1/workspaces/${ws}/media/${id}/derivatives/thumb`;
 const bare = <T,>(schema: ZodType<T>, path: string) => request(schema, path, { envelope: false });
-export const initialOf = (name: string) => [...name.trim()][0]?.toLocaleUpperCase() ?? "";
-
-/** The workspace picture, or its first letter when it has none or the picture cannot be shown. */
-export function WorkspaceAvatar({ workspace }: { workspace: Pick<Workspace, "id" | "name" | "avatar"> }) {
-  const [broken, setBroken] = useState<string | null>(null);
-  const { avatar } = workspace;
-  return (
-    <span
-      aria-hidden="true"
-      data-testid="workspace-avatar"
-      className="inline-flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-2 text-sm font-medium"
-    >
-      {avatar && broken !== avatar ? (
-        <img
-          src={thumbOf(workspace.id, avatar)}
-          alt=""
-          width={32}
-          height={32}
-          className="size-full object-cover"
-          onError={() => setBroken(avatar)}
-        />
-      ) : (
-        initialOf(workspace.name)
-      )}
-    </span>
-  );
-}
 
 function avatarCopy(error: ApiError) {
   if (error.details?.reason !== "media_unavailable") return shellCopy("link", error);
@@ -106,7 +79,7 @@ function Tiles({ ws, rows, onPick, busy }: GridProps & { rows: Image[] }) {
             className="block aspect-square w-full overflow-hidden rounded-md bg-surface-2 outline-offset-2 data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus aria-disabled:opacity-60"
           >
             <img
-              src={thumbOf(ws, row.id)}
+              src={workspacePicture({ id: ws, avatar: row.id }) ?? ""}
               alt=""
               loading="lazy"
               decoding="async"
@@ -167,7 +140,7 @@ export function AvatarPicker({ workspace, canEdit }: { workspace: Workspace; can
       <h2 className="text-md">
         <Trans id="avatar.title">Picture</Trans>
       </h2>
-      <WorkspaceAvatar workspace={workspace} />
+      <Avatar name={workspace.name} src={workspacePicture(workspace)} testId="workspace-avatar" />
       {canEdit ? (
         <div className="flex flex-wrap gap-3">
           <Button data-testid="avatar-choose" onPress={() => setOpen(true)}>

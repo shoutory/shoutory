@@ -14,8 +14,6 @@ describe("the page that says a channel is connected", () => {
     const nav = host.querySelector('nav[aria-label="Main navigation"]') as HTMLElement;
     const home = [...nav.querySelectorAll("a")].find((link) => link.textContent === "Home");
     expect(home?.getAttribute("href")).toBe(`/w/${WORKSPACE}`);
-    expect(host.querySelector<HTMLInputElement>('[data-testid="switcher-workspace"]')?.value).toBe(
-      "Acme One",
-    );
+    expect(host.querySelector('[data-testid="switcher-workspace"]')?.textContent).toContain("Acme One");
   });
 });

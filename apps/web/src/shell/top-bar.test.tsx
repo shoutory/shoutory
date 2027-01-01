@@ -1,3 +1,4 @@
+import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { click, closeApp, openApp, settle, stubApi } from "../../test/support/app";
 
@@ -18,6 +19,64 @@ function onPhone() {
 }
 
 const HELP = 'a[href="https://docs.shoutory.com"]';
+
+// What a screen reader is given of a control: its words without its pictures.
+const said = (control: Element) => {
+  const words = control.cloneNode(true) as Element;
+  for (const picture of words.querySelectorAll("[aria-hidden]")) picture.remove();
+  return words.textContent;
+};
+
+const control = (host: ParentNode, id: string) => host.querySelector(`[data-testid="${id}"]`) as HTMLElement;
+
+const focusOn = async (element: HTMLElement) => {
+  // A tooltip opens for the keyboard only after a key says that the keyboard is in use.
+  act(() => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    element.focus();
+  });
+  await settle();
+};
+
+describe("the top bar at a desk", () => {
+  it("names the workspace in one button, with its picture and an arrow, that opens the searchable list", async () => {
+    stubApi();
+    const { host } = await openApp("/w/w1");
+    const header = host.querySelector("header") as HTMLElement;
+    expect(header.querySelector('[role="combobox"], label')).toBeNull();
+    const button = control(header, "switcher-workspace");
+    expect(button.tagName).toBe("BUTTON");
+    expect(button.querySelector('[data-testid="avatar"]')).not.toBeNull();
+    expect(button.querySelector('svg[data-icon="switch"]')).not.toBeNull();
+    click(button);
+    await settle();
+    expect(document.querySelector('[data-testid="palette-search"]')).not.toBeNull();
+  });
+
+  it.each([
+    ["bell", "Notifications"],
+    ["account-menu", "Account"],
+  ])("shows %s as a picture that has a name, and says it in a tooltip", async (id, name) => {
+    stubApi();
+    const { host } = await openApp("/w/w1");
+    const button = control(host, id);
+    expect(button.textContent?.includes(name) || button.getAttribute("aria-label") === name).toBe(true);
+    await focusOn(button);
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(name);
+  });
+
+  it("draws the bell and the person's picture in place of the words", async () => {
+    stubApi();
+    const { host } = await openApp("/w/w1");
+    expect(control(host, "bell").querySelector('svg[data-icon="notifications"]')).not.toBeNull();
+    const account = control(host, "account-menu");
+    expect(account.querySelector('[data-testid="avatar"]')).not.toBeNull();
+    expect(account.querySelector(".sr-only")?.textContent).toBe("Account");
+    // No room is kept inside the bell for a figure it does not have.
+    expect(control(host, "bell-count").className).toContain("absolute");
+    expect(control(host, "bell-count").textContent).toBe("");
+  });
+});
 
 describe("Help", () => {
   it.each([
@@ -43,7 +102,7 @@ describe("the switcher on a phone", () => {
     const header = host.querySelector("header") as HTMLElement;
     expect(header.querySelector('[role="combobox"]')).toBeNull();
     const button = header.querySelector('[data-testid="switcher-workspace"]') as HTMLElement;
-    expect(button.textContent).toBe("Workspace Acme One");
+    expect(said(button)).toBe("Workspace Acme One");
     click(button);
     await settle();
     const options = [...document.querySelectorAll<HTMLElement>('[role="dialog"] [role="option"]')];

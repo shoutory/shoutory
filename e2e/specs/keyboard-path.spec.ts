@@ -46,8 +46,9 @@ test("keyboard only: sign-in, MFA, workspace switch", async ({ page, browser }) 
 
   const target = second;
   await tabTo(seen, "switcher-workspace", "Shift+Tab");
+  await keys.press("Enter");
+  await expect(seen.getByTestId("palette-search")).toBeFocused();
   await keys.type(target.name);
-  await keys.press("ArrowDown");
   await keys.press("Enter");
   await expect(seen.getByTestId("workspace-name")).toHaveText(target.name);
   expect(seen.url()).toContain(`/w/${target.id}`);

@@ -1,11 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useState } from "react";
-import { Button, ComboBox, Input, Label } from "react-aria-components";
 import { useNavigate } from "react-router";
-import { Button as ShownButton } from "../ui/button";
+import { Avatar, workspacePicture } from "../ui/avatar";
+import { Button } from "../ui/button";
 import { DirText } from "../ui/dir-text";
-import { PHONE, useMediaQuery } from "../ui/use-media-query";
-import { ChoiceList, type Entry } from "./choice-list";
+import { Icon } from "../ui/icon";
+import type { Entry } from "./choice-list";
 import { useOrganizationPages } from "./organization-pages";
 import { Palette } from "./palette";
 import { type Organization, useShellWorkspace, type Workspace } from "./shell-data";
@@ -30,9 +30,33 @@ function useEntries(organizations: Organization[], workspaces: Workspace[]): Ent
   return pages.length === 0 ? groups : [...groups, { id: "pages", name: organization, items: pages }];
 }
 
+// The open workspace, with its picture and an arrow that says there are others.
+function Opener({ current, onPress }: { current: Workspace | undefined; onPress: () => void }) {
+  return (
+    <Button
+      data-testid="switcher-workspace"
+      className="min-w-0 max-w-full max-md:min-w-32 max-md:flex-1 max-md:px-2"
+      onPress={onPress}
+    >
+      <span className="sr-only">
+        <Trans id="shell.switcher.workspace">Workspace</Trans>{" "}
+      </span>
+      {current ? <Avatar name={current.name} src={workspacePicture(current)} size={24} /> : null}
+      <span className="min-w-0 truncate">
+        {current ? (
+          <DirText>{current.name}</DirText>
+        ) : (
+          <Trans id="shell.palette.title">Switch workspace</Trans>
+        )}
+      </span>
+      <Icon name="switch" />
+    </Button>
+  );
+}
+
 /**
- * The one place a workspace is switched and the organization's pages are found: a field in the top bar, and the same
- * list in a dialog behind Ctrl/Cmd+K, which on a phone a button opens.
+ * The one place a workspace is switched and the organization's pages are found: a button in the top bar that opens the
+ * searchable list, which Ctrl/Cmd+K opens too.
  */
 export function Switchers({
   organizations,
@@ -46,58 +70,13 @@ export function Switchers({
   const [open, setOpen] = useState(false);
   const entries = useEntries(organizations, workspaces);
   const current = workspaces.find((workspace) => workspace.id === ws);
-  const phone = useMediaQuery(PHONE);
   const pages = useOrganizationPages().length;
   const somewhere = pages > 0 || workspaces.some((workspace) => workspace.id !== ws);
   const go = (id: string) => void navigate(id.startsWith("/") ? id : `/w/${id}`);
-  const palette = <Palette entries={entries} isOpen={open} onOpenChange={setOpen} onChoose={go} />;
-  if (!somewhere) return palette;
-  if (phone) {
-    return (
-      <>
-        <ShownButton
-          data-testid="switcher-workspace"
-          className="min-w-32 flex-1 max-md:px-2"
-          onPress={() => setOpen(true)}
-        >
-          <span className="sr-only">
-            <Trans id="shell.switcher.workspace">Workspace</Trans>{" "}
-          </span>
-          <span className="min-w-0 truncate">
-            {current ? (
-              <DirText>{current.name}</DirText>
-            ) : (
-              <Trans id="shell.palette.title">Switch workspace</Trans>
-            )}
-          </span>
-        </ShownButton>
-        {palette}
-      </>
-    );
-  }
   return (
     <>
-      <ComboBox<Entry>
-        defaultItems={entries}
-        selectedKey={current?.id ?? null}
-        onSelectionChange={(key) => key !== null && key !== current?.id && go(String(key))}
-        className="flex w-full flex-wrap items-center gap-2 md:w-auto lg:flex-nowrap"
-      >
-        <Label className="text-sm lg:whitespace-nowrap">
-          <Trans id="shell.switcher.workspace">Workspace</Trans>
-        </Label>
-        <div className="flex min-w-0 flex-1 items-center gap-1">
-          <Input
-            data-testid="switcher-workspace"
-            className="min-h-10 w-full min-w-20 pointer-coarse:min-h-11 rounded-md border border-border-control bg-surface px-3 text-md"
-          />
-          <Button className="min-h-10 min-w-10 pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded-md border border-border-control">
-            <span aria-hidden="true">▾</span>
-          </Button>
-        </div>
-        <ChoiceList />
-      </ComboBox>
-      {palette}
+      {somewhere ? <Opener current={current} onPress={() => setOpen(true)} /> : null}
+      <Palette entries={entries} isOpen={open} onOpenChange={setOpen} onChoose={go} />
     </>
   );
 }

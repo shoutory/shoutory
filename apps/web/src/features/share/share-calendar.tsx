@@ -12,6 +12,7 @@ import { Chevron } from "../../ui/chevron";
 import { EmptyState } from "../../ui/empty-state";
 import { LoadingStatus, useSettled } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
+import { Named } from "../../ui/tooltip";
 import { headingOf, stepOf, todayIn } from "../calendar/calendar-dates";
 import { CalendarGrid, type GridProps, LOADING_SHAPE } from "../calendar/calendar-grid";
 import { endOf } from "../calendar/drag/drop-target";
@@ -80,15 +81,24 @@ function Toolbar({
       <Button onPress={() => onGo({ today: true })}>
         <Trans id="calendar.today">Today</Trans>
       </Button>
-      <Button
-        aria-label={t({ id: "calendar.previous", message: "Previous" })}
-        onPress={() => onGo({ step: -1 })}
-      >
-        <Chevron dir="previous" />
-      </Button>
-      <Button aria-label={t({ id: "calendar.next", message: "Next" })} onPress={() => onGo({ step: 1 })}>
-        <Chevron dir="next" />
-      </Button>
+      <Named name={t({ id: "calendar.previous", message: "Previous" })}>
+        <Button
+          alone
+          aria-label={t({ id: "calendar.previous", message: "Previous" })}
+          onPress={() => onGo({ step: -1 })}
+        >
+          <Chevron dir="previous" />
+        </Button>
+      </Named>
+      <Named name={t({ id: "calendar.next", message: "Next" })}>
+        <Button
+          alone
+          aria-label={t({ id: "calendar.next", message: "Next" })}
+          onPress={() => onGo({ step: 1 })}
+        >
+          <Chevron dir="next" />
+        </Button>
+      </Named>
       <h2 className="font-heading text-xl" aria-live="polite">
         {heading}
       </h2>

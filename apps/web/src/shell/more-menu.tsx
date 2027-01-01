@@ -2,12 +2,13 @@ import { useLingui } from "@lingui/react/macro";
 import { Header, Menu, MenuItem, MenuSection, MenuTrigger, Popover } from "react-aria-components";
 import { useNavigate } from "react-router";
 import { Button } from "../ui/button";
-import type { Page } from "./menu";
+import { Icon } from "../ui/icon";
+import type { MenuItem as Item } from "./menu";
 
 export interface MoreSection {
   readonly id: string;
   readonly name: string;
-  readonly links: readonly Page[];
+  readonly links: readonly Item[];
 }
 
 // Below 768 px the bottom bar keeps its few links and this menu, so it stays one row; the rest of the links are here.
@@ -17,7 +18,11 @@ export function MoreMenu({ sections }: { sections: readonly MoreSection[] }) {
   const navigate = useNavigate();
   return (
     <MenuTrigger>
-      <Button data-testid="nav-more" className="md:hidden">
+      <Button
+        data-testid="nav-more"
+        className="max-md:flex-col max-md:gap-0 max-md:px-2 max-md:text-sm md:hidden"
+      >
+        <Icon name="more" />
         {t({ id: "shell.nav.more", message: "More" })}
       </Button>
       <Popover
@@ -38,8 +43,9 @@ export function MoreMenu({ sections }: { sections: readonly MoreSection[] }) {
                   id={link.to}
                   textValue={link.label}
                   data-testid={`nav-more-${link.key}`}
-                  className="flex min-h-11 items-center rounded-sm px-3 text-md text-text outline-none data-[focused]:bg-surface-2"
+                  className="flex min-h-11 items-center gap-3 rounded-sm px-3 text-md text-text outline-none data-[focused]:bg-surface-2"
                 >
+                  <Icon name={link.icon} />
                   {link.label}
                 </MenuItem>
               ))}

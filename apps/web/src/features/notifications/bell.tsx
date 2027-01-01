@@ -5,11 +5,13 @@ import { Link } from "react-router";
 import { readZone } from "../../account/prefs";
 import { formatNumber } from "../../i18n/i18n";
 import { useLiveStream } from "../../live/live-stream";
-import { Button, IN_PHONE_BAR } from "../../ui/button";
+import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { Icon } from "../../ui/icon";
 import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
+import { Named } from "../../ui/tooltip";
 import { NoticeItem, type Shown, useMarkAllState, useMarkedSummary, useSentence } from "./notice-items";
 import { shownOf, useMarkRead, useNotices, useRefreshOnNotice, useUnreadCount } from "./use-notices";
 
@@ -20,13 +22,12 @@ const LARGEST_SHOWN = 99;
 const countText = (unread: number, prefs: ReturnType<typeof useFormatPrefs>) =>
   unread > LARGEST_SHOWN ? `${formatNumber(LARGEST_SHOWN, prefs)}+` : formatNumber(unread, prefs);
 
-// The slot keeps one width whatever it holds: a wider button would wrap the top bar on a phone and move the page. The
-// number lies over the slot and the button's end padding, which "99+" fits only with this little padding of its own.
+// The number lies over the bell's corner and takes no room, so that a button with it is as wide as one without.
 function Count({ text }: { text: string }) {
   return (
-    <span data-testid="bell-count" aria-hidden="true" className="relative h-[1lh] min-w-[2ch] px-2 text-sm">
+    <span data-testid="bell-count" aria-hidden="true" className="absolute top-0 end-0 text-sm">
       {text === "" ? null : (
-        <span className="absolute inset-y-0 start-0 flex w-max min-w-full items-center justify-center rounded-full bg-surface px-1 text-text">
+        <span className="flex min-w-5 items-center justify-center rounded-full border border-border-control bg-highlight px-1 font-medium text-text leading-none py-0.5">
           <DirText dir="ltr">{text}</DirText>
         </span>
       )}
@@ -218,9 +219,12 @@ export function NotificationBell({ ws }: { ws: string }) {
           if (next) count.refresh();
         }}
       >
-        <Button data-testid="bell" aria-label={label} className={IN_PHONE_BAR}>
-          <Trans id="notices.title">Notifications</Trans> <Count text={unread ? shown : ""} />
-        </Button>
+        <Named name={t({ id: "notices.title", message: "Notifications" })}>
+          <Button data-testid="bell" aria-label={label} alone className="relative">
+            <Icon name="notifications" />
+            <Count text={unread ? shown : ""} />
+          </Button>
+        </Named>
         <Popover className="max-w-[min(32rem,calc(100vw-2rem))] rounded-md border border-border bg-surface p-5 shadow-lg">
           <Dialog
             aria-label={t({ id: "notices.title", message: "Notifications" })}

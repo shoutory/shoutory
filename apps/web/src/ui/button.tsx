@@ -13,6 +13,8 @@ type Props = Omit<ButtonProps, "isDisabled"> & {
   "aria-disabled"?: boolean;
   reason?: string;
   busy?: boolean;
+  /** It shows an icon alone, so it is square. It then needs a name. */
+  alone?: boolean;
   ref?: Ref<HTMLButtonElement>;
 };
 
@@ -25,12 +27,12 @@ export const CHOSEN_LOOK =
   "aria-pressed:data-[hovered]:bg-highlight " +
   "aria-[current]:border-link aria-[current]:bg-highlight aria-[current]:text-text aria-[current]:font-semibold";
 
-/** A button of the top bar on a phone, which gives its room to the workspace's name. */
-export const IN_PHONE_BAR = "max-md:gap-1 max-md:px-2 max-md:text-sm";
-
-const BASE =
+const FRAME =
   "inline-flex w-fit min-h-10 pointer-coarse:min-h-11 items-center justify-center gap-3 rounded-md border border-border-control " +
-  `px-5 text-md font-medium outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus ${CHOSEN_LOOK}`;
+  `text-md font-medium outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus ${CHOSEN_LOOK}`;
+const BASE = `${FRAME} px-5`;
+// An icon alone takes a square of the control's height.
+const SQUARE = `${FRAME} min-w-10 pointer-coarse:min-w-11 px-3`;
 
 // A link reads the pointer by CSS alone, a button by what React Aria says of it.
 const RANKS: Record<ButtonRank, { look: string; hover: string; linkHover: string }> = {
@@ -61,10 +63,10 @@ function withoutHandlers<T extends object>(props: T): T {
 }
 
 // A busy button keeps its rank, so that it still reads as the thing that was pressed.
-function lookOf(rank: ButtonRank, unavailable: boolean, busy: boolean): string {
-  if (busy) return `${BASE} ${RANKS[rank].look}`;
-  if (unavailable) return `${BASE} ${UNAVAILABLE}`;
-  return `${BASE} ${RANKS[rank].look} ${RANKS[rank].hover} ${PRESS}`;
+function lookOf(rank: ButtonRank, unavailable: boolean, busy: boolean, base: string): string {
+  if (busy) return `${base} ${RANKS[rank].look}`;
+  if (unavailable) return `${base} ${UNAVAILABLE}`;
+  return `${base} ${RANKS[rank].look} ${RANKS[rank].hover} ${PRESS}`;
 }
 
 /** For a link that stands among buttons: it takes the button's look, not a link's. */
@@ -98,6 +100,7 @@ export function Button({
   className,
   children,
   ref: outer,
+  alone = false,
   ...rest
 }: Props) {
   const reasonId = useId();
@@ -119,7 +122,7 @@ export function Button({
       <AriaButton
         ref={setRef}
         {...(unavailable || busy ? withoutHandlers(rest) : rest)}
-        className={withLook(className, lookOf(shown, unavailable, busy))}
+        className={withLook(className, lookOf(shown, unavailable, busy, alone ? SQUARE : BASE))}
         {...(unavailable || busy ? { type: "button" as const } : {})}
         {...(unavailable ? { "aria-disabled": true as const } : {})}
         {...(explained ? { "aria-describedby": reasonId } : {})}

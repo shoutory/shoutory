@@ -13,7 +13,7 @@ test("a workspace named <script>window.__x=1</script> shows as text and window._
   };
 
   await expect(page.getByTestId("workspace-name")).toHaveText(MARKUP);
-  await expect(page.getByTestId("switcher-workspace")).toHaveValue(MARKUP);
+  await expect(page.getByTestId("switcher-workspace")).toContainText(MARKUP);
   await noMarkup();
 
   await page.goto(`/o/${workspace.organization}/clients`);

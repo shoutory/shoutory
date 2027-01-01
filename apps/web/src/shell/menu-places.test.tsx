@@ -5,8 +5,8 @@ import {
   type Organization,
   openAdmin,
   openApp,
+  openSwitcher,
   pageOf,
-  press,
   settle,
   stubApi,
   WORKSPACES,
@@ -129,11 +129,6 @@ describe("the operator's Admin", () => {
   });
 });
 
-const offered = async (host: ParentNode) => {
-  press(host.querySelector('header input[role="combobox"]') as HTMLElement, "ArrowDown");
-  await settle();
-  return [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent);
-};
 const ORG_PAGES = [
   "Clients",
   "Organization members",
@@ -148,8 +143,8 @@ const ORG_PAGES = [
 describe("the switcher holds the organization's pages", () => {
   it("lists them for an owner, after the workspaces, and opens one", async () => {
     stubApi();
-    const { host, router } = await openApp("/w/w1");
-    expect(await offered(host)).toEqual(["Acme One", "Acme Two", "Beta Main", ...ORG_PAGES]);
+    const { router } = await openApp("/w/w1");
+    expect(await openSwitcher()).toEqual(["Acme One", "Acme Two", "Beta Main", ...ORG_PAGES]);
     const billing = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
       (option) => option.textContent === "Billing",
     );
@@ -160,7 +155,7 @@ describe("the switcher holds the organization's pages", () => {
 
   it("is there for an agency with one workspace", async () => {
     stubApi({ workspaces: pageOf([WORKSPACES[0]]) });
-    const { host } = await openApp("/w/w1");
-    expect(await offered(host)).toEqual(["Acme One", ...ORG_PAGES]);
+    await openApp("/w/w1");
+    expect(await openSwitcher()).toEqual(["Acme One", ...ORG_PAGES]);
   });
 });

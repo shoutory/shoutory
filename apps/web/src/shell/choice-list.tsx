@@ -1,5 +1,5 @@
 import { Trans } from "@lingui/react/macro";
-import { Collection, Header, ListBox, ListBoxItem, ListBoxSection, Popover } from "react-aria-components";
+import { Collection, Header, ListBoxItem, ListBoxSection } from "react-aria-components";
 import { DirText } from "../ui/dir-text";
 
 /** A workspace, or a page of the organization, whose id is then its address. */
@@ -46,11 +46,3 @@ export const drawEntry = (entry: Entry) =>
   ) : (
     row(entry)
   );
-
-export function ChoiceList() {
-  return (
-    <Popover className="w-(--trigger-width) rounded-md border border-border bg-surface shadow-lg">
-      <ListBox className="max-h-72 overflow-auto p-2 outline-none">{drawEntry}</ListBox>
-    </Popover>
-  );
-}

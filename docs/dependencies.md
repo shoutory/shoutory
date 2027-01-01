@@ -563,6 +563,15 @@ had no advisory in `pnpm audit --audit-level=high` at adoption (re-read at each 
 - Rejected: `react-qr-code` (pulls `prop-types` and `qrcode-generator`), `qrcode` (three dependencies, last release
   2024-08), `qrcode-generator` (556 KB).
 
+## lucide-react 1.94.0
+
+- Used for: the icons of `apps/web`, drawn as inline SVG and named by meaning in `src/ui/icon.tsx`, one import an icon so
+  that only those are built in.
+- Licence: ISC. Published 2026-12-17, 15 days old at adoption. No dependencies (React is a peer). Its install scripts:
+  none (its `scripts` block holds build, test and type-check commands only).
+- Advisories: it brings no dependency of its own. Re-read at each upgrade.
+- Rejected: Tabler (MIT; as good, a larger set than needed), drawing each icon by hand (many paths to keep alike).
+
 ## cldr-dates-full 49.0.0 (with its peers cldr-numbers-full and cldr-core 49.0.0)
 
 - Used for: the build-time generator of the time-zone city list (`apps/web/scripts/generate-zones.mjs`), which reads the

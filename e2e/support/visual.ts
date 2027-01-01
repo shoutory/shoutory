@@ -6,7 +6,7 @@ import type { Locator, Page } from "@playwright/test";
 export const VISUAL_SNAPSHOT_PATH =
   "{snapshotDir}/{testFileDir}/{testFileName}-snapshots/{arg}-visual{-snapshotSuffix}{ext}";
 
-// A field on a wide screen and a button on a phone, under one name.
+// The button that names the open workspace, whose name differs from run to run.
 const TOP_BAR = ['[data-testid="switcher-workspace"]'];
 const HEADING = '[data-testid="workspace-name"]';
 

@@ -43,7 +43,7 @@ describe("the dot that says something needs the operator", () => {
   it("is on the account menu's button, on every page", async () => {
     await openAdmin("/w/w1", NEEDS);
     expect(account()?.querySelector('[data-testid="attention-dot"]')).not.toBeNull();
-    expect(account()?.querySelector(".sr-only")?.textContent).toMatch(/needs you/i);
+    expect(account()?.textContent).toMatch(/Account.*needs you/i);
   });
 
   it("is absent when nothing needs the operator", async () => {
