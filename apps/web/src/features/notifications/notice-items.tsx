@@ -473,7 +473,7 @@ export function NoticeItem({
       data-testid="notice"
       data-kind={notice.kind}
       data-read={unread ? "no" : "yes"}
-      className="flex flex-col items-start gap-1"
+      className="items-start"
     >
       {unread ? <LabelTag name={t({ id: "notices.unread", message: "Unread" })} /> : null}
       <p>{sentence(notice)}</p>

@@ -91,13 +91,16 @@ test("an idea is asked about before it is deleted, with the keyboard alone", asy
     const keys = page.keyboard;
     // The walk starts at the screen's own heading, so it never depends on how many links the navigation holds.
     await page.getByTestId("ideas-heading").focus();
-    await tabTo(page, "idea-delete");
+    await tabTo(page, "action-menu");
+    await keys.press("Enter");
+    await keys.press("ArrowDown");
+    await expect(page.getByTestId("idea-delete")).toBeFocused();
     await keys.press("Enter");
     await expect(page.getByTestId("ideas-delete-dialog")).toBeVisible();
     await keys.press("Escape");
     await expect(page.getByTestId("ideas-delete-dialog")).toBeHidden();
-    // The walk reached the first idea's button, and other specs of the shared stack add ideas of their own.
-    await expect(page.getByTestId("idea-delete").first()).toBeFocused();
+    // The walk reached the first idea's menu, and other specs of the shared stack add ideas of their own.
+    await expect(page.getByTestId("action-menu").first()).toBeFocused();
   });
 });
 

@@ -18,7 +18,7 @@ import { useSignIn } from "../../session/use-sign-in";
 import { useNeedsServer } from "../../shell/offline-banner";
 import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
-import { Card } from "../../ui/card";
+import { Card, CardGrid } from "../../ui/card";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -378,7 +378,9 @@ function ChannelCard({ row, context, focus }: { row: Channel; context: CardConte
       tabIndex={-1}
       data-testid="channel-card"
       data-channel-id={row.id}
-      className="flex flex-wrap items-start gap-3 outline-offset-2"
+      row
+      opens
+      className="items-start outline-offset-2"
     >
       <span
         aria-hidden="true"
@@ -475,11 +477,11 @@ function PlatformGroup({ group, state, context }: { group: Group; state: Ready; 
       <h2 id={headingId} className="font-heading text-lg">
         <DirText>{group.name}</DirText>
       </h2>
-      <ul className="flex flex-col gap-3">
+      <CardGrid>
         {group.rows.map((row) => (
           <ChannelCard key={row.id} row={row} context={context} focus={row.id === state.focusId} />
         ))}
-      </ul>
+      </CardGrid>
     </section>
   );
 }

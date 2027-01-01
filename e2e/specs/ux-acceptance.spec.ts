@@ -562,6 +562,7 @@ test("a queue is deleted from its dialog and leaves the list", async ({ page }) 
     return route.fulfill({ status: 204 });
   });
   await page.goto(`/w/${workspace.id}/queues`);
+  await page.getByTestId("action-menu").click();
   await page.getByTestId("queue-delete").click();
   await expect(page.getByTestId("queue-impact")).toContainText("ordinary posts");
   await page.getByTestId("queue-impact-confirm").click();
@@ -580,6 +581,7 @@ test("a recurring post is deleted from its dialog and leaves the list", async ({
     return route.fulfill({ status: 204 });
   });
   await page.goto(`/w/${workspace.id}/recurring`);
+  await page.getByTestId("action-menu").click();
   await page.getByTestId("recurring-delete").click();
   await expect(page.getByTestId("recurring-delete-dialog")).toContainText("This cannot be undone");
   await page.getByTestId("recurring-delete-confirm").click();

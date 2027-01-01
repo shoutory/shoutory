@@ -74,7 +74,7 @@ function Planned({ channel, date, time, zone }: Record<"channel" | "date" | "tim
 
 function VariantBlock({ variant }: { variant: Variant }) {
   return (
-    <Card as="section" className="flex flex-col gap-3" data-testid="portal-variant">
+    <Card as="section" data-testid="portal-variant">
       <h2 className="font-heading text-lg">
         <DirText>{variant.channel.display_name}</DirText>
       </h2>

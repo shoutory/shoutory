@@ -1,6 +1,6 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { click, closeApp, json, openApp, refusal, roleOf, settle } from "../../../test/support/app";
+import { click, closeApp, json, openApp, refusal, reveal, roleOf, settle } from "../../../test/support/app";
 import { byId, type Call, callsOf, stubComposerApi, typeInto } from "../../../test/support/composer-api";
 
 // The labels screen (M-06): loading, empty first use, failed, a viewer who only reads, offline, the editor with its named
@@ -41,7 +41,7 @@ async function open(setup: Setup = {}, locale: "en" | "ar" = "en") {
   return stub;
 }
 const press = async (id: string) => {
-  await click(byId(id) as HTMLElement);
+  await click(await reveal(id));
   await settle();
 };
 const rows = () => document.querySelectorAll('[data-testid="label-row"]');
@@ -291,10 +291,11 @@ describe("deleting a label", () => {
         return json({ data: { posts: 2 } });
       },
     });
-    const trigger = rows()[1]?.querySelector<HTMLElement>('[data-testid="label-delete"]');
+    const trigger = rows()[1]?.querySelector<HTMLElement>('[data-testid="action-menu"]');
     trigger?.focus();
     await click(trigger as HTMLElement);
     await settle();
+    await press("label-delete");
     await press("label-delete-confirm");
     await vi.waitFor(() => {
       expect(rows()).toHaveLength(1);

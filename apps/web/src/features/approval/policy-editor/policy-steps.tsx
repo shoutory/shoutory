@@ -62,7 +62,7 @@ export function Preview({
   const sentence = useSentence(members, roles, contacts);
   const prefs = useFormatPrefs();
   return (
-    <Card as="section" data-testid="approval-preview" className="flex flex-col gap-2">
+    <Card as="section" data-testid="approval-preview">
       <h2 className="text-md">
         <Trans id="approval.preview.title">This post would need:</Trans>
       </h2>
@@ -110,7 +110,7 @@ function StepRow({ step, at, count, sentence, unheld, onMove, onEdit, onRemove }
       textValue={`${n}. ${sentence}`}
       data-testid="approval-step"
       data-kind={step.kind}
-      className={`${CARD} p-3 outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus`}
+      className={`${CARD} outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus`}
     >
       <div className="flex flex-wrap items-center gap-3">
         <DragGrip

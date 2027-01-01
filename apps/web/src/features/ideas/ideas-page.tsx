@@ -8,7 +8,7 @@ import { NotFoundPage } from "../../pages/system-pages";
 import { useOnline } from "../../shell/offline-banner";
 import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
-import { Card } from "../../ui/card";
+import { Card, CardActions, CardGrid, CardTitle } from "../../ui/card";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -56,12 +56,15 @@ function IdeaCard({
   canEdit: boolean;
   onAsk: (asking: Asking) => void;
 }) {
+  const { t } = useLingui();
   const gate = useGate(canEdit);
+  const reason = "reason" in gate ? gate.reason : undefined;
+  const ask = (kind: "convert" | "edit" | "delete") => () => onAsk({ kind, idea });
   return (
-    <Card as="li" ref={keepPlace} data-testid="idea" className="flex flex-col gap-3">
-      <h2 className="font-heading text-xl">
+    <Card as="li" ref={keepPlace} data-testid="idea">
+      <CardTitle>
         <DirText>{idea.title}</DirText>
-      </h2>
+      </CardTitle>
       {idea.body_preview === "" ? null : (
         <p className="text-text-muted wrap-anywhere" dir="auto">
           {idea.body_preview}
@@ -72,22 +75,33 @@ function IdeaCard({
           <Trans id="ideas.converted">A draft was made from this idea.</Trans>
         </p>
       ) : null}
-      <div className="flex flex-wrap gap-3">
-        <Button data-testid="idea-convert" onPress={() => onAsk({ kind: "convert", idea })} {...gate}>
-          <Trans id="ideas.convert">Make a draft</Trans>
-        </Button>
-        <Button data-testid="idea-edit" onPress={() => onAsk({ kind: "edit", idea })} {...gate}>
-          <Trans id="ideas.edit">Change</Trans>
-        </Button>
-        <Button
-          rank="danger"
-          data-testid="idea-delete"
-          onPress={() => onAsk({ kind: "delete", idea })}
-          {...gate}
-        >
-          <Trans id="ideas.delete">Delete</Trans>
-        </Button>
-      </div>
+      <CardActions
+        name={idea.title}
+        actions={[
+          {
+            id: "convert",
+            testId: "idea-convert",
+            label: t({ id: "ideas.convert", message: "Make a draft" }),
+            onAction: ask("convert"),
+            reason,
+          },
+          {
+            id: "edit",
+            testId: "idea-edit",
+            label: t({ id: "ideas.edit", message: "Change" }),
+            onAction: ask("edit"),
+            reason,
+          },
+          {
+            id: "delete",
+            testId: "idea-delete",
+            label: t({ id: "ideas.delete", message: "Delete" }),
+            onAction: ask("delete"),
+            danger: true,
+            reason,
+          },
+        ]}
+      />
     </Card>
   );
 }
@@ -202,11 +216,11 @@ function IdeaList({
     );
   }
   return (
-    <ul className="flex flex-col gap-4">
+    <CardGrid>
       {ideas.map((idea) => (
         <IdeaCard key={idea.id} idea={idea} canEdit={canEdit} onAsk={onAsk} />
       ))}
-    </ul>
+    </CardGrid>
   );
 }
 

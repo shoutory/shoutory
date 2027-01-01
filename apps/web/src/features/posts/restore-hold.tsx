@@ -88,7 +88,7 @@ function ComingRow({ ws, row, focus }: { ws: string; row: Page["data"][number]; 
     if (focus) link.current?.focus();
   }, [focus]);
   return (
-    <Card as="li" data-testid="restore-post" className="flex flex-col items-start gap-1 wrap-anywhere">
+    <Card as="li" data-testid="restore-post" className="items-start wrap-anywhere">
       <Link
         ref={link}
         to={`/w/${ws}/posts/${row.post_id}`}

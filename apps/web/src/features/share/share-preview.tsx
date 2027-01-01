@@ -49,7 +49,7 @@ function When({ variant: { schedule, published_at } }: { variant: Variant }) {
 
 function VariantBlock({ variant }: { variant: Variant }) {
   return (
-    <Card as="section" className="flex flex-col gap-3" data-testid="share-variant">
+    <Card as="section" data-testid="share-variant">
       <h2 className="font-heading text-lg">
         <DirText>{variant.channel_name}</DirText>
       </h2>

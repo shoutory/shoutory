@@ -1459,6 +1459,18 @@ export const press = (element: Element, key: string, modifiers: KeyboardEventIni
 
 export const click = (element: HTMLElement) => act(() => element.click());
 
+/** The control with this test id, after opening the menu of the card that holds it where it is not in sight. */
+export async function reveal(testId: string): Promise<HTMLElement> {
+  const shown = () => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+  for (const opener of document.querySelectorAll<HTMLElement>('[data-testid="action-menu"]')) {
+    if (shown()) break;
+    await click(opener);
+    await settle();
+    if (!shown()) press(document.activeElement ?? document.body, "Escape");
+  }
+  return shown() as HTMLElement;
+}
+
 /** Opens the switcher's list and answers the words of what it offers. */
 export async function openSwitcher(): Promise<(string | null)[]> {
   await click(document.querySelector('header [data-testid="switcher-workspace"]') as HTMLElement);

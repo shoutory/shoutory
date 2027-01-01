@@ -45,7 +45,7 @@ function Item({
   const row = facts.get(medium.media_id);
   const rejected = row?.state === "rejected";
   return (
-    <Card as="li" ref={keepPlace} data-testid="media-item" className="flex flex-col gap-2">
+    <Card as="li" ref={keepPlace} data-testid="media-item">
       <div className="flex flex-wrap items-center gap-3">
         {row && hasThumb(row) ? (
           <img

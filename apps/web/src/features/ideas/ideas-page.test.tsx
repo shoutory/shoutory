@@ -1,6 +1,6 @@
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { click, closeApp, json, openApp, refusal, roleOf, settle } from "../../../test/support/app";
+import { click, closeApp, json, openApp, refusal, reveal, roleOf, settle } from "../../../test/support/app";
 import {
   allById,
   byId,
@@ -45,7 +45,7 @@ describe("the states of the ideas screen", () => {
   it("a viewer reads the ideas and finds each change unavailable, with the reason", async () => {
     await open([IDEA], undefined, "viewer");
     expect(allById("idea")).toHaveLength(1);
-    expect(byId("idea-edit")?.getAttribute("aria-disabled")).toBe("true");
+    expect((await reveal("idea-edit")).getAttribute("aria-disabled")).toBe("true");
     expect(document.body.textContent).toContain("You can read ideas but cannot change them.");
   });
 
@@ -162,7 +162,7 @@ describe("changing and deleting an idea", () => {
     await open([IDEA], (call) =>
       call.method === "GET" && call.path === "ideas/i1" ? new Promise<Response>(() => undefined) : undefined,
     );
-    await click(byId("idea-edit") as HTMLElement);
+    await click(await reveal("idea-edit"));
     await settle();
     expect(field("ideas-body").readOnly).toBe(true);
   });
@@ -175,7 +175,7 @@ describe("changing and deleting an idea", () => {
       if (call.method === "PUT") return refusal("conflict", 409, { reason: "version_changed" });
       return undefined;
     });
-    await click(byId("idea-edit") as HTMLElement);
+    await click(await reveal("idea-edit"));
     await settle();
     expect(field("ideas-body").value).toBe("Tell everyone, in full");
     await click(byId("ideas-save") as HTMLElement);
@@ -189,7 +189,7 @@ describe("changing and deleting an idea", () => {
     const { stub } = await open([IDEA], (call) =>
       call.method === "DELETE" ? json({ data: { id: "i1" } }) : undefined,
     );
-    await click(byId("idea-delete") as HTMLElement);
+    await click(await reveal("idea-delete"));
     await settle();
     expect(byId("ideas-delete-impact")?.textContent).toContain("Drafts already made from it stay");
     await click(byId("ideas-delete-confirm") as HTMLElement);
@@ -260,7 +260,7 @@ describe("a change to an idea whose answer is lost", () => {
     const { stub } = await open([IDEA], (call) =>
       call.method === "GET" ? undefined : refusal("internal_error", 500),
     );
-    await click(byId(ask) as HTMLElement);
+    await click(await reveal(ask));
     await settle();
     const channel = allById("ideas-channel")[0];
     if (channel) await click(channel);

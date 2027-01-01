@@ -5,12 +5,13 @@ import {
   json,
   openApp,
   refusal,
+  reveal,
   roleOf,
   settle,
   uuidWorkspaces,
 } from "../../test/support/app";
 import { allById, byId, callsOf, stubComposerApi } from "../../test/support/composer-api";
-import { listRow, POST_WS, postId, stubPostApi } from "../../test/support/post-api";
+import { listRow, listTarget, POST_WS, postId, stubPostApi } from "../../test/support/post-api";
 
 afterEach(() => {
   closeApp();
@@ -19,8 +20,9 @@ afterEach(() => {
 
 // As a keyboard presses: the focus is on the control first, which a scripted click alone does not do.
 const press = async (id: string) => {
-  (byId(id) as HTMLElement).focus();
-  await click(byId(id) as HTMLElement);
+  const control = await reveal(id);
+  control.focus();
+  await click(control);
   await settle();
   // Focus moves after a dialog has given it back, over two frames.
   await new Promise((resolve) => setTimeout(resolve, 100));
@@ -33,7 +35,9 @@ const LOST = () => refusal("internal_error", 500);
 
 // The posts list with its first post chosen; `bulk` answers the calls of the bar.
 async function chosenPost(bulk: (action: string) => Response) {
-  const rows = [listRow(1), listRow(2)];
+  // Drafts: bulk Delete is off for what has gone out.
+  const targets = [listTarget({ published_at: null, operation_state: null })];
+  const rows = [listRow(1, { targets }), listRow(2, { targets })];
   stubPostApi({
     workspaces: uuidWorkspaces(),
     postList: () => json({ data: rows, meta: { next_cursor: null } }),

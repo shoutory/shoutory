@@ -250,7 +250,7 @@ function Item({ comment, place, canEdit, onDone }: ItemProps) {
       data-testid="comment"
       data-visibility={comment.visibility}
       data-resolved={resolved}
-      className="flex flex-col items-start gap-2"
+      className="items-start"
     >
       <p className="whitespace-pre-wrap">
         <DirText>{comment.body}</DirText>

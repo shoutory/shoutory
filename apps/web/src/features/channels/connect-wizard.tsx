@@ -74,12 +74,7 @@ function Tile(props: { platform: Platform; busy: boolean; returned: boolean; onS
   // A plain name, so the messages' `{provider}` placeholder finds its value (a member expression would not).
   const provider = platform.display_name;
   return (
-    <Card
-      as="li"
-      data-testid="provider-tile"
-      data-provider-id={platform.id}
-      className="flex flex-col items-start gap-3"
-    >
+    <Card as="li" data-testid="provider-tile" data-provider-id={platform.id} className="items-start">
       <span className="text-md font-medium">
         <DirText>{platform.display_name}</DirText>
         {platform.lifecycle === "beta" ? (

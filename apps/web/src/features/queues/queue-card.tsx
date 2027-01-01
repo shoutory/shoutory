@@ -7,7 +7,7 @@ import { ApiError, keyedPost, outcomeUnknown, request } from "../../http/client"
 import { formatDate, formatNumber } from "../../i18n/i18n";
 import { useOnline } from "../../shell/offline-banner";
 import { Button } from "../../ui/button";
-import { Card } from "../../ui/card";
+import { Card, CardActions, CardTitle } from "../../ui/card";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -415,22 +415,45 @@ export function QueueCard({
   onRemoved: (id: string) => void;
   onReload: () => void;
 }) {
-  const { i18n } = useLingui();
+  const { i18n, t } = useLingui();
   const [asking, setAsking] = useState<Action | null>(null);
   const [arranging, setArranging] = useState(false);
   const city = cityOf(queue.tz, i18n.locale === "ar" ? "ar" : "en");
+  const edit = {
+    id: "edit",
+    testId: "queue-edit",
+    label: t({ id: "queues.edit", message: "Edit slots" }),
+    onAction: onEdit,
+  };
+  const arrange = {
+    id: "arrange",
+    testId: "queue-arrange",
+    label: t({ id: "queues.arrange", message: "Arrange posts" }),
+    onAction: () => setArranging((open) => !open),
+  };
+  const toggle = {
+    id: "toggle",
+    testId: "queue-toggle",
+    label: queue.paused
+      ? t({ id: "queues.resume", message: "Resume" })
+      : t({ id: "queues.pause", message: "Pause" }),
+    onAction: () => setAsking(queue.paused ? "resume" : "pause"),
+  };
+  const remove = {
+    id: "delete",
+    testId: "queue-delete",
+    label: t({ id: "queues.delete", message: "Delete" }),
+    onAction: () => setAsking("delete"),
+    danger: true,
+  };
+  // A paused queue asks to be resumed, so that stands in sight.
+  const actions = queue.paused ? [toggle, edit, arrange, remove] : [edit, arrange, toggle, remove];
   return (
-    <Card
-      as="li"
-      ref={keepPlace}
-      data-testid="queue-card"
-      data-queue={queue.id}
-      className="flex flex-col gap-3"
-    >
+    <Card as="li" ref={keepPlace} data-testid="queue-card" data-queue={queue.id}>
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="font-heading text-lg">
+        <CardTitle>
           <DirText>{queue.name}</DirText>
-        </h2>
+        </CardTitle>
         {queue.paused ? (
           <StatusTag data-testid="queue-paused" tone="attention" mark="paused">
             <Trans id="queues.paused">Queue paused</Trans>
@@ -442,26 +465,7 @@ export function QueueCard({
       </p>
       <Slots queue={queue} />
       <Preview queue={queue} />
-      {canEdit ? (
-        <div className="flex flex-wrap gap-3">
-          <Button data-testid="queue-edit" onPress={onEdit}>
-            <Trans id="queues.edit">Edit slots</Trans>
-          </Button>
-          <Button
-            data-testid="queue-arrange"
-            aria-expanded={arranging}
-            onPress={() => setArranging((open) => !open)}
-          >
-            <Trans id="queues.arrange">Arrange posts</Trans>
-          </Button>
-          <Button data-testid="queue-toggle" onPress={() => setAsking(queue.paused ? "resume" : "pause")}>
-            {queue.paused ? <Trans id="queues.resume">Resume</Trans> : <Trans id="queues.pause">Pause</Trans>}
-          </Button>
-          <Button rank="danger" data-testid="queue-delete" onPress={() => setAsking("delete")}>
-            <Trans id="queues.delete">Delete</Trans>
-          </Button>
-        </div>
-      ) : null}
+      {canEdit ? <CardActions name={queue.name} actions={actions} /> : null}
       {canEdit && arranging ? (
         <QueuePosts ws={workspace} queue={queue} onVersion={(version) => onChanged({ ...queue, version })} />
       ) : null}

@@ -59,7 +59,7 @@ function CommentRow({ comment, variants }: { comment: Comment; variants: readonl
   const { both } = useDates();
   const agency = isolate(shell.workspace_name);
   return (
-    <Card as="li" data-testid="portal-comment" className="flex flex-col gap-1">
+    <Card as="li" data-testid="portal-comment">
       <span className="text-sm text-text-muted">
         {comment.from_team ? (
           <Trans id="portal.comment.team">{agency} replied</Trans>

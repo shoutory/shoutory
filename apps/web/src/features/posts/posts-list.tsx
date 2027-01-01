@@ -259,7 +259,7 @@ function Row({ row, ws, names, bulk, readAt }: RowProps) {
   const facts = row.targets.map(factsOfList);
   const headline = headlineOf(row.status, facts, row.approval_notice);
   return (
-    <Card as="li" data-testid="post-row" data-post-id={row.id} className="flex flex-col items-start gap-2">
+    <Card as="li" opens data-testid="post-row" data-post-id={row.id} className="items-start">
       <div className="flex max-w-full items-start gap-3 [&_a]:font-semibold">
         {bulk === null ? null : <Choose row={row} bulk={bulk} />}
         <Link

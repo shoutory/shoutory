@@ -9,7 +9,7 @@ import { useSignIn } from "../../session/use-sign-in";
 import { isUnknownWorkspace, useCan, useShellData } from "../../shell/shell-data";
 import { Box } from "../../ui/box";
 import { Button } from "../../ui/button";
-import { CARD } from "../../ui/card";
+import { CARD, CARD_OPENS } from "../../ui/card";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -461,7 +461,7 @@ function Loaded({ state, ws, words, filters, onChange, loadMore, retry, selectio
             textValue={media.file_name}
             data-testid="media-tile"
             data-media-id={media.id}
-            className={`${CARD} p-3 outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus data-selected:border-primary`}
+            className={`${CARD} ${CARD_OPENS} outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus data-selected:border-primary`}
           >
             <Tile
               media={media}

@@ -1,6 +1,6 @@
 import { Trans } from "@lingui/react/macro";
 import type { ComponentType, ReactNode, Ref, RefCallback } from "react";
-import { Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
+import { ActionMenu, type MenuAction } from "./action-menu";
 import { Button } from "./button";
 import { Card } from "./card";
 import { PHONE, useMediaQuery } from "./use-media-query";
@@ -15,13 +15,6 @@ export interface Column<Row> {
   readonly className?: string;
   /** A row's card keeps its key fields only: a zero count, or a detail found behind the row's link, is left out. */
   readonly leftOutOfCard?: (row: Row) => boolean;
-}
-
-interface RowAction {
-  readonly id: string;
-  readonly label: string;
-  readonly danger?: boolean;
-  readonly onAction: () => void;
 }
 
 /** What a screen puts on a row, whichever way it is drawn. */
@@ -46,7 +39,7 @@ interface Props<Row> {
   /** The words that tell one row's actions from another's to a screen reader. */
   rowName?: (row: Row) => string;
   columns: readonly Column<Row>[];
-  actions?: (row: Row) => readonly RowAction[];
+  actions?: (row: Row) => readonly MenuAction[];
   /** Names the table's region, which is there on every width. */
   testId?: string;
   /** The media query under which rows are cards, for a table too wide for more than a phone. */
@@ -64,33 +57,6 @@ interface Props<Row> {
 const NAME = "font-semibold [&_a]:font-semibold";
 const HEAD = "p-3 text-start text-sm font-semibold text-text-muted";
 
-function ActionMenu({ name, actions }: { name: string; actions: readonly RowAction[] }) {
-  return (
-    <MenuTrigger>
-      <Button className="self-start">
-        <Trans id="ui.table.actions">Actions</Trans>
-        <span className="sr-only"> {name}</span>
-      </Button>
-      <Popover className="rounded-md border border-border bg-surface shadow-lg">
-        <Menu className="flex flex-col p-2 outline-none">
-          {actions.map((action) => (
-            <MenuItem
-              key={action.id}
-              id={action.id}
-              onAction={action.onAction}
-              className={`flex min-h-11 items-center rounded-sm px-3 text-md outline-none data-[focused]:bg-surface-2 ${
-                action.danger ? "text-danger" : "text-text"
-              }`}
-            >
-              {action.label}
-            </MenuItem>
-          ))}
-        </Menu>
-      </Popover>
-    </MenuTrigger>
-  );
-}
-
 function Scoped<Row>({ table, row, children }: { table: Props<Row>; row: Row; children: ReactNode }) {
   const Scope = table.rowScope;
   return Scope ? <Scope row={row}>{children}</Scope> : children;
@@ -101,7 +67,7 @@ function CardRow<Row>({ table, row }: { table: Props<Row>; row: Row }) {
   const { className = "", ...marks } = table.rowProps?.(row) ?? {};
   return (
     <li {...(marks as object)}>
-      <Card className={`flex flex-col gap-3 ${className}`}>
+      <Card className={className}>
         <dl className="flex flex-col gap-2">
           {table.columns.map((column) => {
             const value = column.leftOutOfCard?.(row) ? null : column.cell(row);

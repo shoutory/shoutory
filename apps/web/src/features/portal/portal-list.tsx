@@ -43,7 +43,7 @@ function PostCard({
   const { time, both } = useDates();
   const { t } = useLingui();
   return (
-    <Card as="li" data-testid="portal-card" className="flex items-start gap-3">
+    <Card as="li" row opens data-testid="portal-card" className="items-start">
       {selected === null ? null : (
         <Checkbox
           isSelected={selected}

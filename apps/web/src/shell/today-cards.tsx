@@ -77,12 +77,7 @@ function HoldLine(props: { ws: string; reason: keyof typeof HOLD_WORDS; channel:
 
 function PostRow({ ws, row }: { ws: string; row: Row }) {
   return (
-    <Card
-      as="li"
-      data-testid="today-row"
-      data-state={row.state}
-      className="flex flex-col items-start gap-1 wrap-anywhere"
-    >
+    <Card as="li" data-testid="today-row" data-state={row.state} opens className="items-start wrap-anywhere">
       <Link to={`/w/${ws}/posts/${row.post_id}`} className={LINK}>
         {row.excerpt ? <DirText>{row.excerpt}</DirText> : <Trans id="posts.row.no_text">No text yet</Trans>}
       </Link>

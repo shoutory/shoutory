@@ -10,7 +10,7 @@ import { formatNumber } from "../../i18n/i18n";
 import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
 import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
-import { Card } from "../../ui/card";
+import { Card, CardActions } from "../../ui/card";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -48,10 +48,11 @@ function CampaignRow({
   return (
     <Card
       as="li"
+      row
       ref={keepPlace}
       data-testid="campaign-row"
       data-archived={archived}
-      className="flex flex-wrap items-center justify-between gap-3"
+      className="items-center justify-between"
     >
       <div className="flex flex-wrap items-center gap-3">
         <LabelChip name={campaign.name} colour={campaign.colour} />
@@ -68,14 +69,24 @@ function CampaignRow({
         ) : null}
       </div>
       {canEdit && !archived ? (
-        <div ref={keepPlace} className="flex flex-wrap gap-3">
-          <Button data-testid="campaign-edit" onPress={onEdit}>
-            <Trans id="campaigns.row.edit">Edit</Trans>
-          </Button>
-          <Button data-testid="campaign-archive" onPress={onArchive}>
-            <Trans id="campaigns.row.archive">Archive</Trans>
-          </Button>
-        </div>
+        <CardActions
+          ref={keepPlace}
+          name={campaign.name}
+          actions={[
+            {
+              id: "edit",
+              testId: "campaign-edit",
+              label: t({ id: "campaigns.row.edit", message: "Edit" }),
+              onAction: onEdit,
+            },
+            {
+              id: "archive",
+              testId: "campaign-archive",
+              label: t({ id: "campaigns.row.archive", message: "Archive" }),
+              onAction: onArchive,
+            },
+          ]}
+        />
       ) : null}
     </Card>
   );

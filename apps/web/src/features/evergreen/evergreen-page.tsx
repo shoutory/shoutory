@@ -161,14 +161,7 @@ function PoolCard({
   const gate = useGate(canEdit);
   const days = formatNumber(pool.min_gap_days, useFormatPrefs());
   return (
-    <Card
-      as="section"
-      wide
-      className="flex flex-col gap-3"
-      data-testid="evergreen-pool"
-      data-pool={pool.id}
-      ref={keepPlace}
-    >
+    <Card as="section" wide data-testid="evergreen-pool" data-pool={pool.id} ref={keepPlace}>
       <h2 className="font-heading text-xl">
         <DirText>{pool.queue_name}</DirText>
       </h2>

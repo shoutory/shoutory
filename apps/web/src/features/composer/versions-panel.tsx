@@ -87,7 +87,7 @@ function Rows(
   return (
     <ul className="flex flex-col gap-3">
       {props.rows.map((row) => (
-        <Card as="li" key={row.id} data-testid="version-row" className="flex flex-col gap-2">
+        <Card as="li" key={row.id} data-testid="version-row">
           <span className="font-medium">
             <Trans id="composer.versions.row">
               Version {row.version_no}, {kindWord(row.kind)}

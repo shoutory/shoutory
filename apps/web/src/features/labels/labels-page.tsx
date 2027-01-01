@@ -10,7 +10,7 @@ import { formatNumber } from "../../i18n/i18n";
 import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
 import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
-import { Card } from "../../ui/card";
+import { Card, CardActions } from "../../ui/card";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -43,12 +43,7 @@ function LabelRow({
   const posts = label.post_count;
   const shown = formatNumber(posts, useFormatPrefs());
   return (
-    <Card
-      as="li"
-      ref={keepPlace}
-      data-testid="label-row"
-      className="flex flex-wrap items-center justify-between gap-3"
-    >
+    <Card as="li" row ref={keepPlace} data-testid="label-row" className="items-center justify-between">
       <div className="flex flex-wrap items-center gap-3">
         <LabelChip name={label.name} colour={label.colour} />
         <span className="text-sm text-text-muted">
@@ -63,14 +58,24 @@ function LabelRow({
         </span>
       </div>
       {canEdit ? (
-        <div className="flex flex-wrap gap-3">
-          <Button data-testid="label-edit" onPress={onEdit}>
-            <Trans id="labels.row.edit">Edit</Trans>
-          </Button>
-          <Button rank="danger" data-testid="label-delete" onPress={onDelete}>
-            <Trans id="labels.row.delete">Delete</Trans>
-          </Button>
-        </div>
+        <CardActions
+          name={label.name}
+          actions={[
+            {
+              id: "edit",
+              testId: "label-edit",
+              label: t({ id: "labels.row.edit", message: "Edit" }),
+              onAction: onEdit,
+            },
+            {
+              id: "delete",
+              testId: "label-delete",
+              label: t({ id: "labels.row.delete", message: "Delete" }),
+              onAction: onDelete,
+              danger: true,
+            },
+          ]}
+        />
       ) : null}
     </Card>
   );

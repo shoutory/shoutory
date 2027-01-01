@@ -7,6 +7,7 @@ import {
   json,
   openApp,
   refusal,
+  reveal,
   roleOf,
   settle,
 } from "../../../test/support/app";
@@ -79,7 +80,7 @@ async function open(setup: Setup = {}, locale: "en" | "ar" = "en") {
   return stub;
 }
 const press = async (id: string) => {
-  await click(byId(id) as HTMLElement);
+  await click(await reveal(id));
   await settle();
 };
 const text = () => document.body.textContent ?? "";
@@ -108,7 +109,7 @@ describe("the states of the recurring posts screen", () => {
     expect(byId("recurring-card")).not.toBeNull();
     expect(byId("recurring-delete")).toBeNull();
     for (const id of ["recurring-edit", "recurring-pause"]) {
-      const control = byId(id) as HTMLElement;
+      const control = await reveal(id);
       expect(control.getAttribute("aria-disabled")).toBe("true");
       expect(document.getElementById(control.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(
         /cannot change/i,

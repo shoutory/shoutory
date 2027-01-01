@@ -7,6 +7,7 @@ import {
   json,
   openApp,
   refusal,
+  reveal,
   roleOf,
   settle,
 } from "../../../test/support/app";
@@ -65,7 +66,7 @@ async function open(setup: Setup = {}, locale: "en" | "ar" = "en") {
   return stub;
 }
 const press = async (id: string) => {
-  await click(byId(id) as HTMLElement);
+  await click(await reveal(id));
   await settle();
 };
 

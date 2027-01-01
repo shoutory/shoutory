@@ -18,7 +18,7 @@ const OFF: Look = ["neutral", "off"];
 const UNKNOWN: Look = ["neutral", "unknown"];
 
 /** How a post's own status is drawn. */
-export const HEADLINE_LOOKS: Record<HeadlineKey, Look> = {
+const HEADLINE_LOOKS: Record<HeadlineKey, Look> = {
   needs_attention: ATTENTION,
   publishing: WORKING,
   scheduled: SCHEDULED,

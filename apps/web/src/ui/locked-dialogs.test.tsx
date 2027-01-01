@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { channelPage, click, closeApp, json, openApp, roleOf, settle } from "../../test/support/app";
+import { channelPage, click, closeApp, json, openApp, reveal, roleOf, settle } from "../../test/support/app";
 import { inboxPage, inboxRow, REQ, requestView } from "../../test/support/approval-api";
 import {
   byId,
@@ -104,7 +104,7 @@ function answer(call: Call): Response | Promise<Response> | undefined {
 }
 
 const press = async (id: string) => {
-  await click(byId(id) as HTMLElement);
+  await click(await reveal(id));
   await settle();
 };
 const fillTarget = async () => {

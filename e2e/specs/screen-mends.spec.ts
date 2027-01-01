@@ -194,3 +194,33 @@ for (const locale of LOCALES) {
     });
   });
 }
+
+// A grid of cards fills its width, and the cards that share a row end level.
+for (const screen of ["channels", "ideas"]) {
+  for (const width of [390, 768, 1280]) {
+    test(`${screen} at ${width}: no sideways scroll, and the cards of a row are as tall as each other`, async ({
+      browser,
+    }) => {
+      const found = screenOf(screen);
+      const viewport = { width, height: 900 };
+      const options = { audience: found.audience, locale: "en", theme: "light", viewport } as const;
+      await inPage(browser, options, async (page) => {
+        await openScreen(page, found, browser);
+        const grid = page.locator("main ul.grid").first();
+        await expect(grid).toBeVisible();
+        const seen = await grid.evaluate((list) => {
+          const rows = new Map<number, number[]>();
+          for (const card of list.children) {
+            const { y, height } = card.getBoundingClientRect();
+            rows.set(Math.round(y), [...(rows.get(Math.round(y)) ?? []), Math.round(height)]);
+          }
+          return {
+            uneven: [...rows.values()].filter((heights) => new Set(heights).size > 1),
+            overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          };
+        });
+        expect(seen).toEqual({ uneven: [], overflow: 0 });
+      });
+    });
+  }
+}

@@ -1,6 +1,6 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { click, closeApp, json, openApp, refusal, roleOf, settle } from "../../../test/support/app";
+import { click, closeApp, json, openApp, refusal, reveal, roleOf, settle } from "../../../test/support/app";
 import { byId, type Call, callsOf, stubComposerApi, typeInto } from "../../../test/support/composer-api";
 
 // The campaigns screen (P-08): loading, empty first use, failed, a viewer who only reads, offline, archived ones hidden
@@ -42,7 +42,7 @@ async function open(setup: Setup = {}) {
   return stub;
 }
 const press = async (id: string) => {
-  await click(byId(id) as HTMLElement);
+  await click(await reveal(id));
   await settle();
 };
 const rows = () => document.querySelectorAll('[data-testid="campaign-row"]');

@@ -7,6 +7,7 @@ import {
   openApp,
   press,
   refusal,
+  reveal,
   roleOf,
   settle,
 } from "../../../test/support/app";
@@ -72,7 +73,7 @@ async function open(setup: Setup = {}, locale: "en" | "ar" = "en") {
   });
   await openApp("/w/w1/queues", locale);
   await settle();
-  const toggle = byId("queue-arrange");
+  const toggle = await reveal("queue-arrange");
   if (toggle) {
     await click(toggle);
     await settle();

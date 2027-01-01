@@ -204,7 +204,6 @@ export function VariantCard({
     <Card
       as="article"
       data-testid="approval-variant"
-      className="flex flex-col gap-3"
       aria-label={t({ id: "approval.variant.label", message: `Post to ${view.channel.display_name}` })}
     >
       <header className="flex flex-wrap items-baseline gap-x-3">

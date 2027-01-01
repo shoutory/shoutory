@@ -87,7 +87,7 @@ function Row({ row }: { row: Invitation }) {
   const until = formatDate(new Date(row.expires_at), prefs, readZone(), DATE_TIME);
   const { inviter, name } = row;
   return (
-    <Card as="li" className="flex flex-col items-start gap-2">
+    <Card as="li" className="items-start">
       <p>
         <Trans id="onboarding.invitations.from">
           <bdi>{inviter}</bdi> invited you to join <bdi>{name}</bdi> as <bdi>{role}</bdi>.

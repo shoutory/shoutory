@@ -149,11 +149,7 @@ function Preview({ draft, org, colours }: { draft: Draft; org: Organization; col
         ))}
       </fieldset>
       {failed ? (
-        <Card
-          role="alert"
-          data-testid="branding-preview-failed"
-          className="flex min-h-64 flex-col items-start gap-3"
-        >
+        <Card role="alert" data-testid="branding-preview-failed" className="min-h-64 items-start">
           <p>
             <Trans id="org.branding.preview.failed">The preview could not be loaded.</Trans>
           </p>

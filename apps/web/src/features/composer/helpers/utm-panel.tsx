@@ -49,7 +49,8 @@ export function UtmPanel({ workspace, onUse }: { workspace: string; onUse: (pres
               as="li"
               key={preset.id}
               data-testid="utm-preset"
-              className="flex flex-wrap items-center justify-between gap-3"
+              row
+              className="items-center justify-between"
             >
               <div className="flex flex-col">
                 <DirText>{preset.name}</DirText>

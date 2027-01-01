@@ -329,7 +329,7 @@ function PolicyCard({
   const changed = differs(draft, policy, cap);
   const set = (change: Partial<Draft>) => setDraft((now) => ({ ...now, ...change }));
   return (
-    <Card as="section" aria-label={policy.name} data-testid="agent-policy" className="flex flex-col gap-4">
+    <Card as="section" aria-label={policy.name} data-testid="agent-policy">
       <CardTitle policy={policy} />
       <ModeLine policy={policy} />
       <MeterLine policy={policy} />

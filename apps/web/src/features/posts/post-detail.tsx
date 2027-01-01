@@ -352,7 +352,7 @@ function TargetRow(props: RowProps) {
       ref={row}
       data-testid="post-target"
       data-word={wordOf(factsOfDetail(target), readAt)}
-      className="flex flex-col items-start gap-2"
+      className="items-start"
     >
       <h3 ref={heading} tabIndex={-1} data-testid="target-heading">
         <DirText>{named.channel}</DirText>

@@ -144,11 +144,7 @@ export function ArchivedBanner() {
   const current = "error" in data ? undefined : data.workspaces.find((workspace) => workspace.id === ws);
   if (!current?.archived_at) return null;
   return (
-    <Card
-      as="section"
-      data-testid="archived-banner"
-      className={`flex flex-col items-start gap-3 ${BANNER_ROOM}`}
-    >
+    <Card as="section" data-testid="archived-banner" className={`items-start ${BANNER_ROOM}`}>
       <p>
         <Trans id="archive.banner">
           <DirText>{current.name}</DirText> is archived. It is read-only and nothing in it is published.

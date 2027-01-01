@@ -7,7 +7,7 @@ import { ApiError, keyedPost, request } from "../../http/client";
 import { formatDate, formatNumber } from "../../i18n/i18n";
 import { useOnline } from "../../shell/offline-banner";
 import { Button } from "../../ui/button";
-import { Card } from "../../ui/card";
+import { Card, CardActions, CardTitle } from "../../ui/card";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -430,42 +430,44 @@ function Actions({
   const locked = canEdit
     ? {}
     : {
-        "aria-disabled": true as const,
         reason: t({
           id: "recurring.read_only",
           message: "You can read recurring posts but cannot change them.",
         }),
       };
-  const offline = {
-    "aria-disabled": true as const,
-    reason: t({ id: "auth.offline", message: "You are offline. This needs the server." }),
+  const offline = { reason: t({ id: "auth.offline", message: "You are offline. This needs the server." }) };
+  const edit = {
+    id: "edit",
+    testId: "recurring-edit",
+    label: t({ id: "recurring.edit", message: "Edit" }),
+    onAction: onEdit,
+    ...locked,
   };
-  return (
-    <div className="flex flex-wrap gap-3">
-      <Button data-testid="recurring-edit" onPress={onEdit} {...locked}>
-        <Trans id="recurring.edit">Edit</Trans>
-      </Button>
-      {rule.active ? (
-        <Button data-testid="recurring-pause" onPress={onPause} {...locked}>
-          <Trans id="recurring.pause">Pause</Trans>
-        </Button>
-      ) : (
-        <Button
-          data-testid="recurring-resume"
-          busy={resuming}
-          onPress={onResume}
-          {...(canEdit ? (online ? {} : offline) : locked)}
-        >
-          <Trans id="recurring.resume">Resume</Trans>
-        </Button>
-      )}
-      {canEdit ? (
-        <Button rank="danger" data-testid="recurring-delete" onPress={onDelete}>
-          <Trans id="recurring.delete">Delete</Trans>
-        </Button>
-      ) : null}
-    </div>
-  );
+  const pause = {
+    id: "pause",
+    testId: "recurring-pause",
+    label: t({ id: "recurring.pause", message: "Pause" }),
+    onAction: onPause,
+    ...locked,
+  };
+  const resume = {
+    id: "resume",
+    testId: "recurring-resume",
+    label: t({ id: "recurring.resume", message: "Resume" }),
+    onAction: onResume,
+    busy: resuming,
+    ...(canEdit ? (online ? {} : offline) : locked),
+  };
+  const remove = {
+    id: "delete",
+    testId: "recurring-delete",
+    label: t({ id: "recurring.delete", message: "Delete" }),
+    onAction: onDelete,
+    danger: true,
+  };
+  // A paused rule asks to be resumed, so that stands in sight.
+  const first = rule.active ? [edit, pause] : [resume, edit];
+  return <CardActions name={rule.name} actions={canEdit ? [...first, remove] : first} />;
 }
 
 export function RecurrenceCard({
@@ -491,17 +493,11 @@ export function RecurrenceCard({
   const [deleting, setDeleting] = useState(false);
   const { resuming, failure, resume } = useResume(workspace, rule, onResumed);
   return (
-    <Card
-      as="li"
-      ref={keepPlace}
-      data-testid="recurring-card"
-      data-rule={rule.id}
-      className="flex flex-col gap-3"
-    >
+    <Card as="li" ref={keepPlace} data-testid="recurring-card" data-rule={rule.id}>
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="font-heading text-lg">
+        <CardTitle>
           <DirText>{rule.name}</DirText>
-        </h2>
+        </CardTitle>
         {rule.active ? null : (
           <StatusTag data-testid="recurring-paused" tone="attention" mark="paused">
             <Trans id="recurring.paused">Paused</Trans>

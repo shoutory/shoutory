@@ -118,12 +118,7 @@ function PreviewCard({ name, ...shown }: Shown & { name: string }) {
   const { variant, provider } = shown;
   const unavailable = provider !== undefined && !postTypesOf(provider).includes(variant.postType);
   return (
-    <Card
-      as="article"
-      lang={variant.locale ?? undefined}
-      data-testid="preview-card"
-      className="flex flex-col gap-2"
-    >
+    <Card as="article" lang={variant.locale ?? undefined} data-testid="preview-card">
       <p className="text-sm text-text-muted">
         <Trans id="composer.preview.label">Approximate preview</Trans>
       </p>

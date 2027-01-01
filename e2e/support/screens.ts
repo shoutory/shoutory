@@ -3353,6 +3353,7 @@ export const SCREENS: readonly Screen[] = [
       await fulfilQueues(page, context.workspace);
       await fulfilQueued(page, context.workspace);
       await visit((c) => `/w/${c.workspace}/queues`)(page, context);
+      await page.getByTestId("action-menu").first().click();
       await page.getByTestId("queue-arrange").click();
       await page.getByTestId("queue-post").first().scrollIntoViewIfNeeded();
     },

@@ -57,6 +57,22 @@ describe("a notice is not marked by a thick bar on one side", () => {
   });
 });
 
+describe("a card's shape is its own", () => {
+  // Its radius, padding and the room between its parts come from the card, never from the screen that holds it.
+  const SHAPED =
+    /<Card\b(?:[^>]|=>)*?className=(?:"|\{`)[^"`]*?(?<![\w-])(?:gap-\d|p[xy]?-\d|rounded-|flex-col|shadow)/;
+
+  it("in any screen", () => {
+    const screens = readdirSync(source, { recursive: true, encoding: "utf8" }).filter(
+      (name) => name.endsWith(".tsx") && !name.includes(".test.") && !/^ui[\\/]/.test(name),
+    );
+    const shaped = screens.filter(
+      (name) => SHAPED.test(read(name)) || /\$\{CARD\} p[xy]?-\d/.test(read(name)),
+    );
+    expect(shaped).toEqual([]);
+  });
+});
+
 describe("a tag, chip or status is the shared one", () => {
   // A small box with words in it, drawn by a screen: a span, list item or button that is a pill or a rounded one with
   // a border or a fill of its own.

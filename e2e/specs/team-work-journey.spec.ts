@@ -42,7 +42,8 @@ async function addToQueue(page: Page, workspace: string, channel: string, text: 
 async function arrangedQueue(page: Page, workspace: string) {
   await page.goto(`/w/${workspace}/queues`);
   const card = page.getByTestId("queue-card").filter({ hasText: QUEUE });
-  await card.getByTestId("queue-arrange").click();
+  await card.getByTestId("action-menu").click();
+  await page.getByTestId("queue-arrange").click();
   return card.getByTestId("queue-post");
 }
 

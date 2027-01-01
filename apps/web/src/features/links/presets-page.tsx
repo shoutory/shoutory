@@ -8,7 +8,7 @@ import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
 import { useOnline } from "../../shell/offline-banner";
 import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
-import { Card } from "../../ui/card";
+import { Card, CardActions, CardTitle } from "../../ui/card";
 import { useSubmissionKey } from "../../ui/change-actions";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
@@ -235,28 +235,36 @@ function PresetRow({
   onDelete: () => void;
 }) {
   const { source, medium, campaign } = preset;
+  const { t } = useLingui();
   return (
-    <Card
-      as="li"
-      ref={keepPlace}
-      data-testid="preset-row"
-      className="flex flex-wrap items-center justify-between gap-3"
-    >
+    <Card as="li" row ref={keepPlace} data-testid="preset-row" className="items-center justify-between">
       <div className="flex flex-col gap-1">
-        <DirText>{preset.name}</DirText>
+        <CardTitle as="h3">
+          <DirText>{preset.name}</DirText>
+        </CardTitle>
         <span dir="ltr" className="text-sm text-text-muted">
           {`utm_source=${source} utm_medium=${medium} utm_campaign=${campaign}`}
         </span>
       </div>
       {canEdit ? (
-        <div className="flex flex-wrap gap-3">
-          <Button data-testid="preset-edit" onPress={onEdit}>
-            <Trans id="links.presets.row.edit">Edit</Trans>
-          </Button>
-          <Button rank="danger" data-testid="preset-delete" onPress={onDelete}>
-            <Trans id="links.presets.row.delete">Delete</Trans>
-          </Button>
-        </div>
+        <CardActions
+          name={preset.name}
+          actions={[
+            {
+              id: "edit",
+              testId: "preset-edit",
+              label: t({ id: "links.presets.row.edit", message: "Edit" }),
+              onAction: onEdit,
+            },
+            {
+              id: "delete",
+              testId: "preset-delete",
+              label: t({ id: "links.presets.row.delete", message: "Delete" }),
+              onAction: onDelete,
+              danger: true,
+            },
+          ]}
+        />
       ) : null}
     </Card>
   );
