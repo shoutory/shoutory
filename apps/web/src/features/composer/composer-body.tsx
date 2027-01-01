@@ -285,6 +285,7 @@ function useDraft(args: DraftArgs) {
       const next = asStored(saved, substitute(doc, args.values), editableKeys(args.targets));
       saver.rebase(next, answer.version_id);
     }
+    saver.settled();
     refresh.current();
   };
   return { doc, setDoc, saver, roads, edited };

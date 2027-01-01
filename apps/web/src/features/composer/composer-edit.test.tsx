@@ -243,7 +243,37 @@ describe("the send button and the result of an edit", () => {
     await settle();
     expect(router.state.location.pathname).toBe(`/w/w1/posts/${POST}`);
   });
+});
 
+describe("the save line after an edit is sent", () => {
+  it.each([
+    ["queued", undefined],
+    [
+      "held for approval",
+      () =>
+        json({
+          data: {
+            id: POST,
+            version_id: VERSION_1,
+            operation_ids: [],
+            outcome: "needs_approval",
+            request_id: "q",
+          },
+        }),
+    ],
+  ])("leaves no line saying the change is unsaved once it is %s", async (_name, edit) => {
+    await open(edit ? { edit } : {});
+    await change("Better words");
+    await act(async () => {
+      field("composer-base").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    await save();
+    expect(byId("save-indicator")?.dataset.state).not.toBe("unsaved");
+    expect(byId("save-indicator")?.textContent).not.toContain("Unsaved");
+  });
+});
+
+describe("when the send of an edit is offered", () => {
   it("is not offered while nothing has changed", async () => {
     await open();
     const button = byId("edit-submit") as HTMLElement;

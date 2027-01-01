@@ -373,6 +373,8 @@ export function useSaver(args: Args) {
       baseline.current = { ...baseline.current, json: JSON.stringify(doc), version };
       patch({});
     },
+    // What was typed has gone to the server by the edit's road, so nothing of it waits to be saved.
+    settled: () => patch({ state: "saved" }),
     /** The document the server last held, as the page saved it. */
     savedJson: () => baseline.current.json,
     /** The version the next save is made against. */
