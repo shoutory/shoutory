@@ -151,10 +151,13 @@ function RepeatFields({ draft, change }: { draft: RuleDraft; change: (part: Part
 
 function TemplatePicker({
   drafts,
+  loading,
   current,
   onChange,
 }: {
   drafts: readonly DraftRow[];
+  /** The drafts are still being read, so none can be called missing yet. */
+  loading: boolean;
   current: string;
   onChange: (id: string) => void;
 }) {
@@ -174,6 +177,13 @@ function TemplatePicker({
       t({ id: "recurring.editor.template.blank", message: "Draft with no text" }),
   }));
   const options = [...own, ...named].filter((option) => option.value !== "");
+  if (options.length === 0 && loading) {
+    return (
+      <p data-testid="recurring-drafts-loading" role="status" className="text-text-muted">
+        <Trans id="recurring.editor.drafts_loading">Loading your drafts</Trans>
+      </p>
+    );
+  }
   if (options.length === 0) {
     return (
       <p data-testid="recurring-no-drafts" role="status" className="text-text-muted">
@@ -269,6 +279,7 @@ interface EditorProps {
   /** The rule being changed, or null for a new one. */
   rule: Rule | null;
   drafts: readonly DraftRow[];
+  draftsLoading: boolean;
   /** The zone a new rule starts in. */
   zone: string;
   onClose: () => void;
@@ -316,7 +327,16 @@ function WhenFields({ draft, change }: { draft: RuleDraft; change: (part: Partia
   );
 }
 
-function EditorBody({ workspace, rule, drafts, zone, onClose, onSaved, onExists }: EditorProps) {
+/** Why the rule cannot be saved yet; offline first, since nothing else helps there. */
+function useHeld(online: boolean, ready: boolean): string | undefined {
+  const { t } = useLingui();
+  if (!online) return t({ id: "auth.offline", message: "You are offline. This needs the server." });
+  if (ready) return undefined;
+  return t({ id: "recurring.editor.incomplete", message: "Complete the fields above first." });
+}
+
+function EditorBody(props: EditorProps) {
+  const { workspace, rule, drafts, zone, onClose, onSaved, onExists } = props;
   const { t } = useLingui();
   const online = useOnline();
   // One instant for as long as the form is open, so typing in it never moves the dates it previews.
@@ -328,11 +348,7 @@ function EditorBody({ workspace, rule, drafts, zone, onClose, onSaved, onExists 
   const change = (part: Partial<RuleDraft>) => setDraft((now) => ({ ...now, ...part }));
   const known = browserKnowsZone(draft.tz);
   const ready = known && recurrenceCreateInput.safeParse(bodyOf(draft)).success;
-  const held = !online
-    ? t({ id: "auth.offline", message: "You are offline. This needs the server." })
-    : ready
-      ? undefined
-      : t({ id: "recurring.editor.incomplete", message: "Complete the fields above first." });
+  const held = useHeld(online, ready);
   return (
     <Dialog
       isOpen
@@ -356,6 +372,7 @@ function EditorBody({ workspace, rule, drafts, zone, onClose, onSaved, onExists 
         />
         <TemplatePicker
           drafts={drafts}
+          loading={props.draftsLoading}
           current={draft.template}
           onChange={(template) => change({ template })}
         />

@@ -114,6 +114,7 @@ function RuleList({
   rules,
   drafts,
   draftsFailed,
+  draftsLoading,
   canEdit,
   onReplace,
   onRemove,
@@ -123,6 +124,7 @@ function RuleList({
   rules: Rule[];
   drafts: readonly DraftRow[];
   draftsFailed: boolean;
+  draftsLoading: boolean;
   canEdit: boolean;
   onReplace: (saved: Rule) => void;
   onRemove: (id: string) => void;
@@ -183,6 +185,7 @@ function RuleList({
           workspace={workspace}
           rule={editing.rule}
           drafts={drafts}
+          draftsLoading={draftsLoading}
           zone={readZone()}
           onClose={() => setEditing(null)}
           onExists={onReload}
@@ -235,6 +238,7 @@ export function RecurrencePage() {
       rules={list}
       drafts={drafts.state.status === "done" ? drafts.state.data : []}
       draftsFailed={drafts.state.status === "failed"}
+      draftsLoading={drafts.state.status === "loading"}
       canEdit={canEdit}
       onReload={rules.refresh}
       onRemove={(id) => rules.replace(list.filter((one) => one.id !== id))}

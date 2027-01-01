@@ -178,10 +178,11 @@ function PoolCard({
       <p data-testid="evergreen-status">
         <Status pool={pool} />
         {pool.last_fill_at === null ? null : (
-          <>
-            {" "}
-            <When at={pool.last_fill_at} />
-          </>
+          <span className="block text-sm text-text-muted">
+            <Trans id="evergreen.last_filled">
+              Last filled: <When at={pool.last_fill_at} />
+            </Trans>
+          </span>
         )}
       </p>
       <Preview pool={pool} />

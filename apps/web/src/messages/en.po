@@ -7035,6 +7035,10 @@ msgid "recurring.editor.end_date"
 msgstr "Last date"
 
 #. js-lingui-explicit-id
+msgid "evergreen.last_filled"
+msgstr "Last filled: <0/>"
+
+#. js-lingui-explicit-id
 msgid "admin.monitoring.col.heard"
 msgstr "Last heard"
 
@@ -7449,6 +7453,10 @@ msgstr "Loading your channels"
 #. js-lingui-explicit-id
 msgid "all_clients.loading"
 msgstr "Loading your clients"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.drafts_loading"
+msgstr "Loading your drafts"
 
 #. js-lingui-explicit-id
 msgid "media.loading"

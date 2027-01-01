@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react";
 import { Trans } from "@lingui/react/macro";
 import { useState } from "react";
 import { ApiError, keyedPost } from "../../http/client";
+import { useOnline } from "../../shell/offline-banner";
 import { Button } from "../../ui/button";
 import { ErrorPanel } from "../../ui/error-panel";
 import { useFormatPrefs } from "../../ui/localized";
@@ -38,7 +39,7 @@ function useReschedule(workspace: string, item: CalendarItem, onDone: () => void
   // The server asks for posts the calendar does not mark: the next save carries the answer.
   const [asked, setAsked] = useState(start?.reason === ASKS_FIRST);
   const confirms = item.approval_covers || asked;
-  const sayWaits = useSayWaits(item);
+  const saySaved = useSaySaved(item);
   const [post] = useState(keyedPost);
   const edit = (change: () => void) => {
     change();
@@ -64,7 +65,7 @@ function useReschedule(workspace: string, item: CalendarItem, onDone: () => void
         fold,
         confirmedReset: confirms,
       });
-      if (done.outcome === "needs_approval") sayWaits(local, zone);
+      saySaved(local, zone, done.outcome === "needs_approval");
       onDone();
     } catch (error) {
       refused(error);
@@ -73,19 +74,21 @@ function useReschedule(workspace: string, item: CalendarItem, onDone: () => void
   return { local, zone, fold, problem, failure, busy, confirms, edit, save, setLocal, setZone, setFold };
 }
 
-// A saved time whose post now waits is said, since the form closes on it.
-function useSayWaits(item: CalendarItem) {
+// The form closes on a save, so what was done is said here, and whether the post now waits.
+function useSaySaved(item: CalendarItem) {
   const { i18n } = useLingui();
   const prefs = useFormatPrefs();
-  return (local: string, zone: string) => {
-    const when = whenOf({ item: { ...item, due_tz: zone }, local }, prefs);
+  return (local: string, zone: string, waits: boolean) => {
+    const values = { when: whenOf({ item: { ...item, due_tz: zone }, local }, prefs) };
     toasts.show({
       kind: "success",
-      title: i18n._({
-        id: "calendar.reschedule.waits",
-        message: "Moved to {when}. It waits for approval.",
-        values: { when },
-      }),
+      title: waits
+        ? i18n._({
+            id: "calendar.reschedule.waits",
+            message: "Moved to {when}. It waits for approval.",
+            values,
+          })
+        : i18n._({ id: "calendar.move.saved", message: "Moved to {when}.", values }),
     });
   };
 }
@@ -109,6 +112,9 @@ export function RescheduleForm({
 }) {
   const r = useReschedule(workspace, item, onDone, start);
   const words = r.failure === null ? null : refusalWords(r.failure);
+  const online = useOnline();
+  const { i18n } = useLingui();
+  const offline = i18n._({ id: "auth.offline", message: "You are offline. This needs the server." });
   return (
     <form
       data-testid="reschedule-form"
@@ -146,7 +152,8 @@ export function RescheduleForm({
           type="submit"
           data-testid="reschedule-save"
           busy={r.busy}
-          {...(r.busy ? { "aria-disabled": true } : {})}
+          {...(r.busy || !online ? { "aria-disabled": true } : {})}
+          {...(online ? {} : { reason: offline })}
         >
           <Trans id="calendar.reschedule.save">Save the new time</Trans>
         </Button>
