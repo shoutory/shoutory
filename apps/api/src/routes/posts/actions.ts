@@ -88,6 +88,10 @@ export interface ResolutionFacts {
   readonly part_index: number;
   /** Of the channel's target, not of the operation. */
   readonly schedule_state: string;
+  /** A person dropped it already. */
+  readonly left?: boolean;
+  /** The time to reconnect the channel has passed and it is still away. */
+  readonly channel_over?: boolean;
 }
 
 export interface Resolution {
@@ -113,20 +117,29 @@ const passedOver = (state: string, scheduleState: string) =>
 function resolutionKinds(op: ResolutionFacts): readonly string[] {
   if (passedOver(op.state, op.schedule_state)) return [];
   const unsent = op.effect === "none";
-  if (op.state === "missed") return unsent ? offeredLate(["publish_late", "reschedule"], op) : [];
+  if (op.state === "missed") return unsent ? missedKinds(op) : [];
   if (op.state === "unverified") return op.kind === "delete" ? [] : ["attest_published", "supersede"];
   if (op.state !== "needs_human") return [];
   if (op.reason_code === "past_due_after_reconnect") {
     return unsent ? offeredLate(["publish_late", "reschedule", "drop"], op) : [];
   }
-  if (op.kind === "delete") return ["confirm_removed", "dismiss"];
+  // A delete nobody could prove is sent again on a person's word that the post is still there.
+  if (op.kind === "delete") return ["confirm_removed", "attest_not_executed", "dismiss"];
   // What a restore handed over also takes the person's word that nothing was sent, to drop it or give it a new time.
   if (op.reason_code === "restored") {
     const answers = ["attest_published", "attest_not_executed", "supersede", "reschedule", "drop", "dismiss"];
     return offeredLate(answers, op);
   }
-  return ["attest_published", "attest_not_executed", "supersede", "dismiss"];
+  // Day 30 with the channel still away: back to drafts on the person's word.
+  const over = op.channel_over === true ? ["drop"] : [];
+  return ["attest_published", "attest_not_executed", "supersede", ...over, "dismiss"];
 }
+
+// A later part of a thread can also be left as it is.
+const missedKinds = (op: ResolutionFacts): readonly string[] => [
+  ...offeredLate(["publish_late", "reschedule"], op),
+  ...(op.kind === "publish" && op.part_index > 0 && op.left !== true ? ["drop"] : []),
+];
 
 /** The resolutions this person may make for the operation, each with whether the route asks for a fresh password. */
 export function resolutionsOf(op: ResolutionFacts, mayAct: boolean): Resolution[] {

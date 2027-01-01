@@ -5,7 +5,7 @@ import type { HealthProvider } from "../channels/health.js";
 import { channelManifest, type StoredLimits, storedLimitsOf } from "../channels/stored-limits.js";
 import { outcomeOfPost, REMOVED, titleOf } from "../mcp/outcome.js";
 import type { Outcome } from "../mcp/result.js";
-import { CHANGED_SINCE, POST_TEXT, speaks } from "../posts/page.js";
+import { CHANGED_SINCE, leftByPerson, POST_TEXT, speaks } from "../posts/page.js";
 import { freeSlots, type QueueRow, readQueues } from "../queue/queues.js";
 import { type AttentionInput, type AttentionItem, attentionOf, EXPIRY_DAYS } from "./attention.js";
 
@@ -89,10 +89,18 @@ const TARGETS = `(SELECT coalesce(jsonb_agg(jsonb_build_object('state', coalesce
     ORDER BY x.created_at DESC, x.id DESC LIMIT 1) AS o ON true
   WHERE s.workspace_id = p.workspace_id AND s.post_id = p.id)`;
 
+// Every part of `p` that did not go out is one a person left: nothing about it is asked again.
+const unsentOf = (p: string, left: string) => `EXISTS (SELECT 1 FROM app.post_variants AS s
+    JOIN app.operations AS x ON x.workspace_id = s.workspace_id AND x.variant_id = s.id AND x.kind = 'publish'
+      AND x.state IN ('failed', 'missed') AND ${left}
+  WHERE s.workspace_id = ${p}.workspace_id AND s.post_id = ${p}.id AND ${speaks("x")})`;
+const ALL_LEFT = `(${unsentOf("p", leftByPerson("x"))} AND NOT ${unsentOf("p", `NOT ${leftByPerson("x")}`)})`;
+
 const NEEDS_PERSON = `
   SELECT p.id, p.status, p.updated_at, ${EXCERPT} AS excerpt, ${TARGETS} AS targets
   FROM app.posts AS p
-  WHERE p.workspace_id = $1 AND p.deleted_at IS NULL AND (p.status = ANY ($2::text[]) OR EXISTS (
+  WHERE p.workspace_id = $1 AND p.deleted_at IS NULL AND ((p.status = ANY ($2::text[])
+      AND NOT (p.status = 'partially_published' AND ${ALL_LEFT})) OR EXISTS (
     SELECT 1 FROM app.post_variants AS s, LATERAL (SELECT x.state FROM app.operations AS x
       WHERE x.workspace_id = s.workspace_id AND x.variant_id = s.id AND ${speaks("x")}
       ORDER BY x.created_at DESC, x.id DESC LIMIT 1) AS o

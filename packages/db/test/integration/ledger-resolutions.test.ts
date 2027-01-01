@@ -643,8 +643,8 @@ describe("a reschedule of an operation that is not the root publish (floor)", ()
 });
 
 describe("the human resolutions of a delete operation (floor)", () => {
-  it.each(["attest_published", "attest_not_executed", "supersede"])(
-    "%s is refused with SH409: a delete is confirmed removed or dismissed, never attested as a post",
+  it.each(["attest_published", "supersede"])(
+    "%s is refused with SH409: a delete is never attested as a post, nor replaced by one",
     async (kind) => {
       const planted = await plant({ state: "needs_human", kind: "delete", effect: "possible" });
       const answer = await resolve(planted.id, kind, ACK);

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { withScope } from "@shoutory/db/context/scope";
+import { withSystem } from "@shoutory/db/context/system";
 import { manifestSchema } from "@shoutory/provider-sdk/manifest";
 import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -114,6 +115,45 @@ describe("posts that need a person: the post state and an operation are each eno
     await plantOperation(w, planted, channel, "published");
     const context = await read(workspace);
     expect((context.needs_a_person ?? []).map((post) => post.post_id)).not.toContain(planted.post);
+  });
+});
+
+describe("leaving a missed thread part ends its reminder", () => {
+  it("takes the post off the list of what needs a person, and no notice scan names the part", async () => {
+    const { workspace, channel } = await fresh();
+    const planted = await plantPost(w, "draft", { workspace, channel, author: w.editor });
+    await plantOperation(w, planted, channel, "published");
+    const part = await plantOperation(w, planted, channel, "pending");
+    await w.fx.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query(
+        "UPDATE app.operations SET state = 'missed', effect = 'none', part_index = 1 WHERE id = $1",
+        [part],
+      );
+      await client.query("UPDATE app.post_variants SET schedule_state = 'settled' WHERE id = $1", [
+        planted.variant,
+      ]);
+      await client.query("UPDATE app.posts SET status = 'partially_published' WHERE id = $1", [planted.post]);
+      await client.query("COMMIT");
+    });
+    const listed = async () =>
+      ((await read(workspace)).needs_a_person ?? []).some((post) => post.post_id === planted.post);
+    expect(await listed()).toBe(true);
+    await withScope(
+      w.fx.db.pool("app"),
+      w.owner.id,
+      { target: workspace, write: true, permission: "publish.resolve" },
+      (tx) => tx.query("SELECT * FROM app.resolve_operation($1, $2, 'drop', '{}'::jsonb)", [workspace, part]),
+    );
+    expect(await listed()).toBe(false);
+    const reminded = await withSystem(w.fx.db.pool("worker"), "ledger", (tx) =>
+      tx.query<{ subject_id: string }>(
+        `SELECT subject_id FROM app.notice_candidates('needs_human', 500)
+         UNION ALL SELECT subject_id FROM app.notice_candidates('unverified', 500)`,
+      ),
+    );
+    expect(reminded.rows.map((row) => row.subject_id)).not.toContain(part);
   });
 });
 

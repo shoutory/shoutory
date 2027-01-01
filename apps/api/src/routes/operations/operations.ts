@@ -6,8 +6,9 @@ import { definerRefusal } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
 import { type App, defineRoute, EDIT } from "../../http/define-route.js";
 import { requireIdempotencyKey } from "../../http/idempotency-key.js";
+import { leftByPerson } from "../../posts/page.js";
 import { type ResolutionFacts, resolutionsOf, STEP_UP_KINDS } from "../posts/actions.js";
-import { partOutElsewhere } from "../posts/post-detail.js";
+import { CHANNEL_OVER, partOutElsewhere } from "../posts/post-detail.js";
 
 // The definer `resolve_operation` is the authority on rank and on the post's author; the workspace access
 // only narrows the transaction, which lets the audit row be written with the resolution in the same transaction.
@@ -61,9 +62,11 @@ function unknownEvidence(error: unknown): Refusal | undefined {
     : undefined;
 }
 
-const OPERATION = `SELECT o.state, o.kind, o.reason_code, o.effect, o.part_index, v.schedule_state
+const OPERATION = `SELECT o.state, o.kind, o.reason_code, o.effect, o.part_index, v.schedule_state,
+    ${leftByPerson("o")} AS left, ${CHANNEL_OVER} AS channel_over
   FROM app.operations AS o
   JOIN app.post_variants AS v ON v.workspace_id = o.workspace_id AND v.id = o.variant_id
+  JOIN app.channels AS c ON c.workspace_id = o.workspace_id AND c.id = o.channel_id
   WHERE o.workspace_id = $1 AND o.id = $2`;
 
 // What the screen says next: a resolution can hand the channel back to its approvers instead of sending.

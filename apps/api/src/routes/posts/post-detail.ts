@@ -1,7 +1,7 @@
 import type { AuthorizedScope } from "@shoutory/core/authz/scope";
 import type { TenantTx } from "@shoutory/db/context";
 import type { HealthProvider } from "../../channels/health.js";
-import { confirmedByPerson, HOLD_REASON, SENT_BODY, speaks } from "../../posts/page.js";
+import { confirmedByPerson, HOLD_REASON, leftByPerson, SENT_BODY, speaks } from "../../posts/page.js";
 import {
   type ActionFacts,
   mayResolve,
@@ -22,6 +22,9 @@ export const partOutElsewhere = (mine: string) => `EXISTS (SELECT 1 FROM app.ope
     WHERE o2.workspace_id = ${mine}.workspace_id AND o2.variant_id = ${mine}.variant_id
       AND o2.part_index = ${mine}.part_index AND o2.kind = 'publish' AND o2.id <> ${mine}.id
       AND e2.kind IN ('accepted', 'verified', 'observed') AND e2.outcome_kind IN ('post', 'draft_delivered'))`;
+
+// The time to reconnect the channel `c` has passed and it is still away.
+export const CHANNEL_OVER = "c.connection_state <> 'connected' AND c.reconnect_deadline <= now()";
 
 // Who asked for each approval request of the post that is open or waits for changes (`p` is the post row).
 export const REQUESTERS_COLUMN = `coalesce((SELECT array_agg(x.requested_by) FROM app.approval_requests AS x
@@ -83,6 +86,8 @@ export const TARGETS_COLUMN = `
           'operation', (SELECT jsonb_build_object('id', o.id, 'kind', o.kind, 'state', o.state, 'effect', o.effect,
               'reason_code', o.reason_code, 'part_index', o.part_index,
               'already_published', ${partOutElsewhere("o")})
+              || CASE WHEN ${leftByPerson("o")} THEN jsonb_build_object('left', true) ELSE '{}'::jsonb END
+              || CASE WHEN ${CHANNEL_OVER} THEN jsonb_build_object('channel_over', true) ELSE '{}'::jsonb END
             FROM app.operations AS o WHERE o.workspace_id = s.workspace_id AND o.variant_id = s.id AND ${speaks("o")}
             ORDER BY o.created_at DESC, o.id DESC LIMIT 1))
         || CASE WHEN ${MAY_HAVE_GONE_OUT} THEN jsonb_build_object('may_have_gone_out', true) ELSE '{}'::jsonb END

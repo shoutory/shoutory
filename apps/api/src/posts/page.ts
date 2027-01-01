@@ -15,6 +15,10 @@ export const SENT_BODY = `CASE WHEN CASE WHEN s.published_at IS NULL THEN s.froz
           AND so.state = 'published' AND so.frozen_version_id <> p.current_version_id) END
     THEN app.variant_sent_body(s.workspace_id, s.id) END`;
 
+// A person dropped `o`: a missed later part they left stays missed and asks nothing more.
+export const leftByPerson = (o: string) => `EXISTS (SELECT 1 FROM app.operation_resolutions AS r
+    WHERE r.workspace_id = ${o}.workspace_id AND r.operation_id = ${o}.id AND r.kind = 'drop')`;
+
 // Whether the operation `o` may speak for its target or its part, so that a read takes the newest one that may. A send
 // stopped because its part is already out never does. Nor does a publish that ended without going out while another
 // publish of the part is published.
