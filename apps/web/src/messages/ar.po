@@ -17973,6 +17973,10 @@ msgid "audit.col.what"
 msgstr "ماذا"
 
 #. js-lingui-explicit-id
+msgid "agents.policy.impact.widen_writes"
+msgstr "ما يكتبه {agent} لا ينتظر الموافقة بعد الآن. الطلبات المنتظرة تبقى منتظرة."
+
+#. js-lingui-explicit-id
 msgid "posts.resolve.choose"
 msgstr "ماذا حدث؟"
 

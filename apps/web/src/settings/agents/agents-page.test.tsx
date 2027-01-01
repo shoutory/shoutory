@@ -242,6 +242,24 @@ describe("what ending supervision promises", () => {
   });
 });
 
+describe("what ending supervision says of publishing", () => {
+  it.each([
+    [["create_draft"], false],
+    [["delete"], false],
+    [["create_draft", "schedule"], true],
+    [["publish_now"], true],
+  ])("for an agent that may %j it speaks of publishing: %s", async (allowed_kinds, publishes) => {
+    stubAgents({ rows: () => [policy({ mode: "supervised", allowed_kinds })] });
+    await open();
+    click(document.querySelector('[data-testid="agent-policy"] input[type="checkbox"]') as HTMLInputElement);
+    click(byId("agent-save"));
+    await settle();
+    const said = dialog()?.textContent ?? "";
+    expect(/publish/i.test(said)).toBe(publishes);
+    expect(said).toContain(WAITING);
+  });
+});
+
 describe("changing a policy", () => {
   it("describes the effect first, asks for a step-up and sends the change once the person confirms", async () => {
     const calls = stubAgents({ rows: () => [policy()] });

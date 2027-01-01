@@ -104,11 +104,16 @@ const draftOf = (policy: Policy): Draft => ({
 });
 
 // What ending supervision lets the agent do: where the workspace needs approval, nothing promises it publishes directly.
-function useWidenWords(policy: Policy, cap: number) {
+function useWidenWords(policy: Policy, cap: number, kinds: readonly string[]) {
   const { t } = useLingui();
   const split = useOriginSplit();
   const agent = isolate(policy.name);
   const shown = formatNumber(cap, useFormatPrefs());
+  if (!kinds.some((kind) => PUBLISHING_KINDS.has(kind)))
+    return t({
+      id: "agents.policy.impact.widen_writes",
+      message: `What ${agent} writes no longer waits for approval. Requests already waiting stay waiting.`,
+    });
   if (policy.approval_origins.length === 0)
     return t({
       id: "agents.policy.impact.widen",
@@ -135,7 +140,7 @@ function useWidenWords(policy: Policy, cap: number) {
 
 function Impact({ policy, draft, cap }: { policy: Policy; draft: Draft; cap: number }) {
   const name = policy.name;
-  const widen = useWidenWords(policy, cap);
+  const widen = useWidenWords(policy, cap, draft.kinds);
   if (draft.supervised && policy.mode !== "supervised")
     return (
       <Trans id="agents.policy.impact.narrow">
