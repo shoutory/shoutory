@@ -6,11 +6,16 @@ import type { Locator, Page } from "@playwright/test";
 export const VISUAL_SNAPSHOT_PATH =
   "{snapshotDir}/{testFileDir}/{testFileName}-snapshots/{arg}-visual{-snapshotSuffix}{ext}";
 
-const TOP_BAR = ['[data-testid="switcher-organization"]', '[data-testid="switcher-workspace"]'];
+// A field on a wide screen and a button on a phone, under one name.
+const TOP_BAR = ['[data-testid="switcher-workspace"]'];
 const HEADING = '[data-testid="workspace-name"]';
 
+// A column of a table on a wide screen, and the same value in each card where the table is a list of cards.
 const cells = (table: string, ...columns: number[]): string[] =>
-  columns.map((column) => `[data-testid="${table}"] tbody td:nth-child(${column})`);
+  columns.flatMap((column) => [
+    `[data-testid="${table}"] tbody td:nth-child(${column})`,
+    `[data-testid="${table}"] dl > div:nth-child(${column}) > dd`,
+  ]);
 
 // Only what differs from run to run is masked (random names, addresses, times, counts); the rest is compared.
 const VOLATILE: Readonly<Record<string, readonly string[]>> = {
