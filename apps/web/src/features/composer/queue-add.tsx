@@ -254,6 +254,7 @@ function Panel({
   const listId = useId();
   const describedBy = ask.asking && reviewers ? listId : undefined;
   const { add, busy, failure, added } = useAdd(props, chosen, mode, slot, local, ask.asking);
+  const missing = useMissing(chosen !== undefined, mode, slot, local);
 
   if (added !== null && chosen !== undefined) {
     return (
@@ -266,8 +267,6 @@ function Panel({
       </div>
     );
   }
-  const ready =
-    chosen !== undefined && (mode !== "date" || local !== "") && (mode !== "pick" || slot !== null);
   return (
     <div className="flex flex-col gap-4" data-testid="queue-add-panel">
       <QueueChoice queues={queues} value={queue} onChange={setQueue} workspace={props.workspace} />
@@ -301,7 +300,7 @@ function Panel({
       {failure === null ? null : (
         <Failure error={failure} slotNamed={mode === "pick"} workspace={props.workspace} />
       )}
-      <PanelButtons ready={ready} busy={busy} onAdd={add} onClose={() => onClose(false)} />
+      <PanelButtons missing={missing} busy={busy} onAdd={add} onClose={() => onClose(false)} />
       <Reviewers steps={ask.asking ? reviewers : undefined} id={listId} />
     </div>
   );
@@ -323,17 +322,29 @@ function OwnTime({ zone, value, onChange }: { zone: string; value: string; onCha
   );
 }
 
+// What the panel still waits for before it can add, said beside the button; nothing once it is ready.
+function useMissing(chosen: boolean, mode: Mode, slot: string | null, local: string): string | undefined {
+  const { t } = useLingui();
+  if (!chosen) return t({ id: "composer.queue.need_queue", message: "Choose a queue first." });
+  if (mode === "date" && local === "")
+    return t({ id: "composer.queue.need_time", message: "Pick a date and time first." });
+  if (mode === "pick" && slot === null)
+    return t({ id: "composer.queue.need_slot", message: "Choose a slot first." });
+  return undefined;
+}
+
 function PanelButtons({
-  ready,
+  missing,
   busy,
   onAdd,
   onClose,
 }: {
-  ready: boolean;
+  missing: string | undefined;
   busy: boolean;
   onAdd: () => Promise<unknown>;
   onClose: () => void;
 }) {
+  const ready = missing === undefined;
   return (
     <div className="flex flex-wrap justify-end gap-3">
       <Button onPress={onClose}>
@@ -344,7 +355,7 @@ function PanelButtons({
         data-testid="queue-add-confirm"
         busy={busy}
         aria-disabled={!ready || busy}
-        {...(ready ? { onPress: () => void onAdd() } : {})}
+        {...(ready ? { onPress: () => void onAdd() } : { reason: missing })}
       >
         <Trans id="composer.queue.confirm">Add to queue</Trans>
       </Button>

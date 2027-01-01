@@ -132,13 +132,20 @@ function useCommentForm() {
       setBody("");
       setSent(true);
     });
-  return { name, setName, body, setBody, sent, ready, send, actions };
+  const empty = name.trim() === "" || body.trim() === "";
+  return { name, setName, body, setBody, sent, ready, empty, send, actions };
 }
 
 function CommentBox() {
   const { t } = useLingui();
   const form = useCommentForm();
   const { actions } = form;
+  const heldWords = (offline: boolean, empty: boolean) => {
+    if (offline)
+      return { reason: t({ id: "auth.offline", message: "You are offline. This needs the server." }) };
+    const words = t({ id: "share.comment.need_words", message: "Write your name and your comment first." });
+    return empty ? { reason: words } : {};
+  };
   return (
     <div className="flex flex-col gap-3">
       <TextField
@@ -162,6 +169,7 @@ function CommentBox() {
           data-testid="share-comment-send"
           busy={actions.busy !== null}
           aria-disabled={!form.ready}
+          {...heldWords(!actions.online, form.empty)}
           onPress={() => void form.send()}
         >
           <Trans id="share.comment.send">Send comment</Trans>

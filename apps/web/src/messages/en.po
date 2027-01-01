@@ -3614,7 +3614,15 @@ msgid "ai.usage.choose"
 msgstr "Choose a provider and a model to use AI features."
 
 #. js-lingui-explicit-id
+msgid "composer.queue.need_queue"
+msgstr "Choose a queue first."
+
+#. js-lingui-explicit-id
 msgid "queues.slot.choose_first"
+msgstr "Choose a slot first."
+
+#. js-lingui-explicit-id
+msgid "composer.queue.need_slot"
 msgstr "Choose a slot first."
 
 #. js-lingui-explicit-id
@@ -3636,6 +3644,10 @@ msgstr "Choose another slot"
 #. js-lingui-explicit-id
 msgid "org.clients.template_gone.meaning"
 msgstr "Choose another template or none."
+
+#. js-lingui-explicit-id
+msgid "rss.add.need_channel"
+msgstr "Choose at least one channel first."
 
 #. js-lingui-explicit-id
 msgid "approval.problem.no_contacts"
@@ -3970,6 +3982,10 @@ msgstr "Company account"
 #. js-lingui-explicit-id
 msgid "org.sso.title"
 msgstr "Company sign-in"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.incomplete"
+msgstr "Complete the fields above first."
 
 #. js-lingui-explicit-id
 msgid "org.sso.confirm"
@@ -4335,6 +4351,10 @@ msgstr "Copying links is turned off"
 #. js-lingui-explicit-id
 msgid "admin.monitoring.col.cpu"
 msgstr "Cores in use"
+
+#. js-lingui-explicit-id
+msgid "rss.add.fix_cap"
+msgstr "Correct the daily limit first."
 
 #. js-lingui-explicit-id
 msgid "org.branding.state.unchecked"
@@ -10142,6 +10162,10 @@ msgstr "Permissions you do not hold, or that only the Owner holds, were left out
 #. js-lingui-explicit-id
 msgid "ui.colour.open"
 msgstr "Pick a colour: {label}"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.need_time"
+msgstr "Pick a date and time first."
 
 #. js-lingui-explicit-id
 msgid "restore.new_time_impact"
@@ -18311,6 +18335,10 @@ msgstr "Write why this post should wait."
 #. js-lingui-explicit-id
 msgid "onboarding.unfinished.post"
 msgstr "Write your first post"
+
+#. js-lingui-explicit-id
+msgid "share.comment.need_words"
+msgstr "Write your name and your comment first."
 
 #. js-lingui-explicit-id
 msgid "composer.publish.write_first"

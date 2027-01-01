@@ -162,9 +162,24 @@ function IntervalField({
   );
 }
 
-function SubmitRow({ busy, blocked, onClose }: { busy: boolean; blocked: boolean; onClose: () => void }) {
+/** Why the feed cannot be added yet; offline first, since nothing else helps there. */
+function useHeld(noChannel: boolean, badCap: boolean): string | undefined {
   const { t } = useLingui();
-  const online = useOnline();
+  if (!useOnline()) return t({ id: "auth.offline", message: "You are offline. This needs the server." });
+  if (noChannel) return t({ id: "rss.add.need_channel", message: "Choose at least one channel first." });
+  if (badCap) return t({ id: "rss.add.fix_cap", message: "Correct the daily limit first." });
+  return undefined;
+}
+
+function SubmitRow({
+  busy,
+  held,
+  onClose,
+}: {
+  busy: boolean;
+  held: string | undefined;
+  onClose: () => void;
+}) {
   return (
     <div className="flex flex-wrap justify-end gap-3">
       <Button data-testid="rss-add-cancel" aria-disabled={busy} onPress={onClose}>
@@ -174,10 +189,8 @@ function SubmitRow({ busy, blocked, onClose }: { busy: boolean; blocked: boolean
         type="submit"
         data-testid="rss-add-submit"
         busy={busy}
-        aria-disabled={!online || busy || blocked}
-        {...(online
-          ? {}
-          : { reason: t({ id: "auth.offline", message: "You are offline. This needs the server." }) })}
+        aria-disabled={busy || held !== undefined}
+        {...(held === undefined ? {} : { reason: held })}
       >
         {busy ? (
           <Trans id="rss.add.checking">Reading the feed</Trans>
@@ -236,6 +249,7 @@ export function AddFeed({
   const { busy, refused, save } = useAdd(workspace, onSaved);
   const minutes = intervalOf(interval);
   const badCap = queue.queue !== DRAFTS && capOf(queue.cap) === null;
+  const held = useHeld(chosen.length === 0, badCap);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy || addressOf(url) === "" || minutes === null || chosen.length === 0 || badCap) return;
@@ -276,7 +290,7 @@ export function AddFeed({
           <Trans id="rss.add.baseline">Items already in the feed are not posted.</Trans>
         </p>
         {refused === null ? null : <Refusal error={refused} />}
-        <SubmitRow busy={busy} blocked={chosen.length === 0 || badCap} onClose={onClose} />
+        <SubmitRow busy={busy} held={held} onClose={onClose} />
       </form>
     </Dialog>
   );

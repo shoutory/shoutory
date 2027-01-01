@@ -328,6 +328,11 @@ function EditorBody({ workspace, rule, drafts, zone, onClose, onSaved, onExists 
   const change = (part: Partial<RuleDraft>) => setDraft((now) => ({ ...now, ...part }));
   const known = browserKnowsZone(draft.tz);
   const ready = known && recurrenceCreateInput.safeParse(bodyOf(draft)).success;
+  const held = !online
+    ? t({ id: "auth.offline", message: "You are offline. This needs the server." })
+    : ready
+      ? undefined
+      : t({ id: "recurring.editor.incomplete", message: "Complete the fields above first." });
   return (
     <Dialog
       isOpen
@@ -374,9 +379,7 @@ function EditorBody({ workspace, rule, drafts, zone, onClose, onSaved, onExists 
             data-testid="recurring-save"
             busy={busy}
             aria-disabled={!ready || busy || !online}
-            {...(online
-              ? {}
-              : { reason: t({ id: "auth.offline", message: "You are offline. This needs the server." }) })}
+            {...(held === undefined ? {} : { reason: held })}
             {...(ready ? { onPress: () => void save() } : {})}
           >
             <Trans id="recurring.editor.save">Save recurring post</Trans>
