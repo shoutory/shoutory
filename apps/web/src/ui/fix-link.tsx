@@ -33,13 +33,17 @@ function opens(fix: string, data: ShellData | undefined, ws: string | undefined,
 type Catalog = NonNullable<ReturnType<typeof reasonCatalog>>;
 type Fix = Parameters<Catalog["pagePath"]>[0];
 
-function PageLink({ catalog, fix }: { catalog: Catalog; fix: Fix }) {
+const OF_A_FILE: ReadonlySet<string> = new Set(["media_unavailable", "media_preparing"]);
+
+function PageLink({ catalog, fix, refusedFile }: { catalog: Catalog; fix: Fix; refusedFile: boolean }) {
   const { ws, postId, channelId, org, id } = useParams();
   const { pathname } = useLocation();
   const data = useRouteLoaderData<ShellData>(SHELL_ROUTE_ID);
   if (!opens(fix, data, ws, org)) return null;
   const path = catalog.pagePath(fix, { workspace: ws, post: postId, channel: channelId, org, item: id });
   if (path === null || path === pathname) return null;
+  // A file a post refuses is taken off in its composer, so the post's own page mends nothing from there.
+  if (refusedFile && pathname === `${path}/edit`) return null;
   return (
     <Link to={path} className="min-h-6 pointer-coarse:min-h-11 self-start text-sm link">
       <Trans id="system.error.open_page">Open the page</Trans>
@@ -53,5 +57,7 @@ export function FixLink({ error }: { error: ApiError }) {
   const catalog = reasonCatalog();
   const key = refusalEntry(error);
   const fix = key && catalog?.REASONS[key].fix;
-  return routed && catalog && fix ? <PageLink catalog={catalog} fix={fix} /> : null;
+  return routed && catalog && fix ? (
+    <PageLink catalog={catalog} fix={fix} refusedFile={OF_A_FILE.has(key)} />
+  ) : null;
 }

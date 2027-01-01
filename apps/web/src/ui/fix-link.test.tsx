@@ -41,6 +41,13 @@ describe("the link under a refusal", () => {
       [],
       `/w/${WS}/posts/${POST}`,
     ],
+    [
+      "is absent in the composer for a file it refused, which is mended there",
+      `/w/${WS}/posts/${POST}/edit`,
+      "media_unavailable",
+      [],
+      null,
+    ],
     ["is absent where an id is missing", `/w/${WS}/queues`, "post_removed", [], null],
     ["is absent on the page itself", `/w/${WS}/posts/${POST}`, "post_removed", [], null],
     ["is absent for a page the person cannot open", `/w/${WS}/queues`, "scope_missing", [], null],
