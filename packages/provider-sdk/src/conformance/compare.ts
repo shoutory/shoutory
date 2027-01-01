@@ -62,7 +62,11 @@ function differences(recorded: unknown, actual: unknown, where: string, failing:
       return recorded.length === actual.length
         ? []
         : [`${where} is ${actual.length === 0 ? "empty" : "not empty"}`];
-    return differences(recorded[0], actual[0], `${where}[0]`, failing);
+    // Every place both lists hold is compared. How long a list is can be the server's own data (its rules, the sizes of
+    // a picture), so a difference of length alone is none.
+    return recorded
+      .slice(0, actual.length)
+      .flatMap((one, index) => differences(one, actual[index], `${where}[${index}]`, failing));
   }
   if (typeof recorded !== "object" || recorded === null || typeof actual !== "object" || actual === null)
     return [];

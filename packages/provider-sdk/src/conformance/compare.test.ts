@@ -37,6 +37,27 @@ describe("compareExchanges", () => {
   });
 });
 
+// An album answers one message for each of its files, so a member only the second one holds is as much the answer.
+describe("compareExchanges and every element of a list", () => {
+  const album = (...files: object[]) => exchange("POST", "/album", 200, { result: files });
+  const recorded = album({ photo: "p" }, { video: "v" });
+
+  it.each([
+    ["another member in the second", album({ photo: "p" }, { document: "v" }), /result\[1\]/],
+    ["another type in the second", album({ photo: "p" }, { video: 7 }), /result\[1\]\.video is number/],
+  ])("fails %s", (_name, actual, problem) => {
+    expect(compareExchanges([recorded], [actual]).join("; ")).toMatch(problem);
+  });
+
+  // A server's own data makes a list longer or shorter (its rules, the sizes of a picture).
+  it.each([
+    ["element by element", album({ photo: "x" }, { video: "y" })],
+    ["in the places both hold, when one is shorter", album({ photo: "x" })],
+  ])("passes a list that matches %s", (_name, actual) => {
+    expect(compareExchanges([recorded], [actual])).toEqual([]);
+  });
+});
+
 describe("compareExchanges answers and order", () => {
   it("fails a different status and a different error code", () => {
     const failure = exchange("POST", "/posts", 400, { code: "too_long", error: "x" });
