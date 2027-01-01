@@ -93,6 +93,22 @@ describe("a label tag", () => {
     act(() => button.click());
     expect(pressed).toHaveBeenCalledOnce();
   });
+
+  it.each([
+    ["a tag that does something", <LabelTag key="one" name="spring" onPress={vi.fn()} />],
+    [
+      "the button for the rest",
+      <TagRow
+        key="rest"
+        tags={Array.from({ length: 4 }, (_, at) => ({ key: `t${at}`, tag: <LabelTag name={`Tag ${at}`} /> }))}
+      />,
+    ],
+  ])("draws %s in the tag's shape, not a button's, and answers the pointer", (_what, element) => {
+    const button = draw(element).querySelector("button");
+    const shape = ["min-h-6", "rounded-pill", "px-2", "text-tag", "data-[hovered]:bg-surface-2"];
+    expect(classes(button, ...shape)).toEqual(shape);
+    expect(classes(button, "min-h-10", "px-5", "gap-3", "rounded-md", "text-md")).toEqual([]);
+  });
 });
 
 describe("a row of tags", () => {

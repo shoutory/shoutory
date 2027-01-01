@@ -28,6 +28,8 @@ const SHAPE =
   "inline-flex min-h-6 max-w-full items-center gap-1 rounded-pill px-2 text-tag font-medium text-text";
 const LABEL = `${SHAPE} border border-border-tag bg-surface`;
 const FOCUS = "outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus";
+// A tag that does something answers the pointer.
+const PRESSABLE = `${LABEL} transition-colors duration-100 data-[hovered]:bg-surface-2 pointer-coarse:min-h-11 ${FOCUS}`;
 // A longer name may be cut, so it takes the keyboard, which shows it whole.
 const LONG_NAME = 20;
 
@@ -74,7 +76,7 @@ export function LabelTag({
         {...marks}
         {...(said === undefined ? {} : { "aria-label": said })}
         onPress={onPress}
-        className={`group ${LABEL} pointer-coarse:min-h-11 ${FOCUS}`}
+        className={`group ${PRESSABLE}`}
       >
         {dot}
         <span className="max-w-48 truncate group-focus-visible:max-w-none group-focus-visible:whitespace-normal">
@@ -128,7 +130,7 @@ export function TagRow({
               id: "ui.tags.more",
               message: plural(rest, { one: "Show 1 more", other: "Show # more" }),
             })}
-            className={`${LABEL} min-w-6 justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${FOCUS}`}
+            className={`${PRESSABLE} min-w-6 justify-center pointer-coarse:min-w-11`}
           >
             <bdi dir="ltr">+{formatNumber(rest, prefs)}</bdi>
           </Button>
