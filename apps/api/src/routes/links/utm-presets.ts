@@ -112,12 +112,14 @@ function registerRead(app: App): void {
   });
 }
 
-function registerWrites(app: App, ipHmac: IpHmac): void {
+function registerCreate(app: App, ipHmac: IpHmac): void {
   defineRoute(app, {
     method: "post",
     path: BASE,
     policy: "session",
     access: EDIT,
+    // A create sent again, after a lost answer, is answered with the preset already made.
+    idempotent: "store",
     params: workspaceParams,
     body: createBody,
     status: 201,
@@ -127,6 +129,9 @@ function registerWrites(app: App, ipHmac: IpHmac): void {
       return readOne(tx, scope.workspaceId, id);
     },
   });
+}
+
+function registerWrites(app: App, ipHmac: IpHmac): void {
   defineRoute(app, {
     method: "patch",
     path: `${BASE}/{preset_id}`,
@@ -175,5 +180,6 @@ function registerWrites(app: App, ipHmac: IpHmac): void {
 
 export function registerUtmPresets(app: App, options: { auth: { ipHmac: IpHmac } }): void {
   registerRead(app);
+  registerCreate(app, options.auth.ipHmac);
   registerWrites(app, options.auth.ipHmac);
 }

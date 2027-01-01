@@ -9,6 +9,7 @@ import { useOnline } from "../../shell/offline-banner";
 import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
+import { useSubmissionKey } from "../../ui/change-actions";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
@@ -154,6 +155,8 @@ function useSave(workspace: string, preset: Preset | null, onSaved: (saved: Pres
   const [form, setForm] = useState(preset === null ? EMPTY : fieldsOf(preset));
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ApiError | null>(null);
+  // A create pressed again after a lost answer carries the same key, so it leaves one preset.
+  const submission = useSubmissionKey();
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy || !online || incomplete(form)) return;
@@ -164,7 +167,9 @@ function useSave(workspace: string, preset: Preset | null, onSaved: (saved: Pres
       const saved = await request(presetSchema, preset === null ? base : `${base}/${preset.id}`, {
         method: preset === null ? "POST" : "PATCH",
         body: bodyOf(form),
+        ...(preset === null ? { idempotencyKey: submission.keyFor(bodyOf(form)) } : {}),
       });
+      submission.done();
       onSaved(saved);
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;

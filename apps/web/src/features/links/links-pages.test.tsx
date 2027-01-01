@@ -160,6 +160,25 @@ describe("a failed save and a delete of a preset", () => {
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("100");
   });
 
+  it("sends one key with a create, the same one again after a lost answer and a new one once it is changed", async () => {
+    const stub = await open("/w/w1/utm-presets", {
+      answer: (call) => (call.method === "POST" ? refusal("internal_error", 500) : undefined),
+    });
+    await press("preset-new");
+    for (const id of ["name", "source", "medium", "campaign"])
+      typeInto(byId(`preset-${id}`) as HTMLInputElement, id);
+    await press("preset-save");
+    await press("preset-save");
+    typeInto(byId("preset-name") as HTMLInputElement, "Another");
+    await press("preset-save");
+    const [first, again, changed] = callsOf(stub, "POST", "/utm-presets").map(
+      (call) => call.headers["Idempotency-Key"],
+    );
+    expect(first).toBeTruthy();
+    expect(again).toBe(first);
+    expect(changed).not.toBe(first);
+  });
+
   it("says a taken name is taken and keeps the form open", async () => {
     await open("/w/w1/utm-presets", {
       answer: (call) =>

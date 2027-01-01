@@ -72,6 +72,7 @@ const send = (
         ...WEB,
         ...(who ? { cookie: who.cookie } : {}),
         "content-type": "application/json",
+        ...(method === "POST" ? key() : {}),
         ...headers,
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -296,6 +297,24 @@ describe("who may call the shortener routes", () => {
       )
     ).rows;
     expect(row?.campaign).toBe("launch");
+  });
+});
+
+describe("a preset create is kept under its key", () => {
+  it("one create of a preset sent twice with one key leaves one preset", async () => {
+    const body = preset("Sent twice");
+    const sent = { "idempotency-key": "links-preset-twice" };
+    const first = await send(user("owner"), "POST", PRESETS(ws), body, sent);
+    const second = await send(user("owner"), "POST", PRESETS(ws), body, sent);
+    expect([first.status, second.status]).toEqual([201, 201]);
+    expect((await dataOf(second)).id).toBe((await dataOf(first)).id);
+    const made = await fx.admin((client) =>
+      client.query("SELECT count(*)::int AS n FROM app.utm_presets WHERE workspace_id = $1 AND name = $2", [
+        ws,
+        "Sent twice",
+      ]),
+    );
+    expect(made.rows[0]?.n).toBe(1);
   });
 });
 
