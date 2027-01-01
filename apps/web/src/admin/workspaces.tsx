@@ -101,28 +101,47 @@ const Size = ({ children }: { children: ReactNode }) => (
 function useSizeColumns(): Column<Row>[] {
   const { t } = useLingui();
   const prefs = useFormatPrefs();
-  const size = (id: string, header: string, value: (row: Row) => ReactNode): Column<Row> => ({
+  const size = (
+    id: string,
+    header: string,
+    value: (row: Row) => ReactNode,
+    none: (row: Row) => boolean,
+  ): Column<Row> => ({
     id,
     header,
     cell: (row) => <Size>{value(row)}</Size>,
+    leftOutOfCard: none,
   });
   return [
-    size("channels", t({ id: "admin.workspaces.col_channels", message: "Channels" }), (row) => (
-      <LocalizedNumber value={row.channels} />
-    )),
-    size("stored", t({ id: "admin.workspaces.col_stored", message: "Stored" }), (row) => (
-      <DirText>{formatBytes(row.stored_bytes, prefs)}</DirText>
-    )),
-    size("published", t({ id: "admin.workspaces.col_published", message: "Published in 30 days" }), (row) => (
-      <LocalizedNumber value={row.published_30d} />
-    )),
+    size(
+      "channels",
+      t({ id: "admin.workspaces.col_channels", message: "Channels" }),
+      (row) => <LocalizedNumber value={row.channels} />,
+      (row) => row.channels === 0,
+    ),
+    size(
+      "stored",
+      t({ id: "admin.workspaces.col_stored", message: "Stored" }),
+      (row) => <DirText>{formatBytes(row.stored_bytes, prefs)}</DirText>,
+      (row) => row.stored_bytes === 0,
+    ),
+    size(
+      "published",
+      t({ id: "admin.workspaces.col_published", message: "Published in 30 days" }),
+      (row) => <LocalizedNumber value={row.published_30d} />,
+      (row) => row.published_30d === 0,
+    ),
     {
-      ...size("last", t({ id: "admin.workspaces.col_last", message: "Last published" }), (row) =>
-        row.last_published_at === null ? (
-          <Trans id="admin.workspaces.never_published">Nothing published yet</Trans>
-        ) : (
-          <LocalizedDateTime value={new Date(row.last_published_at)} timeZone={readZone()} />
-        ),
+      ...size(
+        "last",
+        t({ id: "admin.workspaces.col_last", message: "Last published" }),
+        (row) =>
+          row.last_published_at === null ? (
+            <Trans id="admin.workspaces.never_published">Nothing published yet</Trans>
+          ) : (
+            <LocalizedDateTime value={new Date(row.last_published_at)} timeZone={readZone()} />
+          ),
+        (row) => row.last_published_at === null,
       ),
       className: DATE_CELL,
     },
@@ -147,11 +166,13 @@ function useWorkspaceColumns(now: number, refresh: () => void): Column<Row>[] {
       id: "members",
       header: t({ id: "admin.workspaces.col_members", message: "Members" }),
       cell: (row) => <LocalizedNumber value={row.member_count} />,
+      leftOutOfCard: (row) => row.member_count === 0,
     },
     {
       id: "posts",
       header: t({ id: "admin.workspaces.col_posts", message: "Posts" }),
       cell: (row) => <LocalizedNumber value={row.post_count} />,
+      leftOutOfCard: (row) => row.post_count === 0,
     },
     ...sizes,
     {

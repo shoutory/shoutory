@@ -99,6 +99,7 @@ function RolesTable({
     id,
     header,
     cell: (role) => <LocalizedNumber value={of(role)} />,
+    leftOutOfCard: (role) => of(role) === 0,
   });
   const columns: Column<RoleRow>[] = [
     {

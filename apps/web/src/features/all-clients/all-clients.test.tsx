@@ -1,5 +1,5 @@
 import { act } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   approvalOf,
   channelOf,
@@ -16,6 +16,7 @@ import { allById, byId } from "../../../test/support/composer-api";
 afterEach(() => {
   localStorage.removeItem("shoutory.zone");
   closeApp();
+  vi.restoreAllMocks();
 });
 
 const text = () => (document.body.textContent ?? "").replace(/[⁨⁩]/g, "");
@@ -49,6 +50,25 @@ describe("the clients table", () => {
     const cells = [...(rows[1]?.querySelectorAll("td") ?? [])].map((cell) => cell.textContent);
     expect(cells.slice(2)).toEqual(["Not available", "0", "Not available", "Not available", "Not available"]);
     expect(rows[1]?.querySelector("a")?.getAttribute("href")).toBe("/w/w2");
+  });
+
+  it("keeps on a phone's card only the name, what needs the person, the next post and bad health", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as never,
+    );
+    await visit("/o/o1", {
+      clients: pagedAnswer([
+        clientOf(1),
+        clientOf(2, { failed: 2, reconnect: null, channel_health: "failing", next_post_at: null }),
+      ]),
+    });
+    const named = allById("all-clients-row").map((row) =>
+      [...row.querySelectorAll("dt")].map((term) => term.textContent),
+    );
+    expect(named).toEqual([
+      ["Client", "Next post"],
+      ["Client", "Failed", "Next post", "Channel health"],
+    ]);
   });
 
   it("asks for the next page with its cursor and adds the rows, and has no button on the last page", async () => {

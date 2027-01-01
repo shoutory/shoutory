@@ -217,6 +217,7 @@ function ClientTable({ clients }: { clients: Workspace[] }) {
       id: "slug",
       header: t({ id: "org.clients.col_slug", message: "Address name" }),
       cell: (client) => <DirText dir="ltr">{client.slug}</DirText>,
+      leftOutOfCard: () => true,
     },
     {
       id: "role",

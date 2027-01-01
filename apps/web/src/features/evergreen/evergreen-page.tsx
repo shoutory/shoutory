@@ -254,6 +254,8 @@ function useItemColumns(canEdit: boolean, onAsk: (asking: Asking) => void): Colu
       id: "uses",
       header: t({ id: "evergreen.col.uses", message: "Uses" }),
       cell: ({ item }) => formatNumber(item.uses, prefs),
+      // "Not used yet" already says so, one field above.
+      leftOutOfCard: ({ item }) => item.uses === 0,
     },
     {
       id: "actions",

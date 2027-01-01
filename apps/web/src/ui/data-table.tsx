@@ -13,6 +13,8 @@ export interface Column<Row> {
   readonly rowHeader?: boolean;
   /** For the cells of a wide table. */
   readonly className?: string;
+  /** A row's card keeps its key fields only: a zero count, or a detail found behind the row's link, is left out. */
+  readonly leftOutOfCard?: (row: Row) => boolean;
 }
 
 interface RowAction {
@@ -98,7 +100,7 @@ function CardRow<Row>({ table, row }: { table: Props<Row>; row: Row }) {
       <Card className={`flex flex-col gap-3 ${className}`}>
         <dl className="flex flex-col gap-2">
           {table.columns.map((column) => {
-            const value = column.cell(row);
+            const value = column.leftOutOfCard?.(row) ? null : column.cell(row);
             return value === null ? null : (
               <div key={column.id} className="flex flex-col">
                 <dt className="text-sm text-text-muted">{column.header}</dt>

@@ -91,6 +91,22 @@ describe("a table on a phone", () => {
   });
 });
 
+describe.each([
+  { at: "a phone", phone: true, shown: ["Name"] },
+  { at: "a wide screen", phone: false, shown: ["Name", "Scope"] },
+])("a column its row leaves out of the card, on $at", ({ phone, shown }) => {
+  it("stands only where there is room for it", () => {
+    const { host } = open(phone, {
+      columns: [
+        { id: "name", header: "Name", cell: (row) => row.name },
+        { id: "scope", header: "Scope", cell: (row) => row.scope, leftOutOfCard: () => true },
+      ],
+    });
+    const named = [...host.querySelectorAll("dt, th")].map((term) => term.textContent);
+    expect(named.filter((name) => name !== "Actions")).toEqual(shown);
+  });
+});
+
 const Shared = createContext("");
 function RowScope({ row, children }: { row: Row; children: ReactNode }) {
   return <Shared.Provider value={`of ${row.id}`}>{children}</Shared.Provider>;

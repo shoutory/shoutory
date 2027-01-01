@@ -60,20 +60,21 @@ function Health({ value }: { value: ClientRow["channel_health"] }) {
   );
 }
 
-function useClientColumns(zone: string): Column<ClientRow>[] {
-  const { t } = useLingui();
-  const count = (
-    id: string,
-    header: string,
-    value: (row: ClientRow) => number | null,
-  ): Column<ClientRow> => ({
+/** A count of what needs the person, so a card shows it only when there is some. */
+function count(id: string, header: string, value: (row: ClientRow) => number | null): Column<ClientRow> {
+  return {
     id,
     header,
     cell: (row) => {
       const found = value(row);
       return found === null ? <NotAvailable /> : <Count value={found} />;
     },
-  });
+    leftOutOfCard: (row) => !value(row),
+  };
+}
+
+function useClientColumns(zone: string): Column<ClientRow>[] {
+  const { t } = useLingui();
   const date = (id: string, header: string, value: (row: ClientRow) => string | null): Column<ClientRow> => ({
     id,
     header,
@@ -104,15 +105,19 @@ function useClientColumns(zone: string): Column<ClientRow>[] {
       t({ id: "all_clients.col.next_post", message: "Next post" }),
       (row) => row.next_post_at,
     ),
-    date(
-      "last_result",
-      t({ id: "all_clients.col.last_result", message: "Last result" }),
-      (row) => row.last_result_at,
-    ),
+    {
+      ...date(
+        "last_result",
+        t({ id: "all_clients.col.last_result", message: "Last result" }),
+        (row) => row.last_result_at,
+      ),
+      leftOutOfCard: () => true,
+    },
     {
       id: "health",
       header: t({ id: "all_clients.col.health", message: "Channel health" }),
       cell: (row) => <Health value={row.channel_health} />,
+      leftOutOfCard: (row) => row.channel_health === "ok" || row.channel_health === null,
     },
   ];
 }
