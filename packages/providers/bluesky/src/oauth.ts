@@ -285,13 +285,18 @@ export async function tokenGrant(context: AdapterContext, input: GrantInput): Pr
   );
 }
 
-/** A token answer that is a DPoP token for the atproto scope and has a DID as its subject. */
-export function tokenOf(reply: Extract<Reply, { readonly ok: true }>): TokenAnswer {
+/** A token answer that is a DPoP token for the atproto scope and has a DID as its subject; else nothing. */
+export function usableToken(reply: Extract<Reply, { readonly ok: true }>): TokenAnswer | undefined {
   const parsed = tokenAnswer.safeParse(reply.json);
   const usable =
     parsed.success &&
     parsed.data.token_type.toLowerCase() === "dpop" &&
     parsed.data.scope.split(" ").includes("atproto");
-  if (!usable) throw new Refusal(refused("token_unusable"));
-  return parsed.data;
+  return usable ? parsed.data : undefined;
+}
+
+export function tokenOf(reply: Extract<Reply, { readonly ok: true }>): TokenAnswer {
+  const token = usableToken(reply);
+  if (token === undefined) throw new Refusal(refused("token_unusable"));
+  return token;
 }

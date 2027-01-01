@@ -552,6 +552,21 @@ describe("an attempt that may have spent the token", () => {
       state_reason: "refresh_token_rotated_unknown",
     });
   });
+
+  // The shape an adapter answers with for a token it cannot use: an unknown outcome under its own code.
+  it("an answer the adapter marks unusable, then invalid_grant, is refresh_token_rotated_unknown", async () => {
+    const { channelId } = await connected();
+    const unusable = async () =>
+      ({ ok: false, effect: "none", errorClass: "unknown", providerCode: "token_unusable" }) as const;
+    expect(await service(fetch, fx.db.pool("worker"), unusable).refresh(workspace, channelId)).toEqual({
+      kind: "retry_later",
+      refreshClass: "transient",
+    });
+    sim.faults.failNext("POST /token", FAULT(400, "invalid_grant"));
+    expect(await service().refresh(workspace, channelId)).toMatchObject({
+      reason: "refresh_token_rotated_unknown",
+    });
+  });
 });
 
 const databaseDump = () =>

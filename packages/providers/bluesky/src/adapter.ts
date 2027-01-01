@@ -54,6 +54,7 @@ import {
   thumbprint,
   tokenGrant,
   tokenOf,
+  usableToken,
 } from "./oauth.js";
 import { type Access, accessOf, blobRef, xrpc } from "./pds.js";
 import { jobIdOf, pollVideos, uploadVideo, videoBlob } from "./video.js";
@@ -529,7 +530,11 @@ async function refresh(context: AdapterContext, input: RefreshInput): Promise<Pr
     const grant = { grant_type: "refresh_token", refresh_token: input.refreshToken.expose() };
     const reply = await tokenGrant(context, { server, app, dpopKey: keyOf(dpopKey), grant });
     if (!reply.ok) return refreshFailure(reply);
-    const token = tokenOf(reply);
+    // Answered 200, the server has already turned the old token: what it sent instead being unusable is an unknown
+    // outcome, so the next refusal is read as ours having caused it.
+    const token = usableToken(reply);
+    if (token === undefined)
+      return errorResult({ ...NO_EFFECT, errorClass: "unknown", providerCode: "token_unusable" });
     return {
       ok: true,
       ...NO_EFFECT,

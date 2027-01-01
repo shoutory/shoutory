@@ -403,6 +403,21 @@ describe("secrets (floor)", () => {
   });
 });
 
+// The server has already turned the old token when it answers 200, so an answer we cannot use is not a refusal.
+describe("a refresh answered with a token we cannot use", () => {
+  it("is an unknown outcome, not a fault of the setup", async () => {
+    const net = await network({ scope: "transition:generic" });
+    const answer = await createBlueskyAdapter().refresh?.(net.context, refreshInput(makeKeys()));
+    expect(answer).toMatchObject({
+      ok: false,
+      effect: "none",
+      errorClass: "unknown",
+      providerCode: "token_unusable",
+    });
+    expect(refreshClassOf(answer ?? {}, blueskyManifest.refreshErrorMap)).toBe("transient");
+  });
+});
+
 describe("starting a sign-in", () => {
   it("pushes the request with the handle and sends the browser only the request URI", async () => {
     const net = await network({ nonces: false });
