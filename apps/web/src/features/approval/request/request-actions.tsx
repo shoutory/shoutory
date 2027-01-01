@@ -4,6 +4,7 @@ import {
   decideAnswer,
   decideInput,
   type RequestAnswer,
+  undoAnswer,
 } from "@shoutory/core/approval/view-model";
 import { type ReactNode, useId, useState } from "react";
 import { z } from "zod";
@@ -34,7 +35,7 @@ interface Props {
   onDone: (said: ReactNode, changed: boolean) => void;
 }
 
-type Done = DecideAnswer["outcome"] | "undo" | "withdraw";
+type Done = DecideAnswer["outcome"] | "undo" | "undo_withdrawn" | "withdraw";
 
 // The call of one action; its answer names what to tell the person.
 async function send(
@@ -62,6 +63,10 @@ async function send(
       idempotencyKey: crypto.randomUUID(),
     });
     return answer.outcome;
+  }
+  if (act === "undo") {
+    const { state } = await request(undoAnswer, `${base}/undo`, { method: "POST" });
+    return state === "withdrawn" ? "undo_withdrawn" : "undo";
   }
   await request(anyAnswer, `${base}/${act}`, { method: "POST" });
   return act;
@@ -96,6 +101,11 @@ function useSaid(view: RequestAnswer): (done: Done) => string {
       undo: t({
         id: "approval.done.undo",
         message: "Your approval is taken back. Every approver decides again from step 1.",
+      }),
+      undo_withdrawn: t({
+        id: "approval.done.undo_withdrawn",
+        message:
+          "Your approval is taken back. The post is a draft again and will not go out, and no new review starts.",
       }),
       withdraw: t({ id: "approval.done.withdraw", message: "The request is withdrawn." }),
     })[done];

@@ -18799,6 +18799,14 @@ msgid "portal.said.undone"
 msgstr "Your approval is withdrawn and the review starts again"
 
 #. js-lingui-explicit-id
+msgid "approval.done.undo_withdrawn"
+msgstr "Your approval is taken back. The post is a draft again and will not go out, and no new review starts."
+
+#. js-lingui-explicit-id
+msgid "portal.said.withdrawn"
+msgstr "Your approval is withdrawn. The post is a draft again and will not go out, and no new review starts."
+
+#. js-lingui-explicit-id
 msgid "zones.unknown"
 msgstr "Your browser does not know this time zone, so a time cannot be set in it here. Update the browser, or choose another zone."
 

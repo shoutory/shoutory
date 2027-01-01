@@ -9,6 +9,7 @@ import {
   type InboxItem,
   inboxAnswer,
   requestAnswer,
+  undoAnswer,
 } from "@shoutory/core/approval/view-model";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
@@ -332,7 +333,12 @@ function registerUndo(app: App, auth: AuthService): void {
         c.get("requestId"),
         auth.ipHmac(c.get("clientAddress")),
       ]);
-      return { request_id: ids.request_id, state: "open" };
+      // The undo itself answers nothing; the state it left is read in the same transaction.
+      const left = await tx.query<{ state: string }>(
+        "SELECT state FROM app.approval_requests WHERE workspace_id = $1 AND id = $2",
+        [scope.workspaceId, ids.request_id],
+      );
+      return undoAnswer.parse({ request_id: ids.request_id, state: left.rows[0]?.state });
     },
   });
 }

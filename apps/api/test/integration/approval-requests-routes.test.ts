@@ -880,13 +880,50 @@ describe("a budget request that nothing has changed under", () => {
   });
 });
 
+const approved = async () => {
+  const p = await live({ author: "editor", steps: alone() });
+  expect((await decide(p, user("approver"), { decision: "approve" })).status).toBe(200);
+  return p;
+};
+const undo = (p: Planted) => send(user("approver"), `${ROOT(p.ws)}/${p.request}/undo`);
+
+// Makes the request an agent's whose key ended after it was made.
+const askedByEndedAgent = (p: Planted) =>
+  fx.admin(async (client) => {
+    const key = await client.query(
+      `INSERT INTO app.api_keys (organization_id, public_id, secret_hmac, name, scopes, never_expires_reason,
+         revoked_at, created_by_actor_ref)
+       SELECT organization_id, $2, $3, 'ended agent', ARRAY['posts:create'], 'a test key', clock_timestamp(), $4
+       FROM app.workspaces WHERE id = $1 RETURNING id`,
+      [
+        p.ws,
+        randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase(),
+        createHash("sha256").update(randomUUID()).digest(),
+        user("editor").id,
+      ],
+    );
+    const agent = await client.query(
+      `INSERT INTO app.agent_policies (workspace_id, api_key_id, mode, daily_post_cap, allowed_kinds)
+       VALUES ($1, $2, 'bounded', 3, ARRAY['schedule']) RETURNING id`,
+      [p.ws, key.rows[0].id],
+    );
+    await client.query("UPDATE app.approval_requests SET agent_policy_id = $2 WHERE id = $1", [
+      p.request,
+      agent.rows[0].id,
+    ]);
+  });
+
+describe("undoing the approval of an agent whose key has ended since", () => {
+  it("answers withdrawn, since no one could act on a new review", async () => {
+    const p = await approved();
+    await askedByEndedAgent(p);
+    const answer = await undo(p);
+    expect(await answer.json()).toMatchObject({ data: { request_id: p.request, state: "withdrawn" } });
+    expect(await stateOf(p.request)).toBe("withdrawn");
+  });
+});
+
 describe("undoing an approval", () => {
-  const approved = async () => {
-    const p = await live({ author: "editor", steps: alone() });
-    expect((await decide(p, user("approver"), { decision: "approve" })).status).toBe(200);
-    return p;
-  };
-  const undo = (p: Planted) => send(user("approver"), `${ROOT(p.ws)}/${p.request}/undo`);
   const forced = (sql: string, request: string) =>
     fx.admin(async (client) => {
       await client.query("BEGIN");
@@ -898,7 +935,9 @@ describe("undoing an approval", () => {
   it("inside the window reopens the request from step 1 and a second undo answers 403 not_decider", async () => {
     const p = await approved();
     expect(await grantCount(p.ws)).toBe(1);
-    expect((await undo(p)).status).toBe(200);
+    const first = await undo(p);
+    expect(first.status).toBe(200);
+    expect(await first.json()).toMatchObject({ data: { request_id: p.request, state: "open" } });
     expect(await stateOf(p.request)).toBe("open");
     expect(await reasonOf(await undo(p))).toEqual([403, "forbidden", "not_decider"]);
   });

@@ -1,9 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { decideAnswer } from "@shoutory/core/approval/view-model";
+import { decideAnswer, undoAnswer } from "@shoutory/core/approval/view-model";
 import { portalRequest } from "@shoutory/core/portal/view-model";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import { z } from "zod";
 import { useActions } from "../../auth/auth-frame";
 import { request } from "../../http/client";
 import { Banner } from "../../ui/banner";
@@ -34,7 +33,7 @@ import { PortalFailure, usePortal } from "./portal-shell";
 import { ShownCard, ShownSettings, ShownWarning } from "./shown-extras";
 
 // One post in plain words, what the client can do with it now, and the talk about it.
-type Notice = "approved" | "changes" | "undone";
+type Notice = "approved" | "changes" | "undone" | "withdrawn";
 
 function Schedule({ variant }: { variant: Variant }) {
   const { inZone } = useDates();
@@ -174,9 +173,7 @@ function Why({ view }: { view: RequestView }) {
   return null;
 }
 
-const undone = z.object({ request_id: z.string(), state: z.string() });
-
-function Undo({ view, onDone }: { view: RequestView; onDone: () => void }) {
+function Undo({ view, onDone }: { view: RequestView; onDone: (said: Notice) => void }) {
   const { time } = useDates();
   const actions = useActions();
   if (view.undo_until === null) {
@@ -205,8 +202,9 @@ function Undo({ view, onDone }: { view: RequestView; onDone: () => void }) {
           aria-disabled={actions.busy !== null || !actions.online}
           onPress={() =>
             void actions.run("undo", async () => {
-              await request(undone, `${requestPath(view.request_id)}/undo`, { method: "POST" });
-              onDone();
+              const path = `${requestPath(view.request_id)}/undo`;
+              const { state } = await request(undoAnswer, path, { method: "POST" });
+              onDone(state === "withdrawn" ? "withdrawn" : "undone");
             })
           }
         >
@@ -324,6 +322,11 @@ function Said({ notice }: { notice: Notice }) {
       {notice === "undone" ? (
         <Trans id="portal.said.undone">Your approval is withdrawn and the review starts again</Trans>
       ) : null}
+      {notice === "withdrawn" ? (
+        <Trans id="portal.said.withdrawn">
+          Your approval is withdrawn. The post is a draft again and will not go out, and no new review starts.
+        </Trans>
+      ) : null}
     </Banner>
   );
 }
@@ -363,7 +366,7 @@ function Loaded({
           ))}
         </ul>
       ) : null}
-      <Undo view={view} onDone={() => settled("undone")} />
+      <Undo view={view} onDone={settled} />
       {answers === null ? null : <HoldResult answers={answers} variants={view.variants} />}
       {view.can_hold ? (
         <Hold

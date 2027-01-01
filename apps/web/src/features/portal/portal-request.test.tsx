@@ -349,6 +349,22 @@ describe("a post in the client's review after a decision", () => {
   });
 });
 
+describe("taking back the approval of a post whose agent has ended", () => {
+  it("says that no new review starts when the undo withdrew the request", async () => {
+    stubPortal({
+      view: () => json({ data: requestView({ can_decide: false, undo_until: "2099-06-01T09:10:00.000Z" }) }),
+      undo: () => json({ data: { request_id: REQUEST_ID, state: "withdrawn" } }),
+    });
+    const { host } = await openApp(PATH);
+    click(byId("portal-undo") as HTMLElement);
+    await settle();
+    expect(host.textContent).toContain(
+      "Your approval is withdrawn. The post is a draft again and will not go out, and no new review starts.",
+    );
+    expect(host.textContent).not.toContain("the review starts again");
+  });
+});
+
 const sending = (send: string, over: Record<string, unknown> = {}) =>
   requestView({
     state: "approved",

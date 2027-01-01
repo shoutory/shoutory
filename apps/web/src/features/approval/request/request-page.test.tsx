@@ -574,7 +574,9 @@ describe("deciding", () => {
 
   it("tells that every approver decides again before an approval is undone", async () => {
     const { stub } = await open(requestView({ undo_until: "2099-06-01T06:00:00.000Z" }), (call) =>
-      call.method === "POST" && call.path.endsWith("/undo") ? json({ data: {} }) : undefined,
+      call.method === "POST" && call.path.endsWith("/undo")
+        ? json({ data: { request_id: REQ(1), state: "open" } })
+        : undefined,
     );
     await click(byId("approval-undo") as HTMLElement);
     await settle();
@@ -582,6 +584,27 @@ describe("deciding", () => {
     await click(byId("approval-dialog-confirm") as HTMLElement);
     await settle();
     expect(callsOf(stub, "POST", "/undo")).toHaveLength(1);
+  });
+});
+
+describe("after an approval is undone", () => {
+  it.each([
+    ["open", "Your approval is taken back. Every approver decides again from step 1."],
+    [
+      "withdrawn",
+      "Your approval is taken back. The post is a draft again and will not go out, and no new review starts.",
+    ],
+  ])("says what is true when the request is %s after the undo", async (state, words) => {
+    await open(requestView({ undo_until: "2099-06-01T06:00:00.000Z" }), (call) =>
+      call.method === "POST" && call.path.endsWith("/undo")
+        ? json({ data: { request_id: REQ(1), state } })
+        : undefined,
+    );
+    await click(byId("approval-undo") as HTMLElement);
+    await settle();
+    await click(byId("approval-dialog-confirm") as HTMLElement);
+    await settle();
+    expect(document.body.textContent).toContain(words);
   });
 });
 

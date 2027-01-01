@@ -36,6 +36,15 @@ export const decideAnswer = z.strictObject({
 });
 export type DecideAnswer = z.infer<typeof decideAnswer>;
 
+/**
+ * What taking an approval back leaves: the request open again, or withdrawn when the post was written by an agent whose
+ * key or app grant has ended, so that no one could act on a new review.
+ */
+export const undoAnswer = z.strictObject({
+  request_id: z.string(),
+  state: z.enum(["open", "withdrawn"]),
+});
+
 /** Why a caller may not decide a request now; the order is the order the decision refuses in. */
 export const DECIDE_REASONS = [
   "already_decided",

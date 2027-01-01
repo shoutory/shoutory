@@ -18799,6 +18799,14 @@ msgid "portal.said.undone"
 msgstr "سحبت موافقتك، وتبدأ المراجعة من جديد"
 
 #. js-lingui-explicit-id
+msgid "approval.done.undo_withdrawn"
+msgstr "تراجعت عن موافقتك. عاد المنشور مسودة ولن يُنشر، ولا تبدأ مراجعة جديدة."
+
+#. js-lingui-explicit-id
+msgid "portal.said.withdrawn"
+msgstr "سحبت موافقتك. عاد المنشور مسودة ولن يُنشر، ولا تبدأ مراجعة جديدة."
+
+#. js-lingui-explicit-id
 msgid "zones.unknown"
 msgstr "لا يعرف متصفحك هذه المنطقة الزمنية، لذلك لا يمكن تحديد وقت بها هنا. حدّث المتصفح أو اختر منطقة أخرى."
 
