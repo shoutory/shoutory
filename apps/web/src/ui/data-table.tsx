@@ -23,7 +23,7 @@ interface RowAction {
 }
 
 /** What a screen puts on a row, whichever way it is drawn. */
-export type RowProps = {
+type RowProps = {
   readonly ref?: Ref<HTMLElement> | RefCallback<HTMLElement>;
   /** Marks a row that stands out, on either width. */
   readonly className?: string | undefined;
