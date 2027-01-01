@@ -123,7 +123,11 @@ describe("the notice in a tab that stays open", () => {
 });
 
 describe("the Calendar link", () => {
-  it("sits after Home in the rail, goes to the workspace's calendar, and is in More, not the bar", async () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("sits after Home in the rail, goes to the workspace's calendar, and is in the bar, not More", async () => {
     stubApi();
     const { host } = await openApp("/w/w1");
     const rail = [...(host.querySelector("nav")?.querySelectorAll("a") ?? [])].map(
@@ -134,10 +138,27 @@ describe("the Calendar link", () => {
       (one) => one.textContent === "Calendar",
     );
     expect(link?.getAttribute("href")).toBe("/w/w1/calendar");
-    expect(link?.className).toContain("max-md:hidden");
+    expect(link?.className).not.toContain("max-md:hidden");
     press(host.querySelector('[data-testid="nav-more"]') as HTMLElement, "Enter");
     await settle();
-    expect(document.querySelector('[data-testid="nav-more-calendar"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="nav-more-calendar"]')).toBeNull();
+  });
+
+  it("stands between Home and New post in the phone's bar", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query) =>
+        ({
+          matches: query === "(width < 48rem)",
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }) as never,
+    );
+    stubApi();
+    const { host } = await openApp("/w/w1");
+    const bar = [...host.querySelectorAll("nav a")]
+      .filter((link) => !link.classList.contains("max-md:hidden"))
+      .map((link) => link.textContent);
+    expect(bar).toEqual(["Home", "Calendar", "New post", "Posts"]);
   });
 });
 

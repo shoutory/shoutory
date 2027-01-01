@@ -44,7 +44,9 @@ function usePostLinks(ws: string, canCompose: boolean): RailLink[] {
   const here = (path: string) => `/w/${ws}${path}`;
   return [
     own("today", here(""), "home", t({ id: "shell.nav.home", message: "Home" }), { bar: true, end: true }),
-    own("today", here("/calendar"), "calendar", t({ id: "shell.nav.calendar", message: "Calendar" })),
+    own("today", here("/calendar"), "calendar", t({ id: "shell.nav.calendar", message: "Calendar" }), {
+      bar: true,
+    }),
     own("today", here("/board"), "board", t({ id: "shell.nav.board", message: "Board" })),
     own("publishing", here("/posts"), "posts", t({ id: "posts.title", message: "Posts" }), {
       bar: true,
