@@ -11,10 +11,12 @@ const pad = (value: number) => String(value).padStart(2, "0");
 
 // The earliest time of day a shown post holds, as the half hour of the row it is drawn in.
 function firstSlot(events: readonly EventInput[], zone: string, from: number, to: number): string {
+  // Every event of this grid starts at an instant the server gave.
   const minutes = events.flatMap((event) => {
-    const at = Date.parse(String(event.start));
+    const instant = Temporal.Instant.from(String(event.start));
+    const at = instant.epochMilliseconds;
     if (!(at >= from && at < to)) return [];
-    const seen = Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(zone);
+    const seen = instant.toZonedDateTimeISO(zone);
     return [seen.hour * 60 + seen.minute];
   });
   const first = minutes.length === 0 ? DAY_STARTS * 60 : Math.min(...minutes);
