@@ -26,7 +26,7 @@ const MARKS: Record<Tone, string> = {
 };
 const SHAPE =
   "inline-flex min-h-6 max-w-full items-center gap-1 rounded-pill px-2 text-tag font-medium text-text";
-const LABEL = `${SHAPE} border border-border bg-surface`;
+const LABEL = `${SHAPE} border border-border-tag bg-surface`;
 const FOCUS = "outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus";
 // A longer name may be cut, so it takes the keyboard, which shows it whole.
 const LONG_NAME = 20;

@@ -6,6 +6,7 @@
   --color-surface-2: #ece7dc;
   --color-border: #d8d2c4;
   --color-border-control: #8f887a;
+  --color-border-tag: #d8d2c4;
   --color-text: #1b1a17;
   --color-text-muted: #5e5a52;
   --color-primary: #ffc800;
@@ -92,6 +93,8 @@
   --color-surface-2: #292622;
   --color-border: #2e2b26;
   --color-border-control: #78726a;
+  /* The quiet border is lost on a card in the dark. */
+  --color-border-tag: #78726a;
   --color-text: #ede8dd;
   --color-text-muted: #a39e92;
   --color-on-primary: #141311;

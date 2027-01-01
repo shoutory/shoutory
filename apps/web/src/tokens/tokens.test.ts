@@ -86,6 +86,18 @@ describe("token pairs meet WCAG AA contrast in light and dark", () => {
   });
 });
 
+describe("the edge of a tag", () => {
+  const edge = (theme: Tokens) => hexOf(colour(theme, "color-border-tag"));
+
+  it("is the quiet border in the light and the control border in the dark, where the quiet one is lost", () => {
+    expect(edge(light)).toBe(hexOf(colour(light, "color-border")));
+    expect(edge(dark)).toBe(hexOf(colour(dark, "color-border-control")));
+    expect(contrast(colour(dark, "color-border-tag"), colour(dark, "color-surface"))).toBeGreaterThanOrEqual(
+      3,
+    );
+  });
+});
+
 // The smallest size a word is written at, in either language. A tag's Latin words are the one smaller size.
 const FLOOR_PX = 14;
 const LATIN_TAG_PX = 13;

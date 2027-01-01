@@ -63,11 +63,8 @@ const LONG = "A campaign with a very long name indeed";
 describe("a label tag", () => {
   it("is on the surface with a border, and a dot of its colour before its name", () => {
     const tag = draw(<LabelChip name="Launch" colour="teal" />).firstElementChild;
-    expect(classes(tag, "bg-surface", "border", "rounded-pill")).toEqual([
-      "bg-surface",
-      "border",
-      "rounded-pill",
-    ]);
+    const shape = ["bg-surface", "border", "border-border-tag", "rounded-pill"];
+    expect(classes(tag, ...shape)).toEqual(shape);
     const dot = tag?.querySelector('[data-colour="teal"]');
     expect(classes(dot, "size-2", "bg-label-teal")).toEqual(["size-2", "bg-label-teal"]);
     expect(tag?.querySelector("[tabindex]")).toBeNull();
