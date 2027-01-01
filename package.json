@@ -21,6 +21,7 @@
     "image-smoke": "node scripts/image-smoke.mjs",
     "quick-start": "node scripts/quick-start.mjs",
     "e2e": "playwright test --config e2e/playwright.config.ts",
+    "upgrade": "playwright test --config e2e/upgrade/playwright.config.ts",
     "build": "tsc -b && pnpm --filter @shoutory/web run build",
     "knip": "knip",
     "verify": "node scripts/verify.mjs"

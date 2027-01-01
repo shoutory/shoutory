@@ -255,7 +255,7 @@ export const STEPS = [
     watch: [...IMAGE_INPUTS, "README.md", "scripts/quick-start.mjs"],
     command: pnpm("run", "quick-start"),
   },
-  { name: "upgrade", globs: ["e2e/upgrade/**"], command: pnpm("run", "upgrade") },
+  { name: "upgrade", docker: true, globs: ["e2e/upgrade/**"], command: pnpm("run", "upgrade") },
   {
     name: "semgrep",
     docker: true,

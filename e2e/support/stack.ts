@@ -223,24 +223,30 @@ function saveServerSide(project: string, env: NodeJS.ProcessEnv): void {
   }
 }
 
-/** `folders` are the simulators' certificate and bundle folders (compose reads them from the environment). */
-export function startStack(folders: NodeJS.ProcessEnv): Stack {
+/**
+ * `folders` are the simulators' certificate and bundle folders (compose reads them from the environment). With
+ * `published` the stack runs that published image as it is; otherwise it builds the checkout's.
+ */
+export function startStack(folders: NodeJS.ProcessEnv, published?: string): Stack {
   removeStale();
   const project = `${PREFIX}${randomBytes(4).toString("hex")}`;
-  const image = `${project}:local`;
+  const image = published ?? `${project}:local`;
   const down = () => {
     compose(project, runEnvironment(image, folders), ["down", "--volumes", "--remove-orphans"], true);
-    spawnSync("docker", ["image", "rm", "--force", image], { stdio: "ignore" });
+    // A published image was not built here and may be in use by others on the machine.
+    if (!published) spawnSync("docker", ["image", "rm", "--force", image], { stdio: "ignore" });
     rmSync(STATE_DIR, { recursive: true, force: true });
   };
   try {
     const env = startSidecar(project, runEnvironment(image, folders));
-    compose(project, env, ["up", "--detach", "--build", "--wait", "--wait-timeout", "300"]);
+    const build = published ? "--no-build" : "--build";
+    compose(project, env, ["up", "--detach", build, "--wait", "--wait-timeout", "300"]);
     const mailPort = publishedPort(project, env, "mail", "8025");
     const simulatorPort = publishedPort(project, env, "simulators", "443");
     const controlPort = publishedPort(project, env, "simulators", "8080");
     const controlToken = env.SHOUTORY_E2E_CONTROL_TOKEN ?? "";
-    plantFlags(project, env);
+    // The flags are for the browser journeys, and an earlier release's database has no such flags to set.
+    if (!published) plantFlags(project, env);
     return {
       project,
       mailUrl: `http://127.0.0.1:${mailPort}`,

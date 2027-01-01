@@ -315,9 +315,18 @@ jobs:
       - id: size-budget
         if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.web-build.outcome == 'success' }}
         run: pnpm verify --only size-budget
+      # Starts the published release, upgrades its database and sends posts through the provider simulators.
       - id: upgrade
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm verify --only upgrade
+      # As in the e2e job: the server's logs of a failed run, which hold only the run's own random test values.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() && steps.upgrade.outcome == 'failure' }}
+        with:
+          name: upgrade-results
+          path: test-results
+          if-no-files-found: ignore
+          retention-days: 3
 
   e2e:
     name: e2e (${{ matrix.shard }})
