@@ -232,24 +232,24 @@ const NOTICE_TEMPLATES = {
     en: {
       subject: (v) => `Access to ${channelOf("en", v)} expires in ${daysOf("en", v)}`,
       text: (v) =>
-        `The connection to ${channelOf("en", v)} expires in ${daysOf("en", v)}. Reconnect it from the Channels page before then, or posts to it will wait until you do.`,
+        `The connection to ${channelOf("en", v)} expires in ${daysOf("en", v)}. Reconnect it from the Channels page before then, or posts to it will wait until you do. Those whose time passes meanwhile then wait for your answer.`,
     },
     ar: {
       subject: (v) => `ينتهي الاتصال بالقناة ${channelOf("ar", v)} خلال ${daysOf("ar", v)}`,
       text: (v) =>
-        `ينتهي الاتصال بالقناة ${channelOf("ar", v)} خلال ${daysOf("ar", v)}. أعد ربطها من صفحة القنوات قبل ذلك، وإلا ستنتظر المنشورات الموجّهة إليها حتى تفعل.`,
+        `ينتهي الاتصال بالقناة ${channelOf("ar", v)} خلال ${daysOf("ar", v)}. أعد ربطها من صفحة القنوات قبل ذلك، وإلا ستنتظر المنشورات الموجّهة إليها حتى تفعل، وما يفوت موعده منها في الأثناء تنتظر قرارك.`,
     },
   }),
   reconnect_deadline: notice({
     en: {
       subject: (v) => `Reconnect ${channelOf("en", v)} within ${daysOf("en", v)}`,
       text: (v) =>
-        `${channelOf("en", v)} is not connected. Its waiting posts are kept for ${daysOf("en", v)} more. Reconnect it from the Channels page to send them; after that they go back to your drafts.`,
+        `${channelOf("en", v)} is not connected. Its waiting posts are kept for ${daysOf("en", v)} more. Reconnect it from the Channels page: those whose time has not come then go out at their time, and those whose time passes meanwhile wait for your answer. After that they go back to your drafts.`,
     },
     ar: {
       subject: (v) => `أعد ربط القناة ${channelOf("ar", v)} خلال ${daysOf("ar", v)}`,
       text: (v) =>
-        `القناة ${channelOf("ar", v)} غير متصلة. تُحفظ منشوراتها المنتظرة ${daysOf("ar", v)} أخرى. أعد ربطها من صفحة القنوات لإرسالها، وبعد ذلك تعود إلى مسوداتك.`,
+        `القناة ${channelOf("ar", v)} غير متصلة. تُحفظ منشوراتها المنتظرة ${daysOf("ar", v)} أخرى. أعد ربطها من صفحة القنوات: ما لم يحن موعده يُنشر في موعده، وما يفوت موعده في الأثناء تنتظر قرارك. وبعد ذلك تعود المنشورات إلى مسوداتك.`,
     },
   }),
   approval_reminder: notice({

@@ -350,7 +350,7 @@ msgstr "{days, plural, one {{daysShown} day checked} other {{daysShown} days che
 
 #. js-lingui-explicit-id
 msgid "notices.reconnect_deadline"
-msgstr "{days, plural, one {{who} is not connected. Its waiting posts are kept for 1 more day.} other {{who} is not connected. Its waiting posts are kept for {shown} more days.}}"
+msgstr "{days, plural, one {{who} is not connected. Its waiting posts are kept for 1 more day. Those whose time passes meanwhile wait for your answer.} other {{who} is not connected. Its waiting posts are kept for {shown} more days. Those whose time passes meanwhile wait for your answer.}}"
 
 #. js-lingui-explicit-id
 msgid "notices.token_expiry"
@@ -10969,7 +10969,7 @@ msgstr "Reconnect by <0/>; after that these posts become drafts"
 
 #. js-lingui-explicit-id
 msgid "posts.meaning.held"
-msgstr "Reconnect by <0/>; after that this becomes a draft"
+msgstr "Reconnect by <0/>; after that this becomes a draft. If its time passes first, it waits for your answer"
 
 #. js-lingui-explicit-id
 msgid "composer.picker.reconnect_needed"
@@ -10989,7 +10989,7 @@ msgstr "Reconnect the channel"
 
 #. js-lingui-explicit-id
 msgid "posts.meaning.held_no_date"
-msgstr "Reconnect the channel; after the deadline this becomes a draft"
+msgstr "Reconnect the channel; after the deadline this becomes a draft. If its time passes first, it waits for your answer"
 
 #. js-lingui-explicit-id
 msgid "connect.secret.reconnect.title"
@@ -18627,7 +18627,7 @@ msgstr "You can read the board. Moving posts needs a role that can edit them."
 
 #. js-lingui-explicit-id
 msgid "channels.disconnect.window"
-msgstr "You can reconnect for 30 days. Posts waiting for this channel are held, not deleted; after 30 days they become drafts. Your data is kept."
+msgstr "You can reconnect for 30 days. Posts waiting for this channel are held, not deleted. Once you reconnect, those whose time has not come go out at their time, and those whose time passes meanwhile wait for your answer. After 30 days they become drafts. Your data is kept."
 
 #. js-lingui-explicit-id
 msgid "device.remove_later"

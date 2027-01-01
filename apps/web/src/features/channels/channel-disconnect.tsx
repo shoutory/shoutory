@@ -339,8 +339,9 @@ function Promises({ provider, revokeSupported }: { provider: string; revokeSuppo
     <>
       <p>
         <Trans id="channels.disconnect.window">
-          You can reconnect for 30 days. Posts waiting for this channel are held, not deleted; after 30 days
-          they become drafts. Your data is kept.
+          You can reconnect for 30 days. Posts waiting for this channel are held, not deleted. Once you
+          reconnect, those whose time has not come go out at their time, and those whose time passes meanwhile
+          wait for your answer. After 30 days they become drafts. Your data is kept.
         </Trans>
       </p>
       <p>

@@ -372,11 +372,13 @@ function attentionMeaning({ word, provider, channel, deadline, zone, reason }: M
     case "blocked_reconnect":
       return deadline === null ? (
         <Trans id="posts.meaning.held_no_date">
-          Reconnect the channel; after the deadline this becomes a draft
+          Reconnect the channel; after the deadline this becomes a draft. If its time passes first, it waits
+          for your answer
         </Trans>
       ) : (
         <Trans id="posts.meaning.held">
-          Reconnect by <LocalizedDateTime value={deadline} timeZone={zone} />; after that this becomes a draft
+          Reconnect by <LocalizedDateTime value={deadline} timeZone={zone} />; after that this becomes a
+          draft. If its time passes first, it waits for your answer
         </Trans>
       );
     case "unknown_external_state":

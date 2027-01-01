@@ -1304,7 +1304,7 @@ describe("held posts are moved once", () => {
     await rows("UPDATE app.channels SET reconnect_deadline = now() - interval '1 second' WHERE id = $1", [
       p.channel,
     ]);
-    const id = await plant(p, BLOCKED("pending", { lateness_deadline: -600 }));
+    const id = await plant(p, BLOCKED("pending", { lateness_deadline: 600 }));
     await admin(async (reconnect) => {
       await reconnect.query("BEGIN");
       await reconnect.query(
@@ -1335,7 +1335,7 @@ describe("held posts are moved once", () => {
 
   it("a row whose post another transaction holds is skipped, and moved by the next sweep", async () => {
     const p = await newProvider();
-    const id = await plant(p, BLOCKED("pending", { lateness_deadline: -600 }));
+    const id = await plant(p, BLOCKED("pending", { lateness_deadline: 600 }));
     await admin(async (holder) => {
       await holder.query("BEGIN");
       await holder.query(

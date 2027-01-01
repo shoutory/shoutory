@@ -83,8 +83,8 @@ function useChannelSentence() {
         return t({
           id: "notices.reconnect_deadline",
           message: plural(days, {
-            one: `${who} is not connected. Its waiting posts are kept for 1 more day.`,
-            other: `${who} is not connected. Its waiting posts are kept for ${shown} more days.`,
+            one: `${who} is not connected. Its waiting posts are kept for 1 more day. Those whose time passes meanwhile wait for your answer.`,
+            other: `${who} is not connected. Its waiting posts are kept for ${shown} more days. Those whose time passes meanwhile wait for your answer.`,
           }),
         });
       case "channel_at_risk":
