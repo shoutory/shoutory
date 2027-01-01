@@ -25,6 +25,8 @@ interface RowAction {
 /** What a screen puts on a row, whichever way it is drawn. */
 export type RowProps = {
   readonly ref?: Ref<HTMLElement> | RefCallback<HTMLElement>;
+  /** Marks a row that stands out, on either width. */
+  readonly className?: string | undefined;
   readonly [data: `data-${string}`]: string | undefined;
 };
 
@@ -33,6 +35,8 @@ interface Props<Row> {
   label: string;
   /** The id of a heading on the screen that says the same, which then names the wide table. */
   labelledBy?: string;
+  /** The caption alone names the wide table, where the region around it is read with the same words. */
+  captionNames?: boolean;
   rows: readonly Row[];
   rowId: (row: Row) => string;
   /** The words that tell one row's actions from another's to a screen reader. */
@@ -80,9 +84,10 @@ function Scoped<Row>({ table, row, children }: { table: Props<Row>; row: Row; ch
 
 function CardRow<Row>({ table, row }: { table: Props<Row>; row: Row }) {
   const offered = table.actions?.(row) ?? [];
+  const { className = "", ...marks } = table.rowProps?.(row) ?? {};
   return (
-    <li {...(table.rowProps?.(row) as object)}>
-      <Card className="flex flex-col gap-3">
+    <li {...(marks as object)}>
+      <Card className={`flex flex-col gap-3 ${className}`}>
         <dl className="flex flex-col gap-2">
           {table.columns.map((column) => (
             <div key={column.id} className="flex flex-col">
@@ -129,8 +134,9 @@ function GridHead<Row>({ columns, actions }: Props<Row>) {
 }
 
 function GridRow<Row>({ table, row }: { table: Props<Row>; row: Row }) {
+  const { className = "", ...marks } = table.rowProps?.(row) ?? {};
   return (
-    <tr {...(table.rowProps?.(row) as object)} className="border-b border-border">
+    <tr {...(marks as object)} className={`border-b border-border ${className}`}>
       {table.columns.map((column) => {
         const Cell = column.rowHeader ? "th" : "td";
         return (
@@ -162,7 +168,7 @@ function Grid<Row>(table: Props<Row>) {
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset would group form fields; this is a scrolling region
     <div
-      role="group"
+      role="region"
       aria-label={table.label}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region has to take the keyboard to be scrolled
       tabIndex={0}
@@ -170,7 +176,7 @@ function Grid<Row>(table: Props<Row>) {
       className="overflow-x-auto"
     >
       <table
-        aria-label={table.labelledBy ? undefined : table.label}
+        aria-label={table.labelledBy || table.captionNames ? undefined : table.label}
         aria-labelledby={table.labelledBy}
         className="w-full text-sm"
       >

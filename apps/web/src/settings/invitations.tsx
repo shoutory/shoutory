@@ -6,6 +6,7 @@ import { useLoad } from "../account/use-load";
 import { request, requestPages } from "../http/client";
 import type { Workspace } from "../shell/shell-data";
 import { ConfirmChange, Listed, useHeadingFocus } from "../ui/change-actions";
+import { type Column, DataTable } from "../ui/data-table";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { DATE_CELL, LocalizedDateTime } from "../ui/localized";
@@ -32,79 +33,59 @@ interface InvitationActs {
   onNewLink: (invitation: Invitation) => void;
 }
 
-type RowProps = { invitation: Invitation; now: number } & InvitationActs;
-
-function InvitationRow({ invitation, now, onRevoke, onNewLink }: RowProps) {
-  const { i18n } = useLingui();
-  const at = new Date(invitation.expires_at);
-  return (
-    <tr>
-      <td className="py-2 pe-5">
-        <div className="min-w-40 max-w-80 break-words">
-          <DirText dir="ltr">{invitation.email}</DirText>
-        </div>
-      </td>
-      <td className="py-2 pe-5">{roleLabel(i18n, invitation.role_key, invitation.role_name)}</td>
-      <td className={`py-2 pe-5 ${DATE_CELL}`}>
-        {at.getTime() < now ? (
-          <Trans id="invitations.expired">Expired</Trans>
-        ) : (
-          <LocalizedDateTime value={at} timeZone={readZone()} />
-        )}
-      </td>
-      <td className="py-2">
-        <InvitationActions
-          email={invitation.email}
-          onNewLink={() => onNewLink(invitation)}
-          onRevoke={() => onRevoke(invitation)}
-        />
-      </td>
-    </tr>
-  );
-}
-
 function InvitationTable({
   invitations,
   onRevoke,
   onNewLink,
 }: { invitations: Invitation[] } & InvitationActs) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const now = Date.now();
+  const columns: Column<Invitation>[] = [
+    {
+      id: "email",
+      header: t({ id: "invitations.col_email", message: "Email" }),
+      rowHeader: true,
+      cell: (invitation) => (
+        <div className="min-w-40 max-w-80 break-words">
+          <DirText dir="ltr">{invitation.email}</DirText>
+        </div>
+      ),
+    },
+    {
+      id: "role",
+      header: t({ id: "members.col_role", message: "Role" }),
+      cell: (invitation) => roleLabel(i18n, invitation.role_key, invitation.role_name),
+    },
+    {
+      id: "expires",
+      header: t({ id: "invitations.col_expires", message: "Expires" }),
+      className: DATE_CELL,
+      cell: (invitation) => {
+        const at = new Date(invitation.expires_at);
+        if (at.getTime() < now) return <Trans id="invitations.expired">Expired</Trans>;
+        return <LocalizedDateTime value={at} timeZone={readZone()} />;
+      },
+    },
+    {
+      id: "actions",
+      header: t({ id: "members.col_actions", message: "Actions" }),
+      cell: (invitation) => (
+        <InvitationActions
+          email={invitation.email}
+          onNewLink={() => onNewLink(invitation)}
+          onRevoke={() => onRevoke(invitation)}
+        />
+      ),
+    },
+  ];
   return (
-    <div className="relative overflow-x-auto" data-testid="invitations-scroll">
-      <table
-        aria-label={t({ id: "invitations.title", message: "Pending invitations" })}
-        className="w-full text-start"
-      >
-        <thead>
-          <tr>
-            <th className="pe-5 text-start">
-              <Trans id="invitations.col_email">Email</Trans>
-            </th>
-            <th className="pe-5 text-start">
-              <Trans id="members.col_role">Role</Trans>
-            </th>
-            <th className="pe-5 text-start">
-              <Trans id="invitations.col_expires">Expires</Trans>
-            </th>
-            <th className="sr-only">
-              <Trans id="members.col_actions">Actions</Trans>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {invitations.map((invitation) => (
-            <InvitationRow
-              key={invitation.id}
-              invitation={invitation}
-              now={now}
-              onRevoke={onRevoke}
-              onNewLink={onNewLink}
-            />
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      label={t({ id: "invitations.title", message: "Pending invitations" })}
+      testId="invitations-scroll"
+      rows={invitations}
+      rowId={(invitation) => invitation.id}
+      columns={columns}
+    />
   );
 }
 

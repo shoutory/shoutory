@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { z } from "zod";
 import { useLoad } from "../account/use-load";
 import { Listed } from "../ui/change-actions";
+import { type Column, DataTable } from "../ui/data-table";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { SocialCredentials } from "./social-credentials";
@@ -49,75 +50,66 @@ function RedirectUri({ provider }: { provider: Provider }) {
 function ProviderTable({ providers }: { providers: Provider[] }) {
   const { t } = useLingui();
   const now = new Date();
+  const columns: Column<Provider>[] = [
+    {
+      id: "name",
+      header: t({ id: "admin.providers.col_name", message: "Provider" }),
+      rowHeader: true,
+      cell: (provider) => <DirText>{provider.display_name}</DirText>,
+    },
+    {
+      id: "stage",
+      header: t({ id: "admin.providers.col_stage", message: "Stage" }),
+      cell: (provider) =>
+        provider.lifecycle === "beta" ? (
+          <Trans id="admin.providers.beta">Beta</Trans>
+        ) : (
+          <Trans id="admin.providers.ga">Available</Trans>
+        ),
+    },
+    {
+      id: "redirect",
+      header: t({ id: "admin.providers.col_redirect", message: "Redirect URI to register" }),
+      cell: (provider) => (
+        <div className="min-w-40 max-w-80 break-words">
+          <RedirectUri provider={provider} />
+        </div>
+      ),
+    },
+    {
+      id: "api",
+      header: t({ id: "admin.providers.col_api", message: "API version" }),
+      cell: (provider) =>
+        provider.api_version === null ? "-" : <DirText dir="ltr">{provider.api_version}</DirText>,
+    },
+    {
+      id: "ends",
+      header: t({ id: "admin.providers.col_ends", message: "Ends on" }),
+      className: "whitespace-nowrap",
+      cell: (provider) => <Ends date={provider.api_ends_on} now={now} />,
+    },
+  ];
   return (
-    // The scrolling wrapper is a named region that takes focus, so a keyboard can scroll a table wider than the screen.
-    // biome-ignore lint/a11y/useSemanticElements: a region with a tab stop, not a section the rule expects
-    <div
-      role="region"
-      aria-label={t({ id: "admin.providers.table", message: "Providers" })}
-      className="relative overflow-x-auto"
-      data-testid="providers-scroll"
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll container must be focusable to scroll by keyboard
-      tabIndex={0}
-    >
-      <table className="w-full text-start">
-        <thead>
-          <tr>
-            <th className="pe-5 text-start">
-              <Trans id="admin.providers.col_name">Provider</Trans>
-            </th>
-            <th className="pe-5 text-start">
-              <Trans id="admin.providers.col_stage">Stage</Trans>
-            </th>
-            <th className="pe-5 text-start">
-              <Trans id="admin.providers.col_redirect">Redirect URI to register</Trans>
-            </th>
-            <th className="pe-5 text-start">
-              <Trans id="admin.providers.col_api">API version</Trans>
-            </th>
-            <th className="text-start">
-              <Trans id="admin.providers.col_ends">Ends on</Trans>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {providers.map((provider) => (
-            <tr key={provider.id}>
-              <td className="py-2 pe-5">
-                <DirText>{provider.display_name}</DirText>
-              </td>
-              <td className="py-2 pe-5">
-                {provider.lifecycle === "beta" ? (
-                  <Trans id="admin.providers.beta">Beta</Trans>
-                ) : (
-                  <Trans id="admin.providers.ga">Available</Trans>
-                )}
-              </td>
-              <td className="py-2 pe-5">
-                <div className="min-w-40 max-w-80 break-words">
-                  <RedirectUri provider={provider} />
-                </div>
-              </td>
-              <td className="py-2 pe-5">
-                {provider.api_version === null ? "-" : <DirText dir="ltr">{provider.api_version}</DirText>}
-              </td>
-              <td className="py-2 whitespace-nowrap">
-                {provider.api_ends_on === null ? (
-                  <Trans id="admin.providers.no_end">No end date announced</Trans>
-                ) : (
-                  <>
-                    <DirText dir="ltr">{provider.api_ends_on}</DirText> (UTC)
-                    <span className="block text-sm">
-                      <VersionEnds endsOn={provider.api_ends_on} now={now} />
-                    </span>
-                  </>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      label={t({ id: "admin.providers.table", message: "Providers" })}
+      testId="providers-scroll"
+      captionNames
+      rows={providers}
+      rowId={(provider) => provider.id}
+      columns={columns}
+    />
+  );
+}
+
+function Ends({ date, now }: { date: string | null; now: Date }) {
+  if (date === null) return <Trans id="admin.providers.no_end">No end date announced</Trans>;
+  return (
+    <>
+      <DirText dir="ltr">{date}</DirText> (UTC)
+      <span className="block text-sm">
+        <VersionEnds endsOn={date} now={now} />
+      </span>
+    </>
   );
 }
 

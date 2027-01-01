@@ -5,6 +5,7 @@ import { shellCopy } from "../auth/auth-copy";
 import { useAction } from "../auth/auth-frame";
 import { request } from "../http/client";
 import { Button } from "../ui/button";
+import { type Column, DataTable } from "../ui/data-table";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { LoadingStatus } from "../ui/loading-status";
@@ -56,10 +57,14 @@ function DeviceName({ userAgent }: { userAgent: string | null }) {
   return <DirText dir="ltr">{browser ?? userAgent}</DirText>;
 }
 
-function DeviceRow({ device, onEnded }: { device: Device; onEnded: () => void }) {
-  return (
-    <tr>
-      <td className="py-2 pe-5">
+function DeviceTable({ devices, onEnded }: { devices: Device[]; onEnded: (id: string) => void }) {
+  const { t } = useLingui();
+  const columns: Column<Device>[] = [
+    {
+      id: "device",
+      header: t({ id: "account.security.device", message: "Device" }),
+      rowHeader: true,
+      cell: (device) => (
         <div className="min-w-40 max-w-80 break-words">
           {device.current ? (
             <strong>
@@ -68,17 +73,33 @@ function DeviceRow({ device, onEnded }: { device: Device; onEnded: () => void })
           ) : null}{" "}
           <DeviceName userAgent={device.userAgent} />
         </div>
-      </td>
-      <td className="py-2 pe-5 whitespace-nowrap">
-        <LocalizedDateTime value={new Date(device.createdAt)} timeZone={zone} />
-      </td>
-      <td className="py-2">{device.current ? null : <EndSession id={device.id} onEnded={onEnded} />}</td>
-    </tr>
+      ),
+    },
+    {
+      id: "signed_in",
+      header: t({ id: "account.security.signed_in", message: "Signed in" }),
+      className: "whitespace-nowrap",
+      cell: (device) => <LocalizedDateTime value={new Date(device.createdAt)} timeZone={zone} />,
+    },
+    {
+      id: "action",
+      header: t({ id: "account.security.action", message: "Action" }),
+      cell: (device) =>
+        device.current ? null : <EndSession id={device.id} onEnded={() => onEnded(device.id)} />,
+    },
+  ];
+  return (
+    <DataTable
+      label={t({ id: "account.security.devices", message: "Signed-in devices" })}
+      testId="sessions-scroll"
+      rows={devices}
+      rowId={(device) => device.id}
+      columns={columns}
+    />
   );
 }
 
 export function Sessions() {
-  const { t } = useLingui();
   const { state, replace, reload } = useLoad(devices, "/api/auth/sessions");
   // A removed row or a cleared list takes focus to the heading, so the change is announced and focus is not lost.
   const [moved, setMoved] = useState(0);
@@ -103,35 +124,10 @@ export function Sessions() {
       ) : null}
       {state.status === "done" ? (
         <>
-          <div className="relative overflow-x-auto" data-testid="sessions-scroll">
-            <table
-              aria-label={t({ id: "account.security.devices", message: "Signed-in devices" })}
-              className="w-full text-start"
-            >
-              <thead>
-                <tr>
-                  <th className="pe-5 text-start">
-                    <Trans id="account.security.device">Device</Trans>
-                  </th>
-                  <th className="pe-5 text-start">
-                    <Trans id="account.security.signed_in">Signed in</Trans>
-                  </th>
-                  <th className="sr-only">
-                    <Trans id="account.security.action">Action</Trans>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {state.data.map((device) => (
-                  <DeviceRow
-                    key={device.id}
-                    device={device}
-                    onEnded={() => show(state.data.filter((other) => other.id !== device.id))}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DeviceTable
+            devices={state.data}
+            onEnded={(id) => show(state.data.filter((other) => other.id !== id))}
+          />
           {state.data.some((device) => !device.current) ? (
             <div className="flex flex-col items-start gap-2">
               <p>

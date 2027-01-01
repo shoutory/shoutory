@@ -5,6 +5,7 @@ import { useLoad } from "../account/use-load";
 import { useStepUp } from "../auth/step-up";
 import { request } from "../http/client";
 import { changeCopy, Listed, useChange } from "../ui/change-actions";
+import { type Column, DataTable } from "../ui/data-table";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
@@ -74,92 +75,85 @@ function OverrideCell({ flag, expired, refresh }: { flag: Flag; expired: boolean
   );
 }
 
-function FlagRow({ flag, today, refresh }: { flag: Flag; today: string; refresh: () => void }) {
-  // The removal date is a UTC calendar date: a flag is expired from the day after it.
-  const expired = flag.remove_by < today;
+function RemoveBy({ date, expired }: { date: string; expired: boolean }) {
   return (
-    <tr
-      data-testid={`flag-${flag.key}`}
-      data-state={flag.effective ? "on" : "off"}
-      {...(expired ? { "data-expired": "true" } : {})}
-      className={expired ? "bg-attention-bg" : undefined}
-    >
-      <td className="py-2 pe-5">
+    <span data-testid="flag-remove-by">
+      <DirText dir="ltr">{date}</DirText> (UTC)
+      {expired ? (
+        <>
+          {" "}
+          <strong data-testid="flag-expired">
+            <Trans id="admin.flags.expired">Expired</Trans>
+          </strong>
+        </>
+      ) : null}
+    </span>
+  );
+}
+
+function useFlagColumns(expired: (flag: Flag) => boolean, refresh: () => void): Column<Flag>[] {
+  const { t } = useLingui();
+  return [
+    {
+      id: "flag",
+      header: t({ id: "admin.flags.col_flag", message: "Flag" }),
+      rowHeader: true,
+      cell: (flag) => (
         <div className="min-w-40 max-w-80 break-words">
           <DirText dir="ltr">{flag.key}</DirText>
           <p className="text-sm text-text-muted">{flag.description}</p>
         </div>
-      </td>
-      <td className="py-2 pe-5" data-testid="flag-owner">
-        <DirText dir="ltr">{flag.owner}</DirText>
-      </td>
-      <td className="py-2 pe-5" data-testid="flag-remove-by">
-        <DirText dir="ltr">{flag.remove_by}</DirText> (UTC)
-        {expired ? (
-          <>
-            {" "}
-            <strong data-testid="flag-expired">
-              <Trans id="admin.flags.expired">Expired</Trans>
-            </strong>
-          </>
-        ) : null}
-      </td>
-      <td className="py-2 pe-5">
-        {flag.effective ? <Trans id="admin.flags.on">On</Trans> : <Trans id="admin.flags.off">Off</Trans>}
-      </td>
-      <td className="py-2">
-        <OverrideCell flag={flag} expired={expired} refresh={refresh} />
-      </td>
-    </tr>
-  );
+      ),
+    },
+    {
+      id: "owner",
+      header: t({ id: "admin.flags.col_owner", message: "Owner" }),
+      cell: (flag) => (
+        <span data-testid="flag-owner">
+          <DirText dir="ltr">{flag.owner}</DirText>
+        </span>
+      ),
+    },
+    {
+      id: "remove_by",
+      header: t({ id: "admin.flags.col_remove_by", message: "Removal date" }),
+      cell: (flag) => <RemoveBy date={flag.remove_by} expired={expired(flag)} />,
+    },
+    {
+      id: "state",
+      header: t({ id: "admin.flags.col_state", message: "State" }),
+      cell: (flag) =>
+        flag.effective ? <Trans id="admin.flags.on">On</Trans> : <Trans id="admin.flags.off">Off</Trans>,
+    },
+    {
+      id: "override",
+      header: t({ id: "admin.flags.col_override", message: "Override" }),
+      cell: (flag) => <OverrideCell flag={flag} expired={expired(flag)} refresh={refresh} />,
+    },
+  ];
 }
 
 function FlagTable({ flags, refresh }: { flags: Flag[]; refresh: () => void }) {
   const { t } = useLingui();
   // The clock is read once when the table appears.
   const [today] = useState(() => new Date().toISOString().slice(0, 10));
+  // The removal date is a UTC calendar date: a flag is expired from the day after it.
+  const expired = (flag: Flag) => flag.remove_by < today;
+  const columns = useFlagColumns(expired, refresh);
   return (
-    // The scrolling wrapper is a named region that takes focus, so a keyboard can scroll a table wider than the screen
-    // (a scrollable region needs a tab stop, which both rules below would refuse on a non-interactive element).
-    // biome-ignore lint/a11y/useSemanticElements: a region with a tab stop, not a section the rule expects
-    <div
-      role="region"
-      aria-label={t({ id: "admin.flags.title", message: "Feature flags" })}
-      className="relative overflow-x-auto"
-      data-testid="flags-scroll"
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll container must be focusable to scroll by keyboard
-      tabIndex={0}
-    >
-      <table
-        aria-label={t({ id: "admin.flags.title", message: "Feature flags" })}
-        className="w-full text-start"
-      >
-        <thead>
-          <tr>
-            <th className="pe-5 text-start">
-              <Trans id="admin.flags.col_flag">Flag</Trans>
-            </th>
-            <th className="pe-5 text-start">
-              <Trans id="admin.flags.col_owner">Owner</Trans>
-            </th>
-            <th className="pe-5 text-start">
-              <Trans id="admin.flags.col_remove_by">Removal date</Trans>
-            </th>
-            <th className="pe-5 text-start">
-              <Trans id="admin.flags.col_state">State</Trans>
-            </th>
-            <th className="text-start">
-              <Trans id="admin.flags.col_override">Override</Trans>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {flags.map((flag) => (
-            <FlagRow key={flag.key} flag={flag} today={today} refresh={refresh} />
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      label={t({ id: "admin.flags.title", message: "Feature flags" })}
+      testId="flags-scroll"
+      rows={flags}
+      rowId={(flag) => flag.key}
+      rowProps={(flag) => ({
+        "data-testid": `flag-${flag.key}`,
+        "data-state": flag.effective ? "on" : "off",
+        "data-expired": expired(flag) ? "true" : undefined,
+        className: expired(flag) ? "bg-attention-bg" : undefined,
+      })}
+      columns={columns}
+    />
   );
 }
 
