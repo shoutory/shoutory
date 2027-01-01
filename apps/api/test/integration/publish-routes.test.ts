@@ -2011,7 +2011,8 @@ describe("a post a person said went out, with no id from the network", () => {
     const p = await plant("published");
     await fx.admin(async (client) => {
       await client.query("UPDATE app.post_variants SET external_id = NULL WHERE id = $1", [p.variant]);
-      const op = await plantOperation(client, p, "published", "confirmed");
+      const op = (await client.query("SELECT id FROM app.operations WHERE variant_id = $1", [p.variant]))
+        .rows[0].id;
       await client.query(
         `INSERT INTO app.operation_evidence (workspace_id, operation_id, part_index, kind, level, outcome_kind, source)
            VALUES ($1, $2, 0, 'human_confirmed', 'human', 'post', 'resolver')`,

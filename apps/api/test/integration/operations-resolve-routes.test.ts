@@ -616,8 +616,9 @@ const operationsOfVariant = async (op: string) =>
 describe("a send left unconfirmed", () => {
   // It blocks only its own post on that channel, which is what the screen says.
   it("lets another post to the same channel be admitted", async () => {
-    const left = await plantOp({ author: user("writer").id, state: "unknown_external_state" });
+    const left = await plantOp({ author: user("writer").id });
     expect((await post(user("admin"), routeB(ws, left), { kind: "dismiss" })).status).toBe(200);
+    expect(await stateOf(left)).toBe("unverified");
     const found = await fx.admin((client) =>
       client.query("SELECT channel_id FROM app.operations WHERE id = $1", [left]),
     );
@@ -629,7 +630,8 @@ describe("a send left unconfirmed", () => {
     });
     await pastDue(other);
     const local = localIn(await zoneOf(), 120_000);
-    await post(user("owner"), routeB(ws, other), { kind: "reschedule", local_due: local });
+    const again = await post(user("owner"), routeB(ws, other), { kind: "reschedule", local_due: local });
+    expect(again.status).toBe(200);
     await admitNow();
     expect(await operationsOfVariant(other)).toContain("pending");
   }, 30_000);

@@ -902,6 +902,11 @@ const askedByEndedAgent = (p: Planted) =>
         user("editor").id,
       ],
     );
+    await client.query(
+      `INSERT INTO app.api_key_workspaces (api_key_id, organization_id, workspace_id)
+       SELECT $2, organization_id, id FROM app.workspaces WHERE id = $1`,
+      [p.ws, key.rows[0].id],
+    );
     const agent = await client.query(
       `INSERT INTO app.agent_policies (workspace_id, api_key_id, mode, daily_post_cap, allowed_kinds)
        VALUES ($1, $2, 'bounded', 3, ARRAY['schedule']) RETURNING id`,
