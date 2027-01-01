@@ -22,6 +22,7 @@ import { mountOAuthMetadata } from "./auth/oauth-provider/endpoints.js";
 import { type ConnectService, createConnectService } from "./channels/connect.js";
 import { createCredentialService } from "./channels/credentials.js";
 import { createHealthChecker, type HealthProvider } from "./channels/health.js";
+import { pictureKeeper } from "./channels/picture.js";
 import { SecretConnect } from "./channels/secret-connect.js";
 import { errorResponse, Refusal, toRefusal } from "./errors/refusal.js";
 import type { FeedFetch } from "./feeds/read.js";
@@ -60,7 +61,7 @@ import { registerApprovalPolicy } from "./routes/approval/policy.js";
 import { registerApprovalRequests } from "./routes/approval/requests.js";
 import { type AuditRouteDeps, registerAudit } from "./routes/audit/audit.js";
 import { registerCalendar } from "./routes/calendar/calendar.js";
-import { type ChannelCheck, registerChannels } from "./routes/channels/channels.js";
+import { type ChannelCheck, registerChannelPicture, registerChannels } from "./routes/channels/channels.js";
 import { registerComments } from "./routes/comments/comments.js";
 import { registerConnect } from "./routes/connect/connect.js";
 import { registerWorkspaceContext } from "./routes/context/context.js";
@@ -234,7 +235,10 @@ function channelServices(options: AppOptions): ChannelServices | undefined {
     providers,
   });
   const checker = createHealthChecker({ credentials, now });
+  const { storage, mediaImportFetch: getFile, scratchDir, pool, logger } = options;
+  const keepPicture = storage && pictureKeeper({ pool, storage, getFile, credentials, logger, scratchDir });
   const connect = createConnectService({
+    keepPicture,
     pool: options.pool,
     keys: options.keys,
     fetch: channels.fetch,
@@ -453,6 +457,7 @@ function registerStorageRoutes(
   registerPortalMedia(app, options.pool, storage);
   registerShareMedia(app, options.pool, storage);
   registerShareBrandingLogo(app, options.pool, storage);
+  registerChannelPicture(app, storage);
   const lifecycle = { auth: options.auth, now: options.now ?? Date.now, storage };
   registerWorkspaceDataLifecycle(app, lifecycle);
   registerMeData(app, lifecycle);

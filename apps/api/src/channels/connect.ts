@@ -38,6 +38,7 @@ import { type PortalSession, withPortal } from "../portal/session.js";
 import { type CredentialService, deadlineFetch, ensureSalt, expiryOf, sealedParams } from "./credentials.js";
 import type { HealthChecker, HealthProvider } from "./health.js";
 import { type AppKey, readApp, UnopenableApp, writeApp } from "./instance-app.js";
+import type { KeepPicture } from "./picture.js";
 import { ensureProviderApp, readProviderApp } from "./provider-app.js";
 import { storedLimits } from "./stored-limits.js";
 
@@ -53,6 +54,8 @@ export interface ConnectDeps {
   readonly credentials: CredentialService;
   readonly checker: HealthChecker;
   readonly logger: Logger;
+  /** Absent where there is no storage: no picture is kept then. */
+  readonly keepPicture?: KeepPicture | undefined;
 }
 
 export function redirectUriOf(publicOrigin: string, providerId: string, instanceHost?: string): string {
@@ -864,6 +867,7 @@ export class ConnectService {
           await this.#endGrant(flow, step);
           return { kind: "refused" };
         }
+        await this.keepPicture(flow.workspace_id, linked.channelId, step.provider, stored.identity.avatar);
         return { kind: "connected", channelId: linked.channelId, renewed: linked.renewed };
       }
       const { channelId } = await this.#deps.credentials.connect({
@@ -876,6 +880,7 @@ export class ConnectService {
         audit: { requestId: step.input.requestId, ipHmac: step.input.ipHmac },
       });
       await this.recordHealthOnce(principal, flow.workspace_id, channelId, step.provider);
+      await this.keepPicture(flow.workspace_id, channelId, step.provider, stored.identity.avatar);
       return { kind: "connected", channelId };
     } catch (error) {
       const code = definerRefusal(error)?.code;
@@ -899,6 +904,16 @@ export class ConnectService {
   #endGrant(flow: FlowRow, step: { provider: HealthProvider; granted: Granted }): Promise<void> {
     const context = this.#contextOf(step.provider.manifest, flow.instance_host ?? undefined);
     return this.#revokeUnused(context, step.provider, step.granted.grant);
+  }
+
+  // The account a connect just read is the whole word on its picture: one it names none for has none.
+  async keepPicture(
+    workspaceId: string,
+    channelId: string,
+    provider: HealthProvider,
+    address: string | undefined,
+  ): Promise<void> {
+    await this.#deps.keepPicture?.({ workspaceId, channelId, provider, address: address ?? null });
   }
 
   // The channel is stored by now, so it is connected whatever the health look comes to: a failed look is logged and the

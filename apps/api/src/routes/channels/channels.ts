@@ -1,9 +1,11 @@
 import type { AuthorizedScope } from "@shoutory/core/authz/scope";
 import { CONNECTION_STATES, type ConnectionState } from "@shoutory/core/channels/state";
+import type { StorageDriver } from "@shoutory/core/storage";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import type { CredentialService } from "../../channels/credentials.js";
 import type { HealthChecker, HealthProvider } from "../../channels/health.js";
+import { servePicture } from "../../channels/picture.js";
 import {
   channelManifest,
   type StoredLimits,
@@ -328,6 +330,30 @@ export interface ChannelCheck {
   readonly checker: HealthChecker;
   readonly providers: Readonly<Record<string, HealthProvider>>;
   readonly credentials: CredentialService;
+}
+
+/**
+ * Our copy of the account's picture, for whoever may see the channel: in the list of channels, or on a post that names
+ * it.
+ */
+export function registerChannelPicture(app: App, storage: StorageDriver): void {
+  defineRoute(app, {
+    method: "get",
+    path: "/api/v1/workspaces/{workspace_id}/channels/{channel_id}/picture",
+    policy: "session",
+    access: { workspace: "workspace_id" },
+    params: channelParams,
+    handler: async ({ c, tx, scope, params }) => {
+      if (!scope.permissions.has("channels.view") && !scope.permissions.has("posts.view")) {
+        throw new Refusal("forbidden", "the role shows neither channels nor posts");
+      }
+      const found = await tx.query<{ picture_key: string | null }>(
+        "SELECT picture_key FROM app.channels WHERE workspace_id = $1 AND id = $2",
+        [scope.workspaceId, params.channel_id],
+      );
+      return servePicture(storage, found.rows[0]?.picture_key, c.req.raw);
+    },
+  });
 }
 
 export function registerChannels(app: App, ipHmac: IpHmac, check?: ChannelCheck): void {

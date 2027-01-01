@@ -313,6 +313,7 @@ export class SecretConnect {
         audit: { requestId: caller.requestId, ipHmac: caller.ipHmac },
       });
       await this.#deps.connect.recordHealthOnce(principal, caller.workspaceId, channelId, provider);
+      await this.#deps.connect.keepPicture(caller.workspaceId, channelId, provider, input.identity.avatar);
       return channelId;
     } catch (error) {
       throw definerRefusal(error) ?? error;

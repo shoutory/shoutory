@@ -251,6 +251,12 @@ export interface ProviderAdapter {
   ): Promise<ProviderResult>;
   refresh?(context: AdapterContext, input: RefreshInput): Promise<ProviderResult>;
   inspect(context: AdapterContext, input: InspectInput): Promise<ProviderResult>;
+  /**
+   * The account's picture, only for a network whose address of it holds a secret: the bytes are answered and the address
+   * never leaves the call. An `ok` without a picture says the account has none; a read. A network whose address anyone
+   * may read answers it as `avatar` instead and leaves this out.
+   */
+  picture?(context: AdapterContext, input: InspectInput): Promise<ProviderResult>;
   /** Looks accounts up by name for the mention picker; a read. Its presence is the `mentions_lookup` capability. */
   lookupMentions?(context: AdapterContext, input: LookupInput): Promise<ProviderResult>;
   /** Ends the access token at the provider. Its presence is the capability; it throws when the provider refuses. */

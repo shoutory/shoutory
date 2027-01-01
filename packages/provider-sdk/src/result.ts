@@ -39,6 +39,7 @@ export interface AccountIdentity {
   readonly accountKind: string;
   readonly displayName: string;
   readonly handle?: string;
+  /** The address of the account's picture: one anyone may read, never one that holds a secret. */
   readonly avatar?: string;
   /** The server the account lives on, for a provider that finds it from the account (no host was typed). */
   readonly instanceHost?: string;
@@ -76,6 +77,13 @@ export interface ProviderResult {
   readonly poll?: ChallengePoll;
   /** Present on a successful channel read: what the provider's answer says of the channel (`ok` when absent). */
   readonly health?: "ok" | "degraded";
+  /**
+   * Present on a channel read that saw it: the address of the account's picture as `AccountIdentity.avatar` holds it, or
+   * null where the account has none.
+   */
+  readonly avatar?: string | null;
+  /** Present on a successful `picture` call for an account that has one. */
+  readonly picture?: { readonly bytes: Uint8Array; readonly type: string };
   readonly effect: Effect;
   readonly externalId?: string;
   readonly permalink?: string;

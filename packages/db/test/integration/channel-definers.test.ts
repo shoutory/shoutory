@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { type TenantCtx, withTenant } from "../../src/context/with-tenant.js";
 import {
   cloneTemplate,
   readTestEnv,
@@ -54,6 +55,66 @@ beforeAll(async () => {
   await admin((client) => seedMembers(client));
 });
 afterAll(() => db.drop());
+
+const SET = "SELECT app.channel_picture_set($1, $2, $3) AS dropped";
+const READ = "SELECT * FROM app.channel_picture_read($1, $2)";
+const job = (workspace: string): TenantCtx => ({
+  principalKind: "job",
+  principalId: randomUUID(),
+  workspaceIds: [workspace],
+});
+const keyIn = (workspace: string, channel: string) =>
+  `ws/${workspace}/channels/${channel}/${randomUUID()}.webp`;
+const keyOf = (id: string) =>
+  admin(
+    async (client) =>
+      (await client.query("SELECT picture_key FROM app.channels WHERE id = $1", [id])).rows[0]?.picture_key,
+  );
+const call = (ctx: TenantCtx, sql: string, params: unknown[]) =>
+  withTenant(db.pool("worker"), ctx, async (tx) => (await tx.query(sql, params)).rows[0]);
+
+describe("channel_picture_read and channel_picture_set", () => {
+  it("keeps a picture for a job of the channel's workspace and answers the one it replaces", async () => {
+    const id = await plant(WA, "connected");
+    const [first, second] = [keyIn(WA, id), keyIn(WA, id)];
+    expect(await call(job(WA), SET, [WA, id, first])).toEqual({ dropped: null });
+    expect(await call(job(WA), SET, [WA, id, second])).toEqual({ dropped: first });
+    expect(await call(job(WA), READ, [WA, id])).toMatchObject({ picture_key: second });
+    expect(await call(job(WA), SET, [WA, id, null])).toEqual({ dropped: second });
+    expect(await keyOf(id)).toBeNull();
+  });
+
+  it("refuses a person, another workspace's job and a key of another channel", async () => {
+    const id = await plant(WA, "connected");
+    const other = await plant(WB, "connected");
+    const refused: [TenantCtx, string, unknown[]][] = [
+      [asUser(U.admin), SET, [WA, id, keyIn(WA, id)]],
+      [asUser(U.admin), READ, [WA, id]],
+      [job(WB), SET, [WA, id, keyIn(WA, id)]],
+      [job(WB), READ, [WA, id]],
+      [job(WA), SET, [WA, id, keyIn(WB, other)]],
+      [job(WA), SET, [WA, id, keyIn(WA, other)]],
+    ];
+    for (const [ctx, sql, params] of refused) {
+      const { error } = await attempt(db.pool("app"), ctx, sql, params);
+      expect((error as { code?: string } | undefined)?.code).toMatch(/^(42501|22023)$/);
+    }
+    // A job of one workspace is answered nothing of another's channel, named under its own.
+    expect(await call(job(WB), READ, [WB, id])).toBeUndefined();
+    expect(await keyOf(id)).toBeNull();
+  });
+
+  it("keeps none for an archived workspace: the new object is answered back", async () => {
+    const id = await plant(WB, "connected");
+    const key = keyIn(WB, id);
+    const archive = (at: string) =>
+      admin((client) => client.query(`UPDATE app.workspaces SET archived_at = ${at} WHERE id = $1`, [WB]));
+    await archive("now()");
+    const answered = await call(job(WB), SET, [WB, id, key]).finally(() => archive("NULL"));
+    expect(answered).toEqual({ dropped: key });
+    expect(await keyOf(id)).toBeNull();
+  });
+});
 
 describe("channel_disable and channel_enable", () => {
   it.each(["connected", "needs_reconnect", "disconnected", "revoked_by_provider"])(
