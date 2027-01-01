@@ -412,6 +412,20 @@ for (const { id, locale, width } of SHIFT_CASES) {
   });
 }
 
+for (const locale of ["en", "ar"] as const) {
+  test(`a page's title weighs more than the button beside it (${locale})`, async ({ browser }) => {
+    const { workspace } = await loadFounder();
+    await inPage(browser, { audience: "founder", locale, theme: "light" }, async (page) => {
+      await page.goto(`/w/${workspace.id}/posts`);
+      const weight = (element: Element) => Number(getComputedStyle(element).fontWeight);
+      const title = await page.locator("main h1").evaluate(weight);
+      const button = await page.getByTestId("posts-new").evaluate(weight);
+      expect(title).toBeGreaterThanOrEqual(700);
+      expect(title).toBeGreaterThan(button);
+    });
+  });
+}
+
 // A runner's fallback face is wider than the web font, and a top bar that wraps with one face and not with the other
 // moves the whole page when the web font arrives. The web fonts are blocked and the text is spaced wider than any
 // face would set it, so the check is the same on every machine.

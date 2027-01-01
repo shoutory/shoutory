@@ -14,6 +14,27 @@
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * A heading is never lighter than a button beside it. Page and section titles (text-xl and up) take the display
+ * weights, which Arabic carries one step lighter because its joins blur.
+ */
+@layer base {
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-weight: 600;
+  }
+
+  :is(h1, h2, h3):is(.text-xl, .text-2xl, .text-3xl) {
+    font-weight: 800;
+  }
+
+  :lang(ar) :is(h1, h2, h3):is(.text-xl, .text-2xl, .text-3xl) {
+    font-weight: 700;
+  }
+}
+
 /* The one look of a link: no screen sets a link's colour or underline itself. */
 @utility link {
   color: var(--color-link);
