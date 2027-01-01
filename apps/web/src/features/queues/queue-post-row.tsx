@@ -3,6 +3,7 @@ import { GridListItem, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-c
 import { Link } from "react-router";
 import { formatDate } from "../../i18n/i18n";
 import { Button } from "../../ui/button";
+import { CARD } from "../../ui/card";
 import { DirText, isolate, SrName } from "../../ui/dir-text";
 import { DragGrip } from "../../ui/drag-grip";
 import { useFormatPrefs } from "../../ui/localized";
@@ -104,7 +105,7 @@ export function QueuePostRow({
       textValue={name}
       data-testid="queue-post"
       data-post-id={post.post_id}
-      className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-surface px-3 py-2 outline-offset-2 data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
+      className={`${CARD} flex flex-wrap items-center gap-3 px-3 py-2 outline-offset-2 data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus`}
     >
       {post.fixed === null ? (
         <DragGrip label={t({ id: "queues.move.drag", message: "Drag to move" })} testId="queue-post-drag" />

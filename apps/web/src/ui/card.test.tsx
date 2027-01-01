@@ -11,7 +11,23 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+const draw = (element: React.ReactElement) => {
+  const host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  act(() => root?.render(element));
+  return host.firstElementChild as HTMLElement;
+};
+
 describe("the card", () => {
+  it.each(["li", "section", "article"] as const)("can be the %s that its place asks for", (as) => {
+    expect(draw(<Card as={as}>Words</Card>).tagName).toBe(as.toUpperCase());
+  });
+
+  it("is as wide as its place when it holds a table", () => {
+    const card = draw(<Card wide>Words</Card>);
+    expect([...card.classList].some((name) => name.startsWith("max-w-"))).toBe(false);
+  });
+
   it("has a bounded width, so that short content does not run across a wide screen", () => {
     const host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);

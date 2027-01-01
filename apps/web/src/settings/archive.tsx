@@ -6,6 +6,7 @@ import { request } from "../http/client";
 import { useShellData, type Workspace } from "../shell/shell-data";
 import { BANNER_ROOM } from "../ui/banner";
 import { Button } from "../ui/button";
+import { Card } from "../ui/card";
 import { ConfirmChange, changeCopy, useChange } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
@@ -143,9 +144,10 @@ export function ArchivedBanner() {
   const current = "error" in data ? undefined : data.workspaces.find((workspace) => workspace.id === ws);
   if (!current?.archived_at) return null;
   return (
-    <section
+    <Card
+      as="section"
       data-testid="archived-banner"
-      className={`flex flex-col items-start gap-3 rounded-md border border-border bg-surface p-4 ${BANNER_ROOM}`}
+      className={`flex flex-col items-start gap-3 ${BANNER_ROOM}`}
     >
       <p>
         <Trans id="archive.banner">
@@ -153,6 +155,6 @@ export function ArchivedBanner() {
         </Trans>
       </p>
       <RestoreButton workspace={current} />
-    </section>
+    </Card>
   );
 }

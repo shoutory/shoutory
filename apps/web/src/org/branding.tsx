@@ -26,6 +26,7 @@ import { type Organization, useShellData } from "../shell/shell-data";
 import { Banner } from "../ui/banner";
 import { BrandScope } from "../ui/brand";
 import { Button } from "../ui/button";
+import { CARD, Card } from "../ui/card";
 import { changeCopy, Listed, useChange, useHeadingFocus } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
@@ -148,10 +149,10 @@ function Preview({ draft, org, colours }: { draft: Draft; org: Organization; col
         ))}
       </fieldset>
       {failed ? (
-        <div
+        <Card
           role="alert"
           data-testid="branding-preview-failed"
-          className="flex min-h-64 flex-col items-start gap-3 rounded-md border border-border p-4"
+          className="flex min-h-64 flex-col items-start gap-3"
         >
           <p>
             <Trans id="org.branding.preview.failed">The preview could not be loaded.</Trans>
@@ -159,15 +160,15 @@ function Preview({ draft, org, colours }: { draft: Draft; org: Organization; col
           <Button onPress={() => setAttempt((now) => now + 1)}>
             <Trans id="share.retry">Try again</Trans>
           </Button>
-        </div>
+        </Card>
       ) : null}
       {bundle === null && !failed ? (
-        <div data-testid="branding-preview-waiting" className="min-h-64 rounded-md border border-border p-4">
+        <Card data-testid="branding-preview-waiting" className="min-h-64">
           <LoadingStatus
             shape="detail"
             label={<Trans id="org.branding.preview.loading">Loading the preview</Trans>}
           />
-        </div>
+        </Card>
       ) : null}
       {bundle === null ? null : (
         <I18nProvider i18n={bundle}>
@@ -230,7 +231,7 @@ function PreviewCards({
             <Trans id="org.branding.preview.approve">Approve</Trans>
           </span>
         </div>
-        <div className="rounded-md border border-border bg-surface">
+        <div className={CARD}>
           <div className="h-1 rounded-t-md bg-primary" />
           <p className="p-3 text-sm">
             <DirText>{name}</DirText>

@@ -10,6 +10,7 @@ import { formatDate } from "../i18n/i18n";
 import { signInPath } from "../session/return-to";
 import { ORG_ROLES, roleLabel } from "../settings/roles";
 import { Button } from "../ui/button";
+import { Card } from "../ui/card";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { DATE_TIME, useFormatPrefs } from "../ui/localized";
@@ -86,7 +87,7 @@ function Row({ row }: { row: Invitation }) {
   const until = formatDate(new Date(row.expires_at), prefs, readZone(), DATE_TIME);
   const { inviter, name } = row;
   return (
-    <li className="flex flex-col items-start gap-2 rounded-lg border border-border p-4">
+    <Card as="li" className="flex flex-col items-start gap-2">
       <p>
         <Trans id="onboarding.invitations.from">
           <bdi>{inviter}</bdi> invited you to join <bdi>{name}</bdi> as <bdi>{role}</bdi>.
@@ -111,7 +112,7 @@ function Row({ row }: { row: Invitation }) {
         </>
       )}
       {accept.failure ? <Refused error={accept.failure} /> : null}
-    </li>
+    </Card>
   );
 }
 

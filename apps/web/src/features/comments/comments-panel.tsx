@@ -6,6 +6,7 @@ import { ApiError, outcomeUnknown, request, requestPages } from "../../http/clie
 import { useNeedsServer } from "../../shell/offline-banner";
 import { useSharesWithClients } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
 import { Choice, Choices } from "../../ui/choices";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
@@ -243,12 +244,13 @@ function Item({ comment, place, canEdit, onDone }: ItemProps) {
   const resolved = comment.resolved_at !== null;
   const base = `comments/${comment.id}`;
   return (
-    <li
+    <Card
+      as="li"
       ref={keepPlace}
       data-testid="comment"
       data-visibility={comment.visibility}
       data-resolved={resolved}
-      className="flex flex-col items-start gap-2 rounded-md border border-border px-5 py-4"
+      className="flex flex-col items-start gap-2"
     >
       <p className="whitespace-pre-wrap">
         <DirText>{comment.body}</DirText>
@@ -307,7 +309,7 @@ function Item({ comment, place, canEdit, onDone }: ItemProps) {
         remove={() => void act("delete", base, { method: "DELETE" })}
       />
       {failure === null ? null : <Failure error={failure} />}
-    </li>
+    </Card>
   );
 }
 

@@ -7,6 +7,7 @@ import { ApiError, outcomeUnknown, request } from "../../http/client";
 import { OfflineBanner } from "../../shell/offline-banner";
 import { BrandMark } from "../../ui/brand";
 import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
 import { CopyNote } from "../../ui/copy-note";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -48,7 +49,7 @@ function When({ variant: { schedule, published_at } }: { variant: Variant }) {
 
 function VariantBlock({ variant }: { variant: Variant }) {
   return (
-    <section className="flex flex-col gap-3 rounded-md border border-border p-4" data-testid="share-variant">
+    <Card as="section" className="flex flex-col gap-3" data-testid="share-variant">
       <h2 className="font-heading text-lg">
         <DirText>{variant.channel_name}</DirText>
       </h2>
@@ -86,7 +87,7 @@ function VariantBlock({ variant }: { variant: Variant }) {
       ))}
       <ShownCard card={variant.card} imageSrc={thumbPath} />
       <ShownSettings settings={variant.settings} />
-    </section>
+    </Card>
   );
 }
 

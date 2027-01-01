@@ -12,6 +12,7 @@ import {
   TargetLabel,
   UnscheduledMark,
 } from "../features/posts/post-words";
+import { Card } from "../ui/card";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { LoadingStatus } from "../ui/loading-status";
@@ -75,10 +76,11 @@ function HoldLine(props: { ws: string; reason: keyof typeof HOLD_WORDS; channel:
 
 function PostRow({ ws, row }: { ws: string; row: Row }) {
   return (
-    <li
+    <Card
+      as="li"
       data-testid="today-row"
       data-state={row.state}
-      className="flex flex-col items-start gap-1 rounded-md border border-border px-5 py-4 wrap-anywhere"
+      className="flex flex-col items-start gap-1 wrap-anywhere"
     >
       <Link to={`/w/${ws}/posts/${row.post_id}`} className={LINK}>
         {row.excerpt ? <DirText>{row.excerpt}</DirText> : <Trans id="posts.row.no_text">No text yet</Trans>}
@@ -96,7 +98,7 @@ function PostRow({ ws, row }: { ws: string; row: Row }) {
       {row.hold_reason === null ? null : (
         <HoldLine ws={ws} reason={row.hold_reason} channel={row.channel_name ?? ""} />
       )}
-    </li>
+    </Card>
   );
 }
 

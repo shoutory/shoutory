@@ -7,6 +7,7 @@ import { ApiError, keyedPost, outcomeUnknown, request } from "../../http/client"
 import { formatDate, formatNumber } from "../../i18n/i18n";
 import { useOnline } from "../../shell/offline-banner";
 import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -418,11 +419,12 @@ export function QueueCard({
   const [arranging, setArranging] = useState(false);
   const city = cityOf(queue.tz, i18n.locale === "ar" ? "ar" : "en");
   return (
-    <li
+    <Card
+      as="li"
       ref={keepPlace}
       data-testid="queue-card"
       data-queue={queue.id}
-      className="flex flex-col gap-3 rounded-md border border-border p-4"
+      className="flex flex-col gap-3"
     >
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-heading text-lg">
@@ -479,6 +481,6 @@ export function QueueCard({
           }}
         />
       )}
-    </li>
+    </Card>
   );
 }

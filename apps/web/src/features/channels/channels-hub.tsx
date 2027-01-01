@@ -18,6 +18,7 @@ import { useSignIn } from "../../session/use-sign-in";
 import { useNeedsServer } from "../../shell/offline-banner";
 import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -366,19 +367,20 @@ function Status({ row, context }: { row: Channel; context: CardContext }) {
   );
 }
 
-function Card({ row, context, focus }: { row: Channel; context: CardContext; focus: boolean }) {
+function ChannelCard({ row, context, focus }: { row: Channel; context: CardContext; focus: boolean }) {
   const ref = useRef<HTMLLIElement>(null);
   const nameId = useId();
   useEffect(() => {
     if (focus) ref.current?.focus();
   }, [focus]);
   return (
-    <li
+    <Card
+      as="li"
       ref={ref}
       tabIndex={-1}
       data-testid="channel-card"
       data-channel-id={row.id}
-      className="flex flex-wrap items-start gap-3 rounded-md border border-border px-5 py-4 outline-offset-2"
+      className="flex flex-wrap items-start gap-3 outline-offset-2"
     >
       <span
         aria-hidden="true"
@@ -405,7 +407,7 @@ function Card({ row, context, focus }: { row: Channel; context: CardContext; foc
           />
         ) : null}
       </div>
-    </li>
+    </Card>
   );
 }
 
@@ -477,7 +479,7 @@ function PlatformGroup({ group, state, context }: { group: Group; state: Ready; 
       </h2>
       <ul className="flex flex-col gap-3">
         {group.rows.map((row) => (
-          <Card key={row.id} row={row} context={context} focus={row.id === state.focusId} />
+          <ChannelCard key={row.id} row={row} context={context} focus={row.id === state.focusId} />
         ))}
       </ul>
     </section>

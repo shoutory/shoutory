@@ -6,6 +6,7 @@ import { formatNumber } from "../../../i18n/i18n";
 import type { Member } from "../../../settings/members";
 import type { RoleRow } from "../../../settings/roles";
 import { Button } from "../../../ui/button";
+import { CARD, Card } from "../../../ui/card";
 import { listOf } from "../../../ui/dir-text";
 import { DragGrip } from "../../../ui/drag-grip";
 import { useFormatPrefs } from "../../../ui/localized";
@@ -61,10 +62,7 @@ export function Preview({
   const sentence = useSentence(members, roles, contacts);
   const prefs = useFormatPrefs();
   return (
-    <section
-      data-testid="approval-preview"
-      className="flex flex-col gap-2 rounded-md border border-border p-4"
-    >
+    <Card as="section" data-testid="approval-preview" className="flex flex-col gap-2">
       <h2 className="text-md font-medium">
         <Trans id="approval.preview.title">This post would need:</Trans>
       </h2>
@@ -79,7 +77,7 @@ export function Preview({
           );
         })}
       </ol>
-    </section>
+    </Card>
   );
 }
 
@@ -112,7 +110,7 @@ function StepRow({ step, at, count, sentence, unheld, onMove, onEdit, onRemove }
       textValue={`${n}. ${sentence}`}
       data-testid="approval-step"
       data-kind={step.kind}
-      className="rounded-md border border-border p-3 outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"
+      className={`${CARD} p-3 outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus`}
     >
       <div className="flex flex-wrap items-center gap-3">
         <DragGrip

@@ -9,6 +9,7 @@ import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
 import { useSignIn } from "../../session/use-sign-in";
 import { isUnknownWorkspace, useCan, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
@@ -341,11 +342,12 @@ function TargetRow(props: RowProps) {
     },
   };
   return (
-    <li
+    <Card
+      as="li"
       ref={row}
       data-testid="post-target"
       data-word={wordOf(factsOfDetail(target), readAt)}
-      className="flex flex-col items-start gap-2 rounded-md border border-border px-5 py-4"
+      className="flex flex-col items-start gap-2"
     >
       <h3 ref={heading} tabIndex={-1} data-testid="target-heading" className="font-medium">
         <DirText>{named.channel}</DirText>
@@ -374,7 +376,7 @@ function TargetRow(props: RowProps) {
         parts={threadParts(variant)}
         unapprovable={unapproved}
       />
-    </li>
+    </Card>
   );
 }
 

@@ -8,6 +8,7 @@ import { formatNumber } from "../../i18n/i18n";
 import { Banner } from "../../ui/banner";
 import { Box } from "../../ui/box";
 import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
 import { type Column, DataTable } from "../../ui/data-table";
 import { nameList } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
@@ -26,7 +27,7 @@ function KindLabel({ kind }: { kind: ListItem["kind"] }) {
   return <Trans id="portal.kind.publish">New post</Trans>;
 }
 
-function Card({
+function PostCard({
   item,
   selected,
   onSelect,
@@ -41,10 +42,7 @@ function Card({
   const { time, both } = useDates();
   const { t } = useLingui();
   return (
-    <li
-      data-testid="portal-card"
-      className="flex items-start gap-3 rounded-md border border-border bg-surface p-4"
-    >
+    <Card as="li" data-testid="portal-card" className="flex items-start gap-3">
       {selected === null ? null : (
         <Checkbox
           isSelected={selected}
@@ -81,7 +79,7 @@ function Card({
           </span>
         ) : null}
       </div>
-    </li>
+    </Card>
   );
 }
 
@@ -129,7 +127,7 @@ function Waiting({ items, reload }: { items: ListItem[]; reload: () => void }) {
     reload();
   };
   const row = (item: ListItem) => (
-    <Card
+    <PostCard
       key={item.request_id}
       item={item}
       selected={item.kind === "publish" && item.open_comments === 0 ? picked.has(item.request_id) : null}
@@ -269,7 +267,7 @@ function Unsent({ stamp }: { stamp: number }) {
       </h2>
       <ul className="flex flex-col gap-3">
         {items.map((item) => (
-          <Card key={item.request_id} item={item} dated selected={null} onSelect={() => undefined} />
+          <PostCard key={item.request_id} item={item} dated selected={null} onSelect={() => undefined} />
         ))}
       </ul>
     </section>

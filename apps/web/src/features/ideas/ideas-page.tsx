@@ -8,6 +8,7 @@ import { NotFoundPage } from "../../pages/system-pages";
 import { useOnline } from "../../shell/offline-banner";
 import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -57,11 +58,7 @@ function IdeaCard({
 }) {
   const gate = useGate(canEdit);
   return (
-    <li
-      ref={keepPlace}
-      data-testid="idea"
-      className="flex flex-col gap-3 rounded-md border border-border p-4"
-    >
+    <Card as="li" ref={keepPlace} data-testid="idea" className="flex flex-col gap-3">
       <h2 className="font-heading text-xl">
         <DirText>{idea.title}</DirText>
       </h2>
@@ -91,7 +88,7 @@ function IdeaCard({
           <Trans id="ideas.delete">Delete</Trans>
         </Button>
       </div>
-    </li>
+    </Card>
   );
 }
 

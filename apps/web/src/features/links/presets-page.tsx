@@ -8,6 +8,7 @@ import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
 import { useOnline } from "../../shell/offline-banner";
 import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
@@ -230,10 +231,11 @@ function PresetRow({
 }) {
   const { source, medium, campaign } = preset;
   return (
-    <li
+    <Card
+      as="li"
       ref={keepPlace}
       data-testid="preset-row"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border p-4"
+      className="flex flex-wrap items-center justify-between gap-3"
     >
       <div className="flex flex-col gap-1">
         <DirText>{preset.name}</DirText>
@@ -251,7 +253,7 @@ function PresetRow({
           </Button>
         </div>
       ) : null}
-    </li>
+    </Card>
   );
 }
 

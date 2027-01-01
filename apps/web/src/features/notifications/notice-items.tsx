@@ -5,6 +5,7 @@ import { z } from "zod";
 import { readZone } from "../../account/prefs";
 import { formatNumber } from "../../i18n/i18n";
 import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
 import { isolate } from "../../ui/dir-text";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
 import { useProviderName } from "../ai/usage/words";
@@ -465,11 +466,12 @@ export function NoticeItem({
   const when = new Date(notice.created_at);
   const unread = notice.read_at === null;
   return (
-    <li
+    <Card
+      as="li"
       data-testid="notice"
       data-kind={notice.kind}
       data-read={unread ? "no" : "yes"}
-      className="flex flex-col items-start gap-1 rounded-md border border-border px-5 py-4"
+      className="flex flex-col items-start gap-1"
     >
       {unread ? (
         <span className="rounded-full border border-border px-3 text-sm font-medium">
@@ -498,6 +500,6 @@ export function NoticeItem({
           </Button>
         ) : null}
       </span>
-    </li>
+    </Card>
   );
 }

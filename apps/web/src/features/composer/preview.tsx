@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { renderMentions } from "@shoutory/core/content/mentions";
 import { type ReactNode, useState } from "react";
 import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
 import { DirText } from "../../ui/dir-text";
 import { LinkCard } from "../../ui/link-card";
 import {
@@ -60,7 +61,7 @@ function FollowUps({ variant, provider }: Pick<Shown, "variant" | "provider">) {
   );
 }
 
-function Card({ ws, doc, variant, facts }: Pick<Shown, "ws" | "doc" | "variant" | "facts">) {
+function ShownLink({ ws, doc, variant, facts }: Pick<Shown, "ws" | "doc" | "variant" | "facts">) {
   // A card goes only with a post that has no files.
   if (!variant.card || mediaOf(doc, variant).length > 0) return null;
   const image = variant.card.image;
@@ -107,7 +108,7 @@ function Post(shown: Shown) {
         files
       )}
       <FollowUps variant={variant} provider={provider} />
-      <Card ws={ws} doc={doc} variant={variant} facts={facts} />
+      <ShownLink ws={ws} doc={doc} variant={variant} facts={facts} />
     </div>
   );
   return warning === "" ? body : <PreviewCover warning={warning}>{body}</PreviewCover>;
@@ -117,10 +118,11 @@ function PreviewCard({ name, ...shown }: Shown & { name: string }) {
   const { variant, provider } = shown;
   const unavailable = provider !== undefined && !postTypesOf(provider).includes(variant.postType);
   return (
-    <article
+    <Card
+      as="article"
       lang={variant.locale ?? undefined}
       data-testid="preview-card"
-      className="flex flex-col gap-2 rounded-md border border-border bg-surface p-4"
+      className="flex flex-col gap-2"
     >
       <p className="text-sm text-text-muted">
         <Trans id="composer.preview.label">Approximate preview</Trans>
@@ -141,7 +143,7 @@ function PreviewCard({ name, ...shown }: Shown & { name: string }) {
       ) : (
         <Post {...shown} />
       )}
-    </article>
+    </Card>
   );
 }
 

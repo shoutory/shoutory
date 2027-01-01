@@ -6,6 +6,7 @@ import { z } from "zod";
 import { useActions } from "../../auth/auth-frame";
 import { request } from "../../http/client";
 import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
 import { DirText, isolate } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { keepPlace } from "../../ui/keep-place";
@@ -58,7 +59,7 @@ function CommentRow({ comment, variants }: { comment: Comment; variants: readonl
   const { both } = useDates();
   const agency = isolate(shell.workspace_name);
   return (
-    <li data-testid="portal-comment" className="flex flex-col gap-1 rounded-md border border-border p-3">
+    <Card as="li" data-testid="portal-comment" className="flex flex-col gap-1">
       <span className="text-sm text-text-muted">
         {comment.from_team ? (
           <Trans id="portal.comment.team">{agency} replied</Trans>
@@ -80,7 +81,7 @@ function CommentRow({ comment, variants }: { comment: Comment; variants: readonl
       <p className="whitespace-pre-wrap" dir="auto">
         <Tokens tokens={comment.body} />
       </p>
-    </li>
+    </Card>
   );
 }
 

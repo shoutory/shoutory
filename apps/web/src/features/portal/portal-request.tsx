@@ -7,6 +7,7 @@ import { useActions } from "../../auth/auth-frame";
 import { request } from "../../http/client";
 import { Banner } from "../../ui/banner";
 import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
 import { CopyNote } from "../../ui/copy-note";
 import { DirText, isolate } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -73,7 +74,7 @@ function Planned({ channel, date, time, zone }: Record<"channel" | "date" | "tim
 
 function VariantBlock({ variant }: { variant: Variant }) {
   return (
-    <section className="flex flex-col gap-3 rounded-md border border-border p-4" data-testid="portal-variant">
+    <Card as="section" className="flex flex-col gap-3" data-testid="portal-variant">
       <h2 className="font-heading text-lg">
         <DirText>{variant.channel.display_name}</DirText>
       </h2>
@@ -111,7 +112,7 @@ function VariantBlock({ variant }: { variant: Variant }) {
       ))}
       <ShownCard card={variant.card} imageSrc={thumbPath} />
       <ShownSettings settings={variant.settings} />
-    </section>
+    </Card>
   );
 }
 

@@ -7,6 +7,7 @@ import { ApiError, request } from "../../http/client";
 import { useSignIn } from "../../session/use-sign-in";
 import { useNeedsServer } from "../../shell/offline-banner";
 import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -73,10 +74,11 @@ function Tile(props: { platform: Platform; busy: boolean; returned: boolean; onS
   // A plain name, so the messages' `{provider}` placeholder finds its value (a member expression would not).
   const provider = platform.display_name;
   return (
-    <li
+    <Card
+      as="li"
       data-testid="provider-tile"
       data-provider-id={platform.id}
-      className="flex flex-col items-start gap-3 rounded-md border border-border px-5 py-4"
+      className="flex flex-col items-start gap-3"
     >
       <span className="text-md font-medium">
         <DirText>{platform.display_name}</DirText>
@@ -110,7 +112,7 @@ function Tile(props: { platform: Platform; busy: boolean; returned: boolean; onS
       >
         <ProviderAction provider={provider} busy={busy} />
       </Button>
-    </li>
+    </Card>
   );
 }
 

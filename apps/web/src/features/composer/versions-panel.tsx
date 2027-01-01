@@ -6,6 +6,7 @@ import { z } from "zod";
 import { readZone } from "../../account/prefs";
 import { ApiError, request } from "../../http/client";
 import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
 import { ErrorPanel } from "../../ui/error-panel";
 import { keepPlace } from "../../ui/keep-place";
 import { LocalizedDateTime } from "../../ui/localized";
@@ -86,11 +87,7 @@ function Rows(
   return (
     <ul className="flex flex-col gap-3">
       {props.rows.map((row) => (
-        <li
-          key={row.id}
-          data-testid="version-row"
-          className="flex flex-col gap-2 rounded-md border border-border p-3"
-        >
+        <Card as="li" key={row.id} data-testid="version-row" className="flex flex-col gap-2">
           <span className="font-medium">
             <Trans id="composer.versions.row">
               Version {row.version_no}, {kindWord(row.kind)}
@@ -112,7 +109,7 @@ function Rows(
               <Trans id="composer.versions.restore">Restore as new version</Trans>
             </Button>
           </div>
-        </li>
+        </Card>
       ))}
     </ul>
   );

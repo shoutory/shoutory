@@ -2,6 +2,7 @@ import { Trans } from "@lingui/react/macro";
 import { Link } from "react-router";
 import { useLoad } from "../../../account/use-load";
 import { Button } from "../../../ui/button";
+import { Card } from "../../../ui/card";
 import { DirText } from "../../../ui/dir-text";
 import { LoadingStatus } from "../../../ui/loading-status";
 import { type Preset, presetList, presetsPath } from "../../links/links-data";
@@ -44,10 +45,11 @@ export function UtmPanel({ workspace, onUse }: { workspace: string; onUse: (pres
       ) : (
         <ul className="flex flex-col gap-2">
           {presets.map((preset) => (
-            <li
+            <Card
+              as="li"
               key={preset.id}
               data-testid="utm-preset"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border p-3"
+              className="flex flex-wrap items-center justify-between gap-3"
             >
               <div className="flex flex-col">
                 <DirText>{preset.name}</DirText>
@@ -60,7 +62,7 @@ export function UtmPanel({ workspace, onUse }: { workspace: string; onUse: (pres
                   Use <DirText>{preset.name}</DirText>
                 </Trans>
               </Button>
-            </li>
+            </Card>
           ))}
         </ul>
       )}

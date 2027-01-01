@@ -19,6 +19,7 @@ import { NotFoundPage } from "../../pages/system-pages";
 import { useShellData, type Workspace } from "../../shell/shell-data";
 import { Box } from "../../ui/box";
 import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
 import { ConfirmChange, Listed, useHeadingFocus } from "../../ui/change-actions";
 import { DirText, isolate } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
@@ -323,11 +324,7 @@ function PolicyCard({
   const changed = differs(draft, policy, cap);
   const set = (change: Partial<Draft>) => setDraft((now) => ({ ...now, ...change }));
   return (
-    <section
-      aria-label={policy.name}
-      data-testid="agent-policy"
-      className="flex flex-col gap-4 rounded-lg border border-border p-4"
-    >
+    <Card as="section" aria-label={policy.name} data-testid="agent-policy" className="flex flex-col gap-4">
       <CardTitle policy={policy} />
       <ModeLine policy={policy} />
       <MeterLine policy={policy} />
@@ -370,7 +367,7 @@ function PolicyCard({
         onSaved={onSaved}
         reread={reread}
       />
-    </section>
+    </Card>
   );
 }
 

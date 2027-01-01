@@ -10,6 +10,7 @@ import { formatNumber } from "../../i18n/i18n";
 import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
 import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -42,10 +43,11 @@ function LabelRow({
   const posts = label.post_count;
   const shown = formatNumber(posts, useFormatPrefs());
   return (
-    <li
+    <Card
+      as="li"
       ref={keepPlace}
       data-testid="label-row"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border p-4"
+      className="flex flex-wrap items-center justify-between gap-3"
     >
       <div className="flex flex-wrap items-center gap-3">
         <LabelChip name={label.name} colour={label.colour} />
@@ -70,7 +72,7 @@ function LabelRow({
           </Button>
         </div>
       ) : null}
-    </li>
+    </Card>
   );
 }
 

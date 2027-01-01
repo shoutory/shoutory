@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { GridListItem } from "react-aria-components";
 import { Link } from "react-router";
 import { readZone } from "../../account/prefs";
+import { CARD } from "../../ui/card";
 import { DirText, SrName } from "../../ui/dir-text";
 import { LocalizedDateTime, LocalizedNumber } from "../../ui/localized";
 import { reasonWords } from "../calendar/move-reason";
@@ -96,7 +97,7 @@ export function BoardCard({ ws, card, readAt, canEdit, place }: Props) {
       textValue={card.excerpt ?? noText}
       data-testid="board-card"
       data-post-id={card.id}
-      className="flex flex-col items-start gap-2 rounded-md border border-border bg-surface px-4 py-3 outline-offset-2 data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
+      className={`${CARD} flex flex-col items-start gap-2 px-4 py-3 outline-offset-2 data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus`}
     >
       <Link to={`/w/${ws}/posts/${card.id}`} className="min-h-6 pointer-coarse:min-h-11 link">
         {card.excerpt ? <DirText>{card.excerpt}</DirText> : noText}

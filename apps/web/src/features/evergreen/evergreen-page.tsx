@@ -8,6 +8,7 @@ import { NotFoundPage } from "../../pages/system-pages";
 import { useOnline } from "../../shell/offline-banner";
 import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
 import { type Column, DataTable } from "../../ui/data-table";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
@@ -160,8 +161,10 @@ function PoolCard({
   const gate = useGate(canEdit);
   const days = formatNumber(pool.min_gap_days, useFormatPrefs());
   return (
-    <section
-      className="flex flex-col gap-3 rounded-md border border-border p-4"
+    <Card
+      as="section"
+      wide
+      className="flex flex-col gap-3"
       data-testid="evergreen-pool"
       data-pool={pool.id}
       ref={keepPlace}
@@ -198,7 +201,7 @@ function PoolCard({
           <Trans id="evergreen.delete">Delete pool</Trans>
         </Button>
       </div>
-    </section>
+    </Card>
   );
 }
 

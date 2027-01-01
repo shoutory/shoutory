@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { VariantView } from "@shoutory/core/approval/view-model";
 import { useRef, useState } from "react";
+import { Card } from "../../../ui/card";
 import { CopyNote } from "../../../ui/copy-note";
 import { DirText } from "../../../ui/dir-text";
 import { LinkCard } from "../../../ui/link-card";
@@ -200,9 +201,10 @@ export function VariantCard({
   const warning = view.settings.find((setting) => setting.key === warningKey);
   const warned = typeof warning?.value === "string" && warning.value !== "" ? warning.value : "";
   return (
-    <article
+    <Card
+      as="article"
       data-testid="approval-variant"
-      className="flex flex-col gap-3 rounded-md border border-border p-4"
+      className="flex flex-col gap-3"
       aria-label={t({ id: "approval.variant.label", message: `Post to ${view.channel.display_name}` })}
     >
       <header className="flex flex-wrap items-baseline gap-x-3">
@@ -259,6 +261,6 @@ export function VariantCard({
           <LocalizedDateTime value={new Date(view.schedule.due_at)} timeZone={view.schedule.due_tz} />
         </p>
       ) : null}
-    </article>
+    </Card>
   );
 }

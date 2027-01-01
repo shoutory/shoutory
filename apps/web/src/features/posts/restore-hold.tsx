@@ -10,6 +10,7 @@ import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
 import { useSignIn } from "../../session/use-sign-in";
 import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
 import { DirText, isolate } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -86,10 +87,7 @@ function ComingRow({ ws, row, focus }: { ws: string; row: Page["data"][number]; 
     if (focus) link.current?.focus();
   }, [focus]);
   return (
-    <li
-      data-testid="restore-post"
-      className="flex flex-col items-start gap-1 rounded-md border border-border px-5 py-4 wrap-anywhere"
-    >
+    <Card as="li" data-testid="restore-post" className="flex flex-col items-start gap-1 wrap-anywhere">
       <Link
         ref={link}
         to={`/w/${ws}/posts/${row.post_id}`}
@@ -110,7 +108,7 @@ function ComingRow({ ws, row, focus }: { ws: string; row: Page["data"][number]; 
           <Trans id="posts.target.missed">Missed</Trans>
         </span>
       ) : null}
-    </li>
+    </Card>
   );
 }
 

@@ -11,6 +11,7 @@ import { useSignIn } from "../../session/use-sign-in";
 import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Box } from "../../ui/box";
 import { Button, buttonLook } from "../../ui/button";
+import { Card } from "../../ui/card";
 import { DirText, isolate } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -240,11 +241,7 @@ function Row({ row, ws, names, bulk, readAt }: RowProps) {
   const facts = row.targets.map(factsOfList);
   const headline = headlineOf(row.status, facts, row.approval_notice);
   return (
-    <li
-      data-testid="post-row"
-      data-post-id={row.id}
-      className="flex flex-col items-start gap-2 rounded-md border border-border px-5 py-4"
-    >
+    <Card as="li" data-testid="post-row" data-post-id={row.id} className="flex flex-col items-start gap-2">
       <div className="flex max-w-full items-start gap-3">
         {bulk === null ? null : <Choose row={row} bulk={bulk} />}
         <Link
@@ -299,7 +296,7 @@ function Row({ row, ws, names, bulk, readAt }: RowProps) {
       <span className="text-sm text-text-muted">
         <RowTime row={row} readAt={readAt} /> · <Author kind={row.author_kind} name={row.author_name} />
       </span>
-    </li>
+    </Card>
   );
 }
 

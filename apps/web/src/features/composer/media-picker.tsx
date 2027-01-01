@@ -3,6 +3,7 @@ import { useContext, useRef, useState } from "react";
 import { FileTrigger } from "react-aria-components";
 import { request } from "../../http/client";
 import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
 import { DirText } from "../../ui/dir-text";
 import { keepPlace } from "../../ui/keep-place";
 import { TextField } from "../../ui/text-field";
@@ -44,11 +45,7 @@ function Item({
   const row = facts.get(medium.media_id);
   const rejected = row?.state === "rejected";
   return (
-    <li
-      ref={keepPlace}
-      data-testid="media-item"
-      className="flex flex-col gap-2 rounded-md border border-border p-3"
-    >
+    <Card as="li" ref={keepPlace} data-testid="media-item" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-3">
         {row && hasThumb(row) ? (
           <img
@@ -97,7 +94,7 @@ function Item({
           {note}
         </p>
       ))}
-    </li>
+    </Card>
   );
 }
 
