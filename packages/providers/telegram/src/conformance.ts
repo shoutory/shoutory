@@ -9,6 +9,7 @@ import type {
 } from "@shoutory/provider-sdk/conformance/run";
 import {
   answered,
+  classAndStatus,
   commitOf,
   deletePost,
   editedPost,
@@ -46,7 +47,12 @@ const read = (scenario: ScenarioContext, method: string, json: Record<string, un
 // forwarded to the chat it is linked to, where others may read them (core.telegram.org/bots/api#chatfullinfo).
 async function verify(scenario: ScenarioContext): Promise<string | undefined> {
   const chat = await read(scenario, "getChat", { chat_id: scenario.account.providerAccountId });
-  if (!chat.ok) return "getChat was refused";
+  if (!chat.ok) {
+    // Only an answer is a refusal: a failed line or a server error says nothing of the chat.
+    const refused = chat.status !== undefined && chat.status < 500;
+    const why = classAndStatus({ errorClass: chat.result.errorClass, httpStatus: chat.status });
+    return `getChat ${refused ? "was refused" : "got no answer"} (${why})`;
+  }
   const found = chat.result as { type?: string; username?: string; linked_chat_id?: number };
   if (found.username !== undefined) return "the chat has a public username";
   if (found.linked_chat_id !== undefined) return "the chat is linked to another chat";
@@ -66,7 +72,7 @@ async function sendRaw(scenario: ScenarioContext, text: string): Promise<string 
     return undefined;
   }
   const sent = reply.result as { message_id?: number };
-  if (sent.message_id === undefined) throw lostSend();
+  if (sent.message_id === undefined) throw lostSend({ errorClass: "unknown", httpStatus: 200 });
   return `t:${sent.message_id}`;
 }
 

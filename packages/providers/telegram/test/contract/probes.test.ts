@@ -30,13 +30,15 @@ const methodOf = (url: string) => url.slice(url.lastIndexOf("/") + 1);
 
 interface Fault {
   readonly method: string;
-  /** Telegram answers 400; the connection is cut after the send; or it is never made. */
-  readonly kind: "refused" | "lost" | "unsent";
+  /** Telegram answers 400 or 502; the connection is cut after the send; or it is never made. */
+  readonly kind: "refused" | "server" | "lost" | "unsent";
 }
 
 function faulted({ kind }: Fault): Response {
   if (kind === "refused")
     return Response.json({ ok: false, error_code: 400, description: "Bad Request" }, { status: 400 });
+  if (kind === "server")
+    return Response.json({ ok: false, error_code: 502, description: "Bad Gateway" }, { status: 502 });
   if (kind === "lost") throw new Error("the socket closed");
   throw Object.assign(new Error("refused"), { cause: { code: "ECONNREFUSED" } });
 }
@@ -219,6 +221,16 @@ describe("a send or a delete that fails in a run", () => {
     expect(problem).toMatch(new RegExp(`${id}.*lost`));
   });
 
+  // The person reads why the run stopped: what the send came back as, and the status where the network answered.
+  it.each([
+    ["photo-jpeg", "sendPhoto", "lost", "(unknown)"],
+    ["photo-jpeg", "sendPhoto", "server", "(unknown, status 502)"],
+    ["write-old", "sendMessage", "server", "(unknown, status 502)"],
+  ] as const)("say why the run of %s stopped after %s was %s", async (id, method, kind, why) => {
+    const { problem } = await play([id], { method, kind });
+    expect(problem).toContain(why);
+  });
+
   it("stop the run when a probe's send never left", async () => {
     const { problem } = await play(["photo-jpeg", "send-gif"], { method: "sendPhoto", kind: "unsent" });
     expect(problem).toMatch(/photo-jpeg.*never left \(retryable_before_send\)/);
@@ -349,6 +361,24 @@ describe("the check before the first write", () => {
     const answer = await telegramConformance.verify?.({
       context: {
         fetch: async () => Response.json({ ok: true, result: chat }),
+        now: () => new Date(0),
+      },
+      account: handle.account,
+    } as unknown as Parameters<NonNullable<typeof telegramConformance.verify>>[0]);
+    expect(answer).toBe(expected);
+  });
+
+  // Only an answer is a refusal: a line that failed or a server error is not.
+  it.each([
+    ["a refusal", "refused", "getChat was refused (permanent, status 400)"],
+    ["a server error", "server", "getChat got no answer (retryable_before_send, status 502)"],
+    ["a cut line", "lost", "getChat got no answer (unknown)"],
+  ] as const)("says what became of the read after %s", async (_name, kind, expected) => {
+    const handle = await telegramConformance.startSimulator(simulatedClock());
+    await handle.close();
+    const answer = await telegramConformance.verify?.({
+      context: {
+        fetch: async () => faulted({ method: "getChat", kind }),
         now: () => new Date(0),
       },
       account: handle.account,

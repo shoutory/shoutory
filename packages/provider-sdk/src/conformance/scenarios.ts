@@ -58,15 +58,26 @@ export async function deletePosts(scenario: ScenarioContext, key: string): Promi
   }
 }
 
-export const lostSend = () =>
-  new Error("the answer was lost, so a post with no known id may be on the account: look there");
+/** What a call came back as, and the status where the network answered: nothing of its words. */
+interface CameBackAs {
+  readonly errorClass?: string | undefined;
+  readonly httpStatus?: number | undefined;
+}
+export const classAndStatus = ({ errorClass, httpStatus }: CameBackAs) =>
+  httpStatus === undefined ? `${errorClass}` : `${errorClass}, status ${httpStatus}`;
+
+export const lostSend = (why?: CameBackAs) =>
+  new Error(
+    "the answer was lost, so a post with no known id may be on the account: look there" +
+      (why === undefined ? "" : ` (${classAndStatus(why)})`),
+  );
 
 /**
  * The answer of a send. A lost one may have left a post whose id nobody has, and one that never left asked nothing:
  * both stop the run.
  */
 export function answered(result: ProviderResult): ProviderResult {
-  if (result.effect === "possible") throw lostSend();
+  if (result.effect === "possible") throw lostSend(result);
   if (!result.ok && result.httpStatus === undefined)
     throw new Error(`the send never left (${reasonOf(result)})`);
   return result;
