@@ -3,6 +3,7 @@ import { z } from "zod";
 import { readZone } from "../../account/prefs";
 import { useLoad } from "../../account/use-load";
 import { formatNumber, tagOf } from "../../i18n/i18n";
+import { type Column, DataTable } from "../../ui/data-table";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
@@ -184,10 +185,51 @@ interface ActivityProps {
   zone: string;
 }
 
-function Operations({ operations, renewedAt, zone }: ActivityProps) {
+function OperationTable({ operations, zone }: { operations: Detail["operations"]; zone: string }) {
   const { t } = useLingui();
   const outcome = useOutcomeWords();
   const kind = useKindWord();
+  const columns: Column<Detail["operations"][number]>[] = [
+    {
+      id: "when",
+      header: t({ id: "channels.detail.operations.col_when", message: "When" }),
+      className: "whitespace-nowrap",
+      cell: (one) => (
+        <>
+          <LocalizedDateTime value={new Date(one.updated_at)} timeZone={zone} />
+          {one.excerpt ? (
+            <p dir="auto" className="line-clamp-2 max-w-80 whitespace-normal break-words text-text-muted">
+              {one.excerpt}
+            </p>
+          ) : null}
+        </>
+      ),
+    },
+    {
+      id: "kind",
+      header: t({ id: "channels.detail.operations.col_kind", message: "What" }),
+      cell: (one) => kind(one.kind),
+    },
+    {
+      id: "outcome",
+      header: t({ id: "channels.detail.operations.col_outcome", message: "Outcome" }),
+      cell: (one) => outcome(one.state, one.kind),
+    },
+  ];
+  return (
+    <DataTable
+      label={t({ id: "channels.detail.operations", message: "Recent activity" })}
+      testId="channel-operations-scroll"
+      uncaptioned
+      rows={operations}
+      rowId={(one) => one.id}
+      rowProps={(one) => ({ "data-testid": "detail-operation", "data-state": one.state })}
+      columns={columns}
+    />
+  );
+}
+
+function Operations({ operations, renewedAt, zone }: ActivityProps) {
   return (
     <section data-testid="detail-operations" className="flex flex-col gap-2">
       <h2 className="font-heading text-xl">
@@ -199,48 +241,7 @@ function Operations({ operations, renewedAt, zone }: ActivityProps) {
           <Trans id="channels.detail.operations.none">Nothing was sent through this channel yet.</Trans>
         </p>
       ) : (
-        <section
-          className="relative overflow-x-auto"
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: the labelled region must be reachable to scroll it
-          tabIndex={0}
-          aria-label={t({ id: "channels.detail.operations", message: "Recent activity" })}
-          data-testid="channel-operations-scroll"
-        >
-          <table
-            aria-label={t({ id: "channels.detail.operations", message: "Recent activity" })}
-            className="w-full text-start"
-          >
-            <thead>
-              <tr>
-                <th scope="col" className="pe-5 text-start">
-                  <Trans id="channels.detail.operations.col_when">When</Trans>
-                </th>
-                <th scope="col" className="pe-5 text-start">
-                  <Trans id="channels.detail.operations.col_kind">What</Trans>
-                </th>
-                <th scope="col" className="text-start">
-                  <Trans id="channels.detail.operations.col_outcome">Outcome</Trans>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {operations.map((one) => (
-                <tr key={one.id} data-testid="detail-operation" data-state={one.state}>
-                  <td className="py-2 pe-5 whitespace-nowrap">
-                    <LocalizedDateTime value={new Date(one.updated_at)} timeZone={zone} />
-                    {one.excerpt ? (
-                      <p dir="auto" className="line-clamp-2 max-w-80 break-words text-text-muted">
-                        {one.excerpt}
-                      </p>
-                    ) : null}
-                  </td>
-                  <td className="py-2 pe-5">{kind(one.kind)}</td>
-                  <td className="py-2">{outcome(one.state, one.kind)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
+        <OperationTable operations={operations} zone={zone} />
       )}
     </section>
   );
