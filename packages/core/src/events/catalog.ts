@@ -117,6 +117,8 @@ export const EVENT_CATALOG: readonly EventEntry[] = [
   endedChange("deleted", { subscribable: true }),
   endedChange("delete_failed", { subscribable: true, feeds: NOTIFY }),
   post("rescheduled"),
+  // "Publish now" waits for its Undo: the worker wakes admission for the moment it ends. Nobody is told.
+  post("send_waiting"),
   // A client's hold, told to the people of the post; an endpoint does not hear of it.
   post("held_by_client", { feeds: NOTIFY }),
   channel("connected", { subscribable: true }),

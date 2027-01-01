@@ -41,6 +41,7 @@ import { importCommitHandler } from "./import/commit.js";
 import { importFetchHandler } from "./import/fetch.js";
 import { importValidateHandler } from "./import/validate.js";
 import { refuseEgress } from "./ledger/held.js";
+import { sendWaitingHandler } from "./ledger/send-wake.js";
 import { subscribePublish } from "./ledger/subscribe.js";
 import { createLedgerTick } from "./ledger/tick.js";
 import { createMailSender, type MailSenderOptions } from "./mail-sender.js";
@@ -55,7 +56,7 @@ import { createOutboxRelay, type IntervalLoop, type OutboxRelayOptions } from ".
 import { runPurgeJob } from "./purge.js";
 import { revokeWorkspaceTokens } from "./purge-revoke.js";
 import { expandRecurrences } from "./recurrence-expand.js";
-import { JOB_QUEUES, PROVIDER_QUEUE_OPTIONS, parseJobPayload } from "./registry.js";
+import { ADMIT_QUEUE, JOB_QUEUES, PROVIDER_QUEUE_OPTIONS, parseJobPayload } from "./registry.js";
 import { runRetention } from "./retention.js";
 import { fetchDueFeeds } from "./rss-fetch.js";
 import { runOver } from "./run-over.js";
@@ -439,6 +440,7 @@ type RelayHandlerDeps = Pick<
   readonly fetchFor: NonNullable<WorkerOptions["fetchFor"]>;
   readonly providers: Readonly<Record<string, ChannelProvider>>;
   readonly pepper: WorkerOptions["mail"]["pepper"];
+  readonly boss: PgBoss;
 };
 
 // A worker with no egress client for imports ends each row that has links with a fixed reason instead of fetching.
@@ -464,10 +466,12 @@ function importHandlers(
 
 // One handler for each outbox type a worker acts on.
 function relayHandlers({ providers, importMedia, pepper, ...base }: RelayHandlerDeps) {
-  const { pool, logger, ledger, media, adapters = {}, credentials, registry, ...egress } = base;
+  const { pool, logger, ledger, media, adapters = {}, credentials, registry, boss, ...egress } = base;
   const handlers = {
     ...importHandlers(base, providers, importMedia),
     ...notificationHandlers({ pool }),
+    // Replaces the type's "nothing to do" of the notices: it tells nobody, and it has a wake-up to defer.
+    "post.send_waiting": sendWaitingHandler({ pool, boss }),
     ...sessionsRevokeHandler(pool),
     "media.uploaded": mediaUploadedHandler({ pool, logger, ...media }),
     "media.fit": mediaFitHandler({ pool, logger, ...media }),
@@ -510,7 +514,7 @@ export async function startWorker({
   const providers = channelProvidersOf(registry, adapters);
   const limits = providerLimits(registry.manifests);
   const credentials = createCredentialService({ ...egress, ...mailSecrets(mail), pool, logger, providers });
-  const relayDeps = { pool, logger, ledger, media, registry, adapters, credentials, providers };
+  const relayDeps = { pool, logger, ledger, media, registry, adapters, credentials, providers, boss };
   const { pepper } = mail;
   const handlers = relayHandlers({ ...relayDeps, ...egress, importMedia, pepper });
   const relays = createRelays({ pool, handlers, logger, intervalMs: relayIntervalMs });
@@ -524,10 +528,13 @@ export async function startWorker({
     await sweepScratch(media.scratchDir);
     await boss.start();
     // Idempotent: a provider added without `shoutory migrate` must not stall admission on a queue that is missing.
-    for (const name of registry.allQueueNames()) await boss.createQueue(name, PROVIDER_QUEUE_OPTIONS);
+    for (const name of [ADMIT_QUEUE, ...registry.allQueueNames()])
+      await boss.createQueue(name, PROVIDER_QUEUE_OPTIONS);
     const given = { ...relayDeps, ...egress, mail, feedFetch, sso, auditEnv, limits };
     await scheduleUpkeep(boss, logger, upkeepOf({ ...given, closing: closing.signal }));
     await subscribePublish({ ...sends, owner: `worker-${workerId}`, closing: closing.signal });
+    // Fetched each second, so a wake-up deferred to a moment is not held back for the queue's default poll.
+    await boss.work(ADMIT_QUEUE, { pollingIntervalSeconds: 1 }, () => tick.admit());
   } catch (error) {
     await boss
       .stop({ graceful: false })
@@ -539,7 +546,7 @@ export async function startWorker({
     async close() {
       // A turn in flight hands its row back and no new one starts; the queue client waits for the turns when it stops.
       closing.abort();
-      const queues = [...Object.keys(JOB_QUEUES), ...registry.allQueueNames()];
+      const queues = [...Object.keys(JOB_QUEUES), ADMIT_QUEUE, ...registry.allQueueNames()];
       await finishWork(boss, queues, [tick, relays, sender, ...deliveries]);
     },
   };

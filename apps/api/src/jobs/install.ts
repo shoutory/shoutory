@@ -1,6 +1,6 @@
 import pg from "pg";
 import { PgBoss } from "pg-boss";
-import { JOB_QUEUES, PROVIDER_QUEUE_OPTIONS } from "./registry.js";
+import { ADMIT_QUEUE, JOB_QUEUES, PROVIDER_QUEUE_OPTIONS } from "./registry.js";
 
 // This file imports no workspace package: the test setup that installs the template database loads it
 // outside the `@shoutory/source` resolve condition, where a workspace import would need a built `dist`.
@@ -120,7 +120,7 @@ async function upgradeQueues(ownerUrl: string, providerQueues: readonly string[]
   try {
     // No library retries: the ledger decides retries.
     for (const name of Object.keys(JOB_QUEUES)) await boss.createQueue(name, { retryLimit: 0 });
-    for (const name of providerQueues) await boss.createQueue(name, PROVIDER_QUEUE_OPTIONS);
+    for (const name of [ADMIT_QUEUE, ...providerQueues]) await boss.createQueue(name, PROVIDER_QUEUE_OPTIONS);
     await boss.getDb().executeSql(GRANTS);
   } finally {
     await boss.stop({ graceful: true });

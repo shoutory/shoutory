@@ -277,6 +277,10 @@ async function publishDue(): Promise<void> {
   const wired = { pool, boss, registry, adapters, fetchFor, credentials, logger };
   try {
     await boss.createQueue(`publish.${PROVIDER}`, { policy: "short", retryLimit: 0 });
+    // A publish now is held from admission while it can be undone; that time is taken here as passed.
+    await fx.admin((client) =>
+      client.query("UPDATE app.post_variants SET admit_skip_until = NULL WHERE publish_now"),
+    );
     await createLedgerTick(wired).tick();
     const closing = new AbortController().signal;
     await runTurn({ ...wired, queue: `publish.${PROVIDER}`, owner: "owner-reconnect", closing });

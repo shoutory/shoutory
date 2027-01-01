@@ -227,15 +227,20 @@ const publishNowOf = (p: Planted) =>
       (await client.query("SELECT publish_now FROM app.post_variants WHERE id = $1", [p.variant])).rows[0]
         .publish_now as boolean,
   );
-// What the 30-second tick does: publish now only marks the target due, and admission makes its operation.
-const admit = () =>
-  withSystem(fx.db.pool("worker"), "ledger", (tx) =>
+// What the worker does once a publish now's Undo has ended: publish now only marks the target due and holds it from
+// admission for that long, which is taken here as passed, and admission makes its operation.
+const admit = async () => {
+  await fx.admin((client) =>
+    client.query("UPDATE app.post_variants SET admit_skip_until = NULL WHERE publish_now"),
+  );
+  return withSystem(fx.db.pool("worker"), "ledger", (tx) =>
     tx.query("SELECT * FROM app.admit_due_targets(100, $1::jsonb)", [
       JSON.stringify({
         fixture_oauth: { margin_seconds: 300, lease_seconds: { publish: 60, delete: 60, edit: 60 } },
       }),
     ]),
   );
+};
 const operationsOf = async (p: Planted, kind: string) =>
   (await stateOf(p)).operations.filter((row) => row.kind === kind);
 

@@ -81,6 +81,8 @@ export interface LedgerTickOptions {
 export interface LedgerTick extends IntervalLoop {
   tick(): Promise<void>;
   reconcile(): Promise<void>;
+  /** Admission alone, for a wake-up deferred to a moment between two ticks. */
+  admit(): Promise<void>;
 }
 
 // Worked out at each tick: a provider whose API retires between two ticks leaves the live list at the next one.
@@ -221,7 +223,8 @@ export function createLedgerTick({
     intervalLoop("ledger reconcile", reconcile, logger, intervalMs, STOP_WAIT_MS),
     noticesLoop(pool, logger, failing, intervalMs),
   ];
-  return { tick: async () => void (await tick()), reconcile, ...together(loops, closing) };
+  const admit = () => failing("admission", admitBacklog);
+  return { tick: async () => void (await tick()), reconcile, admit, ...together(loops, closing) };
 }
 
 // Telling people runs on a loop of its own: it never holds back the next admission.

@@ -45,6 +45,9 @@ export const HOUSEKEEPING_QUEUES: readonly string[] = Object.entries(JOB_QUEUES)
 // At most one waiting wake-up and no retries: the ledger row is the truth.
 export const PROVIDER_QUEUE_OPTIONS = { retryLimit: 0, policy: "short" } as const;
 
+// A wake-up of admission at a named moment, with the options of a provider queue.
+export const ADMIT_QUEUE = "admit_due";
+
 // Their purge takes the maintenance lock; a window class's does not.
 export const PARTITION_CLASSES = [
   "audit_logs",
