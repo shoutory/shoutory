@@ -2740,6 +2740,10 @@ msgid "admin.providers.ga"
 msgstr "Available"
 
 #. js-lingui-explicit-id
+msgid "restore.awaits_approval"
+msgstr "Awaiting approval: it does not go out until it is approved."
+
+#. js-lingui-explicit-id
 msgid "connect.wizard.host.back"
 msgstr "Back"
 

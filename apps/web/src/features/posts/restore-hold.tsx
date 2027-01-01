@@ -23,6 +23,7 @@ const comingSchema = z.object({
   due_at: z.string(),
   held: z.boolean(),
   missed: z.boolean(),
+  awaits_approval: z.boolean(),
   excerpt: z.string().nullable(),
 });
 const makers = z.array(z.object({ id: z.string(), name: z.string() }));
@@ -106,6 +107,13 @@ function ComingRow({ ws, row, focus }: { ws: string; row: Page["data"][number]; 
       {row.missed ? (
         <span className="font-medium">
           <Trans id="posts.target.missed">Missed</Trans>
+        </span>
+      ) : null}
+      {row.awaits_approval ? (
+        <span className="font-medium">
+          <Trans id="restore.awaits_approval">
+            Awaiting approval: it does not go out until it is approved.
+          </Trans>
         </span>
       ) : null}
     </Card>

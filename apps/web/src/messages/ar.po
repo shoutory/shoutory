@@ -2740,6 +2740,10 @@ msgid "admin.providers.ga"
 msgstr "متاح"
 
 #. js-lingui-explicit-id
+msgid "restore.awaits_approval"
+msgstr "بانتظار الموافقة: لا يُنشر قبل الموافقة عليه."
+
+#. js-lingui-explicit-id
 msgid "connect.wizard.host.back"
 msgstr "رجوع"
 

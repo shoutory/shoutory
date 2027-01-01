@@ -1282,7 +1282,7 @@ it(
   ROW_MS,
 );
 
-type Listed = { post_id: string; due_at: string; held: boolean; missed: boolean };
+type Listed = { post_id: string; due_at: string; held: boolean; missed: boolean; awaits_approval: boolean };
 type ComingList = {
   data: Listed[];
   meta: { next_cursor: string | null; series: { id: string }[]; pools: unknown[]; feeds: unknown[] };
@@ -1351,6 +1351,25 @@ it(
     expect([...(first.data ?? []), ...(second.data ?? [])]).toEqual(whole.data);
     expect((await comingList(api, cookie, workspace, "?limit=200")).status).toBe(200);
     expect((await comingList(api, cookie, workspace, "?limit=201")).status).toBeGreaterThanOrEqual(400);
+  },
+  ROW_MS,
+);
+
+it(
+  "the coming list says which posts await approval, and only of those",
+  async () => {
+    const workspace = await world.seed.workspace();
+    await runLive(world);
+    const asked = await world.seed.post(workspace, 86_400);
+    const scheduled = await world.seed.post(workspace, 2 * 86_400);
+    await world.rows("UPDATE app.post_variants SET schedule_state = 'needs_approval' WHERE id = $1", [asked]);
+    await restored();
+    const { api, cookie } = await ownerSession(world, workspace);
+    const { data } = await comingList(api, cookie, workspace);
+    expect(data).toEqual([
+      expect.objectContaining({ post_id: await postOf(asked), awaits_approval: true }),
+      expect.objectContaining({ post_id: await postOf(scheduled), awaits_approval: false }),
+    ]);
   },
   ROW_MS,
 );

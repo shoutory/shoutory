@@ -19,14 +19,15 @@ const query = z.strictObject({ limit: pageLimitUpTo(200), cursor: cursorOf(key) 
 const COMING = `WITH coming AS (
     SELECT v.post_id, date_trunc('milliseconds', min(v.due_at)) AS due_at,
       bool_or(v.restore_held_at IS NOT NULL) AS held,
-      bool_or(v.due_at + w.lateness_tolerance < now()) AS missed
+      bool_or(v.due_at + w.lateness_tolerance < now()) AS missed,
+      bool_or(v.schedule_state = 'needs_approval') AS awaits_approval
     FROM app.post_variants AS v
     JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id AND p.deleted_at IS NULL
     JOIN app.workspaces AS w ON w.id = v.workspace_id
     WHERE v.workspace_id = $1 AND v.due_at IS NOT NULL
       AND v.schedule_state IN ('needs_approval', 'approved', 'scheduled', 'held', 'in_progress')
     GROUP BY v.post_id)
-  SELECT c.post_id, c.due_at, c.held, c.missed,
+  SELECT c.post_id, c.due_at, c.held, c.missed, c.awaits_approval,
     (SELECT left(${POST_TEXT}, 140) FROM app.posts AS p WHERE p.workspace_id = $1 AND p.id = c.post_id) AS excerpt
   FROM coming AS c
   WHERE $2::timestamptz IS NULL OR (c.due_at, c.post_id) > ($2::timestamptz, $3::uuid)
@@ -54,6 +55,7 @@ type Coming = {
   due_at: Date;
   held: boolean;
   missed: boolean;
+  awaits_approval: boolean;
   excerpt: string | null;
 };
 

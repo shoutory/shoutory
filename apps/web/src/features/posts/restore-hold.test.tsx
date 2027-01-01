@@ -36,6 +36,7 @@ const coming = (n: number, change: Record<string, unknown> = {}) => ({
   due_at: "2026-12-01T09:00:00.000Z",
   held: false,
   missed: false,
+  awaits_approval: false,
   excerpt: `Coming number ${n}`,
   ...change,
 });
@@ -170,6 +171,16 @@ describe("the list of coming posts", () => {
     expect(running).toContain("Weekly tips");
     expect(running).toContain("Mornings");
     expect(running).toContain("https://a.example.test/rss");
+  });
+
+  it.each([
+    ["en", "Awaiting approval: it does not go out until it is approved."],
+    ["ar", "بانتظار الموافقة: لا يُنشر قبل الموافقة عليه."],
+  ] as const)("says in %s which posts await approval, and only of those", async (locale, words) => {
+    const list = () => listOf([coming(1, { awaits_approval: true }), coming(2)]);
+    const { host } = await visit(LIST, { list }, {}, locale);
+    const rows = [...host.querySelectorAll('[data-testid="restore-post"]')];
+    expect(rows.map((row) => row.textContent?.includes(words))).toEqual([true, false]);
   });
 
   it("shows more on asking, and offers to start only once the last page is on screen", async () => {

@@ -1977,6 +1977,7 @@ async function fulfilRestored(page: Page, workspace: string): Promise<void> {
     due_at: `2099-06-0${n}T09:00:00.000Z`,
     held: false,
     missed: false,
+    awaits_approval: false,
     excerpt,
     ...change,
   });
