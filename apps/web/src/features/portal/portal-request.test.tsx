@@ -241,6 +241,35 @@ describe("a post in the client's review: deciding", () => {
   });
 });
 
+describe("the decision on a phone", () => {
+  it("stays at the bottom of the screen, whatever the length of the post", async () => {
+    stubPortal({});
+    await openApp(PATH);
+    const bar = byId("portal-decide") as HTMLElement;
+    expect([...bar.classList]).toEqual(expect.arrayContaining(["max-md:sticky", "max-md:bottom-0"]));
+    // A sticky part is held inside its parent, so it has to be a child of the page itself.
+    expect(bar.parentElement?.tagName).toBe("MAIN");
+  });
+
+  it("puts the keyboard in the note when changes are asked for, so the note is on screen", async () => {
+    stubPortal({});
+    await openApp(PATH);
+    click(byId("portal-request-changes") as HTMLElement);
+    await settle();
+    expect(document.activeElement).toBe(byId("portal-changes-note"));
+  });
+});
+
+describe("the page a client is on", () => {
+  it("marks the current tab by fill and weight, not by a line of colour alone", async () => {
+    stubPortal({});
+    const { host } = await openApp("/portal");
+    const current = host.querySelector('header nav a[aria-current="page"]') as HTMLElement;
+    expect(current.className).toContain("aria-[current]:bg-surface-2");
+    expect(current.className).toContain("aria-[current]:font-semibold");
+  });
+});
+
 describe("a decision that gets no clear answer", () => {
   const UNSURE = "We could not confirm whether this was done";
   it.each([

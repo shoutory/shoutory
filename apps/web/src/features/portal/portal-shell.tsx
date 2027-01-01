@@ -5,6 +5,7 @@ import { NavLink, Outlet } from "react-router";
 import type { ApiError } from "../../http/client";
 import { activateLocale, type Locale } from "../../i18n/i18n";
 import { OfflineBanner } from "../../shell/offline-banner";
+import { CHOSEN } from "../../shell/page-link";
 import { BrandMark, BrandProvider } from "../../ui/brand";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
@@ -59,11 +60,11 @@ export function PortalFailure({ error, onRetry }: { error: ApiError; onRetry: ()
 }
 
 // Kept apart from a member's own choice on the same browser.
-const CHOSEN = "shoutory.portal.locale";
+const LOCALE_KEY = "shoutory.portal.locale";
 
 function chosenLocale(): Locale | null {
   try {
-    const stored = localStorage.getItem(CHOSEN);
+    const stored = localStorage.getItem(LOCALE_KEY);
     return stored === "en" || stored === "ar" ? stored : null;
   } catch (error) {
     if (!(error instanceof DOMException)) throw error;
@@ -73,7 +74,7 @@ function chosenLocale(): Locale | null {
 
 function choose(locale: Locale) {
   try {
-    localStorage.setItem(CHOSEN, locale);
+    localStorage.setItem(LOCALE_KEY, locale);
   } catch (error) {
     // Blocked or full storage is a normal answer: the choice holds for this page only.
     if (!(error instanceof DOMException)) throw error;
@@ -91,15 +92,14 @@ function LanguageSwitch() {
   );
 }
 
-const LINK =
-  "min-h-6 pointer-coarse:min-h-11 inline-flex items-center border-b-2 border-transparent px-1 " +
-  "aria-[current=page]:border-primary aria-[current=page]:font-medium";
+const LINK = `min-h-6 pointer-coarse:min-h-11 inline-flex items-center px-3 ${CHOSEN}`;
 
 function Header({ shell }: { shell: PortalShell }) {
   const { t } = useLingui();
   return (
-    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
-      <div className="flex flex-wrap items-center gap-4">
+    // On a phone: names and language on one row, the two places under them, so the post starts high on the screen.
+    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4 max-md:gap-x-3 max-md:gap-y-1 max-md:py-2">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-4">
         <BrandMark fallback={null} />
         <div className="flex flex-col">
           <span className="font-heading text-lg">
@@ -112,7 +112,7 @@ function Header({ shell }: { shell: PortalShell }) {
       </div>
       <nav
         aria-label={t({ id: "portal.nav.label", message: "Your review" })}
-        className="flex items-center gap-5"
+        className="flex items-center gap-1 max-md:order-last max-md:w-full"
       >
         <NavLink to="/portal" end className={LINK}>
           <Trans id="portal.nav.waiting">Waiting for you</Trans>

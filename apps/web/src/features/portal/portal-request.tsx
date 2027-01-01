@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { decideAnswer, undoAnswer } from "@shoutory/core/approval/view-model";
 import { portalRequest } from "@shoutory/core/portal/view-model";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { useActions } from "../../auth/auth-frame";
 import { request } from "../../http/client";
@@ -227,9 +227,14 @@ function ChangesNote({
   missing: boolean;
 }) {
   const { t } = useLingui();
+  const note = useRef<HTMLTextAreaElement>(null);
+  // The note is asked for from the bar at the bottom of a phone, which may be far above it.
+  useEffect(() => note.current?.focus(), []);
   return (
-    <>
+    // Room under the field, so that focusing it does not leave it behind the bar.
+    <div className="flex scroll-mb-32 flex-col gap-2">
       <TextArea
+        inputRef={note}
         label={t({ id: "portal.changes.label", message: "What should change?" })}
         testId="portal-changes-note"
         value={value}
@@ -241,9 +246,14 @@ function ChangesNote({
           <Trans id="portal.changes.needs_note">Write what should change before you send it.</Trans>
         </p>
       ) : null}
-    </>
+    </div>
   );
 }
+
+// On a phone the two answers stay at the thumb while the post is read.
+const DECIDE_BAR =
+  "flex flex-wrap gap-3 max-md:sticky max-md:bottom-0 max-md:-mx-5 max-md:border-t max-md:border-border " +
+  "max-md:bg-bg max-md:px-5 max-md:py-3";
 
 function Decide({ view, onDecided }: { view: RequestView; onDecided: (notice: Notice) => void }) {
   const [mode, setMode] = useState<"approve" | "changes" | null>(null);
@@ -261,9 +271,9 @@ function Decide({ view, onDecided }: { view: RequestView; onDecided: (notice: No
     onDecided(mode === "changes" ? "changes" : "approved");
   };
   return (
-    <div className="flex flex-col gap-4" data-testid="portal-decide">
+    <>
       {mode === "changes" ? <ChangesNote value={note} onChange={setNote} missing={noteMissing} /> : null}
-      <div className="flex flex-wrap gap-3">
+      <div className={DECIDE_BAR} data-testid="portal-decide">
         <Button
           rank="primary"
           data-testid="portal-approve"
@@ -303,7 +313,7 @@ function Decide({ view, onDecided }: { view: RequestView; onDecided: (notice: No
         onClose={() => setAsking(false)}
         onConfirm={send}
       />
-    </div>
+    </>
   );
 }
 
