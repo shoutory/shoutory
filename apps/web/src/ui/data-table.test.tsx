@@ -168,6 +168,31 @@ describe("the parts of a wide table", () => {
   });
 });
 
+describe("the look of a table", () => {
+  const columns = [
+    { id: "name", header: "Name", cell: (row: Row) => row.name, rowHeader: true },
+    { id: "posts", header: "Posts", cell: () => "3", figure: true },
+  ];
+
+  it("has a head 40 high, muted on the second surface, and rows at least 52 that answer the pointer", () => {
+    const { host } = open(false, { columns });
+    expect(host.querySelector("thead")?.classList).toContain("bg-surface-2");
+    for (const head of host.querySelectorAll("thead th"))
+      for (const part of ["h-10", "text-sm", "text-text-muted"]) expect(head.classList).toContain(part);
+    const row = host.querySelector("tbody tr") as HTMLElement;
+    expect(row.classList).toContain("hover:bg-surface-2");
+    for (const cell of row.children) expect(cell.classList).toContain("h-13");
+  });
+
+  it("sets a column of figures at the end side, head and cells", () => {
+    const { host } = open(false, { columns });
+    const [nameHead, figureHead] = host.querySelectorAll("thead th");
+    const [name, figure] = host.querySelectorAll("tbody tr > *");
+    for (const part of [figureHead, figure]) expect(part?.classList).toContain("text-end");
+    for (const part of [nameHead, name]) expect(part?.classList).toContain("text-start");
+  });
+});
+
 describe("the type of a table", () => {
   const columns = [
     { id: "name", header: "Name", cell: (row: Row) => <a href="#k1">{row.name}</a>, rowHeader: true },

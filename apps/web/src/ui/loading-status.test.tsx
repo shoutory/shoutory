@@ -113,6 +113,33 @@ describe("LoadingStatus after Retry", () => {
   });
 });
 
+describe("the blocks that stand for what comes", () => {
+  const classesOf = (shape: Shape) => {
+    const { region, advance } = show(shape);
+    advance(300);
+    return [...region.querySelectorAll('[aria-hidden="true"] *')].filter((block) =>
+      block.classList.contains("bg-surface-2"),
+    );
+  };
+
+  // Reduced motion ends every animation at once, so there the pulse is still.
+  it.each(SHAPES)("in the %s shape pulse slowly", (shape) => {
+    const blocks = classesOf(shape);
+    expect(blocks.length).toBeGreaterThan(0);
+    for (const block of blocks) expect(block.classList).toContain("animate-pulse");
+  });
+
+  it.each(["rows", "cards", "detail"] as const)("in the %s shape have the corners of a card", (shape) => {
+    for (const block of classesOf(shape)) expect(block.classList).toContain("rounded-lg");
+  });
+
+  it("in the table shape are as tall as its head and rows", () => {
+    const [head, ...rows] = classesOf("table");
+    expect(head?.classList).toContain("h-10");
+    for (const row of rows) expect(row.classList).toContain("h-13");
+  });
+});
+
 describe("LoadingStatus without a query to run again", () => {
   it("offers Retry at 10 s and Retry reloads the page", () => {
     const reload = vi.fn();

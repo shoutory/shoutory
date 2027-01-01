@@ -11,6 +11,8 @@ export interface Column<Row> {
   readonly cell: (row: Row) => ReactNode;
   /** The column that names its row. */
   readonly rowHeader?: boolean;
+  /** A column of figures, which stand at the end side. */
+  readonly figure?: boolean;
   /** For the cells of a wide table. */
   readonly className?: string;
   /** A row's card keeps its key fields only: a zero count, or a detail found behind the row's link, is left out. */
@@ -55,7 +57,8 @@ interface Props<Row> {
 
 // What names a row is written heavier, a link of it too, which would otherwise keep the weight of a link.
 const NAME = "font-semibold [&_a]:font-semibold";
-const HEAD = "p-3 text-start text-sm font-semibold text-text-muted";
+const HEAD = "h-10 px-3 text-sm font-semibold text-text-muted";
+const sideOf = (column: { readonly figure?: boolean }) => (column.figure ? "text-end" : "text-start");
 
 function Scoped<Row>({ table, row, children }: { table: Props<Row>; row: Row; children: ReactNode }) {
   const Scope = table.rowScope;
@@ -103,12 +106,12 @@ function GridHead<Row>({ columns, actions }: Props<Row>) {
     <thead className="bg-surface-2">
       <tr>
         {columns.map((column) => (
-          <th key={column.id} scope="col" className={HEAD}>
+          <th key={column.id} scope="col" className={`${HEAD} ${sideOf(column)}`}>
             {column.header}
           </th>
         ))}
         {actions ? (
-          <th scope="col" className={HEAD}>
+          <th scope="col" className={`${HEAD} text-start`}>
             <Trans id="ui.table.actions">Actions</Trans>
           </th>
         ) : null}
@@ -120,21 +123,22 @@ function GridHead<Row>({ columns, actions }: Props<Row>) {
 function GridRow<Row>({ table, row }: { table: Props<Row>; row: Row }) {
   const { className = "", ...marks } = table.rowProps?.(row) ?? {};
   return (
-    <tr {...(marks as object)} className={`border-b border-border ${className}`}>
+    <tr {...(marks as object)} className={`border-b border-border hover:bg-surface-2 ${className}`}>
       {table.columns.map((column) => {
         const Cell = column.rowHeader ? "th" : "td";
+        const weight = column.rowHeader ? NAME : "font-normal";
         return (
           <Cell
             key={column.id}
             scope={column.rowHeader ? "row" : undefined}
-            className={`p-3 text-start align-top ${column.rowHeader ? NAME : "font-normal"} ${column.className ?? ""}`}
+            className={`h-13 p-3 align-top ${sideOf(column)} ${weight} ${column.className ?? ""}`}
           >
             {column.cell(row)}
           </Cell>
         );
       })}
       {table.actions ? (
-        <td className="p-3 align-top">
+        <td className="h-13 p-3 align-top">
           <div className="flex flex-wrap gap-3">
             {table.actions(row).map((action) => (
               <Button key={action.id} rank={action.danger ? "danger" : "quiet"} onPress={action.onAction}>

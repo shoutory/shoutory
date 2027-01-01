@@ -70,6 +70,7 @@ function count(id: string, header: string, value: (row: ClientRow) => number | n
       return found === null ? <NotAvailable /> : <Count value={found} />;
     },
     leftOutOfCard: (row) => !value(row),
+    figure: true,
   };
 }
 

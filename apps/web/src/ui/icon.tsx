@@ -17,6 +17,7 @@ import Ellipsis from "lucide-react/icons/ellipsis";
 import Hourglass from "lucide-react/icons/hourglass";
 import House from "lucide-react/icons/house";
 import Image from "lucide-react/icons/image";
+import Inbox from "lucide-react/icons/inbox";
 import Layers from "lucide-react/icons/layers";
 import Lightbulb from "lucide-react/icons/lightbulb";
 import LoaderCircle from "lucide-react/icons/loader-circle";
@@ -25,6 +26,7 @@ import Menu from "lucide-react/icons/menu";
 import Newspaper from "lucide-react/icons/newspaper";
 import PencilLine from "lucide-react/icons/pencil-line";
 import Radio from "lucide-react/icons/radio";
+import SearchX from "lucide-react/icons/search-x";
 import Settings from "lucide-react/icons/settings";
 import Share2 from "lucide-react/icons/share-2";
 import SquarePen from "lucide-react/icons/square-pen";
@@ -73,6 +75,8 @@ const ICONS = named({
   removed: { glyph: Trash2 },
   unknown: { glyph: CircleQuestionMark },
   off: { glyph: CircleMinus },
+  empty: { glyph: Inbox },
+  "nothing-found": { glyph: SearchX },
   previous: { glyph: ChevronLeft, turns: true },
   next: { glyph: ChevronRight, turns: true },
 });

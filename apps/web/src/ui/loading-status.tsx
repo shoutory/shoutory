@@ -7,7 +7,10 @@ const STILL_LOADING_MS = 10_000;
 
 export type LoadingShape = "rows" | "cards" | "table" | "form" | "detail" | "month" | "week" | "board";
 
-const BLOCK = "rounded-md bg-surface-2";
+// The pulse is slow, and still under reduced motion, which ends every animation at once. A block has the corners of
+// what comes in its place.
+const BLOCK = "animate-pulse rounded-md bg-surface-2";
+const CARD_BLOCK = "animate-pulse rounded-lg bg-surface-2";
 const count = (length: number) => Array.from({ length }, (_, index) => index);
 
 // Static blocks sized like what the screen shows once it has loaded, so nothing moves when the data arrives.
@@ -17,7 +20,7 @@ function Blocks({ shape }: { shape: LoadingShape }) {
       return (
         <div className="flex flex-col gap-3">
           {count(5).map((key) => (
-            <div key={key} className={`h-24 ${BLOCK}`} />
+            <div key={key} className={`h-24 ${CARD_BLOCK}`} />
           ))}
         </div>
       );
@@ -25,16 +28,16 @@ function Blocks({ shape }: { shape: LoadingShape }) {
       return (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]">
           {count(12).map((key) => (
-            <div key={key} className={`h-20 sm:aspect-square sm:h-auto ${BLOCK}`} />
+            <div key={key} className={`h-20 sm:aspect-square sm:h-auto ${CARD_BLOCK}`} />
           ))}
         </div>
       );
     case "table":
       return (
         <div className="flex flex-col gap-2">
-          <div className={`h-8 ${BLOCK}`} />
+          <div className={`h-10 ${BLOCK}`} />
           {count(8).map((key) => (
-            <div key={key} className={`h-10 ${BLOCK}`} />
+            <div key={key} className={`h-13 ${BLOCK}`} />
           ))}
         </div>
       );
@@ -52,8 +55,8 @@ function Blocks({ shape }: { shape: LoadingShape }) {
     case "detail":
       return (
         <div className="flex flex-col gap-3">
-          <div className={`h-16 ${BLOCK}`} />
-          <div className={`h-32 ${BLOCK}`} />
+          <div className={`h-16 ${CARD_BLOCK}`} />
+          <div className={`h-32 ${CARD_BLOCK}`} />
         </div>
       );
     case "board":
@@ -62,8 +65,8 @@ function Blocks({ shape }: { shape: LoadingShape }) {
           {count(4).map((key) => (
             <div key={key} className="flex min-w-0 flex-col gap-3 md:w-72 md:shrink-0">
               <div className={`h-7 w-32 ${BLOCK}`} />
-              <div className={`h-24 ${BLOCK}`} />
-              <div className={`h-24 ${BLOCK}`} />
+              <div className={`h-24 ${CARD_BLOCK}`} />
+              <div className={`h-24 ${CARD_BLOCK}`} />
             </div>
           ))}
         </div>

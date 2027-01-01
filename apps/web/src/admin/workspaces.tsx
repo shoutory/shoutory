@@ -112,6 +112,7 @@ function useSizeColumns(): Column<Row>[] {
     header,
     cell: (row) => <Size>{value(row)}</Size>,
     leftOutOfCard: none,
+    figure: true,
   });
   return [
     size(
@@ -145,6 +146,7 @@ function useSizeColumns(): Column<Row>[] {
         (row) => row.last_published_at === null,
       ),
       className: DATE_CELL,
+      figure: false,
     },
   ];
 }
@@ -167,12 +169,14 @@ function useWorkspaceColumns(now: number, refresh: () => void): Column<Row>[] {
       id: "members",
       header: t({ id: "admin.workspaces.col_members", message: "Members" }),
       cell: (row) => <LocalizedNumber value={row.member_count} />,
+      figure: true,
       leftOutOfCard: (row) => row.member_count === 0,
     },
     {
       id: "posts",
       header: t({ id: "admin.workspaces.col_posts", message: "Posts" }),
       cell: (row) => <LocalizedNumber value={row.post_count} />,
+      figure: true,
       leftOutOfCard: (row) => row.post_count === 0,
     },
     ...sizes,
