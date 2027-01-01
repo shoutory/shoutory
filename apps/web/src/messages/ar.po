@@ -4068,6 +4068,11 @@ msgid "ideas.convert.no_channels"
 msgstr "اربط قناة أولًا. تحتاج المسودة إلى قناة واحدة على الأقل."
 
 #. js-lingui-explicit-id
+#. placeholder {0}: client.name
+msgid "all_clients.first_channel.action"
+msgstr "ربط قناة في <0>{0}</0>"
+
+#. js-lingui-explicit-id
 msgid "composer.picker.empty.body"
 msgstr "اربط قناة لتختار أين يُنشر هذا المنشور."
 
@@ -8403,6 +8408,10 @@ msgstr "لا توجد قنوات بعد"
 #. js-lingui-explicit-id
 msgid "channels.hub.empty.title"
 msgstr "لا توجد قنوات بعد"
+
+#. js-lingui-explicit-id
+msgid "all_clients.first_channel.body"
+msgstr "ليس لأي عميل قناة بعد. يبدأ النشر بعد ربط قناة."
 
 #. js-lingui-explicit-id
 msgid "client_links.empty"
@@ -14564,10 +14573,6 @@ msgid "approval.done.withdraw"
 msgstr "سُحب الطلب."
 
 #. js-lingui-explicit-id
-msgid "approval.undo.impact"
-msgstr "تُسحب موافقتك."
-
-#. js-lingui-explicit-id
 msgid "restore.resumed"
 msgstr "جارٍ نشر ما تبقى من السلسلة."
 
@@ -18789,6 +18794,10 @@ msgstr "سُجّلت موافقتك؛ والخطوة التالية تقرّر."
 #. js-lingui-explicit-id
 msgid "approval.done.recorded"
 msgstr "سُجّلت موافقتك. الخطوة التالية تقرّر."
+
+#. js-lingui-explicit-id
+msgid "approval.undo.impact"
+msgstr "تُسحب موافقتك."
 
 #. js-lingui-explicit-id
 msgid "approval.done.undo"

@@ -6,7 +6,7 @@ import { NotificationBell } from "../features/notifications/bell";
 import { RestoreBanner } from "../features/posts/restore-banner";
 import { LiveStreamProvider } from "../live/live-stream";
 import { MyInvitations } from "../onboarding/my-invitations";
-import { UnfinishedSteps } from "../onboarding/unfinished-steps";
+import { UnfinishedSteps, useUnfinishedSteps } from "../onboarding/unfinished-steps";
 import { NotFoundPage } from "../pages/system-pages";
 import { BANNER_ROOM } from "../ui/banner";
 import { DirText } from "../ui/dir-text";
@@ -21,7 +21,7 @@ import { NoticeLine, NoticeProvider } from "./notice";
 import { OfflineBanner } from "./offline-banner";
 import { MenuButton, Rail } from "./rail";
 import { SectionNav } from "./section-nav";
-import { useCan, useShellData, useShellWorkspace } from "./shell-data";
+import { useCan, useShellData, useShellWorkspace, type Workspace } from "./shell-data";
 import { Switchers } from "./switcher";
 import { TodayCard } from "./today-cards";
 
@@ -237,23 +237,37 @@ export function WorkspaceHome() {
   const { ws } = useParams();
   const data = useShellData();
   const current = "error" in data ? undefined : data.workspaces.find((workspace) => workspace.id === ws);
-  const [answered, setAnswered] = useState<string>();
   useEffect(() => {
     if (current) rememberWorkspace(current.id);
   }, [current]);
   if ("error" in data) return <Welcome />;
   if (data.workspaces.length === 0) return <NoWorkspaces />;
   if (!current) return <NotFoundPage />;
+  return <Today key={current.id} current={current} />;
+}
+
+// An archived workspace is read-only, so nothing is left to set up in it.
+const NOTHING_TO_SET_UP: readonly string[] = [];
+
+function Today({ current }: { current: Workspace }) {
+  const [answered, setAnswered] = useState(false);
+  const permissions = current.archived_at ? NOTHING_TO_SET_UP : current.permissions;
+  const setup = useUnfinishedSteps(current.id, permissions);
+  // A workspace with no channel has nothing else to show, so the step leads. Otherwise it stands last, so that a card
+  // that turns out to have nothing left to say moves no other card.
+  const leads = setup.steps.includes("channel");
+  const unfinished = <UnfinishedSteps ws={current.id} setup={setup} />;
   return (
     <>
       <h1 className="font-heading text-2xl" data-testid="workspace-name">
         <DirText>{current.name}</DirText>
       </h1>
-      <AttentionList key={current.id} ws={current.id} onAnswered={setAnswered} />
+      {leads ? unfinished : null}
+      <AttentionList ws={current.id} onAnswered={() => setAnswered(true)} />
       {/* The list above is of unknown length until it answers: what follows loads beside it and waits, hidden, so
           that it is never pushed down. */}
-      <div className="flex flex-col gap-5" hidden={answered !== current.id}>
-        <div key={current.id} className="grid gap-5 md:grid-cols-2">
+      <div className="flex flex-col gap-5" hidden={!answered}>
+        <div className="grid gap-5 md:grid-cols-2">
           {(["next", "recent"] as const).map((list) => (
             <TodayCard
               key={list}
@@ -263,11 +277,7 @@ export function WorkspaceHome() {
             />
           ))}
         </div>
-        {/* Last, so that a card that turns out to have nothing left to say moves no other card. An archived workspace
-            is read-only, so nothing is left to set up in it. */}
-        {current.archived_at ? null : (
-          <UnfinishedSteps key={current.id} ws={current.id} permissions={current.permissions} />
-        )}
+        {leads ? null : unfinished}
       </div>
     </>
   );

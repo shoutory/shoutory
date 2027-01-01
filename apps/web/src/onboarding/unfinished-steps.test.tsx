@@ -77,6 +77,26 @@ describe("the unfinished steps on the workspace home", () => {
   });
 });
 
+describe("where the unfinished steps stand", () => {
+  const card = (host: ParentNode) => host.querySelector('[data-testid="unfinished-steps"]') as HTMLElement;
+  const attention = (host: ParentNode) => host.querySelector('[data-testid="attention-list"]') as HTMLElement;
+  const before = (first: Node, second: Node) =>
+    (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+  it("leads the page with connecting a channel, as its one primary act, while there is none", async () => {
+    const host = await home({ channelList: NO_CHANNELS });
+    expect(before(card(host), attention(host))).toBe(true);
+    const primary = [...card(host).querySelectorAll("a.bg-primary")].map((one) => one.textContent);
+    expect(primary).toEqual(["Connect your first channel"]);
+  });
+
+  it("stands last, with no primary act, once a channel is connected", async () => {
+    const host = await home({});
+    expect(before(attention(host), card(host))).toBe(true);
+    expect(card(host).querySelector("a.bg-primary")).toBeNull();
+  });
+});
+
 const ALL = ["channels.view", "channels.manage", "posts.view", "posts.edit"];
 const NONE = { channels: 0, posts: 0 };
 

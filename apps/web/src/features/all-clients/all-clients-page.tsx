@@ -5,7 +5,7 @@ import { readZone } from "../../account/prefs";
 import { formatNumber } from "../../i18n/i18n";
 import { NotFoundPage } from "../../pages/system-pages";
 import { isUnknownOrganization, useShellData } from "../../shell/shell-data";
-import { Button } from "../../ui/button";
+import { Button, buttonLook } from "../../ui/button";
 import { type Column, DataTable } from "../../ui/data-table";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
@@ -136,7 +136,31 @@ function ClientTable({ rows }: { rows: ClientRow[] }) {
 
 // A write started here has no client yet, so the first thing asked is which one; only a client where the person may
 // write posts is offered.
-function NewPost({ org }: { org: string }) {
+// A connect records the channel's health, so a client with nothing to reconnect and no health has no channel. A client
+// whose channels may not be seen has neither figure, and nothing is claimed about it.
+const hasNoChannel = (row: ClientRow) => row.reconnect === 0 && row.channel_health === null;
+
+/** On an organization's first day: the one thing everything else waits on, in the first client of the list. */
+function FirstChannel({ client }: { client: ClientRow }) {
+  return (
+    <div data-testid="all-clients-first-channel" className="flex flex-col items-start gap-2">
+      <p>
+        <Trans id="all_clients.first_channel.body">
+          No client has a channel yet. Publishing starts once one is connected.
+        </Trans>
+      </p>
+      <Link to={`/w/${client.workspace_id}/channels`} className={`${buttonLook("primary")} text-center`}>
+        <span>
+          <Trans id="all_clients.first_channel.action">
+            Connect a channel in <DirText>{client.name}</DirText>
+          </Trans>
+        </span>
+      </Link>
+    </div>
+  );
+}
+
+function NewPost({ org, leads }: { org: string; leads: boolean }) {
   const { t } = useLingui();
   const navigate = useNavigate();
   const shell = useShellData();
@@ -153,7 +177,7 @@ function NewPost({ org }: { org: string }) {
   return (
     <>
       <Button
-        rank="primary"
+        rank={leads ? "quiet" : "primary"}
         data-testid="all-clients-new-post"
         onPress={() => setOpen(true)}
         {...(none
@@ -204,10 +228,17 @@ function Clients({ org }: { org: string }) {
   const path = `/api/v1/organizations/${org}/all-clients${q === "" ? "" : `?q=${encodeURIComponent(q)}`}`;
   const list = usePagedList(page, path);
   const navigate = useNavigate();
+  const { state } = list;
+  // Only the whole list can say that no client has a channel.
+  const firstDay =
+    q === "" && state.status === "ready" && state.next === null && state.rows.every(hasNoChannel)
+      ? state.rows[0]
+      : undefined;
   return (
     <AllClientsFrame title={<Trans id="all_clients.title">All clients</Trans>}>
+      {firstDay === undefined ? null : <FirstChannel client={firstDay} />}
       <div className="flex flex-wrap items-center gap-3">
-        <NewPost org={org} />
+        <NewPost org={org} leads={firstDay !== undefined} />
       </div>
       <ListSearch
         label={t({ id: "all_clients.search", message: "Search clients by name" })}

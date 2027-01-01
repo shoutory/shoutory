@@ -127,6 +127,33 @@ describe("the clients table when it is empty, refused or used to start a post", 
   });
 });
 
+describe("the first day of an organization", () => {
+  const silent = { channel_health: null, next_post_at: null, last_result_at: null };
+
+  it("leads with connecting a channel while no client has one", async () => {
+    await visit("/o/o1", { clients: pagedAnswer([clientOf(1, silent), clientOf(2, silent)]) });
+    const lead = byId("all-clients-first-channel") as HTMLElement;
+    const link = lead.querySelector("a") as HTMLAnchorElement;
+    expect(link.textContent?.replace(/[⁨⁩]/g, "")).toBe("Connect a channel in Client 1");
+    expect(link.getAttribute("href")).toBe("/w/w1/channels");
+    expect(link.classList).toContain("bg-primary");
+    expect(byId("all-clients-new-post")?.classList).not.toContain("bg-primary");
+    const table = document.querySelector("table") as HTMLElement;
+    expect(lead.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+  });
+
+  it.each([
+    ["a client has a connected channel", [clientOf(1, silent), clientOf(2)], null],
+    ["a client has a channel to reconnect", [clientOf(1, { ...silent, reconnect: 1 })], null],
+    ["more clients are not read yet", [clientOf(1, silent)], "next-1"],
+    ["the channels may not be seen", [clientOf(1, { ...silent, reconnect: null })], null],
+  ])("does not claim it when %s", async (_when, found, next) => {
+    await visit("/o/o1", { clients: pagedAnswer(found, next) });
+    expect(allById("all-clients-row").length).toBeGreaterThan(0);
+    expect(byId("all-clients-first-channel")).toBeNull();
+  });
+});
+
 const rows = [
   approvalOf(1, 1),
   approvalOf(2, 1, { may_decide: false }),
