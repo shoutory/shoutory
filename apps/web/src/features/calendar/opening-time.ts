@@ -32,11 +32,22 @@ interface Grid {
   calendar: RefObject<CalendarRef | null>;
 }
 
-// False while the grid has not drawn its rows yet.
+// The library draws its rows before it gives them their height: until it has measured an hour's label, only the rows
+// with a label are tall, and an hour found then stands about half as far down as it will.
+function sized(region: HTMLElement): boolean {
+  const tops = ["00:00:00", "00:30:00", "01:00:00"].map(
+    (time) => region.querySelector(`[data-time="${time}"]`)?.getBoundingClientRect().top,
+  );
+  const [midnight, half, one] = tops;
+  if (midnight === undefined || half === undefined || one === undefined) return false;
+  return Math.abs(half - midnight - (one - half)) < 1;
+}
+
+// False while the grid has not drawn its rows, or not at their height.
 function place(region: HTMLElement, grid: Grid): boolean {
   const view = grid.calendar.current?.getApi().view;
   const top = region.querySelector('[data-time="00:00:00"]');
-  if (!view || !top) return false;
+  if (!view || !top || !sized(region)) return false;
   const slot = firstSlot(grid.events, grid.zone, view.activeStart.getTime(), view.activeEnd.getTime());
   const row = region.querySelector(`[data-time="${slot}"]`);
   if (!row) return false;

@@ -38,6 +38,23 @@ for (const [screen, button] of [
   });
 }
 
+// The week of the fixed answer holds its first post at 09:00. Only a browser gives the rows a height.
+test("desk: a week opens with its first post's hour at the top of the region", async ({ browser }) => {
+  const found = screenOf("calendar");
+  const viewport = { width: 1280, height: 800 };
+  const options = { audience: found.audience, locale: "en", theme: "light", viewport } as const;
+  await inPage(browser, options, async (page) => {
+    await openScreen(page, found, browser);
+    const away = () =>
+      page.getByTestId("calendar-grid").evaluate((region) => {
+        const topOf = (time: string) =>
+          region.querySelector(`[data-time="${time}"]`)?.getBoundingClientRect().top ?? Number.NaN;
+        return Math.abs(region.scrollTop - (topOf("09:00:00") - topOf("00:00:00")));
+      });
+    await expect.poll(away).toBeLessThanOrEqual(1);
+  });
+});
+
 // The dialog lists the newest hundred published posts, far more than a phone shows at once.
 test("phone: the add-post dialog of a pool keeps its buttons in reach of a hundred posts", async ({
   browser,

@@ -105,6 +105,27 @@ describe("where a day or week grid opens", () => {
     expect(region?.className).toContain("max-h-");
     vi.restoreAllMocks();
   });
+
+  // The library draws the rows first and gives them their height a few frames later: until then only a row that holds
+  // an hour's label is tall.
+  it("waits for the rows to have their height", async () => {
+    let frames = 0;
+    const count = () => {
+      frames += 1;
+      if (frames < 10) requestAnimationFrame(count);
+    };
+    requestAnimationFrame(count);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const [hour = 0, min = 0] = (this.getAttribute("data-time") ?? "0:0").split(":").map(Number);
+      const drawn = frames < 10 ? hour * 26 + (min > 0 ? 25 : 0) : ((hour * 60 + min) / 30) * 25;
+      return { top: drawn } as DOMRect;
+    });
+    const host = mount({ view: "day", events: [post("a", "2026-12-02T10:00:00Z")] });
+    const region = host.querySelector<HTMLElement>('[data-testid="calendar-grid"]');
+    await vi.waitFor(() => expect(region?.scrollTop).toBeGreaterThan(0));
+    expect(region?.scrollTop).toBe(500);
+    vi.restoreAllMocks();
+  });
 });
 
 describe("what reaches the grid", () => {
