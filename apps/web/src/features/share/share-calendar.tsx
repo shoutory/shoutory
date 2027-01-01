@@ -95,11 +95,7 @@ function Toolbar({
       <fieldset className="flex min-w-0 flex-wrap gap-2">
         <legend className="sr-only">{t({ id: "calendar.views", message: "View" })}</legend>
         {VIEWS_SHOWN.map((one) => (
-          <Button
-            key={one}
-            aria-pressed={view === one}
-            onPress={() => onGo({ view: one })}
-          >
+          <Button key={one} aria-pressed={view === one} onPress={() => onGo({ view: one })}>
             {names[one]}
           </Button>
         ))}
