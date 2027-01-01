@@ -2006,6 +2006,27 @@ describe("the actions of the post detail come from the server", () => {
   });
 });
 
+describe("a post a person said went out, with no id from the network", () => {
+  it("offers no edit and no delete, and says it was confirmed by a person", async () => {
+    const p = await plant("published");
+    await fx.admin(async (client) => {
+      await client.query("UPDATE app.post_variants SET external_id = NULL WHERE id = $1", [p.variant]);
+      const op = await plantOperation(client, p, "published", "confirmed");
+      await client.query(
+        `INSERT INTO app.operation_evidence (workspace_id, operation_id, part_index, kind, level, outcome_kind, source)
+           VALUES ($1, $2, 0, 'human_confirmed', 'human', 'post', 'resolver')`,
+        [p.workspace, op],
+      );
+    });
+    const targets = (await dataOf(await send(user("editor"), "GET", `${base(ws)}/${p.post}`))).targets;
+    expect((targets as object[])[0]).toMatchObject({
+      actions: ["duplicate"],
+      no_remote_id: true,
+      confirmed_by_person: true,
+    });
+  });
+});
+
 // Runs before the block below, which confirms posts of the same organization and so ends the wait of any later one.
 describe("the post detail's waiting state", () => {
   it.each([
