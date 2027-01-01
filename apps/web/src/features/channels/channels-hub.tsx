@@ -333,7 +333,7 @@ function Names({ row, context, nameId }: { row: Channel; context: CardContext; n
 const MARKS = {
   good: "M3 8.5l3.5 3.5L13 4.5",
   attention: "M8 2.5l6 11H2zM8 6.5v3M8 11.5v.5",
-  off: "M3.5 8h9",
+  off: "M3 8h10",
 };
 
 function markOf(state: string, health: string | null): keyof typeof MARKS {
