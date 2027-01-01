@@ -2191,3 +2191,214 @@ describe("the post detail's confirmation fields", () => {
     expect(await flag(user("admin"), ws, mine)).toBe(false);
   });
 });
+
+// A few minutes ahead: admission has taken the post, and no worker has.
+const soon = () => new Date(Date.now() + 3 * 60_000).toISOString().slice(0, 16);
+const versioned = (version: string) => ({ "if-match": `"${version}"`, "idempotency-key": key() });
+const scheduleSoon = (who: User, p: Planted, version: string) =>
+  send(
+    who,
+    "POST",
+    `${base(ws)}/${p.post}/schedule`,
+    { local_due: soon(), due_tz: "UTC" },
+    versioned(version),
+  );
+async function waiting() {
+  const p = await plant("draft");
+  expect((await scheduleSoon(user("author"), p, p.version)).status).toBe(200);
+  await admit();
+  expect((await operationsOf(p, "publish")).map((row) => row.state)).toEqual(["pending"]);
+  return p;
+}
+// The words as they are saved now, and the channels the answer says still send the old ones.
+async function mend(who: User, p: Planted) {
+  const answered = await send(
+    who,
+    "PATCH",
+    `${base(ws)}/${p.post}`,
+    { draft: { variants: [variantOf(channel, "mended")] } },
+    versioned(p.version),
+  );
+  expect(answered.status).toBe(200);
+  const saved = await dataOf(answered);
+  return { version: saved.version_id as string, pending: saved.pending_changes as string[] };
+}
+const sendsOf = (p: Planted) =>
+  fx.admin(
+    async (client) =>
+      (
+        await client.query(
+          `SELECT id, state, frozen_version_id AS version FROM app.operations WHERE variant_id = $1 AND kind = 'publish'
+             AND state NOT IN ('failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome') ORDER BY created_at`,
+          [p.variant],
+        )
+      ).rows as { id: string; state: string; version: string }[],
+  );
+const dueNow = (p: Planted) =>
+  fx.admin((client) =>
+    client.query(
+      "UPDATE app.operations SET next_attempt_at = now() - interval '1 second' WHERE variant_id = $1",
+      [p.variant],
+    ),
+  );
+const unsentOf = async (p: Planted) => {
+  const shown = await send(user("owner"), "GET", `${base(ws)}/${p.post}`);
+  const { targets } = await dataOf(shown);
+  return (targets as { unscheduled_change: boolean }[]).map((target) => target.unscheduled_change);
+};
+// The state a row is left in by a road this test does not drive.
+const leftAs = (op: string, state: string, set: string, schedule: string) =>
+  fx.admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(`UPDATE app.operations SET state = $2, ${set} WHERE id = $1`, [op, state]);
+    await client.query(
+      "UPDATE app.post_variants SET schedule_state = $2 WHERE id = (SELECT variant_id FROM app.operations WHERE id = $1)",
+      [op, schedule],
+    );
+    await client.query("COMMIT");
+  });
+
+describe("a typo mended three minutes before goes out mended, once", () => {
+  it("is planned again with the new words, and the old send is gone", async () => {
+    const p = await waiting();
+    const saved = await mend(user("author"), p);
+    expect((await scheduleSoon(user("author"), p, saved.version)).status).toBe(200);
+    await admit();
+    expect(await sendsOf(p)).toMatchObject([{ state: "pending", version: saved.version }]);
+    expect((await operationsOf(p, "publish")).map((row) => row.state)).toEqual(["cancelled", "pending"]);
+  });
+
+  // The author of a post or a holder of publish.resolve: an Editor who wrote nothing is neither.
+  it.each([
+    ["author", 200],
+    ["admin", 200],
+    ["editor", 403],
+  ])("planning an admitted post again answers the %s %i", async (seat, status) => {
+    const p = await waiting();
+    const saved = await mend(user("author"), p);
+    expect((await scheduleSoon(user(seat), p, saved.version)).status).toBe(status);
+    expect(await sendsOf(p)).toHaveLength(status === 200 ? 0 : 1);
+  });
+
+  it("a save that meets a claim keeps the claimed words, and the post can no longer be planned again", async () => {
+    const p = await waiting();
+    await dueNow(p);
+    const raced = await withSystem(fx.db.pool("worker"), "ledger", async (tx) => {
+      const taken = await tx.query(
+        "SELECT id FROM app.claim_operations('publish.fixture_oauth', 500, 'w-race')",
+      );
+      expect(taken.rows.length).toBeGreaterThan(0);
+      const saved = await mend(user("author"), p);
+      // It waits for the claim to commit, so it is answered after this transaction ends.
+      const replanned = scheduleSoon(user("author"), p, saved.version);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return { replanned };
+    });
+    expect((await raced.replanned).status).toBe(409);
+    expect(await sendsOf(p)).toMatchObject([{ state: "claimed", version: p.version }]);
+    expect(await unsentOf(p)).toEqual([true]);
+  });
+});
+
+describe("a save on a waiting send names the channels that still send the old words", () => {
+  it.each([
+    ["pending", "in_progress"],
+    ["blocked_reconnect", "held"],
+  ])("while its send is %s", async (state, schedule) => {
+    const p = await waiting();
+    const [op] = await sendsOf(p);
+    if (state === "blocked_reconnect") {
+      await leftAs(op?.id as string, state, "blocked_since = now(), reason_code = 'pending'", schedule);
+    }
+    expect((await mend(user("author"), p)).pending).toEqual([p.variant]);
+    expect(await unsentOf(p)).toEqual([true]);
+  });
+});
+
+describe("a post mended while its channel was away goes out mended", () => {
+  it.each<[string, () => Record<string, unknown>]>([
+    ["Publish now", () => ({ kind: "publish_late" })],
+    ["a new time", () => ({ kind: "reschedule", local_due: soon() })],
+  ])("after %s", async (_name, answer) => {
+    const p = await waiting();
+    const [op] = await sendsOf(p);
+    await leftAs(
+      op?.id as string,
+      "needs_human",
+      "reason_code = 'past_due_after_reconnect', lateness_deadline = now() - interval '1 hour'",
+      "held",
+    );
+    const saved = await mend(user("author"), p);
+    const resolved = await send(
+      user("author"),
+      "POST",
+      `/api/v1/workspaces/${ws}/operations/${op?.id}/resolve`,
+      answer(),
+      { "idempotency-key": key() },
+    );
+    expect(resolved.status).toBe(200);
+    await admit();
+    expect(await sendsOf(p)).toMatchObject([{ version: saved.version }]);
+  });
+});
+
+describe("Publish now from a stale tab sends nothing and opens the conflict", () => {
+  const ASKS: [string, string, () => Record<string, unknown>][] = [
+    ["publish", "publish", () => ({})],
+    ["schedule", "schedule", () => ({ local_due: "2099-01-05T09:00" })],
+    ["add to queue", "queue", () => ({})],
+  ];
+  const queued = async () => {
+    const made = await send(
+      user("owner"),
+      "POST",
+      `/api/v1/workspaces/${ws}/queues`,
+      {
+        name: `stale ${randomUUID()}`,
+        tz: "UTC",
+        slots: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, local_time: "09:00" })),
+        channel_ids: [channel],
+      },
+      { "idempotency-key": key() },
+    );
+    return (await dataOf(made)).id as string;
+  };
+  let queue: string;
+  beforeAll(async () => {
+    queue = await queued();
+  });
+
+  const REFUSED = ASKS.flatMap(([name, path, body]) =>
+    (
+      [
+        ["a stale version", 412],
+        ["no version", 428],
+      ] as const
+    ).map(([sent, status]) => [name, sent, status, path, body] as const),
+  );
+  it.each(REFUSED)(
+    "%s by a session with %s answers %i and plans nothing",
+    async (_name, sent, status, path, body) => {
+      const p = await plant("draft");
+      const given = path === "queue" ? { queue_id: queue } : body();
+      await mend(user("author"), p);
+      const headers: Record<string, string> =
+        sent === "no version" ? { "idempotency-key": key() } : versioned(p.version);
+      const answered = await send(user("author"), "POST", `${base(ws)}/${p.post}/${path}`, given, headers);
+      expect(answered.status).toBe(status);
+      expect((await stateOf(p)).variants[0]?.schedule_state).toBe("draft");
+    },
+  );
+
+  it.each(ASKS)("%s by an API key may leave the version out", async (_name, path, body) => {
+    const p = await plant("draft");
+    const answered = await fx.request(`${base(ws)}/${p.post}/${path}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${await keyFor()}`, "idempotency-key": key() },
+      body: path === "queue" ? { queue_id: queue } : body(),
+      keyless: true,
+    });
+    expect(answered.status).toBe(200);
+  });
+});

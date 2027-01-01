@@ -219,7 +219,7 @@ const RESOLUTIONS: [string, ResolutionFacts, boolean, { kind: string; step_up: b
     "a missed second part of a thread",
     op("missed", { effect: "none", part_index: 1 }),
     true,
-    [PLAIN("publish_late")],
+    [PLAIN("publish_late"), PLAIN("drop")],
   ],
   [
     "an unclear publish",
@@ -256,7 +256,7 @@ const RESOLUTIONS: [string, ResolutionFacts, boolean, { kind: string; step_up: b
     "an unclear delete",
     op("needs_human", { kind: "delete" }),
     true,
-    [STEPPED("confirm_removed"), PLAIN("dismiss")],
+    [STEPPED("confirm_removed"), STEPPED("attest_not_executed"), PLAIN("dismiss")],
   ],
   ["an unverified publish", op("unverified"), true, [STEPPED("attest_published"), STEPPED("supersede")]],
   ["an unverified delete", op("unverified", { kind: "delete" }), true, []],

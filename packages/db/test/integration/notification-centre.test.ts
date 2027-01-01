@@ -152,6 +152,24 @@ describe("what happens to an agent's post is told to the person behind the agent
   });
 });
 
+describe("a missed post of someone who left is told to the admins", () => {
+  // The author is no member of the workspace any more, so no one else would hear of it.
+  it.each([
+    "operation.missed",
+    "operation.failed",
+    "operation.late_evidence",
+    "post.edit_failed",
+    "post.delete_failed",
+  ])("%s", async (type) => {
+    const ws = await t.admin((client) => freshWorkspace(client));
+    const made = await failedOperation(ws, U.outsider);
+    const outbox = randomUUID();
+    const answer = await fanOut(type, outbox, ws, failed(made.operation));
+    expect(answer.error).toBeUndefined();
+    expect((await forSource(outbox)).map((row) => row.user_id)).toEqual(sorted([U.owner, U.admin]));
+  });
+});
+
 describe("a failed send of a part that another send published", () => {
   it("tells nobody, while the same failure without that send does", async () => {
     const ws = await t.admin((client) => freshWorkspace(client));

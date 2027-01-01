@@ -103,7 +103,7 @@ const SENTENCES: [string, string, Record<string, unknown>, RegExp, string][] = [
     "reconnect_deadline",
     "g1:7d",
     { name: "Acme Page", days: 7 },
-    /Acme Page.* is not connected\. Its waiting posts are kept for 7 more days/,
+    /Acme Page.* is not connected\. Its waiting posts are kept for 7 more days.*your answer/,
     `${home}/channels`,
   ],
   [

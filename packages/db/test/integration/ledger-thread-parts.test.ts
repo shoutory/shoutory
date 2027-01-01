@@ -419,16 +419,54 @@ describe("a follow-up that can never be inserted ends its chain (floor)", () => 
     expect(sent.map((row) => row.type)).toEqual(["operation.missed"]);
   });
 
-  it("settles a thread delete as removal_unknown when its provider is not registered", async () => {
+  it("keeps a thread delete waiting, never born missed, while its provider is not registered", async () => {
     const { t } = await requested(3);
     expect(await admitOnce("{}")).toEqual([
       expect.objectContaining({ state: "refused", reason: "provider_unavailable", variant_id: t.variant }),
     ]);
     expect((await opsOf(t.variant, "delete")).map((op) => [op.part_index, op.state])).toEqual([
-      [1, "missed"],
       [2, "published"],
     ]);
-    expect(await presenceOf(t.variant)).toBe("removal_unknown");
+    expect(await presenceOf(t.variant)).toBe("removal_pending");
     expect(await admitOnce("{}")).toEqual([]);
+    await rows("UPDATE app.post_variants SET admit_skip_until = NULL WHERE id = $1", [t.variant]);
+    expect(await admitOnce(mapOf(t.p))).toEqual([expect.objectContaining({ state: "pending" })]);
+  });
+});
+
+// A send of the first part that began this long ago; with no send, only a person's word says it is out.
+const firstPartOut = async (t: Thread, minutesAgo: number, sent: boolean) => {
+  const root = t.ops[0] as string;
+  await rows("UPDATE app.operations SET settled_at = now() - make_interval(mins => $2) WHERE id = $1", [
+    root,
+    sent ? 0 : minutesAgo,
+  ]);
+  if (!sent) return;
+  await rows(
+    `INSERT INTO app.operation_attempts (workspace_id, operation_id, attempt_no, step, fencing_token,
+       effect_started_at, finished_at, effect)
+     VALUES ($1, $2, 1, 'commit', 1, now() - make_interval(mins => $3), now(), 'possible')`,
+    [t.p.workspace, root, minutesAgo],
+  );
+};
+
+describe("a later part of a thread has its window from the send of the part before it", () => {
+  // The workspace's window is two hours.
+  it.each<[string, number, boolean, string]>([
+    ["sent an hour ago", 60, true, "pending"],
+    ["sent three hours ago and confirmed only now", 180, true, "missed"],
+    ["known only by a person's word three hours old", 180, false, "missed"],
+  ])("after a part %s the next one is born as it should", async (_name, ago, sent, born) => {
+    const t = await thread({ followUps: 1, published: 1 });
+    await firstPartOut(t, ago, sent);
+    await admitOnce(mapOf(t.p));
+    const [, next] = await opsOf(t.variant);
+    expect(next?.state).toBe(born);
+    const [left] = await rows(
+      `SELECT round(extract(epoch FROM lateness_deadline - now()) / 60)::int AS minutes
+         FROM app.operations WHERE id = $1`,
+      [next?.id],
+    );
+    expect(Math.abs(Number(left?.minutes) - (120 - ago))).toBeLessThan(2);
   });
 });

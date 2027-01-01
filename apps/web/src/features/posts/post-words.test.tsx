@@ -107,7 +107,8 @@ const WORDS: [string, Record<string, unknown>, string, string, string][] = [
     { ...inState("blocked_reconnect"), channel_id: CHANNEL_THREE },
     "Held: reconnect Acme Blog",
     "محجوز: أعد ربط Acme Blog",
-    "Reconnect by",
+    // No text promises that a late post goes out by itself: what passes its time waits for a person.
+    "your answer",
   ],
   [
     "unknown_external_state",

@@ -22,6 +22,7 @@ import {
   POST,
   stubComposerApi,
   typeInto,
+  VERSION_1,
   VERSION_2,
   variantRow,
 } from "../../../test/support/composer-api";
@@ -714,6 +715,27 @@ describe("publish now and the Undo", () => {
     await press("publish-open");
     expect(router.state.location.pathname).toBe(`/w/w1/posts/${POST}`);
   });
+});
+
+describe("Publish now from a stale tab sends nothing and opens the conflict", () => {
+  // Someone else saved since this page read the post: the server refuses, and the page asks whose words stay.
+  const stale = () => refusal("precondition_failed", 412, { current_version_id: VERSION_2 });
+
+  it.each([
+    ["publish", "publish-now"],
+    ["schedule", "schedule-submit"],
+  ] as const)(
+    "%s sends the version the page read and opens the conflict on a refusal",
+    async (path, button) => {
+      const { stub } = await open({ [path]: stale });
+      await when("2026-12-01T11:00");
+      await press(button);
+      const [sent] = callsOf(stub, "POST", `/posts/${POST}/${path}`);
+      expect(sent?.headers["If-Match"]).toBe(`"${VERSION_1}"`);
+      expect(byId("conflict-dialog")).not.toBeNull();
+      expect(byId("publish-sent")).toBeNull();
+    },
+  );
 });
 
 describe("the fields while a post sent now is on its way", () => {

@@ -9,7 +9,7 @@ import {
   withAdminClient,
 } from "../../src/testing/template.js";
 import { asUser, seedMembers, U, WA, WB } from "../support/members-seed.js";
-import { openTx } from "../support/race.js";
+import { holdThenRace, openTx } from "../support/race.js";
 
 const env = readTestEnv();
 
@@ -940,5 +940,106 @@ describe("who may call the effect SQL", () => {
     }
     expect(answer.error?.code).toBe(expected);
     expect(await opOf(planted.id)).toMatchObject({ state: "needs_human", attempts: 0, resolutions: 0 });
+  });
+});
+
+const SEATED = { ...OWNER, workspaceIds: [WA] };
+const ledger = (sql: string, params: unknown[] = []) => exec(LEDGER, sql, params);
+// Whether the worker takes the operation at its next turns: what is due moves first, then the claim.
+async function sent(id: string): Promise<boolean> {
+  await ledger("SELECT app.sweep_due_moves($1::jsonb)", [
+    JSON.stringify({ "fixture-oauth": { max_attempts: 5 } }),
+  ]);
+  const taken = await ledger("SELECT id FROM app.claim_operations('publish.fixture-oauth', 500, 'w-word')");
+  return taken.rows?.some((row) => row.id === id) ?? false;
+}
+const windowEnded = (id: string) =>
+  rows("UPDATE app.operations SET lateness_deadline = now() - interval '3 hours' WHERE id = $1", [id]);
+const unansweredTries = async (id: string, tries: number) => {
+  await rows(
+    `INSERT INTO app.operation_attempts (workspace_id, operation_id, attempt_no, step, fencing_token, effect)
+     SELECT $1, $2, n, 'commit', 1, 'possible' FROM generate_series(1, $3::int) AS n`,
+    [WA, id, tries],
+  );
+  await rows("UPDATE app.operations SET attempt_count = $2 WHERE id = $1", [id, tries]);
+};
+
+describe("a post answered 'not posted' three hours late is sent", () => {
+  it.each(["publish", "edit", "delete"])("when the answer is about the %s", async (kind) => {
+    const planted = await plant({ state: "needs_human", effect: "possible", kind });
+    await windowEnded(planted.id);
+    expect((await resolve(planted.id, "attest_not_executed", ACK, SEATED)).error).toBeUndefined();
+    expect(await sent(planted.id)).toBe(true);
+  });
+});
+
+describe("a send answered 'not posted' after its last try is sent", () => {
+  it.each<[string, Plant, string]>([
+    ["a publish", { effect: "possible" }, "attest_not_executed"],
+    ["an edit", { effect: "possible", kind: "edit" }, "attest_not_executed"],
+    ["a late publish", { effect: "none", reason: "past_due_after_reconnect" }, "publish_late"],
+  ])("%s", async (_name, planted, kind) => {
+    const made = await plant({ ...planted, state: "needs_human" });
+    await unansweredTries(made.id, 5);
+    const args = kind === "publish_late" ? {} : ACK;
+    expect((await resolve(made.id, kind, args, SEATED)).error).toBeUndefined();
+    expect(await sent(made.id)).toBe(true);
+  });
+});
+
+describe("a delete nobody could prove is sent again on a person's word", () => {
+  it("is taken by the worker after the answer", async () => {
+    const planted = await plant({ state: "needs_human", effect: "possible", kind: "delete" });
+    expect((await resolve(planted.id, "attest_not_executed", ACK, SEATED)).error).toBeUndefined();
+    expect((await opOf(planted.id)).state).toBe("retry_wait");
+    expect(await sent(planted.id)).toBe(true);
+  });
+
+  it("two people answering it at once send it once", async () => {
+    const planted = await plant({ state: "needs_human", effect: "possible", kind: "delete" });
+    const sessions = await Promise.all([openTx(db.pool("app"), SEATED), openTx(db.pool("app"), SEATED)]);
+    const answer = (client: (typeof sessions)[number]) =>
+      client.query(RESOLVE, [WA, planted.id, "attest_not_executed", JSON.stringify(ACK)]);
+    const [first, second] = sessions as [(typeof sessions)[number], (typeof sessions)[number]];
+    const race = await holdThenRace(rows, first, second, answer);
+    expect((race.secondError as { code?: string } | undefined)?.code).toBe("SH409");
+    expect(await opOf(planted.id)).toMatchObject({ state: "retry_wait", resolutions: 1 });
+  });
+});
+
+describe("leaving a missed thread part ends its reminder", () => {
+  const missedPart = async () => {
+    const root = await plant({ state: "published", effect: "confirmed" });
+    const part = await plant({ of: root, part: 1, state: "missed" });
+    await rows("UPDATE app.post_variants SET schedule_state = 'settled' WHERE id = $1", [root.variant]);
+    return part;
+  };
+
+  it("takes the person's leave, keeps the part missed and records who left it", async () => {
+    const part = await missedPart();
+    expect((await resolve(part.id, "drop", {}, SEATED)).error).toBeUndefined();
+    expect(await opOf(part.id)).toMatchObject({ state: "missed", resolutions: 1 });
+  });
+
+  it("is not a way to leave a missed post that never began", async () => {
+    const root = await plant({ state: "missed" });
+    expect((await resolve(root.id, "drop", {}, SEATED)).error?.code).toBe("SH409");
+    expect(await opOf(root.id)).toMatchObject({ state: "missed", resolutions: 0 });
+  });
+});
+
+describe("an unproven post on day 30 can go back to drafts", () => {
+  it("takes the person's word although the channel is away", async () => {
+    const planted = await plant({ state: "needs_human", effect: "possible", channel: "disconnected" });
+    await rows("UPDATE app.channels SET reconnect_deadline = now() - interval '1 day' WHERE id = $1", [
+      channelsOf[WA]?.disconnected,
+    ]);
+    await unansweredTries(planted.id, 1);
+    expect((await resolve(planted.id, "drop", ACK, SEATED)).error).toBeUndefined();
+    expect((await opOf(planted.id)).state).toBe("cancelled");
+    const [variant] = await rows("SELECT schedule_state FROM app.post_variants WHERE id = $1", [
+      planted.variant,
+    ]);
+    expect(variant?.schedule_state).toBe("draft");
   });
 });

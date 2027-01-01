@@ -472,6 +472,37 @@ describe("the post of a held target that reconnect did not save", () => {
   });
 });
 
+describe("a missed post of someone who left is told to the admins", () => {
+  const left = (post: string) =>
+    rows("UPDATE app.posts SET author_id = $2 WHERE id = $1", [post, U.outsider]);
+  const told = async (kind: string, subject: string) =>
+    (await run("SELECT user_id FROM app.notice_recipients($1, $2, $3)", [WA, kind, subject]))
+      .map((row) => row.user_id)
+      .sort();
+
+  it("media that holds the post", async () => {
+    const planted = await plantTarget({
+      schedule: "scheduled",
+      dueAgo: "1 minute",
+      media: await asset("processing"),
+    });
+    await left(planted.post);
+    expect(await levelsOf(planted.variant)).toEqual(["held"]);
+    expect(await told("held_media", planted.variant)).toEqual([U.owner, U.admin].sort());
+  });
+
+  it("a draft after thirty days", async () => {
+    const planted = await plantTarget({ state: "cancelled" });
+    await rows(
+      "UPDATE app.channels SET connection_state = 'disconnected', reconnect_deadline = now() - interval '1 hour' WHERE id = $1",
+      [planted.channel],
+    );
+    await left(planted.post);
+    expect((await candidates(planted.post)).map((row) => row.kind)).toEqual(["drafts_day_30"]);
+    expect(await told("drafts_day_30", planted.post)).toEqual([U.owner, U.admin].sort());
+  });
+});
+
 describe("a candidate about a post names it, for the link of its mail", () => {
   it.each(["needs_human", "unverified"])("an operation in %s", async (state) => {
     const planted = await plantTarget({ state });

@@ -1235,10 +1235,10 @@ describe("posts held for a reconnect", () => {
 describe("held posts after a reconnect", () => {
   const LEAVE: [string, string, string | null, Plant][] = [
     [
-      "effect none blocked before its lateness ended",
+      "effect none whose lateness has not ended",
       "pending",
       null,
-      BLOCKED("pending", { lateness_deadline: -600 }),
+      BLOCKED("pending", { lateness_deadline: 600 }),
     ],
     [
       "effect none blocked after its lateness ended",
@@ -1612,5 +1612,188 @@ describe("who may run the runtime definers", () => {
       [variant],
     );
     expect(direct.error?.code).toBe("42501");
+  });
+});
+
+// The sends below were left without an answer: a commit attempt that may have reached the network, and nothing since.
+const UNANSWERED: Sent = { effect: "possible" };
+const claimedIds = async (p: Prov) =>
+  (
+    await ledger("SELECT id FROM app.claim_operations($1, 100, 'w-late')", [`publish.${p.provider}`])
+  ).rows?.map((row) => row.id) ?? [];
+const presenceOfOp = async (id: string) =>
+  (
+    await rows(
+      "SELECT v.presence FROM app.post_variants v JOIN app.operations o ON o.variant_id = v.id WHERE o.id = $1",
+      [id],
+    )
+  )[0]?.presence as string;
+// A delete acts on a post that is out, whose removal was asked for.
+const published = (id: string) =>
+  rows(
+    `UPDATE app.post_variants SET published_at = now(), presence = 'removal_pending', schedule_state = 'settled'
+     WHERE id = (SELECT variant_id FROM app.operations WHERE id = $1)`,
+    [id],
+  );
+
+describe("a post due while its channel was away is never sent by the reconnect", () => {
+  // The window ended ten minutes ago and the channel left an hour ago, before it ended.
+  const AWAY = { lateness_deadline: -600 };
+  it.each<[string, string, string | null, boolean, Record<string, unknown>]>([
+    ["a publish", "needs_human", "past_due_after_reconnect", false, {}],
+    ["a later part of a thread", "needs_human", "past_due_after_reconnect", false, { part_index: 1 }],
+    ["a delete", "pending", null, true, { kind: "delete" }],
+    ["an edit", "pending", null, true, { kind: "edit" }],
+  ])("%s past its window is %s at the reconnect", async (_name, after, reason, claimed, extra) => {
+    const p = await newProvider();
+    const held = BLOCKED("pending", AWAY);
+    const id = await plant(p, { ...held, extra: { ...held.extra, ...extra } });
+    expect((await sweepBlocked()).error).toBeUndefined();
+    const op = await opOf(id);
+    expect([op.state, op.reason_code]).toEqual([after, reason]);
+    expect((await claimedIds(p)).includes(id)).toBe(claimed);
+  });
+});
+
+describe("a post whose channel came back in time is missed when its own window ends", () => {
+  it("is neither claimed nor kept waiting for the time its channel was away", async () => {
+    const p = await newProvider();
+    const id = await plant(p, {
+      state: "pending",
+      at: { lateness_deadline: -10 },
+      extra: { blocked_total: "1 hour" },
+    });
+    expect(await claimedIds(p)).toEqual([]);
+    expect((await ledger("SELECT app.sweep_due_moves()")).error).toBeUndefined();
+    expect((await opOf(id)).state).toBe("missed");
+  });
+});
+
+describe("a delete whose answer was lost while the window closes is never told as still there", () => {
+  it.each<[string, Plant]>([
+    ["waiting for its resend", { state: "retry_wait", at: { lateness_deadline: -10 } }],
+    [
+      "paused for the network",
+      { state: "paused", at: { lateness_deadline: -10 }, extra: { reason_code: "provider_cooldown" } },
+    ],
+  ])("a delete %s is sent again, not ended", async (_name, planted) => {
+    const p = await newProvider();
+    const id = await plant(p, { ...planted, extra: { ...planted.extra, kind: "delete" } });
+    await published(id);
+    await attempted(id, [UNANSWERED]);
+    expect((await ledger("SELECT app.sweep_due_moves()")).error).toBeUndefined();
+    expect((await opOf(id)).state).toBe("pending");
+    expect(await presenceOfOp(id)).toBe("removal_pending");
+    expect(await claimedIds(p)).toEqual([id]);
+  });
+});
+
+describe("a delete waiting past its window writes no event at a tick", () => {
+  it("stays pending through two sweeps", async () => {
+    const p = await newProvider();
+    const id = await plant(p, {
+      state: "pending",
+      at: { lateness_deadline: -10 },
+      extra: { kind: "delete" },
+    });
+    await published(id);
+    for (const _tick of [1, 2]) {
+      expect((await ledger("SELECT app.sweep_due_moves()")).error).toBeUndefined();
+    }
+    expect((await opOf(id)).state).toBe("pending");
+    expect(await outboxTypes(id)).toEqual([]);
+  });
+});
+
+interface Exit {
+  planted: Plant;
+  sent?: Sent[];
+  /** The channel the row sits on, and whether its time to be reconnected has passed. */
+  channel?: "needs_reconnect";
+  expired?: boolean;
+  sweep: (p: Prov) => Promise<Answer>;
+}
+const dueSweep = () => ledger("SELECT app.sweep_due_moves()");
+const late = (kind: string, extra: Record<string, unknown> = {}): Plant => ({
+  state: "retry_wait",
+  at: { lateness_deadline: -10 },
+  extra: { kind, ...extra },
+});
+const spent = (kind: string): Exit => ({
+  planted: { state: "retry_wait", at: { next_attempt_at: 600 }, extra: { kind, attempt_count: 5 } },
+  sent: [...times(4, REFUSED_GRANT), UNANSWERED],
+  sweep: sweepFive,
+});
+const EXITS: [string, Exit][] = [
+  ["the window of a publish ends", { planted: late("publish"), sweep: dueSweep }],
+  ["the window of an edit ends", { planted: late("edit"), sweep: dueSweep }],
+  [
+    "the window of a paused publish ends",
+    {
+      planted: { state: "paused", at: { lateness_deadline: -10 }, extra: { reason_code: "quota" } },
+      sweep: dueSweep,
+    },
+  ],
+  ["a publish spends its tries", spent("publish")],
+  ["an edit spends its tries", spent("edit")],
+  ["a delete spends its tries", spent("delete")],
+  [
+    "a third claim is lost",
+    {
+      planted: { state: "claimed", at: { lease_expires_at: -60 }, extra: { ...LEASED, lost_claims: 2 } },
+      sweep: () => ledger("SELECT app.sweep_expired_leases()"),
+    },
+  ],
+  [
+    "day 30 of a channel that never came back",
+    { planted: BLOCKED("pending"), channel: "needs_reconnect", expired: true, sweep: sweepBlocked },
+  ],
+  [
+    "the channel comes back after the window",
+    { planted: BLOCKED("pending", { lateness_deadline: -600 }), sweep: sweepBlocked },
+  ],
+];
+
+describe("a keyed resend whose window ends reaches a person with effect possible", () => {
+  it.each(EXITS)("when %s", async (_name, exit) => {
+    const p = await newProvider(exit.channel ?? "connected");
+    if (exit.expired) {
+      await rows("UPDATE app.channels SET reconnect_deadline = now() - interval '1 second' WHERE id = $1", [
+        p.channel,
+      ]);
+    }
+    const id = await plant(p, exit.planted);
+    await attempted(id, exit.sent ?? [UNANSWERED]);
+    expect((await exit.sweep(p)).error).toBeUndefined();
+    const op = await opOf(id);
+    expect([op.state, op.effect, op.reason_code]).toEqual(["needs_human", "possible", null]);
+  });
+
+  it("but a send later proven absent ends missed as before", async () => {
+    const p = await newProvider();
+    const id = await plant(p, late("publish"));
+    await attempted(id, [UNANSWERED]);
+    await rows(
+      `INSERT INTO app.operation_evidence (workspace_id, operation_id, kind, level, source, observed_at)
+       VALUES ($1, $2, 'absent', 'read_back', 'fixture', clock_timestamp())`,
+      [WA, id],
+    );
+    expect((await dueSweep()).error).toBeUndefined();
+    expect((await opOf(id)).state).toBe("missed");
+  });
+});
+
+describe("cancelling a delete whose answer was lost never says the post is still there", () => {
+  const SEATED: TenantCtx = { ...asUser(U.admin), workspaceIds: [WA] };
+  it.each(["delete", "publish"])("a person's cancel of an unproven %s asks a person", async (kind) => {
+    const p = await newProvider();
+    const id = await plant(p, { state: "retry_wait", at: { next_attempt_at: 600 }, extra: { kind } });
+    if (kind === "delete") await published(id);
+    await attempted(id, [UNANSWERED]);
+    const answer = await exec(SEATED, "SELECT app.operation_cancel($1::uuid, $2::uuid)", [WA, id], "app");
+    expect(answer.error).toBeUndefined();
+    const op = await opOf(id);
+    expect([op.state, op.effect]).toEqual(["needs_human", "possible"]);
+    if (kind === "delete") expect(await presenceOfOp(id)).not.toBe("present");
   });
 });

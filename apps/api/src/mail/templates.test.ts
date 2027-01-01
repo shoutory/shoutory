@@ -259,6 +259,17 @@ describe("the notice mail copy", () => {
   });
 });
 
+describe("no text promises that a late post goes out by itself", () => {
+  it.each(["token_expiry", "reconnect_deadline"] as const)(
+    "the %s mail says that a post whose time passes meanwhile waits for an answer",
+    (name) => {
+      const vars = { name: "Shop Page 1", days: 7, level: "7d" };
+      expect(TEMPLATES[name].render("en", "", vars).text).toContain("your answer");
+      expect(TEMPLATES[name].render("ar", "", vars).text).toContain("قرارك");
+    },
+  );
+});
+
 describe("the mail about a published post", () => {
   it("says on how many of the post's channels it went out", () => {
     const vars = { level: "d1798000000", name: "Autumn sale", published: 2, channels: 3, post_id: "p9" };

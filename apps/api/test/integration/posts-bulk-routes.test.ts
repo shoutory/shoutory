@@ -566,6 +566,58 @@ describe("reading a queue with more posts than one answer holds", () => {
   });
 });
 
+// A post whose window ended while its channel was away: it waits for a person, and nothing was sent.
+async function latePost(): Promise<{ post: string; operation: string }> {
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const post = await admitted(`${yesterday} 10:00`, w.editor);
+  const operation = await w.fx.admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query("UPDATE app.post_variants SET schedule_state = 'held' WHERE post_id = $1", [post]);
+    await client.query("UPDATE app.posts SET status = 'needs_attention' WHERE id = $1", [post]);
+    const made = await client.query(
+      `UPDATE app.operations AS o SET state = 'needs_human', reason_code = 'past_due_after_reconnect'
+       FROM app.post_variants AS v WHERE v.id = o.variant_id AND v.post_id = $1 RETURNING o.id`,
+      [post],
+    );
+    await client.query("COMMIT");
+    return made.rows[0].id as string;
+  });
+  return { post, operation };
+}
+
+describe("a second press of a bulk move moves nothing twice", () => {
+  it.each<[string, object, string]>([
+    ["reschedule", { shift_days: 7 }, "scheduled"],
+    ["drop", {}, "draft"],
+  ])("two presses of %s at once act once and say so for the other", async (action, more, state) => {
+    const late = await latePost();
+    const body = {
+      channel_id: w.channel,
+      posts: [{ post_id: late.post, operation_ids: [late.operation] }],
+      ...more,
+    };
+    const answers = await Promise.all([bulk(w.editor, action, body), bulk(w.editor, action, body)]);
+    const outcomes = (await Promise.all(answers.map(rowsOf))).flat().map((row) => row.outcome);
+    expect(outcomes.sort()).toEqual(["done", "refused"]);
+    expect((await timeOf(late.post))?.state).toBe(state);
+    const left = await query(
+      `SELECT o.state FROM app.operations o JOIN app.post_variants v ON v.id = o.variant_id WHERE v.post_id = $1`,
+      [late.post],
+    );
+    expect(left).toEqual([{ state: "cancelled" }]);
+  });
+
+  it("is not open to an API key, which may not leave a late post", async () => {
+    const late = await latePost();
+    const answer = await send(w, "POST", bulkPath(w.ws, "drop"), {
+      headers: { ...bearer(apiKey), "idempotency-key": randomUUID() },
+      body: { channel_id: w.channel, posts: [{ post_id: late.post, operation_ids: [late.operation] }] },
+    });
+    expect(answer.status).toBe(401);
+  });
+});
+
 describe("a bulk call sent again, or naming a post out of reach", () => {
   it("answers the first result and acts once", async () => {
     const post = await planned("2099-07-10 12:00", "UTC");

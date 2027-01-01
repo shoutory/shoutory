@@ -137,9 +137,9 @@ describe("the impact first", () => {
     expect(disconnects(stub)).toHaveLength(0);
     const text = dialogText();
     expect(text).toContain("2 posts are scheduled for this channel");
-    expect(text).toContain(
-      "You can reconnect for 30 days. Posts waiting for this channel are held, not deleted; after 30 days they become drafts. Your data is kept.",
-    );
+    expect(text).toContain("You can reconnect for 30 days.");
+    // No text promises that a late post goes out by itself.
+    expect(text).toContain("those whose time passes meanwhile wait for your answer");
     expect(text).toContain("We will also ask Fixture Network to end this access.");
     const links = [...(dialog()?.querySelectorAll<HTMLAnchorElement>("li a") ?? [])];
     expect(links.map((link) => link.getAttribute("href"))).toEqual([

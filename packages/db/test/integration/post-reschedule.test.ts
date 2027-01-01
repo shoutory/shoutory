@@ -259,6 +259,32 @@ const rescheduledEvents = (variant: string) =>
 const claimsOf = (post: string) =>
   count("SELECT count(*)::int AS n FROM app.queue_slot_claims WHERE post_id = $1", [post]);
 
+// The send was left without an answer and is due to be tried again: a second post would follow a new plan.
+describe("a send with no proof is not cancelled and planned again", () => {
+  it.each<[string, (target: Target) => Promise<Answer>]>([
+    ["a new time", (target) => reschedule(EDITOR, target.variant)],
+    [
+      "taking it off the schedule",
+      (t) => exec(EDITOR, "SELECT app.post_unschedule($1, $2, NULL)", [WA, t.post]),
+    ],
+    [
+      "removing the post",
+      (t) => exec({ ...OWNER, writeWorkspaceId: WA }, "SELECT app.post_bulk_discard($1, $2)", [WA, t.post]),
+    ],
+  ])("by %s", async (_name, act) => {
+    const target = await plant({ scheduleState: "in_progress", op: { state: "retry_wait" } });
+    await rows(
+      `INSERT INTO app.operation_attempts (workspace_id, operation_id, attempt_no, step, fencing_token, effect)
+       VALUES ($1, $2, 1, 'commit', 1, 'possible')`,
+      [WA, target.op],
+    );
+    const refused = (await act(target)).error;
+    expect([refused?.code, refused?.message]).toEqual(["SH409", "post: post_in_flight"]);
+    expect(await opState(target.op as string)).toMatchObject({ state: "retry_wait" });
+    expect((await variantOf(target.variant)).schedule_state).toBe("in_progress");
+  });
+});
+
 describe("the reschedule state table: a refused state changes nothing", () => {
   it.each([
     ["claimed", "none", "in_progress", "post_in_flight"],

@@ -223,6 +223,35 @@ describe("a keyed resend beside an earlier send that is proven out (floor)", () 
   }, 30_000);
 });
 
+// An earlier send of the row was left without an answer, so a refusal of this one says nothing about that one.
+describe("a second send that is refused for good never says the first did not arrive", () => {
+  it.each<[string, Plant, number]>([
+    ["the network refuses it", {}, 400],
+    ["its preparation fails", { unreadable: true }, 200],
+  ])(
+    "when %s",
+    async (_name, planted, status) => {
+      const e = await makeEnv();
+      try {
+        const id = await plant(e, planted);
+        await rows(
+          `INSERT INTO app.operation_attempts (workspace_id, operation_id, attempt_no, step, fencing_token,
+           effect_started_at, finished_at, effect)
+         SELECT workspace_id, id, 1, 'commit', 1, now() - interval '5 minutes', now() - interval '4 minutes',
+           'possible' FROM app.operations WHERE id = $1`,
+          [id],
+        );
+        if (status !== 200) e.sim.arm("commit", { kind: "respond", status });
+        await e.turn();
+        expect(await opOf(id)).toMatchObject({ state: "needs_human", effect: "possible" });
+      } finally {
+        await e.close();
+      }
+    },
+    30_000,
+  );
+});
+
 // [case, the channel and the operation afterwards, the planted operation, the provider's answer to the credential check]
 const REVOKED: [string, string, string, Plant, number][] = [
   ["a send refused 401, the check confirms", "needs_reconnect", "blocked_reconnect", {}, 401],
