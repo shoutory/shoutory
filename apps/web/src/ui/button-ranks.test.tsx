@@ -1,0 +1,85 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { closeApp, openApp, stubApi } from "../../test/support/app";
+import { openCalendar, waitForCards } from "../../test/support/calendar-api";
+
+afterEach(closeApp);
+
+// A view has one thing the person came to do: only that button is filled with the primary colour.
+const primary = () => [...document.querySelectorAll("button.bg-primary")].map((button) => button.textContent);
+
+describe("a view has at most one primary action", () => {
+  it.each([
+    [
+      "sign-in",
+      async () => {
+        stubApi();
+        await openApp("/sign-in");
+      },
+      ["Sign in"],
+    ],
+    [
+      "the calendar",
+      async () => {
+        await openCalendar("/w/w1/calendar?view=week&date=2026-12-02");
+        await waitForCards();
+      },
+      [],
+    ],
+  ])("%s", async (_name, open, expected) => {
+    await open();
+    expect(document.querySelectorAll("button").length).toBeGreaterThan(1);
+    expect(primary()).toEqual(expected);
+  });
+});
+
+const source = join(import.meta.dirname, "..");
+const catalog = readFileSync(join(source, "messages/en.po"), "utf8");
+// The words that end or refuse something for good.
+const FINAL_WORDS = /^(?:Delete|Reject|Suspend|Erase)\b/;
+const destructive = new Set(
+  [...catalog.matchAll(/^msgid "([^"]+)"\r?\nmsgstr "([^"]*)"/gm)]
+    .filter(([, , words]) => FINAL_WORDS.test(words ?? ""))
+    .map(([, id]) => id ?? ""),
+);
+
+const files = readdirSync(source, { recursive: true, encoding: "utf8" }).filter(
+  (name) => name.endsWith(".tsx") && !name.includes(".test."),
+);
+
+// Whether the words at the end of `before` are a button's, and then whether that button was told they end something.
+function ranked(before: string): boolean | undefined {
+  // The words of a dialog's confirm button are passed to it, and the dialog is told instead.
+  if (/\s(?:label|confirm)=\{[^}]*$/.test(before)) {
+    const dialog = [...before.matchAll(/<(?:\w*Dialog|ConfirmChange|Confirm)\b/g)].at(-1)?.index;
+    return dialog === undefined ? undefined : /\sdanger(?:=\{|\s)/.test(before.slice(dialog));
+  }
+  const opened = [...before.matchAll(/<(Button|EffectButton)\b/g)].at(-1);
+  if (!opened || before.slice(opened.index).includes(`</${opened[1]}>`)) return undefined;
+  return /\srank="danger"|\sdanger(?:=\{|\s)/.test(before.slice(opened.index));
+}
+
+// Every button, and every confirm button of a dialog, whose words are destructive.
+function pressedWords() {
+  return files.flatMap((file) => {
+    const text = readFileSync(join(source, file), "utf8");
+    return [...text.matchAll(/\bid(?:=|: )"([^"]+)"/g)].flatMap((match): [string, string, boolean][] => {
+      const id = match[1] ?? "";
+      const answer = destructive.has(id) ? ranked(text.slice(0, match.index)) : undefined;
+      return answer === undefined ? [] : [[file, id, answer]];
+    });
+  });
+}
+
+describe("a destructive button takes the danger rank", () => {
+  const found = pressedWords();
+
+  it("finds the buttons it judges", () => {
+    expect(found.length).toBeGreaterThan(30);
+  });
+
+  it.each(found)("%s: %s", (_file, _id, ranked) => {
+    expect(ranked).toBe(true);
+  });
+});

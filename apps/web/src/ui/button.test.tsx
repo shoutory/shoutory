@@ -120,6 +120,22 @@ describe("the Button while it is busy", () => {
   });
 });
 
+const has = (button: HTMLElement, ...classes: string[]) =>
+  classes.filter((name) => button.classList.contains(name));
+
+describe("the Button's ranks", () => {
+  it.each([
+    ["with no rank is quiet", {}, "bg-surface", "text-text"],
+    ["of a form's submit is primary", { type: "submit" as const }, "bg-primary", "text-on-primary"],
+    ["primary", { rank: "primary" as const }, "bg-primary", "text-on-primary"],
+    ["danger", { rank: "danger" as const }, "bg-danger", "text-on-danger"],
+    ["a quiet submit", { type: "submit" as const, rank: "quiet" as const }, "bg-surface", "text-text"],
+  ])("%s", (_name, props, fill, words) => {
+    const button = render(<Button {...props}>Save</Button>);
+    expect(has(button, fill, words, "border-border-control")).toEqual([fill, words, "border-border-control"]);
+  });
+});
+
 describe("the Button's classes", () => {
   it.each([
     ["a class string", "extra-class"],

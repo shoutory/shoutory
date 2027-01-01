@@ -213,6 +213,7 @@ function PolicyForm({
       {save.refused ? <Refusal error={save.refused} onReload={onReload} /> : null}
       <div className="flex flex-wrap items-center gap-3">
         <Button
+          rank="primary"
           data-testid="approval-save"
           busy={save.busy}
           onPress={() => void save.run()}

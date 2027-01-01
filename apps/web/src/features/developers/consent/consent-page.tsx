@@ -364,6 +364,7 @@ function Decision({
       <div className="grid grid-cols-2 gap-3">
         <Button
           className="w-full"
+          rank="primary"
           data-testid="consent-allow"
           busy={actions.busy === "allow"}
           aria-disabled={held || cannotAllow || !actions.online}

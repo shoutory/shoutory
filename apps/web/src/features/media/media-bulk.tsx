@@ -321,7 +321,7 @@ function TagForm({ cancel, confirm }: { cancel: () => void; confirm: (tag: strin
         {...(problem === undefined ? {} : { errorMessage: problem })}
       />
       <div className="flex flex-wrap gap-3">
-        <Button data-testid="bulk-tag-confirm" onPress={submit}>
+        <Button rank="primary" data-testid="bulk-tag-confirm" onPress={submit}>
           <Trans id="media.bulk.tag_confirm">Add tag</Trans>
         </Button>
         <Button data-testid="bulk-tag-cancel" onPress={cancel}>
@@ -351,7 +351,7 @@ function DeleteForm({ count, cancel, confirm }: { count: number; cancel: () => v
         <Button autoFocus data-testid="bulk-delete-cancel" onPress={cancel}>
           <Trans id="media.cancel">Cancel</Trans>
         </Button>
-        <Button data-testid="bulk-delete-confirm" onPress={confirm}>
+        <Button rank="danger" data-testid="bulk-delete-confirm" onPress={confirm}>
           <Trans id="media.delete.confirm">Delete</Trans>
         </Button>
       </div>
@@ -427,7 +427,13 @@ function BarButtons({ focus, open, clear }: ButtonsProps) {
       <Button ref={focus.tag} data-testid="media-bulk-tag" {...offline} onPress={() => open("tag")}>
         <Trans id="media.bulk.tag">Add a tag</Trans>
       </Button>
-      <Button ref={focus.remove} data-testid="media-bulk-delete" {...offline} onPress={() => open("delete")}>
+      <Button
+        rank="danger"
+        ref={focus.remove}
+        data-testid="media-bulk-delete"
+        {...offline}
+        onPress={() => open("delete")}
+      >
         <Trans id="media.bulk.delete">Delete</Trans>
       </Button>
       <Button data-testid="media-bulk-clear" onPress={clear}>

@@ -83,6 +83,7 @@ function ConfirmDelete({ open, setOpen, remove }: ConfirmProps) {
           <Trans id="comments.delete.cancel">Cancel</Trans>
         </Button>
         <Button
+          rank="danger"
           data-testid="comment-delete-confirm"
           onPress={() => {
             setOpen(false);
@@ -124,7 +125,7 @@ export function OwnActions({ comment, busy, save, remove }: Props) {
         </Button>
       ) : null}
       {comment.can_delete ? (
-        <Button data-testid="comment-delete" {...needsServer} onPress={press(setAsking)}>
+        <Button rank="danger" data-testid="comment-delete" {...needsServer} onPress={press(setAsking)}>
           <Trans id="comments.delete">Delete</Trans>
         </Button>
       ) : null}

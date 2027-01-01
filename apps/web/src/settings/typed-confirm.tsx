@@ -109,6 +109,7 @@ export function TypedConfirm({
         <div className="flex flex-wrap gap-3">
           <Button
             type="submit"
+            rank="danger"
             data-testid="typed-confirm-submit"
             busy={action.pending}
             aria-disabled={!matches || action.pending || !action.online}

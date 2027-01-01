@@ -64,7 +64,7 @@ function Suspend({ user, refresh }: { user: User; refresh: () => void }) {
   const set = useSuspension(user, refresh);
   return (
     <>
-      <Button data-testid={`suspend-${user.id}`} onPress={() => setOpen(true)}>
+      <Button rank="danger" data-testid={`suspend-${user.id}`} onPress={() => setOpen(true)}>
         <Trans id="admin.users.suspend">Suspend</Trans>
         <span className="sr-only">
           {" "}
@@ -72,6 +72,7 @@ function Suspend({ user, refresh }: { user: User; refresh: () => void }) {
         </span>
       </Button>
       <ConfirmChange
+        danger
         title={
           <Trans id="admin.users.suspend_title">
             Suspend <DirText>{user.name}</DirText>?

@@ -141,7 +141,7 @@ export function PartsBuilder(props: Props) {
                 >
                   <Trans id="composer.parts.down">Move down</Trans>
                 </Button>
-                <Button data-testid="part-delete" onPress={() => remove(at)}>
+                <Button rank="danger" data-testid="part-delete" onPress={() => remove(at)}>
                   <Trans id="composer.parts.delete">Delete part</Trans>
                 </Button>
               </div>

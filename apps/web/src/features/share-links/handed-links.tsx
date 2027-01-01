@@ -136,6 +136,7 @@ function Ask({
       ) : null}
       <div className="flex flex-wrap gap-3">
         <Button
+          rank="primary"
           data-testid="handed-make"
           busy={make.pending}
           aria-disabled={make.pending || !make.online}

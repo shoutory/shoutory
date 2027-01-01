@@ -481,6 +481,7 @@ function Content(
         </p>
       ) : null}
       <Button
+        rank="primary"
         data-testid="disconnect-confirm"
         busy={props.busy}
         aria-disabled={props.busy || !props.online}

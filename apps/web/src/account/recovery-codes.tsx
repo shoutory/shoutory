@@ -112,7 +112,7 @@ export function CodesStep({ codes, onSaved }: { codes: string[]; onSaved: () => 
         <Button onPress={download} data-testid="codes-download">
           <Trans id="auth.setup.download">Download</Trans>
         </Button>
-        <Button onPress={onSaved} data-testid="recovery-saved">
+        <Button rank="primary" onPress={onSaved} data-testid="recovery-saved">
           <Trans id="auth.setup.saved">I saved my codes</Trans>
         </Button>
       </div>

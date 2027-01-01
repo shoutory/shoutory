@@ -69,7 +69,7 @@ function DeleteAction({
   };
   return (
     <>
-      <Button data-testid="org-deletion-open" onPress={() => setOpen(true)}>
+      <Button rank="danger" data-testid="org-deletion-open" onPress={() => setOpen(true)}>
         <Trans id="org_data.delete">Delete this organization</Trans>
       </Button>
       <TypedConfirm

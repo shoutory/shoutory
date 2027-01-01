@@ -118,7 +118,9 @@ function Confirm({
   onClose,
   onConfirm,
   testId,
+  danger = false,
 }: {
+  danger?: boolean;
   title: ReactNode;
   body: ReactNode;
   confirm: ReactNode;
@@ -146,6 +148,7 @@ function Confirm({
             <Trans id="rss.confirm.cancel">Cancel</Trans>
           </Button>
           <Button
+            rank={danger ? "danger" : "primary"}
             data-testid={`${testId}-confirm`}
             busy={busy}
             aria-disabled={!online || busy}
@@ -283,7 +286,7 @@ function FeedRow({
               <Trans id="rss.resume">Resume</Trans>
             </Button>
           )}
-          <Button data-testid="rss-delete" onPress={() => onAsk("delete")} {...locked}>
+          <Button rank="danger" data-testid="rss-delete" onPress={() => onAsk("delete")} {...locked}>
             <Trans id="rss.delete">Delete</Trans>
           </Button>
         </div>
@@ -311,6 +314,7 @@ function AskDialog({
   const pause = kind === "pause";
   return (
     <Confirm
+      danger={!pause}
       testId={pause ? "rss-pause" : "rss-delete"}
       title={
         pause ? (
@@ -526,7 +530,12 @@ function Loaded({
           <Trans id="rss.title">Feeds</Trans>
         </h1>
         {feeds.length > 0 ? (
-          <Button data-testid="rss-add" onPress={() => setAdding(true)} {...(canEdit ? {} : readOnly)}>
+          <Button
+            rank="primary"
+            data-testid="rss-add"
+            onPress={() => setAdding(true)}
+            {...(canEdit ? {} : readOnly)}
+          >
             <Trans id="rss.add">Add a feed</Trans>
           </Button>
         ) : null}

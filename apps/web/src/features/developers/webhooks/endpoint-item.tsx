@@ -177,7 +177,7 @@ function Actions(props: Props & { test: ReturnType<typeof useTest> }) {
         <Trans id="webhooks.row.edit">Edit</Trans>
         <SrName>{endpoint.url}</SrName>
       </Button>
-      <Button {...needsServer} data-testid="webhook-delete" onPress={onDelete}>
+      <Button rank="danger" {...needsServer} data-testid="webhook-delete" onPress={onDelete}>
         <Trans id="webhooks.row.delete">Delete</Trans>
         <SrName>{endpoint.url}</SrName>
       </Button>

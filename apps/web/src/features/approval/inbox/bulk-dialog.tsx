@@ -157,6 +157,7 @@ export function BulkDialog({
         </Button>
         {done ? null : (
           <Button
+            rank="primary"
             data-testid="approval-bulk-confirm"
             busy={phase.at === "busy"}
             onPress={() => void run()}

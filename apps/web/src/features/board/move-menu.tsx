@@ -60,7 +60,7 @@ function MoveDialog({
       </p>
       {call.failure ? <Refusal error={call.failure} place={place} /> : null}
       <div className="flex flex-wrap gap-3">
-        <EffectButton call={call} testId="board-move-confirm">
+        <EffectButton rank="primary" call={call} testId="board-move-confirm">
           <Trans id="board.move.confirm">Move to Draft</Trans>
         </EffectButton>
         <Button data-testid="board-move-cancel" aria-disabled={call.pending} onPress={onClose}>

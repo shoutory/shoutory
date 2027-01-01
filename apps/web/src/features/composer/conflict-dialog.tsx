@@ -116,6 +116,7 @@ export function ConflictDialog({
         )}
         <div className="flex flex-wrap gap-3">
           <Button
+            rank="primary"
             data-testid="conflict-mine"
             busy={busy}
             aria-disabled={busy || theirDoc === null}

@@ -125,7 +125,7 @@ function DeleteAction({ workspace, name }: { workspace: string; name: string }) 
   };
   return (
     <>
-      <Button data-testid="deletion-open" onPress={() => setOpen(true)}>
+      <Button rank="danger" data-testid="deletion-open" onPress={() => setOpen(true)}>
         <Trans id="danger.delete">Delete this workspace</Trans>
       </Button>
       <TypedConfirm

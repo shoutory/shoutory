@@ -234,12 +234,12 @@ function Waiting({
       {failure === null || gone ? null : <SecretError failure={failure} testId="challenge-error" />}
       <div className="flex flex-wrap gap-3">
         {status === "done" ? (
-          <Button data-testid="challenge-next" onPress={onDone}>
+          <Button rank="primary" data-testid="challenge-next" onPress={onDone}>
             <Trans id="connect.secret.word.next">Show my channels</Trans>
           </Button>
         ) : null}
         {status === "matched" && !gone ? (
-          <Button data-testid="challenge-complete" busy={busy} onPress={complete}>
+          <Button rank="primary" data-testid="challenge-complete" busy={busy} onPress={complete}>
             <Trans id="connect.secret.word.connect">Connect this chat</Trans>
           </Button>
         ) : null}

@@ -252,6 +252,7 @@ function ActionDialog({
         </Button>
         <Button
           data-testid="approval-dialog-confirm"
+          rank={spec.act === "reject" ? "danger" : "primary"}
           busy={busy}
           onPress={() => void onRun(note.trim()).then((ok) => ok && onClose())}
           {...(busy || missing || "aria-disabled" in needs
@@ -335,6 +336,7 @@ export function ActionBar(props: Props) {
       <div className="flex flex-wrap items-start gap-3">
         <Button
           data-testid="approval-approve"
+          rank="primary"
           busy={act.busy === "approve"}
           onPress={() => void act.run("approve")}
           {...gate(decide)}
@@ -350,7 +352,12 @@ export function ActionBar(props: Props) {
             <Trans id="approval.changes.button">Request changes</Trans>
           </Button>
         )}
-        <Button data-testid="approval-reject" onPress={() => setOpen("reject")} {...gate(decide)}>
+        <Button
+          rank="danger"
+          data-testid="approval-reject"
+          onPress={() => setOpen("reject")}
+          {...gate(decide)}
+        >
           <Trans id="approval.reject.button">Reject</Trans>
         </Button>
         {view.undo_until === null ? null : (

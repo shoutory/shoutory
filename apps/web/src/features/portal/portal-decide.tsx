@@ -227,7 +227,7 @@ function IdentityForm({
         >
           {confirm}
         </Button>
-        <Button onPress={onClose} aria-disabled={actions.busy !== null} className="bg-surface text-text">
+        <Button onPress={onClose} aria-disabled={actions.busy !== null}>
           <Trans id="portal.identity.cancel">Cancel</Trans>
         </Button>
       </div>

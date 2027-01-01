@@ -198,7 +198,7 @@ function Keys({ workspace, others }: { workspace: Workspace; others: readonly Wo
         <h1 ref={heading.ref} tabIndex={-1} className="font-heading text-2xl outline-none">
           <Trans id="api_keys.title">API keys</Trans>
         </h1>
-        <Button data-testid="key-new" onPress={() => setOpen({ mode: "create" })}>
+        <Button rank="primary" data-testid="key-new" onPress={() => setOpen({ mode: "create" })}>
           <Trans id="api_keys.new">Create key</Trans>
         </Button>
       </div>

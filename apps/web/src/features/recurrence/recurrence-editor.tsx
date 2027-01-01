@@ -370,6 +370,7 @@ function EditorBody({ workspace, rule, drafts, zone, onClose, onSaved, onExists 
             <Trans id="recurring.editor.cancel">Cancel</Trans>
           </Button>
           <Button
+            rank="primary"
             data-testid="recurring-save"
             busy={busy}
             aria-disabled={!ready || busy || !online}

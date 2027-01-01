@@ -319,7 +319,7 @@ function ShownOnce({ secret, onDone }: { secret: string; onDone: () => void }) {
         <Trans id="api_keys.shown.saved">I have saved this key</Trans>
       </Checkbox>
       <div className="flex justify-end">
-        <Button data-testid="key-done" aria-disabled={!saved} onPress={onDone}>
+        <Button rank="primary" data-testid="key-done" aria-disabled={!saved} onPress={onDone}>
           <Trans id="api_keys.shown.done">Done</Trans>
         </Button>
       </div>

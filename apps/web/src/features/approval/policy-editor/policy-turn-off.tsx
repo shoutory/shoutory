@@ -160,6 +160,7 @@ export function TurnOffDialog({
             <Trans id="approval.cancel">Cancel</Trans>
           </Button>
           <Button
+            rank="primary"
             data-testid="approval-off-confirm"
             busy={busy}
             onPress={() => void confirm()}

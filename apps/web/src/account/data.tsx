@@ -140,6 +140,7 @@ function ExportSection() {
         </Trans>
       </p>
       <Button
+        rank="primary"
         data-testid="my-export-request"
         busy={asking.pending}
         aria-disabled={asking.pending || !asking.online}
@@ -287,7 +288,7 @@ function ErasureSection() {
       </h2>
       <ErasureEffects />
       {queued ? null : (
-        <Button data-testid="erasure-open" onPress={() => setOpen(true)}>
+        <Button rank="danger" data-testid="erasure-open" onPress={() => setOpen(true)}>
           <Trans id="account.data.erasure.confirm">Erase my account</Trans>
         </Button>
       )}

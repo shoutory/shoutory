@@ -225,7 +225,7 @@ function ManageRoles({ workspace, heading }: { workspace: Workspace; heading: { 
             />
             {roles.some((role) => role.custom) ? (
               <div className="flex">
-                <Button data-testid="role-new" onPress={() => setDraft(blankDraft())}>
+                <Button rank="primary" data-testid="role-new" onPress={() => setDraft(blankDraft())}>
                   <Trans id="roles.new">New role</Trans>
                 </Button>
               </div>

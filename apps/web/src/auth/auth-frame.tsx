@@ -3,7 +3,7 @@ import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { ApiError } from "../http/client";
 import { OfflineBanner, useOnline } from "../shell/offline-banner";
-import { Button } from "../ui/button";
+import { Button, type ButtonRank } from "../ui/button";
 
 // When `step` changes, focus moves to the heading, so a screen reader is told the page changed. A step that arrives
 // with an error keeps focus on the error.
@@ -111,6 +111,7 @@ export function SubmitButton({
   testId,
   unavailable,
   className,
+  rank,
 }: {
   pending: boolean;
   online: boolean;
@@ -119,8 +120,9 @@ export function SubmitButton({
   testId?: string;
   /** Why the button cannot be pressed yet, when something it needs has not arrived. */
   unavailable?: string;
-  /** For a form that is not the page's main action. */
   className?: string;
+  /** `quiet` for a form that is not the page's main action. */
+  rank?: ButtonRank;
 }) {
   const { t } = useLingui();
   const offline = t({ id: "auth.offline", message: "You are offline. This needs the server." });
@@ -134,6 +136,7 @@ export function SubmitButton({
       {...(ref ? { ref } : {})}
       {...(testId ? { "data-testid": testId } : {})}
       {...(className ? { className } : {})}
+      {...(rank ? { rank } : {})}
     >
       {children}
     </Button>

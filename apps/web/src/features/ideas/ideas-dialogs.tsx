@@ -356,6 +356,7 @@ export function DeleteDialog({
         {write.refused === null ? null : <ChangeRefusal error={write.refused} />}
         <div className="flex flex-wrap gap-3">
           <Button
+            rank="danger"
             data-testid="ideas-delete-confirm"
             busy={write.busy}
             aria-disabled={write.busy}

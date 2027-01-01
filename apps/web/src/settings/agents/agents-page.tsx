@@ -349,6 +349,7 @@ function PolicyCard({
       {canEdit ? (
         <div>
           <Button
+            rank="primary"
             data-testid="agent-save"
             aria-disabled={!changed || cap === null}
             onPress={() => {

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { useAction } from "../../auth/auth-frame";
 import { type ApiError, keyedPost } from "../../http/client";
 import { useSignIn } from "../../session/use-sign-in";
-import { Button } from "../../ui/button";
+import { Button, type ButtonRank } from "../../ui/button";
 import { ErrorPanel } from "../../ui/error-panel";
 import { type PostRefusal, refusalWords } from "./post-words";
 
@@ -70,12 +70,14 @@ interface EffectProps {
   readonly call: ReturnType<typeof useEffectCall>;
   readonly testId: string;
   readonly children: ReactNode;
+  readonly rank?: ButtonRank;
 }
 
-export function EffectButton({ call, testId, children }: EffectProps) {
+export function EffectButton({ call, testId, children, rank = "quiet" }: EffectProps) {
   const offline = useOffline();
   return (
     <Button
+      rank={rank}
       data-testid={testId}
       busy={call.pending}
       aria-disabled={call.pending || !call.online}

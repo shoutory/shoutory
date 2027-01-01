@@ -146,7 +146,7 @@ function Waiting({ items, reload }: { items: ListItem[]; reload: () => void }) {
         <>
           {picked.size === 0 ? null : (
             <div className="flex items-center gap-3">
-              <Button data-testid="approve-selected" onPress={() => setAsking(true)}>
+              <Button rank="primary" data-testid="approve-selected" onPress={() => setAsking(true)}>
                 <Trans id="portal.bulk.approve">Approve selected ({count})</Trans>
               </Button>
             </div>

@@ -100,7 +100,10 @@ export function ConfirmChange({
   offlineReason,
   confirmId = "confirm-run",
   dismiss,
+  danger = false,
 }: {
+  /** The confirm ends or refuses something. */
+  danger?: boolean;
   /** The words of the button that leaves things as they are, where "Not now" does not fit. */
   dismiss?: ReactNode;
   /** The test id of the confirm button, where a screen has to tell its own apart. */
@@ -155,6 +158,7 @@ export function ConfirmChange({
         ) : null}
         <div className="flex flex-wrap gap-3">
           <Button
+            rank={danger ? "danger" : "primary"}
             busy={action.pending}
             aria-disabled={action.pending || !action.online || unavailable}
             data-testid={confirmId}

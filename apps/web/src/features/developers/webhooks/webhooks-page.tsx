@@ -87,6 +87,7 @@ function DeleteDialog({ workspace, open, onClose, onDone }: DialogProps) {
   const address = endpoint?.url ?? "";
   return (
     <ConfirmChange
+      danger
       title={<Trans id="webhooks.delete.title">Delete the endpoint?</Trans>}
       label={<Trans id="webhooks.delete.confirm">Delete endpoint</Trans>}
       isOpen={endpoint !== null}
@@ -146,7 +147,7 @@ function Endpoints({ workspace }: { workspace: string }) {
         <h1 ref={heading.ref} tabIndex={-1} className="font-heading text-2xl outline-none">
           <Trans id="webhooks.title">Webhooks</Trans>
         </h1>
-        <Button data-testid="webhook-new" onPress={() => setOpen({ mode: "add" })}>
+        <Button rank="primary" data-testid="webhook-new" onPress={() => setOpen({ mode: "add" })}>
           <Trans id="webhooks.new">Add endpoint</Trans>
         </Button>
       </div>

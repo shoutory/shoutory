@@ -61,7 +61,7 @@ function QueueList({
     <section className="flex flex-col gap-6" data-testid="queues-page">
       <Header>
         {canEdit && queues.length > 0 ? (
-          <Button data-testid="queue-new" onPress={() => setEditing({ queue: null })}>
+          <Button rank="primary" data-testid="queue-new" onPress={() => setEditing({ queue: null })}>
             <Trans id="queues.new">New queue</Trans>
           </Button>
         ) : null}

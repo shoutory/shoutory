@@ -678,6 +678,7 @@ function Buttons({ actions, updating, covers }: { actions: Actions; updating: bo
       <div className="flex flex-wrap items-start gap-3">
         <Button
           ref={actions.scheduleButton}
+          rank="primary"
           data-testid="schedule-submit"
           busy={call.busy === "schedule"}
           aria-disabled={when.reason !== null}

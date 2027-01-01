@@ -25,7 +25,7 @@ export function CopyDiagnostics({ answer }: { answer: Monitoring }) {
   };
   return (
     <>
-      <Button onPress={() => void copy()}>
+      <Button rank="primary" onPress={() => void copy()}>
         <Trans id="admin.monitoring.copy">Copy diagnostics</Trans>
       </Button>
       <p role="status" className="basis-full text-sm empty:hidden">

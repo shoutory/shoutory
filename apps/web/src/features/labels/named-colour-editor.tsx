@@ -161,6 +161,7 @@ export function NamedColourEditor<T>({
             <Trans id="labels.editor.cancel">Cancel</Trans>
           </Button>
           <Button
+            rank="primary"
             data-testid="named-save"
             busy={busy}
             aria-disabled={!ready || busy || !online}

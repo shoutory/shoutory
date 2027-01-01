@@ -114,7 +114,7 @@ function DeleteDialog({
         <Button onPress={onClose}>
           <Trans id="queues.impact.cancel">Cancel</Trans>
         </Button>
-        <Button data-testid="bulk-delete-confirm" onPress={onConfirm}>
+        <Button rank="danger" data-testid="bulk-delete-confirm" onPress={onConfirm}>
           <Trans id="posts.bulk.delete">Delete</Trans>
         </Button>
       </div>
@@ -165,7 +165,12 @@ export function BulkBar({ ws, bulk }: { ws: string; bulk: Bulk }) {
           <BulkMove bulk={bulk} stopped={stopped} />
           <AddLabel ws={ws} bulk={bulk} stopped={stopped} />
           <div className="flex flex-wrap gap-3">
-            <Button data-testid="bulk-delete" {...offFor(stopped)} onPress={() => setAsking(true)}>
+            <Button
+              rank="danger"
+              data-testid="bulk-delete"
+              {...offFor(stopped)}
+              onPress={() => setAsking(true)}
+            >
               <Trans id="posts.bulk.delete">Delete</Trans>
             </Button>
             <Button data-testid="bulk-clear" onPress={bulk.clear}>

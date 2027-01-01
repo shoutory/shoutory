@@ -191,6 +191,7 @@ export function EditBar(props: EditProps) {
       {sent !== null || !props.offered ? null : (
         <div>
           <Button
+            rank="primary"
             data-testid="edit-submit"
             busy={call.busy === "edit"}
             aria-disabled={reason !== null}

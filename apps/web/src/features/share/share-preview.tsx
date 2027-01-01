@@ -157,6 +157,7 @@ function CommentBox() {
       />
       <div>
         <Button
+          rank="primary"
           data-testid="share-comment-send"
           busy={actions.busy !== null}
           aria-disabled={!form.ready}

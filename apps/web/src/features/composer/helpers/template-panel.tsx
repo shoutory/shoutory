@@ -102,7 +102,7 @@ function Row({
             <Button data-testid="template-rename" onPress={on.rename}>
               <Trans id="composer.helpers.template.rename">Rename</Trans>
             </Button>
-            <Button data-testid="template-delete" onPress={on.remove}>
+            <Button rank="danger" data-testid="template-delete" onPress={on.remove}>
               <Trans id="composer.helpers.delete">Delete</Trans>
             </Button>
           </>

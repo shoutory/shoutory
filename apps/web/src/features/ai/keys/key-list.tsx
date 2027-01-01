@@ -232,7 +232,7 @@ export function KeyList(props: Props) {
           {props.title}
         </h2>
         {openChoices(screen.live, props.servers).length > 0 ? (
-          <Button data-testid="ai-key-add" onPress={() => setOpen({ mode: "add" })}>
+          <Button rank="primary" data-testid="ai-key-add" onPress={() => setOpen({ mode: "add" })}>
             <Trans id="ai.keys.add">Add key</Trans>
           </Button>
         ) : null}

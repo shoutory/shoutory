@@ -247,7 +247,7 @@ function AddDomain({ org, onAdded }: { org: Organization; onAdded: () => void })
         onChange={setDomain}
       />
       <Failure error={add.failure} />
-      <SubmitButton pending={add.pending} online={add.online} testId="sso-domain-add">
+      <SubmitButton rank="quiet" pending={add.pending} online={add.online} testId="sso-domain-add">
         <Trans id="org.sso.domain_add">Add domain</Trans>
       </SubmitButton>
     </Form>
@@ -495,7 +495,7 @@ function MappingForm({ org, roles, reload }: { org: Organization; roles: RoleOpt
         options={roles}
       />
       <Failure error={put.failure} />
-      <SubmitButton pending={put.pending} online={put.online}>
+      <SubmitButton rank="quiet" pending={put.pending} online={put.online}>
         <Trans id="org.sso.mapping_add">Save mapping</Trans>
       </SubmitButton>
     </Form>
@@ -648,7 +648,7 @@ function Lifetime({ org, data, reload }: { org: Organization; data: Config; relo
           : {})}
       />
       <Failure error={save.failure} />
-      <SubmitButton pending={save.pending} online={save.online}>
+      <SubmitButton rank="quiet" pending={save.pending} online={save.online}>
         <Trans id="org.sso.hours_save">Save lifetime</Trans>
       </SubmitButton>
     </Form>

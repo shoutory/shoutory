@@ -233,7 +233,7 @@ function Confirm({ page, start }: { page: Page; start: ReturnType<typeof useStar
   }
   return (
     <div className="flex flex-col items-start gap-3">
-      <EffectButton call={start.call} testId="restore-confirm">
+      <EffectButton rank="primary" call={start.call} testId="restore-confirm">
         <StartWords rows={page.data} />
       </EffectButton>
       {start.call.failure ? <StartFailed error={start.call.failure} /> : null}

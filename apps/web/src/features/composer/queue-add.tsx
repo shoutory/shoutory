@@ -340,6 +340,7 @@ function PanelButtons({
         <Trans id="composer.queue.cancel">Cancel</Trans>
       </Button>
       <Button
+        rank="primary"
         data-testid="queue-add-confirm"
         busy={busy}
         aria-disabled={!ready || busy}

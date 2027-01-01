@@ -90,7 +90,9 @@ function Footer({
   onClose,
   submit,
   onPress,
+  danger = false,
 }: {
+  danger?: boolean;
   busy: boolean;
   blocked: boolean;
   label: ReactNode;
@@ -107,6 +109,7 @@ function Footer({
         <Trans id="evergreen.cancel">Cancel</Trans>
       </Button>
       <Button
+        rank={danger ? "danger" : "primary"}
         {...(submit ? { type: "submit" as const } : {})}
         {...(onPress ? { onPress } : {})}
         data-testid={testId}
@@ -130,7 +133,9 @@ export function Confirm({
   run,
   onDone,
   onClose,
+  danger = false,
 }: {
+  danger?: boolean;
   title: ReactNode;
   body: ReactNode;
   confirm: ReactNode;
@@ -152,6 +157,7 @@ export function Confirm({
         <p data-testid={`${testId}-impact`}>{body}</p>
         {write.refused === null ? null : <Refusal error={write.refused} />}
         <Footer
+          danger={danger}
           busy={write.busy}
           blocked={false}
           label={confirm}

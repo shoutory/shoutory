@@ -241,6 +241,7 @@ function CreateForm(props: CreateProps) {
           <Trans id="client_links.cancel">Cancel</Trans>
         </Button>
         <Button
+          rank="primary"
           data-testid="client-link-create"
           busy={create.pending}
           aria-disabled={create.pending || !create.online}

@@ -68,7 +68,7 @@ export function WithdrawButton({
         </p>
         {call.failure ? <Refusal error={call.failure} place={place} /> : null}
         <div className="flex flex-wrap gap-3">
-          <EffectButton call={call} testId="board-withdraw-confirm">
+          <EffectButton rank="primary" call={call} testId="board-withdraw-confirm">
             <Trans id="approval.withdraw.confirm">Withdraw</Trans>
           </EffectButton>
           <Button data-testid="board-withdraw-cancel" aria-disabled={call.pending} onPress={close}>

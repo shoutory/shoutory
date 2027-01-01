@@ -356,6 +356,7 @@ function ImpactBody({
         ) : (
           <Button
             data-testid="queue-impact-confirm"
+            rank={action === "delete" ? "danger" : "primary"}
             busy={busy}
             aria-disabled={!online}
             {...(online
@@ -453,7 +454,7 @@ export function QueueCard({
           <Button data-testid="queue-toggle" onPress={() => setAsking(queue.paused ? "resume" : "pause")}>
             {queue.paused ? <Trans id="queues.resume">Resume</Trans> : <Trans id="queues.pause">Pause</Trans>}
           </Button>
-          <Button data-testid="queue-delete" onPress={() => setAsking("delete")}>
+          <Button rank="danger" data-testid="queue-delete" onPress={() => setAsking("delete")}>
             <Trans id="queues.delete">Delete</Trans>
           </Button>
         </div>

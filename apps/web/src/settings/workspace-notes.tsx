@@ -69,7 +69,7 @@ function SaveButton({ canEdit, pending, online }: { canEdit: boolean; pending: b
   const { t } = useLingui();
   if (canEdit) {
     return (
-      <SubmitButton pending={pending} online={online}>
+      <SubmitButton rank="quiet" pending={pending} online={online}>
         <Trans id="settings.notes.save">Save notes</Trans>
       </SubmitButton>
     );

@@ -233,7 +233,7 @@ function AppItem({ app, onDelete }: { app: OAuthApp; onDelete: () => void }) {
           })}
         </span>
       </div>
-      <Button data-testid={`oauth-app-delete-${app.client_id}`} onPress={onDelete}>
+      <Button rank="danger" data-testid={`oauth-app-delete-${app.client_id}`} onPress={onDelete}>
         <Trans id="oauth_apps.row.delete">Delete</Trans>
         <span className="sr-only">
           {" "}
@@ -261,7 +261,7 @@ function Apps({ workspace }: { workspace: string }) {
         <h1 ref={heading.ref} tabIndex={-1} className="font-heading text-2xl outline-none">
           <Trans id="oauth_apps.title">OAuth apps</Trans>
         </h1>
-        <Button data-testid="oauth-app-new" onPress={() => setRegistering(true)}>
+        <Button rank="primary" data-testid="oauth-app-new" onPress={() => setRegistering(true)}>
           <Trans id="oauth_apps.new">Register an app</Trans>
         </Button>
       </div>
@@ -297,6 +297,7 @@ function Apps({ workspace }: { workspace: string }) {
         />
       ) : null}
       <ConfirmChange
+        danger
         title={
           <Trans id="oauth_apps.delete_title">
             Delete <DirText>{name}</DirText>?

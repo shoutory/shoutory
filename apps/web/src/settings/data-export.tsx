@@ -123,6 +123,7 @@ function RequestButton({ workspace, onRequested }: { workspace: string; onReques
   return (
     <div className="flex flex-col items-start gap-3">
       <Button
+        rank="primary"
         data-testid="export-request"
         busy={asking.pending}
         aria-disabled={asking.pending || !asking.online}

@@ -136,7 +136,7 @@ function Picker({ link, busy, onPick }: { link: UploadLink; busy: boolean; onPic
           if (file) onPick(file);
         }}
       >
-        <Button {...needsServer} busy={busy} data-testid="upload-pick">
+        <Button rank="primary" {...needsServer} busy={busy} data-testid="upload-pick">
           <Trans id="upload.pick">Choose a file</Trans>
         </Button>
       </FileTrigger>

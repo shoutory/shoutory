@@ -82,7 +82,12 @@ function IdeaCard({
         <Button data-testid="idea-edit" onPress={() => onAsk({ kind: "edit", idea })} {...gate}>
           <Trans id="ideas.edit">Change</Trans>
         </Button>
-        <Button data-testid="idea-delete" onPress={() => onAsk({ kind: "delete", idea })} {...gate}>
+        <Button
+          rank="danger"
+          data-testid="idea-delete"
+          onPress={() => onAsk({ kind: "delete", idea })}
+          {...gate}
+        >
           <Trans id="ideas.delete">Delete</Trans>
         </Button>
       </div>
@@ -260,7 +265,7 @@ function Loaded({
           <Trans id="ideas.title">Ideas</Trans>
         </h1>
         {ideas.length > 0 || search.q !== "" ? (
-          <Button data-testid="ideas-add" onPress={() => setAsking({ kind: "new" })} {...gate}>
+          <Button rank="primary" data-testid="ideas-add" onPress={() => setAsking({ kind: "new" })} {...gate}>
             <Trans id="ideas.add">Add an idea</Trans>
           </Button>
         ) : null}

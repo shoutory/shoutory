@@ -598,7 +598,7 @@ function HubHeading(props: {
         <Trans id="channels.hub.title">Channels</Trans>
       </h1>
       {props.canConnect ? (
-        <Button ref={props.addRef} data-testid="hub-add" onPress={props.onAdd}>
+        <Button rank="primary" ref={props.addRef} data-testid="hub-add" onPress={props.onAdd}>
           <Trans id="channels.hub.add">Add channel</Trans>
         </Button>
       ) : null}

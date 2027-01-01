@@ -114,7 +114,7 @@ export function CommentThread({
             busy={actions.busy !== null}
             aria-disabled={actions.busy !== null || !actions.online}
             onPress={() => void showMore()}
-            className="self-start bg-surface text-text"
+            className="self-start"
           >
             <Trans id="portal.comments.more">Show more</Trans>
           </Button>
@@ -224,11 +224,11 @@ export function CommentComposer({
         >
           <Trans id="portal.comment.send">Send comment</Trans>
         </Button>
-        <Button data-testid="portal-comment-selection" onPress={pick} className="bg-surface text-text">
+        <Button data-testid="portal-comment-selection" onPress={pick}>
           <Trans id="portal.comment.on_selection">Comment on the selected words</Trans>
         </Button>
         {anchor === null ? null : (
-          <Button onPress={() => setAnchor(null)} className="bg-surface text-text">
+          <Button onPress={() => setAnchor(null)}>
             <Trans id="portal.comment.clear">Comment on the whole post</Trans>
           </Button>
         )}

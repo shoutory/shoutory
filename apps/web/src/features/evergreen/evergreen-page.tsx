@@ -188,7 +188,12 @@ function PoolCard({
         <Button data-testid="evergreen-edit" onPress={() => onAsk({ kind: "edit", pool })} {...gate}>
           <Trans id="evergreen.edit">Change the gap</Trans>
         </Button>
-        <Button data-testid="evergreen-delete" onPress={() => onAsk({ kind: "delete-pool", pool })} {...gate}>
+        <Button
+          rank="danger"
+          data-testid="evergreen-delete"
+          onPress={() => onAsk({ kind: "delete-pool", pool })}
+          {...gate}
+        >
           <Trans id="evergreen.delete">Delete pool</Trans>
         </Button>
       </div>
@@ -357,6 +362,7 @@ function Removal({
   const deletePool = asking.kind === "delete-pool";
   return (
     <Confirm
+      danger={deletePool}
       testId={deletePool ? "evergreen-delete" : "evergreen-remove"}
       title={
         deletePool ? (
@@ -415,7 +421,12 @@ function Loaded({
           <Trans id="evergreen.title">Evergreen pools</Trans>
         </h1>
         {pools.length > 0 ? (
-          <Button data-testid="evergreen-add" onPress={() => setAsking({ kind: "add-pool" })} {...gate}>
+          <Button
+            rank="primary"
+            data-testid="evergreen-add"
+            onPress={() => setAsking({ kind: "add-pool" })}
+            {...gate}
+          >
             <Trans id="evergreen.add">Add a pool</Trans>
           </Button>
         ) : null}

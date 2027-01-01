@@ -44,11 +44,7 @@ function Lines({ lines, about }: { lines: string[]; about: string }) {
         <Trans id="admin.grow.put">Put this in {file}:</Trans>
       </p>
       <Code text={text} />
-      <Button
-        aria-describedby={about}
-        className="bg-surface text-text"
-        onPress={() => void put(text).then(setCopied)}
-      >
+      <Button aria-describedby={about} onPress={() => void put(text).then(setCopied)}>
         <Trans id="admin.grow.copy">Copy</Trans>
       </Button>
       <p role="status" className="empty:hidden">

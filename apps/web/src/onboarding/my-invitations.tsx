@@ -100,6 +100,7 @@ function Row({ row }: { row: Invitation }) {
             </Trans>
           </p>
           <Button
+            rank="primary"
             data-testid="my-invitation-accept"
             onPress={() => void accept.run()}
             busy={accept.pending}

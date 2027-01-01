@@ -1,7 +1,14 @@
 import { type Ref, useEffect, useId, useRef } from "react";
 import { Button as AriaButton, type ButtonProps } from "react-aria-components";
 
+export type ButtonRank = "primary" | "quiet" | "danger";
+
 type Props = Omit<ButtonProps, "isDisabled"> & {
+  /**
+   * How much the button leads: a view has one primary action, `danger` ends or refuses something, the rest is quiet.
+   * Without it a form's submit is primary and every other button quiet.
+   */
+  rank?: ButtonRank;
   /** The button cannot be used now: it stays focusable and says why through `reason`. */
   "aria-disabled"?: boolean;
   reason?: string;
@@ -11,8 +18,13 @@ type Props = Omit<ButtonProps, "isDisabled"> & {
 
 const BASE =
   "inline-flex min-h-10 pointer-coarse:min-h-11 items-center justify-center gap-3 rounded-md border border-border-control " +
-  "bg-primary px-5 text-md font-medium text-on-primary outline-offset-2 focus-visible:outline-2 " +
-  "focus-visible:outline-focus aria-disabled:opacity-60 aria-disabled:cursor-not-allowed";
+  "px-5 text-md font-medium outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus";
+
+const RANKS: Record<ButtonRank, string> = {
+  primary: "bg-primary text-on-primary",
+  quiet: "bg-surface text-text",
+  danger: "bg-danger text-on-danger",
+};
 
 const CALLER_HANDLER = /^on(?:Press|Click|Key)/;
 
@@ -20,17 +32,22 @@ function withoutHandlers<T extends object>(props: T): T {
   return Object.fromEntries(Object.entries(props).filter(([name]) => !CALLER_HANDLER.test(name))) as T;
 }
 
-function withBase(className: ButtonProps["className"]): NonNullable<ButtonProps["className"]> {
-  if (typeof className === "function") return (state) => `${BASE} ${className(state)}`;
-  return className ? `${BASE} ${className}` : BASE;
+const lookOf = (rank: ButtonRank) =>
+  `${BASE} ${RANKS[rank]} aria-disabled:opacity-60 aria-disabled:cursor-not-allowed`;
+
+function withLook(className: ButtonProps["className"], look: string): NonNullable<ButtonProps["className"]> {
+  if (typeof className === "function") return (state) => `${look} ${className(state)}`;
+  return className ? `${look} ${className}` : look;
 }
 
 /** Never uses the native `disabled` state: it would drop focus and hide the reason. */
 export function Button({
   "aria-disabled": unavailable = false,
   busy = false,
+  rank,
   reason,
   className,
+  children,
   ref: outer,
   ...rest
 }: Props) {
@@ -42,6 +59,7 @@ export function Button({
     else if (outer) outer.current = node;
   };
   const explained = unavailable && reason !== undefined;
+  const shown = rank ?? (rest.type === "submit" ? "primary" : "quiet");
   // React Aria drops `aria-busy` from the props it passes on, so a submitting button's state is set on the element.
   useEffect(() => {
     if (busy) ref.current?.setAttribute("aria-busy", "true");
@@ -52,11 +70,13 @@ export function Button({
       <AriaButton
         ref={setRef}
         {...(unavailable || busy ? withoutHandlers(rest) : rest)}
-        className={withBase(className)}
+        className={withLook(className, lookOf(shown))}
         {...(unavailable || busy ? { type: "button" as const } : {})}
         {...(unavailable ? { "aria-disabled": true as const } : {})}
         {...(explained ? { "aria-describedby": reasonId } : {})}
-      />
+      >
+        {children}
+      </AriaButton>
       {explained ? (
         <span id={reasonId} className="text-sm text-text-muted">
           {reason}

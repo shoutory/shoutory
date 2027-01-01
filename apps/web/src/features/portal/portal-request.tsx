@@ -268,6 +268,7 @@ function Decide({ view, onDecided }: { view: RequestView; onDecided: (notice: No
       {mode === "changes" ? <ChangesNote value={note} onChange={setNote} missing={noteMissing} /> : null}
       <div className="flex flex-wrap gap-3">
         <Button
+          rank="primary"
           data-testid="portal-approve"
           onPress={() => {
             setMode("approve");
@@ -278,7 +279,6 @@ function Decide({ view, onDecided }: { view: RequestView; onDecided: (notice: No
         </Button>
         <Button
           data-testid="portal-request-changes"
-          className="bg-surface text-text"
           aria-disabled={noteMissing}
           {...(noteMissing ? { "aria-describedby": "portal-changes-hint" } : {})}
           onPress={() => {

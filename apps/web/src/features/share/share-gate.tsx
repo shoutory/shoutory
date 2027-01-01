@@ -48,6 +48,7 @@ function ReadyView({ share, kind }: { share: ShareOpen; kind: ShareKind }) {
       </label>
       <div>
         <Button
+          rank="primary"
           busy={actions.busy === "open"}
           aria-disabled={actions.busy !== null || !actions.online}
           onPress={() => void share.open()}

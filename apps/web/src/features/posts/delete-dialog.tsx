@@ -82,7 +82,7 @@ export function DeleteButton({ place, target, named, parts, open, onOpenChange }
   );
   return (
     <>
-      <Button ref={trigger} data-testid="action-delete" onPress={() => onOpenChange(true)}>
+      <Button rank="danger" ref={trigger} data-testid="action-delete" onPress={() => onOpenChange(true)}>
         <Trans id="posts.delete.open">
           Delete from <DirText>{named.channel}</DirText>
         </Trans>
@@ -103,7 +103,7 @@ export function DeleteButton({ place, target, named, parts, open, onOpenChange }
           </div>
         ) : null}
         <div className="flex flex-wrap gap-3">
-          <EffectButton call={call} testId="delete-confirm">
+          <EffectButton rank="danger" call={call} testId="delete-confirm">
             <Trans id="posts.delete.confirm">Delete</Trans>
           </EffectButton>
           <Button

@@ -159,7 +159,7 @@ function Body({ page }: { page: Page }) {
         </p>
       )}
       <div>
-        <Button data-testid="connect-start" busy={busy} {...needsServer} onPress={start}>
+        <Button rank="primary" data-testid="connect-start" busy={busy} {...needsServer} onPress={start}>
           <Trans id="share.connect.button">Connect {name}</Trans>
         </Button>
       </div>

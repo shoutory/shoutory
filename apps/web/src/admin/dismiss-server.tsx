@@ -26,7 +26,6 @@ export function DismissServer({ id, name, onGone }: { id: string; name: string; 
     <div className="flex flex-col items-start gap-2">
       <Button
         data-testid={`dismiss-${id}`}
-        className="bg-surface text-text"
         busy={dismiss.pending}
         aria-disabled={dismiss.pending || !dismiss.online}
         onPress={() => void dismiss.run()}

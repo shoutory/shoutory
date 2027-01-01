@@ -240,7 +240,7 @@ export function ExportPanel({ ws }: { ws: string }) {
           value={range.to}
           onChange={(to) => setRange({ ...range, to })}
         />
-        <Button data-testid="audit-export-run" busy={busy} onPress={start}>
+        <Button rank="primary" data-testid="audit-export-run" busy={busy} onPress={start}>
           <Trans id="audit.export.run">Export</Trans>
         </Button>
       </div>

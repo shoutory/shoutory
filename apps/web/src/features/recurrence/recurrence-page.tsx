@@ -144,6 +144,7 @@ function RuleList({
         </h1>
         {rules.length > 0 ? (
           <Button
+            rank="primary"
             data-testid="recurring-new"
             onPress={() => setEditing({ rule: null })}
             {...(canEdit ? {} : readOnly)}

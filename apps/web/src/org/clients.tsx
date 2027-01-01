@@ -299,6 +299,7 @@ function Clients({ org, clients }: { org: Organization; clients: Workspace[] }) 
       {empty && canAdd ? null : (
         <div className="flex flex-col items-start gap-2">
           <Button
+            rank="primary"
             data-testid="clients-add"
             aria-disabled={!canAdd}
             onPress={show}

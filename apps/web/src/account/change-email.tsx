@@ -109,7 +109,7 @@ function AskForm() {
           setDone(false);
         }}
       />
-      <SubmitButton testId="change-email-send" pending={ask.pending} online={ask.online}>
+      <SubmitButton rank="quiet" testId="change-email-send" pending={ask.pending} online={ask.online}>
         <Trans id="account.email.send">Send the confirmation link</Trans>
       </SubmitButton>
       <p role="status" data-testid="change-email-sent">

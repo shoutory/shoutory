@@ -167,6 +167,7 @@ function SessionEndActions({
         </Link>
       ) : (
         <Button
+          rank="primary"
           busy={busy}
           aria-disabled={busy}
           {...(busy ? { reason: t({ id: "session.end.staying", message: "Keeping you signed in" }) } : {})}

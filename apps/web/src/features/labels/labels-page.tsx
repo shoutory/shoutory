@@ -65,7 +65,7 @@ function LabelRow({
           <Button data-testid="label-edit" onPress={onEdit}>
             <Trans id="labels.row.edit">Edit</Trans>
           </Button>
-          <Button data-testid="label-delete" onPress={onDelete}>
+          <Button rank="danger" data-testid="label-delete" onPress={onDelete}>
             <Trans id="labels.row.delete">Delete</Trans>
           </Button>
         </div>
@@ -91,6 +91,7 @@ function DeleteDialog({
   const { name } = label;
   return (
     <ImpactDialog
+      danger
       title={
         <Trans id="labels.delete.title">
           Delete <DirText>{name}</DirText>?
@@ -264,7 +265,7 @@ function Labels({
           <Trans id="labels.title">Labels</Trans>
         </h1>
         {canEdit && labels.length > 0 ? (
-          <Button data-testid="label-new" onPress={() => setEditing({ id: null })}>
+          <Button rank="primary" data-testid="label-new" onPress={() => setEditing({ id: null })}>
             <Trans id="labels.new">New label</Trans>
           </Button>
         ) : null}

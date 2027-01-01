@@ -159,6 +159,7 @@ function RowEditor({
         {save.failure ? <SaveFailure error={save.failure} stale={stale} onStale={onStale} /> : null}
         <div className="flex flex-wrap gap-3">
           <Button
+            rank="primary"
             data-testid="import-edit-save"
             busy={save.pending}
             aria-disabled={save.pending || !save.online}

@@ -267,7 +267,7 @@ function Campaigns({
           <Trans id="campaigns.title">Campaigns</Trans>
         </h1>
         {canEdit ? (
-          <Button data-testid="campaign-new" onPress={() => setEditing({ id: null })}>
+          <Button rank="primary" data-testid="campaign-new" onPress={() => setEditing({ id: null })}>
             <Trans id="campaigns.new">New campaign</Trans>
           </Button>
         ) : null}

@@ -157,18 +157,12 @@ function Ready() {
     >
       <Fields form={form} zone={zone} />
       <div className="flex flex-wrap items-center gap-3">
-        <SubmitButton
-          testId="notice-save"
-          className="bg-surface text-text"
-          pending={form.save.pending}
-          online={form.save.online}
-        >
+        <SubmitButton rank="quiet" testId="notice-save" pending={form.save.pending} online={form.save.online}>
           <Trans id="admin.notice.save">Show to everyone</Trans>
         </SubmitButton>
         {form.shown ? (
           <Button
             data-testid="notice-clear"
-            className="bg-surface text-text"
             busy={form.remove.pending}
             aria-disabled={form.remove.pending || !form.remove.online}
             onPress={form.takeDown}

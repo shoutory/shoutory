@@ -80,6 +80,7 @@ function NewLinkButton({ review }: { review: Review }) {
   return (
     <div>
       <Button
+        rank="primary"
         busy={actions.busy === "new-link"}
         aria-disabled={actions.busy !== null || !actions.online}
         onPress={() => void review.askForNewLink()}
@@ -112,6 +113,7 @@ function ReadyView({ review }: { review: Review }) {
       </label>
       <div>
         <Button
+          rank="primary"
           busy={actions.busy === "open"}
           aria-disabled={actions.busy !== null || !actions.online}
           onPress={() => void review.open()}

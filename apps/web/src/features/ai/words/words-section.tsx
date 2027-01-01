@@ -252,7 +252,12 @@ function SaveForm({ draft, save, focusField }: { draft: Draft; save: () => void;
         />
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
-        <SubmitButton pending={draft.save.pending} online={draft.save.online} testId="ai-words-save">
+        <SubmitButton
+          rank="quiet"
+          pending={draft.save.pending}
+          online={draft.save.online}
+          testId="ai-words-save"
+        >
           <Trans id="ai.words.save">Save the list</Trans>
         </SubmitButton>
         {draft.dirty ? (

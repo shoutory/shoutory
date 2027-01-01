@@ -191,6 +191,7 @@ function Chooser({
     <div className="flex flex-wrap items-center gap-3">
       <FileTrigger acceptedFileTypes={[".csv", "text/csv"]} onSelect={choose}>
         <Button
+          rank="primary"
           data-testid="import-choose"
           busy={upload.pending}
           aria-disabled={upload.pending || !upload.online}

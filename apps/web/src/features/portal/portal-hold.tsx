@@ -133,7 +133,7 @@ function HoldForm({ requestId, onClose, onHeld, actions }: FormProps) {
         >
           <Trans id="portal.hold.confirm">Put on hold</Trans>
         </Button>
-        <Button onPress={onClose} aria-disabled={actions.busy !== null} className="bg-surface text-text">
+        <Button onPress={onClose} aria-disabled={actions.busy !== null}>
           <Trans id="portal.identity.cancel">Cancel</Trans>
         </Button>
       </div>
@@ -159,7 +159,7 @@ export function Hold({
   };
   return (
     <div>
-      <Button data-testid="portal-hold" className="bg-surface text-text" onPress={() => setOpen(true)}>
+      <Button data-testid="portal-hold" onPress={() => setOpen(true)}>
         <Trans id="portal.hold.start">Hold this post</Trans>
       </Button>
       <Dialog

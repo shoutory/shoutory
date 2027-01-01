@@ -216,7 +216,13 @@ function EditForm({ medium, base, close, handlers }: FormProps) {
       </div>
       {save.failure ? <ErrorPanel focusOnMount error={save.failure} {...saveCopy(save.failure)} /> : null}
       <div className="flex flex-wrap gap-3">
-        <Button data-testid="edit-save" busy={save.busy} aria-disabled={save.busy} onPress={submit}>
+        <Button
+          rank="primary"
+          data-testid="edit-save"
+          busy={save.busy}
+          aria-disabled={save.busy}
+          onPress={submit}
+        >
           <Trans id="media.edit.save">Save</Trans>
         </Button>
         <Button data-testid="edit-cancel" onPress={close}>
@@ -267,6 +273,7 @@ function DeleteForm({ medium, base, close, handlers }: FormProps) {
           <Trans id="media.cancel">Cancel</Trans>
         </Button>
         <Button
+          rank="danger"
           data-testid="delete-confirm"
           busy={remove.busy}
           aria-disabled={remove.busy}
@@ -308,6 +315,7 @@ export function MediaActions({ medium, base, handlers }: Omit<FormProps, "close"
       </Button>
       <Button
         ref={deleting.ref}
+        rank="danger"
         data-testid="detail-delete"
         {...(reason === undefined ? {} : { "aria-disabled": true, reason })}
         onPress={() => deleting.setOpen(true)}

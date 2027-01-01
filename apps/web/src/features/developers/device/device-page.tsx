@@ -100,6 +100,7 @@ function Buttons({
       <div className="flex flex-col gap-1">
         <Button
           className="w-full"
+          rank="primary"
           data-testid="device-approve"
           busy={actions.busy === "approve"}
           aria-disabled={held || unapprovable !== undefined}

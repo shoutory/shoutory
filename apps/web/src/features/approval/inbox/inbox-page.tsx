@@ -245,6 +245,7 @@ function BulkButton({ count, onPress }: { count: number; onPress: () => void }) 
         : undefined;
   return (
     <Button
+      rank="primary"
       data-testid="approval-bulk"
       onPress={onPress}
       {...(reason === undefined ? {} : { "aria-disabled": true as const, reason })}

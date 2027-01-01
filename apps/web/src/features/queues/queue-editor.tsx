@@ -208,6 +208,7 @@ export function QueueEditor({
             <Trans id="queues.editor.cancel">Cancel</Trans>
           </Button>
           <Button
+            rank="primary"
             data-testid="queue-save"
             busy={busy}
             aria-disabled={!ready || busy || !online}

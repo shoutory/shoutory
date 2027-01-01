@@ -335,6 +335,7 @@ export function StepDialog({
             <Trans id="approval.cancel">Cancel</Trans>
           </Button>
           <Button
+            rank="primary"
             data-testid="approval-step-save"
             onPress={() => onSave(next)}
             {...(problem === null ? {} : { "aria-disabled": true as const })}

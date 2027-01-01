@@ -185,6 +185,7 @@ function BulkButton({
           : undefined;
   return (
     <Button
+      rank="primary"
       data-testid="all-approvals-bulk"
       data-workspace={selected?.ws}
       onPress={onPress}

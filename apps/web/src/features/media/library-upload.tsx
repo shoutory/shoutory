@@ -69,7 +69,7 @@ export function UploadButton({ onPick }: { onPick: (files: File[]) => void }) {
       acceptedFileTypes={["image/*", "video/*"]}
       onSelect={(picked) => picked && onPick([...picked])}
     >
-      <Button data-testid="media-upload">
+      <Button rank="primary" data-testid="media-upload">
         <Trans id="composer.media.upload">Upload files</Trans>
       </Button>
     </FileTrigger>

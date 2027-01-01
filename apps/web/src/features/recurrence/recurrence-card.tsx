@@ -180,6 +180,7 @@ function PauseBody({
           <Trans id="recurring.pause.cancel">Cancel</Trans>
         </Button>
         <Button
+          rank="primary"
           data-testid="recurring-pause-confirm"
           busy={busy}
           aria-disabled={!online || busy}
@@ -308,6 +309,7 @@ function DeleteBody({
           </Button>
         ) : (
           <Button
+            rank="danger"
             data-testid="recurring-delete-confirm"
             busy={busy}
             aria-disabled={!online || busy}
@@ -456,7 +458,7 @@ function Actions({
         </Button>
       )}
       {canEdit ? (
-        <Button data-testid="recurring-delete" onPress={onDelete}>
+        <Button rank="danger" data-testid="recurring-delete" onPress={onDelete}>
           <Trans id="recurring.delete">Delete</Trans>
         </Button>
       ) : null}

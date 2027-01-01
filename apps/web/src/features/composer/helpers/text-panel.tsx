@@ -176,7 +176,7 @@ function ItemRow({
             <Button data-testid="helper-edit" onPress={on.edit}>
               <Trans id="composer.helpers.edit">Change</Trans>
             </Button>
-            <Button data-testid="helper-delete" onPress={on.remove}>
+            <Button rank="danger" data-testid="helper-delete" onPress={on.remove}>
               <Trans id="composer.helpers.delete">Delete</Trans>
             </Button>
           </>

@@ -15,7 +15,10 @@ export function ImpactDialog({
   testId,
   run,
   onClose,
+  danger = false,
 }: {
+  /** The confirm ends something for good. */
+  danger?: boolean;
   title: ReactNode;
   impact: ReactNode;
   confirm: ReactNode;
@@ -54,6 +57,7 @@ export function ImpactDialog({
             <Trans id="labels.impact.cancel">Cancel</Trans>
           </Button>
           <Button
+            rank={danger ? "danger" : "primary"}
             data-testid={testId}
             busy={busy}
             aria-disabled={!online || busy}

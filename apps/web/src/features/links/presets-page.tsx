@@ -246,7 +246,7 @@ function PresetRow({
           <Button data-testid="preset-edit" onPress={onEdit}>
             <Trans id="links.presets.row.edit">Edit</Trans>
           </Button>
-          <Button data-testid="preset-delete" onPress={onDelete}>
+          <Button rank="danger" data-testid="preset-delete" onPress={onDelete}>
             <Trans id="links.presets.row.delete">Delete</Trans>
           </Button>
         </div>
@@ -319,6 +319,7 @@ function DeletePreset({
 }) {
   return (
     <ImpactDialog
+      danger
       title={
         <Trans id="links.presets.delete.title">
           Delete <DirText>{preset.name}</DirText>?
@@ -363,7 +364,7 @@ function Presets({
           <Trans id="links.presets.title">UTM presets</Trans>
         </h1>
         {canEdit && presets.length > 0 ? (
-          <Button data-testid="preset-new" onPress={() => setEditing({ preset: null })}>
+          <Button rank="primary" data-testid="preset-new" onPress={() => setEditing({ preset: null })}>
             <Trans id="links.presets.new">New preset</Trans>
           </Button>
         ) : null}

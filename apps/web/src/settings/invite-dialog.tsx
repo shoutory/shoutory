@@ -65,7 +65,7 @@ export function InviteDialog({
   };
   return (
     <>
-      <Button onPress={() => setOpen(true)} data-testid={openTestId}>
+      <Button rank="primary" onPress={() => setOpen(true)} data-testid={openTestId}>
         <Trans id="invite.open">Invite</Trans>
       </Button>
       <Dialog

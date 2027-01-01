@@ -141,6 +141,7 @@ function NewPost({ org }: { org: string }) {
   return (
     <>
       <Button
+        rank="primary"
         data-testid="all-clients-new-post"
         onPress={() => setOpen(true)}
         {...(none
@@ -168,6 +169,7 @@ function NewPost({ org }: { org: string }) {
           options={offered.map((one) => ({ value: one.id, label: one.name }))}
         />
         <Button
+          rank="primary"
           data-testid="all-clients-new-post-go"
           onPress={() => chosen !== "" && void navigate(`/w/${chosen}/posts/new`)}
           {...(chosen === ""

@@ -65,6 +65,7 @@ export function DeleteAsk({
       ) : null}
       <div className="flex flex-wrap gap-3">
         <Button
+          rank="danger"
           data-testid="helper-delete-confirm"
           busy={busy}
           aria-disabled={busy}

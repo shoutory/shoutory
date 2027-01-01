@@ -200,6 +200,7 @@ function VisibilityControl({
             <Trans id="comments.visibility.confirm.cancel">Cancel</Trans>
           </Button>
           <Button
+            rank="primary"
             data-testid="comment-visibility-confirm"
             onPress={() => {
               setAsking(false);

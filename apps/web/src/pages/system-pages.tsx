@@ -91,7 +91,7 @@ export function SessionExpiredPage() {
 function ReloadButton() {
   return (
     <div>
-      <Button onPress={() => window.location.reload()}>
+      <Button rank="primary" onPress={() => window.location.reload()}>
         <Trans id="system.maintenance.action">Reload the page</Trans>
       </Button>
     </div>

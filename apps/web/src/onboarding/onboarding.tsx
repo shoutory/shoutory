@@ -223,7 +223,7 @@ function ConnectStep({ ws, onLater }: { ws: string; onLater: () => void }) {
         </Trans>
       </p>
       <div className="flex flex-wrap gap-3">
-        <Button data-testid="onboarding-connect-start" onPress={() => setAdding(true)}>
+        <Button rank="primary" data-testid="onboarding-connect-start" onPress={() => setAdding(true)}>
           <Trans id="onboarding.connect.start">Connect a channel</Trans>
         </Button>
         <Button data-testid="onboarding-later" onPress={onLater}>

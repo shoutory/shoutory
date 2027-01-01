@@ -51,7 +51,7 @@ export function ResetDialog({
         <Button onPress={onClose}>
           <Trans id="queues.impact.cancel">Cancel</Trans>
         </Button>
-        <Button data-testid="queue-confirm" onPress={onConfirm}>
+        <Button rank="primary" data-testid="queue-confirm" onPress={onConfirm}>
           <Trans id="queues.move.confirm">Move</Trans>
         </Button>
       </div>
@@ -139,6 +139,7 @@ export function SlotDialog({
           <Trans id="queues.impact.cancel">Cancel</Trans>
         </Button>
         <Button
+          rank="primary"
           data-testid="queue-slot-confirm"
           aria-disabled={chosen === ""}
           reason={t({ id: "queues.slot.choose_first", message: "Choose a slot first." })}

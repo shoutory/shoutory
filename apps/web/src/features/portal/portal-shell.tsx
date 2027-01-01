@@ -85,7 +85,7 @@ function LanguageSwitch() {
   const { i18n } = useLingui();
   const other: Locale = i18n.locale === "ar" ? "en" : "ar";
   return (
-    <Button data-testid="portal-language" onPress={() => choose(other)} className="bg-surface text-text">
+    <Button data-testid="portal-language" onPress={() => choose(other)}>
       {other === "ar" ? <DirText lang="ar">العربية</DirText> : <DirText lang="en">English</DirText>}
     </Button>
   );
