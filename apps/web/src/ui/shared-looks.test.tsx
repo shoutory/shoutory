@@ -20,6 +20,22 @@ describe("a card is the shared one", () => {
   });
 });
 
+describe("a chosen view does not look like keyboard focus", () => {
+  it("in any screen, which leaves the ring to focus", () => {
+    const screens = readdirSync(source, { recursive: true, encoding: "utf8" }).filter(
+      (name) => name.endsWith(".tsx") && !name.includes(".test."),
+    );
+    expect(screens.filter((name) => /aria-(?:pressed|\[current\]):ring/.test(read(name)))).toEqual([]);
+  });
+
+  it("by the fill and weight of the pressed button", () => {
+    const button = read("ui/button.tsx");
+    for (const name of ["aria-pressed:bg-surface-2", "aria-pressed:font-semibold"]) {
+      expect(button).toContain(name);
+    }
+  });
+});
+
 describe("a notice is not marked by a thick bar on one side", () => {
   // A quotation keeps its thin rule, and a calendar card the stripe of its label's colour.
   const notices = readdirSync(source, { recursive: true, encoding: "utf8" })

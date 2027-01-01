@@ -18,7 +18,9 @@ type Props = Omit<ButtonProps, "isDisabled"> & {
 
 const BASE =
   "inline-flex w-fit min-h-10 pointer-coarse:min-h-11 items-center justify-center gap-3 rounded-md border border-border-control " +
-  "px-5 text-md font-medium outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus";
+  "px-5 text-md font-medium outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus " +
+  // The chosen view or filter: a fill and weight, so that the ring stays focus alone.
+  "aria-pressed:bg-surface-2 aria-pressed:font-semibold";
 
 const RANKS: Record<ButtonRank, { look: string; hover: string }> = {
   primary: {

@@ -76,7 +76,6 @@ function Toolbar({
             key={one}
             data-testid={`calendar-view-${one}`}
             aria-pressed={view === one}
-            className="aria-pressed:ring-2 aria-pressed:ring-focus"
             onPress={() => onGo({ view: one })}
           >
             {names[one]}
