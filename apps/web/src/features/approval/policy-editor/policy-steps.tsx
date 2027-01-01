@@ -63,7 +63,7 @@ export function Preview({
   const prefs = useFormatPrefs();
   return (
     <Card as="section" data-testid="approval-preview" className="flex flex-col gap-2">
-      <h2 className="text-md font-medium">
+      <h2 className="text-md">
         <Trans id="approval.preview.title">This post would need:</Trans>
       </h2>
       <ol className="flex flex-col gap-1">

@@ -368,7 +368,7 @@ function PictureField({ name, at }: { name: string; at: string | null }) {
   const words = local ? PICTURE_COPY[local] : save.failure ? pictureCopy(save.failure) : null;
   return (
     <section className="flex flex-col items-start gap-3">
-      <h2 className="text-sm font-medium">
+      <h2 className="text-md">
         <Trans id="account.picture.title">Picture</Trans>
       </h2>
       <Picture name={name} at={at} />

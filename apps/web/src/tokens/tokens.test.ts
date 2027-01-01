@@ -85,3 +85,25 @@ describe("token pairs meet WCAG AA contrast in light and dark", () => {
     expect(ratio).toBeGreaterThanOrEqual(minimum);
   });
 });
+
+// The smallest size a word is written at, in either language. A tag's Latin words are the one smaller size.
+const FLOOR_PX = 14;
+const LATIN_TAG_PX = 13;
+const arabic: Tokens = new Map([
+  ...light,
+  ...declarations(/:root:lang\(ar\) \{([\s\S]*?)\n\}/.exec(css)?.[1]),
+]);
+
+describe("no text size is under the floor", () => {
+  it.each([
+    ["Latin", light, { "text-tag": LATIN_TAG_PX }],
+    ["Arabic", arabic, {}],
+  ] as const)("in %s", (_language, tokens, exceptions: Record<string, number>) => {
+    const sizes = [...tokens].filter(([name]) => /^text-(?:xs|sm|md|lg|xl|\dxl|tag)$/.test(name));
+    expect(sizes.map(([name]) => name)).toContain("text-tag");
+    for (const [name, value] of sizes) {
+      const px = Number.parseFloat(value) * 16;
+      expect([name, px >= (exceptions[name] ?? FLOOR_PX)]).toEqual([name, true]);
+    }
+  });
+});

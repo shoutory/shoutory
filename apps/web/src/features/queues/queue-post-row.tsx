@@ -105,7 +105,7 @@ export function QueuePostRow({
       textValue={name}
       data-testid="queue-post"
       data-post-id={post.post_id}
-      className={`${CARD} flex flex-wrap items-center gap-3 px-3 py-2 outline-offset-2 data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus`}
+      className={`${CARD} flex flex-wrap items-center gap-3 px-3 py-2 outline-offset-2 data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus [&>a]:font-semibold`}
     >
       {post.fixed === null ? (
         <DragGrip label={t({ id: "queues.move.drag", message: "Drag to move" })} testId="queue-post-drag" />

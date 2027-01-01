@@ -162,9 +162,7 @@ function Step({ step, grow, here }: { step: GrowStep; grow: Grow; here: Here }) 
       data-suggested={suggested}
       className={`flex min-w-0 flex-col gap-2 border-t border-border pt-3 ${suggested ? "rounded-md border border-attention p-3" : ""}`}
     >
-      <h3 id={heading} className="font-medium">
-        {words.name}
-      </h3>
+      <h3 id={heading}>{words.name}</h3>
       {suggested ? (
         <p className="font-medium">
           <Trans id="admin.grow.suggested">This answers the tight spot.</Trans>

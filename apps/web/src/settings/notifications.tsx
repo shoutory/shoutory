@@ -87,7 +87,7 @@ function ChannelSwitch({
         unavailable={offlineReasonId !== undefined}
         describedBy={offlineReasonId === undefined ? defaultId : `${defaultId} ${offlineReasonId}`}
       />
-      <span id={defaultId} className="block text-xs text-text-muted">
+      <span id={defaultId} className="block text-sm text-text-muted">
         {fallback ? (
           <Trans id="settings.notifications.default.on">Default: on</Trans>
         ) : (

@@ -204,11 +204,7 @@ export function Suggestion(props: Props) {
       data-channel={item.channelId}
       className="flex flex-col gap-2"
     >
-      {kind ? (
-        <h3 data-testid="ai-kind" className="font-medium">
-          {kind}
-        </h3>
-      ) : null}
+      {kind ? <h3 data-testid="ai-kind">{kind}</h3> : null}
       {fitted ? (
         <Named className="break-words font-medium">
           <DirText>{name}</DirText>

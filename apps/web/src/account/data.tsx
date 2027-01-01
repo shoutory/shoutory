@@ -98,7 +98,7 @@ function Newest({ row, poll }: { row: Export | null; poll: () => void }) {
     );
   return (
     <div className="flex flex-col gap-2" data-testid={`my-export-${row.state}`}>
-      <h3 className="text-md font-medium">
+      <h3 className="text-md">
         <Trans id="data_export.asked_at">
           Asked <LocalizedDateTime value={new Date(row.created_at)} />
         </Trans>

@@ -92,7 +92,7 @@ export function PartsBuilder(props: Props) {
   const full = parts.length >= MAX_PARTS;
   return (
     <section ref={root} aria-labelledby={`parts-${variantKey(variant)}`} className="flex flex-col gap-3">
-      <h3 id={`parts-${variantKey(variant)}`} className="font-medium">
+      <h3 id={`parts-${variantKey(variant)}`}>
         <Trans id="composer.parts.title">Thread parts</Trans>
       </h3>
       <p role="status" data-testid="parts-live" className="sr-only">

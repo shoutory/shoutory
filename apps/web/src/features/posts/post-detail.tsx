@@ -182,7 +182,7 @@ function Settings({ settings }: { settings: Readonly<Record<string, unknown>> })
   const entries = Object.entries(settings);
   return (
     <div data-testid="target-settings" className="text-sm">
-      <h4 className="font-medium">
+      <h4>
         <Trans id="posts.settings.title">Settings</Trans>
       </h4>
       {entries.length === 0 ? (
@@ -353,7 +353,7 @@ function TargetRow(props: RowProps) {
       data-word={wordOf(factsOfDetail(target), readAt)}
       className="flex flex-col items-start gap-2"
     >
-      <h3 ref={heading} tabIndex={-1} data-testid="target-heading" className="font-medium">
+      <h3 ref={heading} tabIndex={-1} data-testid="target-heading">
         <DirText>{named.channel}</DirText>
         <LocaleTag locale={target.locale} />
       </h3>
@@ -668,7 +668,7 @@ function FirstConfirmed({ ws, confirmed, waiting }: { ws: string; confirmed: boo
     <div data-testid="first-post-region" role="status" className="min-h-20">
       {confirmed ? (
         <section data-testid="first-post-confirmed" className="flex flex-col gap-1">
-          <h3 className="font-medium">
+          <h3>
             <Trans id="first_post.confirmed">Your first post is live and confirmed</Trans>
           </h3>
           <p className="flex flex-wrap gap-x-4 text-sm">

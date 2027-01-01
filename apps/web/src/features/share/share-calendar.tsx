@@ -45,8 +45,8 @@ const eventOf = (item: ShareCalendarItem): EventInput => ({
 
 function Card({ item }: { item: ShareCalendarItem }) {
   return (
-    <div className="flex min-w-0 flex-col gap-0.5 overflow-hidden px-1 text-xs" data-testid="share-card">
-      <span className="truncate font-medium">{item.channel_name}</span>
+    <div className="flex min-w-0 flex-col gap-0.5 overflow-hidden px-1 text-sm" data-testid="share-card">
+      <span className="truncate font-semibold">{item.channel_name}</span>
       {item.excerpt ? <span className="truncate">{item.excerpt}</span> : null}
       <span className="text-text-muted">
         {item.status === "published" ? (

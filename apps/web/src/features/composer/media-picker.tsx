@@ -255,7 +255,7 @@ export function MediaSection(props: FilesArgs & { readOnly: boolean }) {
     : undefined;
   return (
     <section aria-labelledby="composer-media" className="flex flex-col gap-3">
-      <h3 id="composer-media" className="font-medium">
+      <h3 id="composer-media">
         <Trans id="composer.media.title">Files</Trans>
       </h3>
       {variant && variant.mediaOverride === null ? (

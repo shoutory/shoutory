@@ -55,7 +55,10 @@ function Times({ item, zone }: { item: CalendarItem; zone: string }) {
   const at = new Date(item.due_at);
   const post = item.due_tz !== zone;
   return (
-    <span className="min-w-0 text-xs text-text-muted" data-testid="card-time">
+    <span
+      className="min-w-0 text-sm text-text-muted in-[.calendar-timed]:leading-snug"
+      data-testid="card-time"
+    >
       <DirText dir="ltr">{formatDate(at, prefs, zone, CLOCK)}</DirText>
       {post ? (
         <>
@@ -95,7 +98,7 @@ export function CalendarCard({
         {channel === undefined ? null : (
           <span
             data-testid="card-channel"
-            className="min-w-0 text-xs wrap-anywhere in-[.calendar-timed]:min-w-0 in-[.calendar-timed]:flex-1 in-[.calendar-timed]:basis-0 in-[.calendar-timed]:truncate"
+            className="min-w-0 text-sm wrap-anywhere in-[.calendar-timed]:flex-1 in-[.calendar-timed]:basis-0 in-[.calendar-timed]:truncate in-[.calendar-timed]:leading-snug"
           >
             <DirText>{channel}</DirText>
             <LocaleTag locale={item.locale} />
@@ -115,7 +118,7 @@ export function CalendarCard({
         </p>
       </div>
       <UnscheduledMark shown={item.unscheduled_change} />
-      <p className="text-xs text-text-muted wrap-anywhere">
+      <p className="text-sm text-text-muted wrap-anywhere">
         <span aria-hidden="true">{attention ? "! " : ""}</span>
         <TargetLabel word={wordOf(factsOfItem(item), at)} provider={provider ?? ""} channel={channel ?? ""} />
         {reconnect && awaitsSending(item) ? (

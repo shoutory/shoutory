@@ -96,7 +96,7 @@ function factsOf(database: Database): Fact[] {
 function DatabaseBlock({ database }: { database: Database }) {
   return (
     <div className="flex flex-col gap-3">
-      <h3 className="font-medium wrap-anywhere">
+      <h3 className="wrap-anywhere">
         <DirText>{database.name}</DirText>
       </h3>
       <Facts items={factsOf(database)} narrow />

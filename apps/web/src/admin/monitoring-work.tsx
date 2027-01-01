@@ -131,7 +131,7 @@ export function QueueSection({ queue }: { queue: Queue }) {
     <Section id="queue" title={<Trans id="admin.monitoring.queue">Queue</Trans>} asOf={queue.as_of}>
       <Facts items={queueFacts(queue)} />
       <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-        <h3 className="font-medium">
+        <h3>
           <Trans id="admin.monitoring.open">Publishes under way</Trans>
         </h3>
         <OpenStates states={queue.open_states} />

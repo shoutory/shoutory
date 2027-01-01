@@ -130,7 +130,7 @@ function PostSummary({ ws, item, why }: { ws: string; item: InboxItem; why: Why 
   return (
     <div className="flex items-center gap-3">
       <Thumb ws={ws} item={item} />
-      <div className="flex min-w-0 flex-col">
+      <div className="flex min-w-0 flex-col [&>a]:font-semibold">
         {/* The press stays on the link: with a selection, the row around it would select as well. */}
         <Pressable>
           <Link to={`/w/${ws}/approvals/${item.request_id}`} className="link-alone">

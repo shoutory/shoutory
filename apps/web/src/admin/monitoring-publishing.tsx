@@ -74,7 +74,7 @@ function PeriodRows({ name, rows }: { name: ReactNode; rows: Outcomes[] | null }
   return (
     <tbody className="align-top">
       <tr>
-        <th colSpan={span} scope="rowgroup" className="pt-3 text-start font-medium">
+        <th colSpan={span} scope="rowgroup" className="pt-3 text-start font-semibold">
           {name}
         </th>
       </tr>
@@ -151,7 +151,7 @@ function Reasons(props: {
   ] as const;
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <h3 className="font-medium">{title}</h3>
+      <h3>{title}</h3>
       {rows === null ? <Missing /> : null}
       {rows?.length === 0 ? <p>{none}</p> : null}
       {rows && rows.length > 0 ? (
@@ -190,7 +190,7 @@ function ApiVersions({ versions }: { versions: Publishing["api_versions"] }) {
   const networks = new Intl.ListFormat(i18n.locale).format(undated);
   return (
     <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-      <h3 className="font-medium">
+      <h3>
         <Trans id="admin.monitoring.api_versions">End of each network's API version</Trans>
       </h3>
       {dated.map((one) => (

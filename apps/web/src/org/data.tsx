@@ -105,7 +105,7 @@ function WorkspaceExports({ organization }: { organization: string }) {
   const own = "error" in data ? [] : data.workspaces.filter((one) => one.organization_id === organization);
   return (
     <section className="flex flex-col gap-2">
-      <h2 className="text-md font-medium">
+      <h2 className="text-md">
         <Trans id="org_data.exports_title">Export before deleting</Trans>
       </h2>
       <p>

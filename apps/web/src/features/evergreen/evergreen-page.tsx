@@ -105,7 +105,7 @@ function Preview({ pool }: { pool: Pool }) {
   if (pool.next_picks.length === 0 && pool.held_back.length === 0) return null;
   return (
     <div data-testid="evergreen-preview">
-      <h3 className="text-sm font-medium">
+      <h3 className="text-md">
         <Trans id="evergreen.preview.title">Preview of the next uses</Trans>
       </h3>
       <ul className="flex flex-col gap-1 text-sm">

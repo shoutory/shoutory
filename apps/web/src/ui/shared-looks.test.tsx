@@ -56,3 +56,28 @@ describe("a notice is not marked by a thick bar on one side", () => {
     expect(notices.filter((name) => /\bborder-(?:s|e)-(?:4|8)\b/.test(read(name)))).toEqual([]);
   });
 });
+
+describe("the type of every screen", () => {
+  const screens = readdirSync(source, { recursive: true, encoding: "utf8" }).filter(
+    (name) => /\.tsx?$/.test(name) && !name.includes(".test."),
+  );
+
+  // Tailwind's own `xs` and an arbitrary size are both under the floor, or beside it.
+  it("takes no size under the smallest an Arabic word is written at", () => {
+    expect(screens.filter((name) => /\btext-xs\b|\btext-\[[\d.]+(?:px|rem|em)\]/.test(read(name)))).toEqual(
+      [],
+    );
+  });
+
+  it("gives no heading a weight under its own 600", () => {
+    const light = /<h[1-6]\b[^>]*\bfont-(?:normal|medium)\b/;
+    expect(screens.filter((name) => light.test(read(name)))).toEqual([]);
+  });
+
+  it("writes a table that is not the shared one at the body's size, its head at 600", () => {
+    const tables = screens.filter((name) => read(name).includes("<table"));
+    const small = /<table\b[^>]*\btext-sm\b|<th\b[^>]*scope="col"[^>]*\bfont-(?:normal|medium)\b/;
+    expect(tables.length).toBeGreaterThan(1);
+    expect(tables.filter((name) => small.test(read(name)))).toEqual([]);
+  });
+});

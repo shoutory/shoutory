@@ -76,7 +76,7 @@ function Reached({
   if (rows.length === 0) return null;
   return (
     <section className="flex flex-col gap-2" data-testid="device-reached">
-      <h2 className="text-md font-medium">
+      <h2 className="text-md">
         <Trans id="device.also_reaches">It will also reach, because you approved it before</Trans>
       </h2>
       <ul className="flex flex-col gap-2">

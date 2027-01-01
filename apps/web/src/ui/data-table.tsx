@@ -60,6 +60,10 @@ interface Props<Row> {
   tableTestId?: string;
 }
 
+// What names a row is written heavier, a link of it too, which would otherwise keep the weight of a link.
+const NAME = "font-semibold [&_a]:font-semibold";
+const HEAD = "p-3 text-start text-sm font-semibold text-text-muted";
+
 function ActionMenu({ name, actions }: { name: string; actions: readonly RowAction[] }) {
   return (
     <MenuTrigger>
@@ -104,7 +108,7 @@ function CardRow<Row>({ table, row }: { table: Props<Row>; row: Row }) {
             return value === null ? null : (
               <div key={column.id} className="flex flex-col">
                 <dt className="text-sm text-text-muted">{column.header}</dt>
-                <dd className="min-w-0 wrap-anywhere">{value}</dd>
+                <dd className={`min-w-0 wrap-anywhere ${column.rowHeader ? NAME : ""}`}>{value}</dd>
               </div>
             );
           })}
@@ -133,12 +137,12 @@ function GridHead<Row>({ columns, actions }: Props<Row>) {
     <thead className="bg-surface-2">
       <tr>
         {columns.map((column) => (
-          <th key={column.id} scope="col" className="p-3 text-start font-medium">
+          <th key={column.id} scope="col" className={HEAD}>
             {column.header}
           </th>
         ))}
         {actions ? (
-          <th scope="col" className="p-3 text-start font-medium">
+          <th scope="col" className={HEAD}>
             <Trans id="ui.table.actions">Actions</Trans>
           </th>
         ) : null}
@@ -157,7 +161,7 @@ function GridRow<Row>({ table, row }: { table: Props<Row>; row: Row }) {
           <Cell
             key={column.id}
             scope={column.rowHeader ? "row" : undefined}
-            className={`p-3 text-start align-top font-normal ${column.className ?? ""}`}
+            className={`p-3 text-start align-top ${column.rowHeader ? NAME : "font-normal"} ${column.className ?? ""}`}
           >
             {column.cell(row)}
           </Cell>
@@ -207,7 +211,7 @@ function Grid<Row>(table: Props<Row>) {
         aria-label={table.labelledBy || table.captionNames ? undefined : table.label}
         aria-labelledby={table.labelledBy}
         data-testid={table.tableTestId}
-        className="w-full text-sm"
+        className="w-full text-md"
       >
         {table.uncaptioned ? null : <caption className="sr-only">{table.label}</caption>}
         <GridHead {...table} />

@@ -81,3 +81,16 @@ describe("the current page", () => {
     expect(other.className).toContain("not-aria-[current]:hover:bg-surface-2");
   });
 });
+
+describe("a group's name in the menu", () => {
+  it("is written at 14 px or more, at 500", async () => {
+    stubApi();
+    const { host } = await openApp("/w/w1");
+    const group = nav(host).querySelector('[role="group"] span') as HTMLElement;
+    for (const part of ["text-sm", "font-medium"]) expect(group.classList).toContain(part);
+    press(host.querySelector('[data-testid="nav-more"]') as HTMLElement, "Enter");
+    await settle();
+    const header = document.querySelector('[role="menu"] header') as HTMLElement;
+    for (const part of ["text-sm", "font-medium"]) expect(header.classList).toContain(part);
+  });
+});

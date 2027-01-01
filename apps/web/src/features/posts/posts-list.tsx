@@ -258,7 +258,7 @@ function Row({ row, ws, names, bulk, readAt }: RowProps) {
   const headline = headlineOf(row.status, facts, row.approval_notice);
   return (
     <Card as="li" data-testid="post-row" data-post-id={row.id} className="flex flex-col items-start gap-2">
-      <div className="flex max-w-full items-start gap-3">
+      <div className="flex max-w-full items-start gap-3 [&_a]:font-semibold">
         {bulk === null ? null : <Choose row={row} bulk={bulk} />}
         <Link
           to={`/w/${ws}/posts/${row.id}`}

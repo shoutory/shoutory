@@ -167,3 +167,27 @@ describe("the parts of a wide table", () => {
     expect(host.querySelector("tbody td")?.className).toContain("min-w-52");
   });
 });
+
+describe("the type of a table", () => {
+  const columns = [
+    { id: "name", header: "Name", cell: (row: Row) => <a href="#k1">{row.name}</a>, rowHeader: true },
+    { id: "scope", header: "Scope", cell: (row: Row) => row.scope },
+  ];
+
+  it("writes its words at the body's size and its head at 600", () => {
+    const { host } = open(false, { columns });
+    expect(host.querySelector("table")?.classList).toContain("text-md");
+    expect(host.querySelector("table")?.classList).not.toContain("text-sm");
+    for (const head of host.querySelectorAll("thead th")) expect(head.classList).toContain("font-semibold");
+  });
+
+  it.each([
+    ["wide", false, 'th[scope="row"]', "td"],
+    ["card", true, "dd:first-of-type", "div:nth-of-type(2) dd"],
+  ])("writes the name of a %s row at 600, a link of it too", (_name, phone, named, other) => {
+    const { host } = open(phone, { columns });
+    for (const part of ["font-semibold", "[&_a]:font-semibold"])
+      expect(host.querySelector(named)?.classList).toContain(part);
+    expect(host.querySelector(other)?.classList).not.toContain("font-semibold");
+  });
+});

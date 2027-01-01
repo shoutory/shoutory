@@ -241,7 +241,7 @@ function Tile({ media, ws, words, onTag, selectable, kept }: TileProps) {
         )}
       </div>
       <div className="flex min-w-0 flex-col gap-1">
-        <span data-testid="tile-name" className="font-medium wrap-anywhere">
+        <span data-testid="tile-name" className="font-semibold wrap-anywhere [&_a]:font-semibold">
           {/* The press stays on the link: the tile around it would select, and move under the pointer. */}
           <Pressable>
             <Link

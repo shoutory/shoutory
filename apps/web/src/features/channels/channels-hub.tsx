@@ -307,7 +307,7 @@ function CheckNow({ row, context, nameId, focusCard }: CheckProps) {
 function Names({ row, context, nameId }: { row: Channel; context: CardContext; nameId: string }) {
   return (
     <>
-      <span id={nameId} data-testid="card-display-name" className="text-md font-medium">
+      <span id={nameId} data-testid="card-display-name" className="text-md font-semibold [&_a]:font-semibold">
         <Link
           to={`/w/${context.ws}/channels/${row.id}`}
           className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center link-alone"

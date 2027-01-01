@@ -40,7 +40,7 @@ function ByFeature({ parts }: { parts: Usage["by_feature"] }) {
   });
   return (
     <div className="flex max-w-xs flex-col gap-1" data-testid="ai-usage-by-feature">
-      <h3 className="text-sm font-medium">
+      <h3 className="text-md">
         <Trans id="ai.usage.by_feature">Today by feature</Trans>
       </h3>
       {spent.length === 0 ? (

@@ -65,7 +65,7 @@ function Scopes({ scopes }: { scopes: readonly string[] }) {
   };
   return (
     <section className="flex flex-col gap-2">
-      <h2 className="text-md font-medium">
+      <h2 className="text-md">
         <Trans id="oauth.consent.can_do">What it will be able to do</Trans>
       </h2>
       <ul className="list-disc ps-5" data-testid="device-scopes">

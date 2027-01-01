@@ -26,7 +26,7 @@ export function DraftView({
 }) {
   return (
     <section data-testid={testId} className="flex flex-col gap-2">
-      <h3 className="font-medium">{title}</h3>
+      <h3>{title}</h3>
       {doc.variants.length === 0 ? (
         <p dir="auto" className="text-start">
           {doc.base}

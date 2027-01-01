@@ -42,7 +42,7 @@ function RailGroup({ name, items, here }: { name: string; items: readonly MenuIt
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset would group form fields; these are links
     <div role="group" aria-labelledby={id} className="max-md:contents md:flex md:flex-col">
-      <span id={id} className="px-3 pt-2 text-xs text-text-muted max-md:hidden">
+      <span id={id} className="px-3 pt-2 text-sm font-medium text-text-muted max-md:hidden">
         {name}
       </span>
       {items.map((item) => (

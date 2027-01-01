@@ -164,7 +164,7 @@ export function AvatarPicker({ workspace, canEdit }: { workspace: Workspace; can
   const save = useAvatarSave(workspace.id, () => setOpen(false));
   return (
     <section className="flex flex-col items-start gap-3">
-      <h2 className="text-sm font-medium">
+      <h2 className="text-md">
         <Trans id="avatar.title">Picture</Trans>
       </h2>
       <WorkspaceAvatar workspace={workspace} />

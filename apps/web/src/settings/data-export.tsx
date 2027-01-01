@@ -163,7 +163,7 @@ function ExportList({ workspace, rows, poll }: { workspace: string; rows: Row[];
     <ul className="flex flex-col gap-5">
       {rows.map((row) => (
         <li key={row.id} data-testid={`export-${row.state}`} className="flex flex-col gap-2">
-          <h2 className="text-md font-medium">
+          <h2 className="text-md">
             <Trans id="data_export.asked_at">
               Asked <LocalizedDateTime value={new Date(row.created_at)} />
             </Trans>

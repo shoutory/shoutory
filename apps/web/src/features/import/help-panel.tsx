@@ -334,7 +334,7 @@ function Settings({ workspace, channels }: { workspace: string; channels: Channe
   if (connected.length === 0) return null;
   return (
     <>
-      <h2 className="text-sm font-medium">
+      <h2 className="text-md">
         <Trans id="import.help.settings_title">Settings of your channels</Trans>
       </h2>
       <ChannelSettings connected={connected} />
@@ -358,7 +358,7 @@ export function HelpPanel({ workspace, channels }: { workspace: string; channels
           </Trans>
         </p>
         <ColumnTable />
-        <h2 className="text-sm font-medium">
+        <h2 className="text-md">
           <Trans id="import.help.channels_title">Your channels</Trans>
         </h2>
         <ChannelIds channels={channels} />

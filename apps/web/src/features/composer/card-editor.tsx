@@ -197,7 +197,7 @@ export function CardEditor(props: CardEditorProps) {
       aria-labelledby="composer-card"
       className="flex flex-col items-start gap-3 outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"
     >
-      <h3 id="composer-card" className="font-medium">
+      <h3 id="composer-card">
         <Trans id="composer.card.title">Link card</Trans>
       </h3>
       {card ? (

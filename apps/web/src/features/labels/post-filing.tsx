@@ -285,7 +285,7 @@ export function PostFiling({
         <Trans id="labels.filing.title">Labels and campaign</Trans>
       </h2>
       <div className="flex flex-col gap-2">
-        <h3 className="text-sm font-medium">
+        <h3 className="text-md">
           <Trans id="labels.filing.labels">Labels</Trans>
         </h3>
         {filing.labels.length === 0 ? (
@@ -331,7 +331,7 @@ export function PostFiling({
           />
         ) : (
           <>
-            <h3 className="text-sm font-medium">
+            <h3 className="text-md">
               <Trans id="labels.filing.campaign">Campaign</Trans>
             </h3>
             {filing.campaign ? (

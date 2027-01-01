@@ -116,7 +116,7 @@ export function SocialButtons({ returnTo }: { returnTo: string | null }) {
       className="flex min-h-24 flex-col items-start gap-3"
       data-testid="social-buttons"
     >
-      <h2 id="social-heading" className="text-sm font-medium">
+      <h2 id="social-heading" className="text-md">
         <Trans id="auth.social.heading">Or sign in with</Trans>
       </h2>
       {list.data.map((provider) => (

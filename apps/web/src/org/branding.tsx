@@ -260,7 +260,7 @@ function LogoField({
   const [workspace, setWorkspace] = useState(draft.logo?.workspace_id ?? workspaces[0]?.id ?? "");
   return (
     <div className="flex flex-col gap-3">
-      <h2 className="text-sm font-medium">
+      <h2 className="text-md">
         <Trans id="org.branding.logo">Logo</Trans>
       </h2>
       <Select

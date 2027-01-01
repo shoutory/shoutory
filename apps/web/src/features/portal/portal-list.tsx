@@ -64,7 +64,7 @@ function PostCard({
           className="size-16 shrink-0 rounded-md object-cover"
         />
       )}
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <div className="flex min-w-0 flex-1 flex-col gap-1 [&>a]:font-semibold">
         <Link to={`/portal/r/${item.request_id}`} className="line-clamp-2 link-alone" dir="auto">
           {item.preview === "" ? <Trans id="portal.card.no_text">A post without text</Trans> : item.preview}
         </Link>

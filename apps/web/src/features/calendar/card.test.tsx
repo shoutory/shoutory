@@ -128,7 +128,7 @@ describe("a card in a time grid", () => {
     ]);
     expect(host.querySelector('[data-testid="calendar-card"]')?.innerHTML).not.toContain("order-");
     const channel = host.querySelector('[data-testid="card-channel"]');
-    for (const part of ["min-w-0", "flex-1", "basis-0", "truncate"])
+    for (const part of ["flex-1", "basis-0", "truncate"])
       expect(channel?.classList).toContain(`in-[.calendar-timed]:${part}`);
     expect(channel?.parentElement?.classList).toContain("in-[.calendar-timed]:flex-nowrap");
   });

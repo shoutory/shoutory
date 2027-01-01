@@ -122,7 +122,7 @@ function ScopeList({
   const granted = decide ? scopes : scopes.filter((code) => code !== DECIDE);
   return (
     <section className="flex flex-col gap-2">
-      <h2 className="text-md font-medium">
+      <h2 className="text-md">
         <Trans id="oauth.consent.can_do">What it will be able to do</Trans>
       </h2>
       <ul className="list-disc ps-5" data-testid="consent-scopes">
@@ -155,7 +155,7 @@ function ScopeList({
 function NeverList({ granted }: { granted: readonly string[] }) {
   return (
     <section className="flex flex-col gap-2" data-testid="consent-never">
-      <h2 className="text-md font-medium">
+      <h2 className="text-md">
         <Trans id="oauth.consent.never">It will not</Trans>
       </h2>
       <ul className="list-disc ps-5">

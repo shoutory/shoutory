@@ -31,7 +31,7 @@ export function MoreMenu({ sections }: { sections: readonly MoreSection[] }) {
         >
           {sections.map((section) => (
             <MenuSection key={section.id} id={section.id}>
-              <Header className="px-3 pt-2 text-xs text-text-muted">{section.name}</Header>
+              <Header className="px-3 pt-2 text-sm font-medium text-text-muted">{section.name}</Header>
               {section.links.map((link) => (
                 <MenuItem
                   key={link.key}

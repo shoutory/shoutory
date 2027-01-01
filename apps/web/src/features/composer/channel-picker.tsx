@@ -106,7 +106,7 @@ function Group({
     // biome-ignore lint/a11y/useSemanticElements: a group of boxes inside the one checkbox group
     <div role="group" aria-label={name} className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-3">
-        <h3 className="text-md font-medium">
+        <h3 className="text-md">
           <DirText>{name}</DirText>
           {provider?.lifecycle === "beta" ? (
             <span data-testid="picker-beta" className="ms-3 text-sm font-normal text-text-muted">

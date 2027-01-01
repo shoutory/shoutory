@@ -41,8 +41,9 @@
   /* Tailwind's base styles give `code`, `kbd`, `samp` and `pre` this stack. */
   --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
 
-  --text-xs: 0.75rem;
-  --text-xs--line-height: 1rem;
+  /* A tag's words, the one size under 14 px, and only in Latin. */
+  --text-tag: 0.8125rem;
+  --text-tag--line-height: 1.25rem;
   --text-sm: 0.875rem;
   --text-sm--line-height: 1.25rem;
   --text-md: 1rem;
@@ -115,8 +116,8 @@
 
 /* Arabic reads larger: its own size column, never italic, never letter-spaced. */
 :root:lang(ar) {
-  --text-xs: 0.875rem;
-  --text-xs--line-height: 1.375rem;
+  --text-tag: 0.875rem;
+  --text-tag--line-height: 1.25rem;
   --text-sm: 0.9375rem;
   --text-sm--line-height: 1.625rem;
   --text-md: 1.0625rem;

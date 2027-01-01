@@ -166,11 +166,15 @@ export function FigureTable(props: {
       // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll container must be focusable to scroll by keyboard
       tabIndex={0}
     >
-      <table aria-label={props.label} className={`w-full text-start text-sm tabular-nums${cells}`}>
+      <table aria-label={props.label} className={`w-full text-start text-md tabular-nums${cells}`}>
         <thead>
           <tr className="border-b border-border">
             {props.columns.map(([key, title]) => (
-              <th key={key} scope="col" className="pe-3 pb-2 text-start font-medium">
+              <th
+                key={key}
+                scope="col"
+                className="pe-3 pb-2 text-start text-sm font-semibold text-text-muted"
+              >
                 {title}
               </th>
             ))}
