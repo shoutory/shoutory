@@ -319,7 +319,7 @@ function Digest({ workspace, digest }: { workspace: string; digest: Preferences[
   );
 }
 
-/** The way to this screen from the Settings page and from the list of notifications, which have no rail link for it. */
+/** The way to this screen from the list of notifications, since the menu has no item for it. */
 export function NotificationSettingsLink({ workspace }: { workspace: string }) {
   return (
     <Link

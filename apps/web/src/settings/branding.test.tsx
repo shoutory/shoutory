@@ -55,7 +55,7 @@ describe("the colours of a workspace", () => {
     stubApi({ workspaces: roleOf("owner") });
     const { host, router } = await openApp("/w/w1/settings/general");
     await settle();
-    const link = host.querySelector<HTMLElement>('[data-testid="brand-settings-link"]');
+    const link = host.querySelector<HTMLElement>('[data-testid="tab-branding"]');
     if (!link) throw new Error("no link");
     click(link);
     await settle();

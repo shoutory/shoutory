@@ -48,12 +48,15 @@ async function change(api: Parameters<typeof stubApi>[0], edits: Record<string, 
 }
 
 describe("the way from the General page to the other settings", () => {
-  it("leads to the notification settings, which the rail has no link for", async () => {
-    stubApi();
-    const { host } = await openApp(PATH);
-    const link = host.querySelector('[data-testid="notification-settings-link"]');
-    expect(link?.getAttribute("href")).toBe("/w/w1/settings/notifications");
-  });
+  it.each(["notification-settings-link", "brand-settings-link"])(
+    "has no %s of its own, since that page has its place",
+    async (link) => {
+      stubApi();
+      const { host } = await openApp(PATH);
+      expect(input(host, "name")?.value).toBe("Acme One");
+      expect(host.querySelector(`[data-testid="${link}"]`)).toBeNull();
+    },
+  );
 });
 
 describe("the workspace General page", () => {
@@ -157,15 +160,12 @@ describe("archive on the workspace General page", () => {
     expect(host.querySelector('[data-testid="workspace-restore"]')).not.toBeNull();
   });
 
-  it.each(["workspace-archive", "brand-settings-link"])(
-    "a workspace of a personal organization has no %s control",
-    async (control) => {
-      stubApi({ workspaces: withW1({ organization_type: "personal" }) });
-      const { host } = await openApp(PATH);
-      expect(input(host, "name")?.value).toBe("Acme One");
-      expect(host.querySelector(`[data-testid="${control}"]`)).toBeNull();
-    },
-  );
+  it("a workspace of a personal organization has no archive control", async () => {
+    stubApi({ workspaces: withW1({ organization_type: "personal" }) });
+    const { host } = await openApp(PATH);
+    expect(input(host, "name")?.value).toBe("Acme One");
+    expect(host.querySelector('[data-testid="workspace-archive"]')).toBeNull();
+  });
 
   it("a save refused because the workspace was archived meanwhile says so, not that the name is taken", async () => {
     const archived = () => refusal("conflict", 409, { reason: "workspace_archived" });
