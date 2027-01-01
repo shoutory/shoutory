@@ -20,6 +20,11 @@ describe("OfflineBanner", () => {
     expect(host.textContent?.includes("You are offline")).toBe(shown);
   });
 
+  it("takes no room while empty, so that a page's title has no space above it", () => {
+    const host = render(true);
+    expect(host.querySelector('[role="status"]')?.className).toContain("empty:sr-only");
+  });
+
   it("shows on an offline event and hides on the next online event", () => {
     const host = render(true);
     fire("offline");

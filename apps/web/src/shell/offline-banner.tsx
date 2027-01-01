@@ -31,9 +31,10 @@ export function useNeedsServer(): { "aria-disabled": true; reason: string } | Re
 
 export function OfflineBanner() {
   const online = useOnline();
-  // The live region is always there, empty while online, so the text is announced when it arrives.
+  // The live region is always there, empty while online, so the text is announced when it arrives; empty, it is taken
+  // out of the flow, where it would leave a gap above the page's title.
   return (
-    <div role="status">
+    <div role="status" className="empty:sr-only">
       {online ? null : (
         <Banner tone="attention" announce={false}>
           <Trans id="shell.offline.banner">
