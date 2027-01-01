@@ -15,6 +15,7 @@ import { useChange } from "../ui/change-actions";
 import { Choice, Choices } from "../ui/choices";
 import { ErrorPanel } from "../ui/error-panel";
 import { LocalizedNumber } from "../ui/localized";
+import { PageHead } from "../ui/page-head";
 import { TextField } from "../ui/text-field";
 import { ZonePicker } from "../zones/zone-picker";
 import { CalendarPrefs } from "./calendar-prefs";
@@ -385,9 +386,7 @@ export function ProfilePage() {
   const session = useRouteLoaderData<Session>(SESSION_ROUTE_ID);
   return (
     <>
-      <h1 className="font-heading text-2xl">
-        <Trans id="account.profile.title">Profile</Trans>
-      </h1>
+      <PageHead title={<Trans id="account.profile.title">Profile</Trans>} />
       {session ? <PictureField name={session.user.name} at={session.user.avatarAt} /> : null}
       {session ? <NameForm current={session.user.name} /> : null}
       <Settings />

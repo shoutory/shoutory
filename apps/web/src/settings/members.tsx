@@ -14,6 +14,7 @@ import { ConfirmChange, changeCopy, Listed, useChange, useHeadingFocus } from ".
 import { type Column, DataTable } from "../ui/data-table";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
+import { PageHead } from "../ui/page-head";
 import { Select } from "../ui/select";
 import { Invitations } from "./invitations";
 import { InviteButton } from "./invite";
@@ -425,12 +426,12 @@ function Members({ workspace }: { workspace: Workspace }) {
   const bump = () => setStamp((now) => now + 1);
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 ref={heading.ref} tabIndex={-1} className="font-heading text-2xl outline-none">
-          <Trans id="members.title">Members</Trans>
-        </h1>
-        {canManage ? <InviteButton workspace={workspace} onSent={bump} /> : null}
-      </div>
+      <PageHead
+        ref={heading.ref}
+        tabIndex={-1}
+        title={<Trans id="members.title">Members</Trans>}
+        action={canManage ? <InviteButton workspace={workspace} onSent={bump} /> : null}
+      />
       {canManage ? (
         <ManageMembers workspace={workspace} focusHeading={heading.move} stamp={stamp} bump={bump} />
       ) : (
@@ -450,12 +451,7 @@ function Members({ workspace }: { workspace: Workspace }) {
 export function MembersPage() {
   const { ws } = useParams();
   const data = useShellData();
-  if ("error" in data)
-    return (
-      <h1 className="font-heading text-2xl">
-        <Trans id="members.title">Members</Trans>
-      </h1>
-    );
+  if ("error" in data) return <PageHead title={<Trans id="members.title">Members</Trans>} />;
   const workspace = data.workspaces.find((candidate) => candidate.id === ws);
   if (!workspace || workspace.organization_type === "personal") return <NotFoundPage />;
   return <Members workspace={workspace} />;

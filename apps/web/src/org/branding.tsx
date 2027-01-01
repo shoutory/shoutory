@@ -31,6 +31,7 @@ import { changeCopy, Listed, useChange, useHeadingFocus } from "../ui/change-act
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { LoadingStatus } from "../ui/loading-status";
+import { PageHead } from "../ui/page-head";
 import { Select } from "../ui/select";
 import { TextField } from "../ui/text-field";
 
@@ -620,9 +621,7 @@ function Loaded({ org }: { org: Organization }) {
   const { state, reload, refresh } = useLoad(config, path(org));
   return (
     <>
-      <h1 ref={heading.ref} tabIndex={-1} className="font-heading text-2xl outline-none">
-        <Trans id="org.branding.title">Branding</Trans>
-      </h1>
+      <PageHead ref={heading.ref} tabIndex={-1} title={<Trans id="org.branding.title">Branding</Trans>} />
       <p className="text-sm text-text-muted">
         <Trans id="org.branding.intro">
           Your clients see this on the review page, the share pages and the review mail. The security texts of
@@ -645,9 +644,7 @@ export function OrganizationBrandingPage(): ReactNode {
   if (org.org_role !== "owner" && org.org_role !== "admin") {
     return (
       <>
-        <h1 className="font-heading text-2xl">
-          <Trans id="org.branding.title">Branding</Trans>
-        </h1>
+        <PageHead title={<Trans id="org.branding.title">Branding</Trans>} />
         <p>
           <Trans id="org.branding.need_admin">
             Only an owner or admin of this organization can see this page.

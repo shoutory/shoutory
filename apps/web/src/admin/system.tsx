@@ -7,6 +7,7 @@ import { Button } from "../ui/button";
 import { changeCopy, useChange } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
+import { PageHead } from "../ui/page-head";
 
 const storageSchema = z.object({
   driver: z.string(),
@@ -166,9 +167,7 @@ function TestMessage() {
 export function SystemPage() {
   return (
     <>
-      <h1 className="font-heading text-2xl">
-        <Trans id="admin.system.title">Mail and storage</Trans>
-      </h1>
+      <PageHead title={<Trans id="admin.system.title">Mail and storage</Trans>} />
       <p className="max-w-prose text-text-muted">
         <Trans id="admin.system.intro">
           These checks change nothing, except that the test message queues one test message to your own

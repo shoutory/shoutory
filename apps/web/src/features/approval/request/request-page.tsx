@@ -13,6 +13,7 @@ import { DirText, nameList } from "../../../ui/dir-text";
 import { ErrorPanel } from "../../../ui/error-panel";
 import { LoadingStatus } from "../../../ui/loading-status";
 import { LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
+import { PageHead } from "../../../ui/page-head";
 import { CommentsPanel } from "../../comments/comments-panel";
 import { useNames } from "../../posts/post-names";
 import { useKindWord, useStateWord } from "../approval-words";
@@ -197,9 +198,7 @@ function Header({ view }: { view: RequestAnswer }) {
   const prefs = useFormatPrefs();
   return (
     <header className="flex flex-col gap-1">
-      <h1 tabIndex={-1} className="font-heading text-2xl outline-none">
-        <Trans id="approval.request.title">Approval request</Trans>
-      </h1>
+      <PageHead tabIndex={-1} title={<Trans id="approval.request.title">Approval request</Trans>} />
       <p data-testid="approval-summary">
         {kindWord(view.kind)}
         {" · "}

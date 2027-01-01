@@ -19,6 +19,7 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
 import { DATE_CELL, useFormatPrefs } from "../../ui/localized";
+import { PageHead } from "../../ui/page-head";
 import { AddFeed } from "./rss-add";
 import { type Feed, feedList, feedSchema } from "./rss-data";
 import { Destination, QueueDialog, type Queues, queueList } from "./rss-queue";
@@ -478,6 +479,12 @@ function FeedTable({
   );
 }
 
+const NewFeed = ({ locked, onPress }: { locked: { reason?: string }; onPress: () => void }) => (
+  <Button rank="primary" data-testid="rss-add" onPress={onPress} {...locked}>
+    <Trans id="rss.add">Add a feed</Trans>
+  </Button>
+);
+
 function Loaded({
   workspace,
   feeds,
@@ -500,21 +507,14 @@ function Loaded({
   };
   return (
     <section className="flex flex-col gap-6" data-testid="rss-page">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-heading text-2xl">
-          <Trans id="rss.title">Feeds</Trans>
-        </h1>
-        {feeds.length > 0 ? (
-          <Button
-            rank="primary"
-            data-testid="rss-add"
-            onPress={() => setAdding(true)}
-            {...(canEdit ? {} : readOnly)}
-          >
-            <Trans id="rss.add">Add a feed</Trans>
-          </Button>
-        ) : null}
-      </div>
+      <PageHead
+        title={<Trans id="rss.title">Feeds</Trans>}
+        action={
+          feeds.length > 0 ? (
+            <NewFeed locked={canEdit ? {} : readOnly} onPress={() => setAdding(true)} />
+          ) : null
+        }
+      />
       {feeds.length === 0 ? (
         <EmptyState
           kind="first-use"

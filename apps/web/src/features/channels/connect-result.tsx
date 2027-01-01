@@ -9,6 +9,7 @@ import { Banner } from "../../ui/banner";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { useFormatPrefs } from "../../ui/localized";
+import { PageHead } from "../../ui/page-head";
 
 // The address is attacker-controllable: "Connected" is shown only after this page's own read of the channel says so,
 // and a provider's words are never the headline.
@@ -73,11 +74,7 @@ function Heading({ children, focus }: { children: ReactNode; focus: boolean }) {
   useEffect(() => {
     if (focus) ref.current?.focus();
   }, [focus]);
-  return (
-    <h1 ref={ref} tabIndex={-1} data-testid="outcome-heading" className="font-heading text-2xl">
-      {children}
-    </h1>
-  );
+  return <PageHead ref={ref} tabIndex={-1} data-testid="outcome-heading" title={children} />;
 }
 
 interface View {

@@ -18,6 +18,7 @@ import { keepPlace } from "../../ui/keep-place";
 import { ListSearch } from "../../ui/list-search";
 import { LoadingStatus } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
+import { PageHead } from "../../ui/page-head";
 import { Switch } from "../../ui/switch";
 import { StatusTag } from "../../ui/tag";
 import { ImpactDialog } from "../labels/impact-dialog";
@@ -249,6 +250,12 @@ const withSaved = (campaigns: Campaign[], saved: Campaign) =>
     ? campaigns.map((one) => (one.id === saved.id ? saved : one))
     : [...campaigns, saved];
 
+const NewCampaign = ({ onPress }: { onPress: () => void }) => (
+  <Button rank="primary" data-testid="campaign-new" onPress={onPress}>
+    <Trans id="campaigns.new">New campaign</Trans>
+  </Button>
+);
+
 function Campaigns({
   workspace,
   campaigns,
@@ -276,16 +283,10 @@ function Campaigns({
   const replaced = (saved: Campaign) => withSaved(campaigns, saved);
   return (
     <section className="flex flex-col gap-6" data-testid="campaigns-page">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-heading text-2xl">
-          <Trans id="campaigns.title">Campaigns</Trans>
-        </h1>
-        {canEdit ? (
-          <Button rank="primary" data-testid="campaign-new" onPress={() => setEditing({ id: null })}>
-            <Trans id="campaigns.new">New campaign</Trans>
-          </Button>
-        ) : null}
-      </div>
+      <PageHead
+        title={<Trans id="campaigns.title">Campaigns</Trans>}
+        action={canEdit ? <NewCampaign onPress={() => setEditing({ id: null })} /> : null}
+      />
       <Switch
         label={<Trans id="campaigns.show_archived">Show archived campaigns</Trans>}
         isSelected={showArchived}

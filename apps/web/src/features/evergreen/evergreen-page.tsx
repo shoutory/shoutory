@@ -16,6 +16,7 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
 import { DATE_CELL, useFormatPrefs } from "../../ui/localized";
+import { PageHead } from "../../ui/page-head";
 import { type Pool, type PoolItem, poolList } from "./evergreen-data";
 import { AddPostDialog, Confirm, PoolDialog, remove } from "./evergreen-dialogs";
 
@@ -403,21 +404,23 @@ function Loaded({
   const [asking, setAsking] = useState<Asking>(null);
   return (
     <section className="flex flex-col gap-6" data-testid="evergreen-page">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 tabIndex={-1} data-testid="evergreen-heading" className="font-heading text-2xl outline-none">
-          <Trans id="evergreen.title">Evergreen pools</Trans>
-        </h1>
-        {pools.length > 0 ? (
-          <Button
-            rank="primary"
-            data-testid="evergreen-add"
-            onPress={() => setAsking({ kind: "add-pool" })}
-            {...gate}
-          >
-            <Trans id="evergreen.add">Add a pool</Trans>
-          </Button>
-        ) : null}
-      </div>
+      <PageHead
+        tabIndex={-1}
+        data-testid="evergreen-heading"
+        title={<Trans id="evergreen.title">Evergreen pools</Trans>}
+        action={
+          pools.length > 0 ? (
+            <Button
+              rank="primary"
+              data-testid="evergreen-add"
+              onPress={() => setAsking({ kind: "add-pool" })}
+              {...gate}
+            >
+              <Trans id="evergreen.add">Add a pool</Trans>
+            </Button>
+          ) : null
+        }
+      />
       {pools.length === 0 ? (
         <EmptyState
           kind="first-use"

@@ -14,6 +14,7 @@ import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime, LocalizedNumber } from "../../ui/localized";
+import { PageHead } from "../../ui/page-head";
 import { useSettingWords } from "../../ui/setting-words";
 import { Media } from "../approval/request/variant-card";
 import { ThroughApp } from "../approval/through-app";
@@ -806,9 +807,7 @@ function PostDetail({ ws, postId }: { ws: string; postId: string }) {
       <Link to={`/w/${ws}/posts`} className="min-h-6 pointer-coarse:min-h-11 self-start link-alone">
         <Trans id="posts.detail.back">All posts</Trans>
       </Link>
-      <h1 className="font-heading text-2xl">
-        <Trans id="posts.detail.title">Post</Trans>
-      </h1>
+      <PageHead title={<Trans id="posts.detail.title">Post</Trans>} />
       {state.status === "loading" ? (
         <LoadingStatus
           shape="detail"

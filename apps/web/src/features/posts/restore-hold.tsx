@@ -16,6 +16,7 @@ import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime } from "../../ui/localized";
+import { PageHead } from "../../ui/page-head";
 import { accepted, EffectButton, LINK } from "./post-effects";
 
 const comingSchema = z.object({
@@ -319,9 +320,7 @@ function ComingPosts({ ws }: { ws: string }) {
   if (coming.state.status === "failed" && coming.state.error.state === "forbidden") return <ForbiddenPage />;
   return (
     <div className="flex flex-col gap-5">
-      <h1 className="font-heading text-2xl">
-        <Trans id="restore.title">Coming posts</Trans>
-      </h1>
+      <PageHead title={<Trans id="restore.title">Coming posts</Trans>} />
       {held && !start.started ? (
         <Review ws={ws} coming={coming} start={start} />
       ) : (

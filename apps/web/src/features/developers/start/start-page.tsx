@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { DirText } from "../../../ui/dir-text";
+import { PageHead } from "../../../ui/page-head";
 import { DeveloperGate } from "../developer-gate";
 import { Snippet } from "../snippet";
 
@@ -110,7 +111,7 @@ export function DeveloperStartPage() {
     >
       {(workspace) => (
         <div className="flex flex-col gap-8">
-          <h1 className="font-heading text-2xl">{title}</h1>
+          <PageHead title={title} />
           <FirstRequest workspace={workspace} />
           <section className="flex flex-col gap-2" aria-labelledby="start-read">
             <h2 id="start-read" className="font-heading text-xl">

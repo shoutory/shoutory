@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useParams } from "react-router";
 import { NotFoundPage } from "../../pages/system-pages";
 import { useShellData } from "../../shell/shell-data";
+import { PageHead } from "../../ui/page-head";
 
 /** A developer page for a member who may manage developer tools; anyone else reads why it is empty. */
 export function DeveloperGate({
@@ -15,7 +16,7 @@ export function DeveloperGate({
 }) {
   const { ws } = useParams();
   const data = useShellData();
-  const heading = <h1 className="font-heading text-2xl">{title}</h1>;
+  const heading = <PageHead title={title} />;
   if ("error" in data) return heading;
   const workspace = data.workspaces.find((candidate) => candidate.id === ws);
   if (!workspace) return <NotFoundPage />;

@@ -25,6 +25,7 @@ import { DirText, isolate } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { useFirstSettled } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
+import { PageHead } from "../../ui/page-head";
 import { Switch } from "../../ui/switch";
 import { TextField } from "../../ui/text-field";
 import {
@@ -440,11 +441,7 @@ function ConfirmSave({
 const Title = () => <Trans id="agents.policy.title">Agents and AI</Trans>;
 
 function Heading({ ref }: { ref?: Ref<HTMLHeadingElement> }) {
-  return (
-    <h1 ref={ref} tabIndex={-1} className="font-heading text-2xl outline-none">
-      <Title />
-    </h1>
-  );
+  return <PageHead ref={ref} tabIndex={-1} title={<Title />} />;
 }
 
 function Agents({ workspace, onSaved }: { workspace: Workspace; onSaved: () => void }) {

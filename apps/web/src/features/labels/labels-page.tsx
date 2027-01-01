@@ -18,6 +18,7 @@ import { keepPlace } from "../../ui/keep-place";
 import { ListSearch } from "../../ui/list-search";
 import { LoadingStatus } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
+import { PageHead } from "../../ui/page-head";
 import { ImpactDialog } from "./impact-dialog";
 import { LabelChip } from "./label-chip";
 import { deletedSchema, type Label, labelSchema } from "./label-data";
@@ -245,6 +246,12 @@ function SearchedList({
   );
 }
 
+const NewLabel = ({ onPress }: { onPress: () => void }) => (
+  <Button rank="primary" data-testid="label-new" onPress={onPress}>
+    <Trans id="labels.new">New label</Trans>
+  </Button>
+);
+
 function Labels({
   workspace,
   labels,
@@ -267,16 +274,10 @@ function Labels({
   const item = labels.find((one) => one.id === editing?.id) ?? null;
   return (
     <section className="flex flex-col gap-6" data-testid="labels-page">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-heading text-2xl">
-          <Trans id="labels.title">Labels</Trans>
-        </h1>
-        {canEdit && labels.length > 0 ? (
-          <Button rank="primary" data-testid="label-new" onPress={() => setEditing({ id: null })}>
-            <Trans id="labels.new">New label</Trans>
-          </Button>
-        ) : null}
-      </div>
+      <PageHead
+        title={<Trans id="labels.title">Labels</Trans>}
+        action={canEdit && labels.length > 0 ? <NewLabel onPress={() => setEditing({ id: null })} /> : null}
+      />
       <FullNote count={labels.length} />
       <SearchedList
         labels={labels}

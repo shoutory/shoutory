@@ -13,6 +13,7 @@ import { changeCopy, Listed, useChange } from "../ui/change-actions";
 import { DirText, isolate } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { LocalizedDateTime } from "../ui/localized";
+import { PageHead } from "../ui/page-head";
 import { useLoad } from "./use-load";
 
 const PATH = "/api/v1/me/exports";
@@ -308,9 +309,7 @@ function ErasureSection() {
 export function DataPage() {
   return (
     <div className="flex max-w-prose flex-col gap-7">
-      <h1 className="font-heading text-2xl">
-        <Trans id="account.data.title">Your data</Trans>
-      </h1>
+      <PageHead title={<Trans id="account.data.title">Your data</Trans>} />
       <ExportSection />
       <ErasureSection />
     </div>

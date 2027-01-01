@@ -23,6 +23,7 @@ import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
 import { DATE_CELL, LocalizedDateTime } from "../ui/localized";
+import { PageHead } from "../ui/page-head";
 import { Select } from "../ui/select";
 import { TextField } from "../ui/text-field";
 
@@ -454,28 +455,30 @@ function Members({ org }: { org: Organization }) {
   if (canManage) body = <ManageMembers org={org} stamp={stamp} focusHeading={heading.move} />;
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 ref={heading.ref} tabIndex={-1} className="font-heading text-2xl outline-none">
-          <Trans id="org.members.title">Organization members</Trans>
-        </h1>
-        {canManage ? (
-          <div className="flex flex-col items-start gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
-            <Link to={`/o/${org.id}/sso`} className="min-h-6 pointer-coarse:min-h-11 link-alone">
-              <Trans id="org.sso.title">Company sign-in</Trans>
-            </Link>
-            {org.type === "personal" ? null : (
-              <Link
-                to={`/o/${org.id}/branding`}
-                data-testid="org-branding-link"
-                className="min-h-6 pointer-coarse:min-h-11 link-alone"
-              >
-                <Trans id="org.branding.title">Branding</Trans>
+      <PageHead
+        ref={heading.ref}
+        tabIndex={-1}
+        title={<Trans id="org.members.title">Organization members</Trans>}
+        action={
+          canManage ? (
+            <div className="flex flex-col items-start gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
+              <Link to={`/o/${org.id}/sso`} className="min-h-6 pointer-coarse:min-h-11 link-alone">
+                <Trans id="org.sso.title">Company sign-in</Trans>
               </Link>
-            )}
-            <InviteButton org={org} onSent={() => setStamp((now) => now + 1)} />
-          </div>
-        ) : null}
-      </div>
+              {org.type === "personal" ? null : (
+                <Link
+                  to={`/o/${org.id}/branding`}
+                  data-testid="org-branding-link"
+                  className="min-h-6 pointer-coarse:min-h-11 link-alone"
+                >
+                  <Trans id="org.branding.title">Branding</Trans>
+                </Link>
+              )}
+              <InviteButton org={org} onSent={() => setStamp((now) => now + 1)} />
+            </div>
+          ) : null
+        }
+      />
       {body}
     </>
   );
@@ -484,12 +487,7 @@ function Members({ org }: { org: Organization }) {
 export function OrganizationMembersPage() {
   const { org: id } = useParams();
   const data = useShellData();
-  if ("error" in data)
-    return (
-      <h1 className="font-heading text-2xl">
-        <Trans id="org.members.title">Organization members</Trans>
-      </h1>
-    );
+  if ("error" in data) return <PageHead title={<Trans id="org.members.title">Organization members</Trans>} />;
   const org = data.organizations.find((candidate) => candidate.id === id);
   if (!org || org.type === "personal") return <NotFoundPage />;
   return <Members org={org} />;

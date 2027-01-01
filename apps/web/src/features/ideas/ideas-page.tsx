@@ -15,6 +15,7 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { keepPlace } from "../../ui/keep-place";
 import { ListSearch } from "../../ui/list-search";
 import { LoadingStatus } from "../../ui/loading-status";
+import { PageHead } from "../../ui/page-head";
 import { type Channel, channelSchema } from "../channels/channel-facts";
 import { type Idea, ideaList } from "./ideas-data";
 import { ConvertDialog, DeleteDialog, IdeaDialog } from "./ideas-dialogs";
@@ -271,16 +272,23 @@ function Loaded({
   const [asking, setAsking] = useState<Asking>(null);
   return (
     <section className="flex flex-col gap-6" data-testid="ideas-page">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 tabIndex={-1} data-testid="ideas-heading" className="font-heading text-2xl outline-none">
-          <Trans id="ideas.title">Ideas</Trans>
-        </h1>
-        {ideas.length > 0 || search.q !== "" ? (
-          <Button rank="primary" data-testid="ideas-add" onPress={() => setAsking({ kind: "new" })} {...gate}>
-            <Trans id="ideas.add">Add an idea</Trans>
-          </Button>
-        ) : null}
-      </div>
+      <PageHead
+        tabIndex={-1}
+        data-testid="ideas-heading"
+        title={<Trans id="ideas.title">Ideas</Trans>}
+        action={
+          ideas.length > 0 || search.q !== "" ? (
+            <Button
+              rank="primary"
+              data-testid="ideas-add"
+              onPress={() => setAsking({ kind: "new" })}
+              {...gate}
+            >
+              <Trans id="ideas.add">Add an idea</Trans>
+            </Button>
+          ) : null
+        }
+      />
       <SearchedIdeas ideas={ideas} canEdit={canEdit} search={search} onAsk={setAsking} />
       {asking === null ? null : (
         <Questions

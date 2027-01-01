@@ -16,6 +16,7 @@ import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
 import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
+import { PageHead } from "../../ui/page-head";
 import { TextField } from "../../ui/text-field";
 import { ImpactDialog } from "../labels/impact-dialog";
 import { type Preset, presetList, presetSchema, presetsPath } from "./links-data";
@@ -374,16 +375,16 @@ function Presets({
   const [deleting, setDeleting] = useState<Preset | null>(null);
   return (
     <section className="flex flex-col gap-6" data-testid="presets-page">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-heading text-2xl">
-          <Trans id="links.presets.title">UTM presets</Trans>
-        </h1>
-        {canEdit && presets.length > 0 ? (
-          <Button rank="primary" data-testid="preset-new" onPress={() => setEditing({ preset: null })}>
-            <Trans id="links.presets.new">New preset</Trans>
-          </Button>
-        ) : null}
-      </div>
+      <PageHead
+        title={<Trans id="links.presets.title">UTM presets</Trans>}
+        action={
+          canEdit && presets.length > 0 ? (
+            <Button rank="primary" data-testid="preset-new" onPress={() => setEditing({ preset: null })}>
+              <Trans id="links.presets.new">New preset</Trans>
+            </Button>
+          ) : null
+        }
+      />
       <PresetList
         presets={presets}
         canEdit={canEdit}

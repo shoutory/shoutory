@@ -12,6 +12,7 @@ import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
 import { DATE_CELL, LocalizedDateTime, LocalizedNumber, useFormatPrefs } from "../ui/localized";
+import { PageHead } from "../ui/page-head";
 import { UNDER_DESK } from "../ui/use-media-query";
 import { formatBytes } from "./figure-format";
 
@@ -216,9 +217,7 @@ export function WorkspacesPage() {
   const load = useLoad(workspacesSchema, "/api/v1/admin/workspaces?limit=100", 0, requestPages);
   return (
     <>
-      <h1 className="font-heading text-2xl">
-        <Trans id="admin.workspaces.title">Workspaces</Trans>
-      </h1>
+      <PageHead title={<Trans id="admin.workspaces.title">Workspaces</Trans>} />
       <Listed state={load.state} reload={load.reload} shape="table">
         {(rows) => <WorkspaceTable rows={rows} refresh={load.refresh} />}
       </Listed>

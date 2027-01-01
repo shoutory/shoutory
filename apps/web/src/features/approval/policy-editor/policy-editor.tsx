@@ -16,6 +16,7 @@ import { EmptyState } from "../../../ui/empty-state";
 import { ErrorPanel } from "../../../ui/error-panel";
 import { LeaveGuard } from "../../../ui/leave-guard";
 import { LoadingStatus } from "../../../ui/loading-status";
+import { PageHead } from "../../../ui/page-head";
 import { Switch } from "../../../ui/switch";
 import {
   bodyOf,
@@ -267,9 +268,7 @@ function FirstUse({ onStart }: { onStart: () => void }) {
 function Denied() {
   return (
     <section className="flex flex-col gap-3" data-testid="approval-denied">
-      <h1 tabIndex={-1} className="font-heading text-2xl outline-none">
-        <Trans id="approval.title">Approval policy</Trans>
-      </h1>
+      <PageHead tabIndex={-1} title={<Trans id="approval.title">Approval policy</Trans>} />
       <p>
         <Trans id="approval.denied">Only an Owner or an Admin can read or change the approval rules.</Trans>
       </p>
@@ -328,9 +327,11 @@ function EditorPage({ ws, contacts }: { ws: string; contacts: ContactRead }) {
   }
   return (
     <section className="flex flex-col gap-6" data-testid="approval-page">
-      <h1 tabIndex={-1} data-testid="approval-heading" className="font-heading text-2xl outline-none">
-        <Trans id="approval.title">Approval policy</Trans>
-      </h1>
+      <PageHead
+        tabIndex={-1}
+        data-testid="approval-heading"
+        title={<Trans id="approval.title">Approval policy</Trans>}
+      />
       <p role="status" data-testid="approval-required">
         {load.state.data.approval_required ? (
           <Trans id="approval.required">

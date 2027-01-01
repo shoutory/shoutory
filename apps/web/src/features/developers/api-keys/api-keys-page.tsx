@@ -15,6 +15,7 @@ import { type Column, DataTable } from "../../../ui/data-table";
 import { DirText } from "../../../ui/dir-text";
 import { EmptyState } from "../../../ui/empty-state";
 import { DATE_CELL, LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
+import { PageHead } from "../../../ui/page-head";
 import {
   type ApiKeyRow,
   keySchema,
@@ -212,14 +213,16 @@ function Keys({ workspace, others }: { workspace: Workspace; others: readonly Wo
   const name = revoking?.name ?? "";
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 ref={heading.ref} tabIndex={-1} className="font-heading text-2xl outline-none">
-          <Trans id="api_keys.title">API keys</Trans>
-        </h1>
-        <Button rank="primary" data-testid="key-new" onPress={() => setOpen({ mode: "create" })}>
-          <Trans id="api_keys.new">Create key</Trans>
-        </Button>
-      </div>
+      <PageHead
+        ref={heading.ref}
+        tabIndex={-1}
+        title={<Trans id="api_keys.title">API keys</Trans>}
+        action={
+          <Button rank="primary" data-testid="key-new" onPress={() => setOpen({ mode: "create" })}>
+            <Trans id="api_keys.new">Create key</Trans>
+          </Button>
+        }
+      />
       <Listed state={state} reload={reload} shape="table" reserve="min-h-56">
         {(keys) =>
           keys.length === 0 ? (
@@ -283,9 +286,7 @@ function Developers({ workspace, all }: { workspace: Workspace; all: readonly Wo
   if (!workspace.permissions.includes("developers.manage")) {
     return (
       <>
-        <h1 className="font-heading text-2xl">
-          <Trans id="api_keys.title">API keys</Trans>
-        </h1>
+        <PageHead title={<Trans id="api_keys.title">API keys</Trans>} />
         <p>
           <Trans id="api_keys.need_permission">
             You need the permission to manage API keys to see them. Ask an owner or admin of this workspace.
@@ -306,12 +307,7 @@ function Developers({ workspace, all }: { workspace: Workspace; all: readonly Wo
 export function ApiKeysPage() {
   const { ws } = useParams();
   const data = useShellData();
-  if ("error" in data)
-    return (
-      <h1 className="font-heading text-2xl">
-        <Trans id="api_keys.title">API keys</Trans>
-      </h1>
-    );
+  if ("error" in data) return <PageHead title={<Trans id="api_keys.title">API keys</Trans>} />;
   const workspace = data.workspaces.find((candidate) => candidate.id === ws);
   if (!workspace) return <NotFoundPage />;
   return <Developers workspace={workspace} all={data.workspaces} />;

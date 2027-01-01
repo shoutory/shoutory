@@ -8,6 +8,7 @@ import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
 import { useShellData, type Workspace } from "../../shell/shell-data";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
+import { PageHead } from "../../ui/page-head";
 import { channelSchema, RECONNECTABLE } from "../channels/channel-facts";
 import { layersOf, withSignatureValues } from "./channel-layer";
 import { Composer, type Initial, type Refs } from "./composer-body";
@@ -171,13 +172,15 @@ function ComposerLoader({ workspace, postId }: { workspace: Workspace; postId: s
   if (error?.state === "forbidden") return <ForbiddenPage />;
   return (
     <>
-      <h1 className="font-heading text-2xl">
-        {postId === undefined ? (
-          <Trans id="composer.title">New post</Trans>
-        ) : (
-          <Trans id="composer.edit.title">Edit post</Trans>
-        )}
-      </h1>
+      <PageHead
+        title={
+          postId === undefined ? (
+            <Trans id="composer.title">New post</Trans>
+          ) : (
+            <Trans id="composer.edit.title">Edit post</Trans>
+          )
+        }
+      />
       {error ? <Failure error={error} /> : null}
       {boot && refs ? (
         <Composer

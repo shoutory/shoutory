@@ -14,6 +14,7 @@ import { Button } from "../ui/button";
 import { changeCopy, Listed, useChange } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
+import { PageHead } from "../ui/page-head";
 import {
   brandColours,
   type ColourDraft,
@@ -185,9 +186,7 @@ function BrandScreen({ ws }: { ws: string }) {
   const load = useLoad(brand, path(ws));
   return (
     <div className="flex max-w-prose flex-col gap-5">
-      <h1 className="font-heading text-2xl">
-        <Trans id="settings.brand.title">Client branding</Trans>
-      </h1>
+      <PageHead title={<Trans id="settings.brand.title">Client branding</Trans>} />
       <p>
         <Trans id="settings.brand.intro">
           The colours and logo your clients see in the portal and in mail sent to them. The name they see is

@@ -8,6 +8,7 @@ import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
 import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
+import { PageHead } from "../../ui/page-head";
 import { ImpactDialog } from "../labels/impact-dialog";
 import { type Shortener, shortenerPath, shortenerSchema } from "./links-data";
 import { ShortenerForm } from "./shortener-form";
@@ -19,9 +20,7 @@ function ShortenerSettings({ workspace, initial }: { workspace: string; initial:
   const [removals, setRemovals] = useState(0);
   return (
     <section className="flex flex-col gap-6" data-testid="shortener-page">
-      <h1 className="font-heading text-2xl">
-        <Trans id="links.shortener.title">Link shortener</Trans>
-      </h1>
+      <PageHead title={<Trans id="links.shortener.title">Link shortener</Trans>} />
       <p className="max-w-xl text-text-muted">
         <Trans id="links.shortener.intro">
           Links in a post are replaced by short links when the post is scheduled. The draft keeps the link as

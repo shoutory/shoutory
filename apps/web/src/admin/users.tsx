@@ -14,6 +14,7 @@ import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
 import { LocalizedDateTime } from "../ui/localized";
+import { PageHead } from "../ui/page-head";
 import { PasswordLink } from "./password-link";
 
 export const usersSchema = z.array(
@@ -179,9 +180,7 @@ export function UsersPage() {
   const load = useLoad(usersSchema, "/api/v1/admin/users?limit=100", 0, requestPages);
   return (
     <>
-      <h1 className="font-heading text-2xl">
-        <Trans id="admin.users.title">Users</Trans>
-      </h1>
+      <PageHead title={<Trans id="admin.users.title">Users</Trans>} />
       <Listed state={load.state} reload={load.reload} shape="table">
         {(users) => <UserTable users={users} refresh={load.refresh} />}
       </Listed>

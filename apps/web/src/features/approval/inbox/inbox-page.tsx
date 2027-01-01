@@ -37,6 +37,7 @@ import { keepPlace } from "../../../ui/keep-place";
 import { LoadingStatus } from "../../../ui/loading-status";
 import { DATE_CELL, LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
 import { MediaStill } from "../../../ui/media-still";
+import { PageHead } from "../../../ui/page-head";
 import { PHONE, useMediaQuery } from "../../../ui/use-media-query";
 import { AiMark } from "../ai-mark";
 import { useKindWord } from "../approval-words";
@@ -504,14 +505,17 @@ export function ApprovalInboxPage() {
   if (!allowed) return <ForbiddenPage />;
   return (
     <section className="flex flex-col gap-4" data-testid="approval-page">
-      <h1 tabIndex={-1} className="font-heading text-2xl outline-none">
-        <Trans id="approval.inbox.title">Approvals</Trans>
-      </h1>
-      {canManage ? (
-        <Link to={`/w/${ws}/settings/approval-policy`} className={`self-start ${buttonLook("quiet")}`}>
-          <Trans id="approval.title">Approval policy</Trans>
-        </Link>
-      ) : null}
+      <PageHead
+        tabIndex={-1}
+        title={<Trans id="approval.inbox.title">Approvals</Trans>}
+        action={
+          canManage ? (
+            <Link to={`/w/${ws}/settings/approval-policy`} className={buttonLook("quiet")}>
+              <Trans id="approval.title">Approval policy</Trans>
+            </Link>
+          ) : null
+        }
+      />
       <Body ws={ws} load={load} onChanged={() => setRound((now) => now + 1)} />
     </section>
   );

@@ -27,6 +27,7 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus, useFirstSettled } from "../../ui/loading-status";
 import { LocalizedDateTime } from "../../ui/localized";
+import { PageHead } from "../../ui/page-head";
 import { Select } from "../../ui/select";
 import { TextField } from "../../ui/text-field";
 import { ClientLinks, type ClientLinksState, useClientLinks } from "./client-links";
@@ -678,9 +679,7 @@ function ShareLinks({ workspace }: { workspace: Workspace }) {
   const refresh = () => setStamp((now) => now + 1);
   return (
     <section className="flex flex-col gap-5">
-      <h1 ref={heading.ref} tabIndex={-1} className="font-heading text-2xl outline-none">
-        <Trans id="share_links.title">Share links</Trans>
-      </h1>
+      <PageHead ref={heading.ref} tabIndex={-1} title={<Trans id="share_links.title">Share links</Trans>} />
       {portal ? (
         <div>
           <AddContact workspace={workspace} onAdded={refresh} />

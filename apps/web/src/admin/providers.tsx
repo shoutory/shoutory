@@ -5,6 +5,7 @@ import { Listed } from "../ui/change-actions";
 import { type Column, DataTable } from "../ui/data-table";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
+import { PageHead } from "../ui/page-head";
 import { SocialCredentials } from "./social-credentials";
 import { VersionEnds } from "./version-ends";
 
@@ -117,9 +118,7 @@ export function ProvidersPage() {
   const { state, reload } = useLoad(listSchema, "/api/v1/admin/providers");
   return (
     <>
-      <h1 className="font-heading text-2xl">
-        <Trans id="admin.providers.title">Provider apps</Trans>
-      </h1>
+      <PageHead title={<Trans id="admin.providers.title">Provider apps</Trans>} />
       <p className="max-w-prose text-sm">
         <Trans id="admin.providers.intro">
           Register each provider's app with the redirect URI below. Only the sign-in credentials can be saved

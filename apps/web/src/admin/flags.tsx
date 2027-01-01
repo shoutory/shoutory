@@ -9,6 +9,7 @@ import { type Column, DataTable } from "../ui/data-table";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
+import { PageHead } from "../ui/page-head";
 import { Select } from "../ui/select";
 
 const flagsSchema = z.array(
@@ -162,9 +163,7 @@ export function FlagsPage() {
   const { state, reload, refresh } = useLoad(flagsSchema, "/api/v1/admin/flags");
   return (
     <>
-      <h1 className="font-heading text-2xl">
-        <Trans id="admin.flags.title">Feature flags</Trans>
-      </h1>
+      <PageHead title={<Trans id="admin.flags.title">Feature flags</Trans>} />
       <Listed state={state} reload={reload} shape="table">
         {(flags) =>
           flags.length === 0 ? (

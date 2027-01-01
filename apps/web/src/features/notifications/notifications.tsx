@@ -9,6 +9,7 @@ import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
 import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
+import { PageHead } from "../../ui/page-head";
 import { NoticeItem, type Shown, useMarkAllState, useMarkedSummary, useSentence } from "./notice-items";
 import {
   type NoticeList,
@@ -138,9 +139,7 @@ function Notices({ ws }: { ws: string }) {
   const name = state.status === "ready" && state.rows.length === 0 ? "empty" : state.status;
   return (
     <div data-testid="notices-state" data-state={name} className="flex flex-col gap-5">
-      <h1 className="font-heading text-2xl">
-        <Trans id="notices.title">Notifications</Trans>
-      </h1>
+      <PageHead title={<Trans id="notices.title">Notifications</Trans>} />
       <NotificationSettingsLink workspace={ws} />
       {state.status === "ready" && state.rows.length > 0 ? (
         <MarkAll unread={count.unread} shown={shownOf(state)} marking={marking} />

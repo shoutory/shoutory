@@ -12,6 +12,7 @@ import { changeCopy, Listed, useChange } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { LocalizedDateTime } from "../ui/localized";
+import { PageHead } from "../ui/page-head";
 
 // A link that stands alone in a list keeps a 24 px target.
 const LIST_LINK = "inline-flex min-h-6 min-w-6 pointer-coarse:min-h-11 items-center link-alone";
@@ -166,9 +167,7 @@ export function OrganizationDataPage() {
   const current = "error" in data ? undefined : data.organizations.find((one) => one.id === org);
   return (
     <>
-      <h1 className="font-heading text-2xl">
-        <Trans id="org_data.title">Organization data</Trans>
-      </h1>
+      <PageHead title={<Trans id="org_data.title">Organization data</Trans>} />
       {current?.org_role === "owner" ? (
         <Body organization={org} name={current.name} />
       ) : (

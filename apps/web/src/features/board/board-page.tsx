@@ -6,6 +6,7 @@ import { NotFoundPage } from "../../pages/system-pages";
 import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { EmptyState } from "../../ui/empty-state";
 import { LoadingStatus, useFirstSettled, useSettled } from "../../ui/loading-status";
+import { PageHead } from "../../ui/page-head";
 import { LINK } from "../posts/post-effects";
 import { BoardColumnView } from "./board-column";
 import { type ColumnState, useBoard } from "./use-board";
@@ -39,14 +40,14 @@ function Board({ ws }: { ws: string }) {
   };
   return (
     <div data-testid="board-state" data-state={state} className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-heading text-2xl">
-          <Trans id="board.title">Board</Trans>
-        </h1>
-        <Link to={`/w/${ws}/posts`} className={LINK}>
-          <Trans id="board.list_link">List view</Trans>
-        </Link>
-      </div>
+      <PageHead
+        title={<Trans id="board.title">Board</Trans>}
+        action={
+          <Link to={`/w/${ws}/posts`} className={LINK}>
+            <Trans id="board.list_link">List view</Trans>
+          </Link>
+        }
+      />
       <div role="status" data-testid="board-live" className="text-sm">
         {said}
       </div>

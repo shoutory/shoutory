@@ -13,6 +13,7 @@ import { useShellData, type Workspace } from "../shell/shell-data";
 import { Button } from "../ui/button";
 import { ErrorPanel } from "../ui/error-panel";
 import { LoadingStatus } from "../ui/loading-status";
+import { PageHead } from "../ui/page-head";
 import { Select } from "../ui/select";
 import { TextField } from "../ui/text-field";
 import { ZonePicker } from "../zones/zone-picker";
@@ -359,11 +360,7 @@ function GeneralForm({ profile, canEdit }: { profile: Profile; canEdit: boolean 
   );
 }
 
-const WorkspaceHeading = () => (
-  <h1 className="font-heading text-2xl">
-    <Trans id="settings.general.title">General</Trans>
-  </h1>
-);
+const WorkspaceHeading = () => <PageHead title={<Trans id="settings.general.title">General</Trans>} />;
 
 // The profile is read here because the workspace lists hold no colour or zone.
 function General({ workspace }: { workspace: Workspace }) {

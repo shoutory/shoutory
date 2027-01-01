@@ -14,6 +14,7 @@ import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
+import { PageHead } from "../../ui/page-head";
 import { RecurrenceCard } from "./recurrence-card";
 import { type DraftRow, draftRowSchema, type Rule, ruleSchema } from "./recurrence-data";
 import { RecurrenceEditor, type Saved } from "./recurrence-editor";
@@ -109,6 +110,12 @@ function changeHandlers(
   };
 }
 
+const NewRule = ({ locked, onPress }: { locked: { reason?: string }; onPress: () => void }) => (
+  <Button rank="primary" data-testid="recurring-new" onPress={onPress} {...locked}>
+    <Trans id="recurring.new">Make a recurring post</Trans>
+  </Button>
+);
+
 function RuleList({
   workspace,
   rules,
@@ -140,21 +147,14 @@ function RuleList({
   };
   return (
     <section className="flex flex-col gap-6" data-testid="recurring-page">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-heading text-2xl">
-          <Trans id="recurring.title">Recurring posts</Trans>
-        </h1>
-        {rules.length > 0 ? (
-          <Button
-            rank="primary"
-            data-testid="recurring-new"
-            onPress={() => setEditing({ rule: null })}
-            {...(canEdit ? {} : readOnly)}
-          >
-            <Trans id="recurring.new">Make a recurring post</Trans>
-          </Button>
-        ) : null}
-      </div>
+      <PageHead
+        title={<Trans id="recurring.title">Recurring posts</Trans>}
+        action={
+          rules.length > 0 ? (
+            <NewRule locked={canEdit ? {} : readOnly} onPress={() => setEditing({ rule: null })} />
+          ) : null
+        }
+      />
       {notice === null ? null : <NoticeLine notice={notice} />}
       {draftsFailed ? (
         <p data-testid="recurring-drafts-failed" role="status" className="text-text-muted">

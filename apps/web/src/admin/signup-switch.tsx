@@ -6,6 +6,7 @@ import { useStepUp } from "../auth/step-up";
 import { request } from "../http/client";
 import { changeCopy, Listed, useChange } from "../ui/change-actions";
 import { ErrorPanel } from "../ui/error-panel";
+import { PageHead } from "../ui/page-head";
 import { Switch } from "../ui/switch";
 
 // A row is absent until an admin writes it, and absent means sign-up is off.
@@ -60,9 +61,7 @@ export function SignupSwitchPage() {
   const { state, reload } = useLoad(settingsSchema, "/api/v1/admin/settings");
   return (
     <>
-      <h1 className="font-heading text-2xl">
-        <Trans id="admin.signup.title">Sign-up</Trans>
-      </h1>
+      <PageHead title={<Trans id="admin.signup.title">Sign-up</Trans>} />
       <Listed state={state} reload={reload} shape="form">
         {(rows) => (
           <SignupSwitch initial={rows.find((row) => row.key === "signup_enabled")?.value === true} />

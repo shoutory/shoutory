@@ -3,6 +3,7 @@ import { useCallback, useState } from "react";
 import { useParams } from "react-router";
 import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
 import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
+import { PageHead } from "../../ui/page-head";
 import { ExportPanel } from "./audit-export";
 import { FloorPanel } from "./audit-floor";
 import { AuditLog } from "./audit-log";
@@ -21,9 +22,7 @@ function Workspace({ ws }: { ws: string }) {
   if (refused) return <ForbiddenPage />;
   return (
     <div className="flex flex-col gap-8">
-      <h1 className="font-heading text-2xl">
-        <Trans id="audit.title">Audit log</Trans>
-      </h1>
+      <PageHead title={<Trans id="audit.title">Audit log</Trans>} />
       {/* The log is last: its rows have no fixed height, so anything below it would move as they load. */}
       <VerifyPanel ws={ws} />
       <ExportPanel ws={ws} />
@@ -54,9 +53,7 @@ function Organization({ org }: { org: string }) {
   if (refused) return <ForbiddenPage />;
   return (
     <div className="flex flex-col gap-8">
-      <h1 className="font-heading text-2xl">
-        <Trans id="audit.org.title">Organization audit log</Trans>
-      </h1>
+      <PageHead title={<Trans id="audit.org.title">Organization audit log</Trans>} />
       {mine?.org_role === "owner" ? <FloorPanel org={org} /> : null}
       <AuditLog base={`/api/v1/organizations/${org}/audit-logs`} workspaceColumn onRefused={refuse} />
     </div>

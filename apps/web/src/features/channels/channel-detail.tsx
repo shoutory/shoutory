@@ -16,6 +16,7 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus, useFirstSettled } from "../../ui/loading-status";
 import { LocalizedDateTime } from "../../ui/localized";
+import { PageHead } from "../../ui/page-head";
 import { TextField } from "../../ui/text-field";
 import { ChangeFailure } from "./change-failure";
 import { ChannelDefaults } from "./channel-defaults";
@@ -217,9 +218,7 @@ function Body({ ws, base, row, info, health, onChange, onReload }: BodyProps) {
   }, [canDisconnect]);
   return (
     <>
-      <h1 ref={heading} tabIndex={-1} id={nameId} className="font-heading text-2xl outline-none">
-        <DirText>{row.display_name}</DirText>
-      </h1>
+      <PageHead ref={heading} tabIndex={-1} id={nameId} title={<DirText>{row.display_name}</DirText>} />
       <Facts row={row} info={info} zone={readZone()} />
       <ChannelHealth load={health} />
       <div className="flex flex-col items-start gap-5">

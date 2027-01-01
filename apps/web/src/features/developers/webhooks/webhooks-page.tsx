@@ -8,6 +8,7 @@ import { Button } from "../../../ui/button";
 import { ConfirmChange, Listed, useHeadingFocus, useSubmissionKey } from "../../../ui/change-actions";
 import { DirText } from "../../../ui/dir-text";
 import { EmptyState } from "../../../ui/empty-state";
+import { PageHead } from "../../../ui/page-head";
 import { DeveloperGate } from "../developer-gate";
 import { EndpointDialog } from "./endpoint-dialog";
 import { EndpointItem } from "./endpoint-item";
@@ -143,15 +144,17 @@ function Endpoints({ workspace }: { workspace: string }) {
   };
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 ref={heading.ref} tabIndex={-1} className="font-heading text-2xl outline-none">
-          <Trans id="webhooks.title">Webhooks</Trans>
-        </h1>
-        <Button rank="primary" data-testid="webhook-new" onPress={() => setOpen({ mode: "add" })}>
-          <Trans id="webhooks.new">Add endpoint</Trans>
-        </Button>
-      </div>
-      <p className="mt-2 max-w-prose text-text-muted">
+      <PageHead
+        ref={heading.ref}
+        tabIndex={-1}
+        title={<Trans id="webhooks.title">Webhooks</Trans>}
+        action={
+          <Button rank="primary" data-testid="webhook-new" onPress={() => setOpen({ mode: "add" })}>
+            <Trans id="webhooks.new">Add endpoint</Trans>
+          </Button>
+        }
+      />
+      <p className="max-w-prose text-text-muted">
         <Trans id="webhooks.intro">
           Shoutory sends the events you choose to your own https address, signed with a secret.
         </Trans>

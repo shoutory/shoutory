@@ -4,6 +4,7 @@ import type { ZodType } from "zod";
 import { useLoad } from "../account/use-load";
 import { request } from "../http/client";
 import { Listed } from "../ui/change-actions";
+import { PageHead } from "../ui/page-head";
 import { Select } from "../ui/select";
 import { Stamp } from "./monitoring-figures";
 import { type PlatformNumbers, platformNumbersSchema } from "./platform-numbers-answer";
@@ -83,12 +84,12 @@ export function PlatformNumbersPage() {
   const span = spanOf(params.get("window"));
   return (
     <div className="flex max-w-[80rem] flex-col gap-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <h1 className="font-heading text-2xl">
-          <Trans id="admin.numbers.title">Platform numbers</Trans>
-        </h1>
-        <SpanChoice value={span} onChange={(next) => setParams({ window: next }, { replace: true })} />
-      </div>
+      <PageHead
+        title={<Trans id="admin.numbers.title">Platform numbers</Trans>}
+        action={
+          <SpanChoice value={span} onChange={(next) => setParams({ window: next }, { replace: true })} />
+        }
+      />
       <ProviderNames>
         <Numbers key={span} span={span} />
       </ProviderNames>

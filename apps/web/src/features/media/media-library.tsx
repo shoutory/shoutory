@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type Ref, useEffect, useMemo, useRef, useState } from "react";
 import { Checkbox, GridList, GridListItem, Pressable } from "react-aria-components";
 import { Link, useParams } from "react-router";
 import { z } from "zod";
@@ -15,6 +15,7 @@ import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
 import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
+import { PageHead } from "../../ui/page-head";
 import { SearchBox } from "../../ui/search-box";
 import { Select } from "../../ui/select";
 import { LabelTag, TagRow } from "../../ui/tag";
@@ -513,6 +514,22 @@ const stateName = (state: ListState, filters: Filters) => {
   return isFiltered(filters) ? "filtered" : "empty";
 };
 
+const LibraryHead = ({
+  ref,
+  onPick,
+}: {
+  ref: Ref<HTMLHeadingElement>;
+  onPick: ((files: File[]) => void) | null;
+}) => (
+  <PageHead
+    ref={ref}
+    tabIndex={-1}
+    data-testid="media-heading"
+    title={<Trans id="media.title">Media</Trans>}
+    action={onPick ? <UploadButton onPick={onPick} /> : null}
+  />
+);
+
 // Keyed by the workspace (see the page), so nothing of the old workspace can reach the new one.
 function MediaLibrary({ ws }: { ws: string }) {
   const [filters, setFilters] = useState(NO_FILTERS);
@@ -532,17 +549,7 @@ function MediaLibrary({ ws }: { ws: string }) {
   if (state.status === "failed" && state.error.state === "forbidden") return <ForbiddenPage />;
   return (
     <div data-testid="media-state" data-state={stateName(state, filters)} className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1
-          ref={heading}
-          tabIndex={-1}
-          data-testid="media-heading"
-          className="font-heading text-2xl outline-none"
-        >
-          <Trans id="media.title">Media</Trans>
-        </h1>
-        {mayUpload ? <UploadButton onPick={(files) => void uploads.uploader.add(files)} /> : null}
-      </div>
+      <LibraryHead ref={heading} onPick={mayUpload ? (files) => void uploads.uploader.add(files) : null} />
       <MediaUsage ws={ws} files={rows.length} />
       <Uploads entries={uploads.uploader.entries} onRetry={uploads.uploader.retry} />
       <NotKept files={uploads.notKept} />

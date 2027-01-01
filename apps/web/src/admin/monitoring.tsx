@@ -6,6 +6,7 @@ import { useLoad } from "../account/use-load";
 import { request } from "../http/client";
 import { Listed } from "../ui/change-actions";
 import { LocalizedDateTime } from "../ui/localized";
+import { PageHead } from "../ui/page-head";
 import { BACKGROUND_READ } from "./causes";
 import { CopyDiagnostics } from "./copy-diagnostics";
 import { type Monitoring, monitoringSchema } from "./monitoring-answer";
@@ -90,12 +91,10 @@ export function MonitoringPage() {
   const { state, reload, poll, missed } = useMonitoring();
   return (
     <div className="flex max-w-[80rem] flex-col gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-heading text-2xl">
-          <Trans id="admin.monitoring.title">Monitoring</Trans>
-        </h1>
-        {state.status === "done" ? <CopyDiagnostics answer={state.data} /> : null}
-      </div>
+      <PageHead
+        title={<Trans id="admin.monitoring.title">Monitoring</Trans>}
+        action={state.status === "done" ? <CopyDiagnostics answer={state.data} /> : null}
+      />
       <ProviderNames>
         <Listed state={state} reload={reload} shape="table">
           {(answer) => <Answer answer={answer} missed={missed} again={poll} />}

@@ -6,6 +6,7 @@ import { NotFoundPage } from "../pages/system-pages";
 import { AttentionDot, useAttention } from "../shell/attention";
 import { useShellData } from "../shell/shell-data";
 import { ErrorPanel } from "../ui/error-panel";
+import { TitleSlot } from "../ui/page-head";
 
 const NAV_LINK = "min-h-6 pointer-coarse:min-h-11 link-alone";
 
@@ -42,7 +43,7 @@ export function AdminShell() {
     );
   if ("error" in data || data.admin !== true) return <NotFoundPage />;
   return (
-    <>
+    <TitleSlot>
       <nav
         aria-label={t({ id: "admin.nav_label", message: "Admin sections" })}
         className="flex flex-wrap gap-5"
@@ -74,6 +75,6 @@ export function AdminShell() {
         </NavLink>
       </nav>
       <Outlet />
-    </>
+    </TitleSlot>
   );
 }

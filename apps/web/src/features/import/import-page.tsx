@@ -10,6 +10,7 @@ import { NotFoundPage } from "../../pages/system-pages";
 import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { useFormatPrefs } from "../../ui/localized";
+import { PageHead } from "../../ui/page-head";
 import { type Channel, channelSchema } from "../channels/channel-facts";
 import { ErrorFileButton } from "./error-file";
 import { ChannelNames, type Committed, LINK, type Stage, type Validated } from "./import-data";
@@ -140,9 +141,7 @@ function Wizard({ workspace }: { workspace: string }) {
   };
   return (
     <section className="flex flex-col gap-6" data-testid="import-page">
-      <h1 ref={heading} tabIndex={-1} className="font-heading text-2xl">
-        <Trans id="import.title">Import posts</Trans>
-      </h1>
+      <PageHead ref={heading} tabIndex={-1} title={<Trans id="import.title">Import posts</Trans>} />
       <Steps current={stage.step} />
       {stage.step === "upload" ? (
         <UploadStep

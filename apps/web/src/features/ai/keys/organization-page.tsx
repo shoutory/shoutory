@@ -6,6 +6,7 @@ import { request } from "../../../http/client";
 import { NotFoundPage } from "../../../pages/system-pages";
 import { type Organization, useShellData, type Workspace } from "../../../shell/shell-data";
 import { Listed } from "../../../ui/change-actions";
+import { PageHead } from "../../../ui/page-head";
 import { KeyList } from "./key-list";
 import { organizationAiPath, organizationKeysSchema, serversSchema } from "./keys-data";
 import { Servers } from "./servers";
@@ -26,11 +27,7 @@ async function readPersonal(_schema: z.ZodType<Screen>, path: string): Promise<S
   return { keys: [], ...(await request(serversSchema, `${path}/servers`)) };
 }
 
-const Title = () => (
-  <h1 className="font-heading text-2xl">
-    <Trans id="ai.keys.title">AI keys</Trans>
-  </h1>
-);
+const Title = () => <PageHead title={<Trans id="ai.keys.title">AI keys</Trans>} />;
 
 function Loaded({ org, workspaces }: { org: Organization; workspaces: readonly Workspace[] }) {
   const personal = org.type === "personal";

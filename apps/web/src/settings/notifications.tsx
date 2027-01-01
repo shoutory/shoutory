@@ -13,6 +13,7 @@ import { Button } from "../ui/button";
 import { type Column, DataTable } from "../ui/data-table";
 import { ErrorPanel } from "../ui/error-panel";
 import { LoadingStatus } from "../ui/loading-status";
+import { PageHead } from "../ui/page-head";
 import { Select } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { TextField } from "../ui/text-field";
@@ -358,9 +359,7 @@ function NotificationsSettings({
 }) {
   return (
     <section className="flex flex-col gap-8" data-testid="notifications-settings">
-      <h1 className="font-heading text-2xl">
-        <Trans id="settings.notifications.title">Notifications</Trans>
-      </h1>
+      <PageHead title={<Trans id="settings.notifications.title">Notifications</Trans>} />
       <NoMailNote mail={mail} />
       <Matrix workspace={workspace} initial={initial.groups} />
       <Digest workspace={workspace} digest={initial.digest} />

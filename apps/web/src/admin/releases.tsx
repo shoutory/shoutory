@@ -6,6 +6,7 @@ import { useLoad } from "../account/use-load";
 import { formatNumber, type Locale } from "../i18n/i18n";
 import { Listed } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
+import { PageHead } from "../ui/page-head";
 
 const systemSchema = z.object({
   version: z.string().nullable(),
@@ -91,9 +92,7 @@ export function ReleasesPage() {
   const { state, reload } = useLoad(systemSchema, "/api/v1/admin/system");
   return (
     <>
-      <h1 className="font-heading text-2xl">
-        <Trans id="admin.releases.title">Releases</Trans>
-      </h1>
+      <PageHead title={<Trans id="admin.releases.title">Releases</Trans>} />
       <Listed state={state} reload={reload} shape="detail">
         {(system) => <Details system={system} />}
       </Listed>

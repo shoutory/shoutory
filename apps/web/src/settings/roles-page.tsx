@@ -14,6 +14,7 @@ import { type Column, DataTable } from "../ui/data-table";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { LocalizedNumber, useFormatPrefs } from "../ui/localized";
+import { PageHead } from "../ui/page-head";
 import { blankDraft, cloneOf, type Draft, RoleEditor } from "./role-editor";
 import { holdsStrictlyMore, type RoleRow, roleLabel, rolesSchema } from "./roles";
 
@@ -270,9 +271,7 @@ function Roles({ workspace }: { workspace: Workspace }) {
   const heading = useHeadingFocus();
   return (
     <>
-      <h1 ref={heading.ref} tabIndex={-1} className="font-heading text-2xl outline-none">
-        <Trans id="roles.title">Roles</Trans>
-      </h1>
+      <PageHead ref={heading.ref} tabIndex={-1} title={<Trans id="roles.title">Roles</Trans>} />
       {workspace.permissions.includes("settings.manage") ? (
         <ManageRoles workspace={workspace} heading={heading} />
       ) : (
@@ -290,12 +289,7 @@ function Roles({ workspace }: { workspace: Workspace }) {
 export function RolesPage() {
   const { ws } = useParams();
   const data = useShellData();
-  if ("error" in data)
-    return (
-      <h1 className="font-heading text-2xl">
-        <Trans id="roles.title">Roles</Trans>
-      </h1>
-    );
+  if ("error" in data) return <PageHead title={<Trans id="roles.title">Roles</Trans>} />;
   const workspace = data.workspaces.find((candidate) => candidate.id === ws);
   if (!workspace || workspace.organization_type === "personal") return <NotFoundPage />;
   return <Roles workspace={workspace} />;

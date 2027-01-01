@@ -11,7 +11,7 @@ export function SectionNav() {
   const section = useMenu().find((item) => item.tabs.some((tab) => tab.to === pathname));
   if (section === undefined || section.tabs.length < 2) return null;
   return (
-    <nav aria-label={section.label} className="flex flex-wrap gap-1 px-5 pt-5">
+    <nav aria-label={section.label} className="flex flex-wrap gap-1">
       {section.tabs.map((tab) => (
         <PageLink key={tab.key} page={tab} testId={`tab-${tab.key}`} className={TAB} />
       ))}

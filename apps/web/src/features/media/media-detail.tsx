@@ -17,6 +17,7 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
+import { PageHead } from "../../ui/page-head";
 import {
   asApiError,
   copyStateWords,
@@ -541,9 +542,11 @@ interface BodyProps {
 function Body({ medium, read, ws, base, handlers, notReady }: BodyProps) {
   return (
     <>
-      <h1 data-testid="detail-name" className="font-heading text-2xl wrap-anywhere">
-        <DirText>{medium.file_name}</DirText>
-      </h1>
+      <PageHead
+        data-testid="detail-name"
+        className="wrap-anywhere"
+        title={<DirText>{medium.file_name}</DirText>}
+      />
       <StateLine medium={medium} />
       <MediaActions medium={medium} base={base} handlers={handlers} />
       <Preview

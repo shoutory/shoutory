@@ -24,6 +24,7 @@ import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime } from "../../ui/localized";
+import { PageHead } from "../../ui/page-head";
 import { Switch } from "../../ui/switch";
 import {
   CapabilityChips,
@@ -595,16 +596,17 @@ function HubHeading(props: {
   onAdd: () => void;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 data-testid="hub-heading" className="font-heading text-2xl">
-        <Trans id="channels.hub.title">Channels</Trans>
-      </h1>
-      {props.canConnect ? (
-        <Button rank="primary" ref={props.addRef} data-testid="hub-add" onPress={props.onAdd}>
-          <Trans id="channels.hub.add">Add channel</Trans>
-        </Button>
-      ) : null}
-    </div>
+    <PageHead
+      data-testid="hub-heading"
+      title={<Trans id="channels.hub.title">Channels</Trans>}
+      action={
+        props.canConnect ? (
+          <Button rank="primary" ref={props.addRef} data-testid="hub-add" onPress={props.onAdd}>
+            <Trans id="channels.hub.add">Add channel</Trans>
+          </Button>
+        ) : null
+      }
+    />
   );
 }
 

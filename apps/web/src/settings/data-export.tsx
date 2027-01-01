@@ -11,6 +11,7 @@ import { changeCopy, Listed, useChange } from "../ui/change-actions";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
 import { LocalizedDateTime, LocalizedNumber } from "../ui/localized";
+import { PageHead } from "../ui/page-head";
 
 const exportsSchema = z.array(
   z.object({
@@ -181,9 +182,7 @@ export function DataExportPage() {
   const load = useLoad(exportsSchema, `/api/v1/workspaces/${ws}/data-exports`);
   return (
     <>
-      <h1 className="font-heading text-2xl">
-        <Trans id="data_export.title">Data export</Trans>
-      </h1>
+      <PageHead title={<Trans id="data_export.title">Data export</Trans>} />
       {allowed ? (
         <section className="flex max-w-prose flex-col gap-5">
           <p>

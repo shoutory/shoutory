@@ -12,6 +12,7 @@ import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus, useSettled } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
+import { PageHead } from "../../ui/page-head";
 import { Named } from "../../ui/tooltip";
 import { useNames } from "../posts/post-names";
 import { refusalWords } from "../posts/post-words";
@@ -318,9 +319,7 @@ function Screen({ workspace }: { workspace: string }) {
   const kinds = [...new Set(c.items.map((found) => found.author_kind))].sort();
   return (
     <section className="flex min-w-0 flex-col gap-4" data-testid="calendar-page" data-view={c.view}>
-      <h1 className="font-heading text-2xl">
-        <Trans id="calendar.title">Calendar</Trans>
-      </h1>
+      <PageHead title={<Trans id="calendar.title">Calendar</Trans>} />
       <Toolbar
         view={c.view}
         date={c.date}

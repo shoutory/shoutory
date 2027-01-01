@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, type Ref, useEffect, useState } from "react";
 import { Form } from "react-aria-components";
 import { useParams } from "react-router";
 import { z } from "zod";
@@ -19,6 +19,7 @@ import { DirText } from "../../../ui/dir-text";
 import { EmptyState } from "../../../ui/empty-state";
 import { ErrorPanel } from "../../../ui/error-panel";
 import { useFormatPrefs } from "../../../ui/localized";
+import { PageHead } from "../../../ui/page-head";
 import { Select } from "../../../ui/select";
 import { TextArea } from "../../../ui/text-area";
 import { TextField } from "../../../ui/text-field";
@@ -244,6 +245,27 @@ function AppItem({ app, onDelete }: { app: OAuthApp; onDelete: () => void }) {
   );
 }
 
+const AppsHead = ({ ref, onRegister }: { ref: Ref<HTMLHeadingElement>; onRegister: () => void }) => (
+  <>
+    <PageHead
+      ref={ref}
+      tabIndex={-1}
+      title={<Trans id="oauth_apps.title">OAuth apps</Trans>}
+      action={
+        <Button rank="primary" data-testid="oauth-app-new" onPress={onRegister}>
+          <Trans id="oauth_apps.new">Register an app</Trans>
+        </Button>
+      }
+    />
+    <p className="max-w-prose text-text-muted">
+      <Trans id="oauth_apps.intro">
+        Register an app of your own that people sign in to with their Shoutory account. Each person says what
+        it may reach.
+      </Trans>
+    </p>
+  </>
+);
+
 function Apps({ workspace }: { workspace: string }) {
   const { t } = useLingui();
   const prefs = useFormatPrefs();
@@ -257,20 +279,7 @@ function Apps({ workspace }: { workspace: string }) {
   const shown = formatNumber(connections, prefs);
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 ref={heading.ref} tabIndex={-1} className="font-heading text-2xl outline-none">
-          <Trans id="oauth_apps.title">OAuth apps</Trans>
-        </h1>
-        <Button rank="primary" data-testid="oauth-app-new" onPress={() => setRegistering(true)}>
-          <Trans id="oauth_apps.new">Register an app</Trans>
-        </Button>
-      </div>
-      <p className="mt-2 max-w-prose text-text-muted">
-        <Trans id="oauth_apps.intro">
-          Register an app of your own that people sign in to with their Shoutory account. Each person says
-          what it may reach.
-        </Trans>
-      </p>
+      <AppsHead ref={heading.ref} onRegister={() => setRegistering(true)} />
       <Listed state={state} reload={reload} shape="cards" reserve="min-h-56">
         {(apps) =>
           apps.length === 0 ? (
@@ -338,20 +347,13 @@ function Apps({ workspace }: { workspace: string }) {
 export function OAuthAppsPage() {
   const { ws } = useParams();
   const data = useShellData();
-  if ("error" in data)
-    return (
-      <h1 className="font-heading text-2xl">
-        <Trans id="oauth_apps.title">OAuth apps</Trans>
-      </h1>
-    );
+  if ("error" in data) return <PageHead title={<Trans id="oauth_apps.title">OAuth apps</Trans>} />;
   const workspace = data.workspaces.find((candidate) => candidate.id === ws);
   if (!workspace) return <NotFoundPage />;
   if (!workspace.permissions.includes("developers.manage")) {
     return (
       <>
-        <h1 className="font-heading text-2xl">
-          <Trans id="oauth_apps.title">OAuth apps</Trans>
-        </h1>
+        <PageHead title={<Trans id="oauth_apps.title">OAuth apps</Trans>} />
         <p>
           <Trans id="oauth_apps.need_permission">
             You need the permission to manage developer tools to see apps. Ask an owner or admin of this

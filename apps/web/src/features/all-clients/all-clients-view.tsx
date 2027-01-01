@@ -7,6 +7,7 @@ import { Button } from "../../ui/button";
 import { ErrorPanel } from "../../ui/error-panel";
 import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
+import { PageHead } from "../../ui/page-head";
 import type { ListState } from "./all-clients-data";
 
 /** The heading of an all-clients screen and the way between the four of them. */
@@ -15,9 +16,7 @@ export function AllClientsFrame({ title, children }: { title: ReactNode; childre
   const { t } = useLingui();
   return (
     <div className="flex flex-col gap-5">
-      <h1 tabIndex={-1} className="font-heading text-2xl outline-none">
-        {title}
-      </h1>
+      <PageHead tabIndex={-1} title={title} />
       <nav
         aria-label={t({ id: "all_clients.nav", message: "All clients views" })}
         className="flex flex-wrap gap-1"

@@ -7,6 +7,7 @@ import { EmptyState } from "../../../ui/empty-state";
 import { ErrorPanel } from "../../../ui/error-panel";
 import { keepPlace } from "../../../ui/keep-place";
 import { LoadingStatus } from "../../../ui/loading-status";
+import { PageHead } from "../../../ui/page-head";
 import { Select } from "../../../ui/select";
 import { DeveloperGate } from "../developer-gate";
 import {
@@ -195,7 +196,7 @@ export function RequestLogPage() {
     >
       {(workspace) => (
         <>
-          <h1 className="font-heading text-2xl">{title}</h1>
+          <PageHead title={title} />
           <p data-testid="request-intro" className="mb-4 max-w-prose text-text-muted">
             <Trans id="request_log.intro">
               Calls that API keys and connected apps made to this workspace, newest first.

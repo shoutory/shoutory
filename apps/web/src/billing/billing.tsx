@@ -11,6 +11,7 @@ import { useShellData, type Workspace } from "../shell/shell-data";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
 import { LoadingStatus } from "../ui/loading-status";
+import { PageHead } from "../ui/page-head";
 
 const entitlement = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("unlimited") }),
@@ -69,11 +70,7 @@ function Usage({ workspace }: { workspace: Workspace }) {
   );
 }
 
-const BillingHeading = () => (
-  <h1 className="font-heading text-2xl">
-    <Trans id="billing.title">Billing</Trans>
-  </h1>
-);
+const BillingHeading = () => <PageHead title={<Trans id="billing.title">Billing</Trans>} />;
 
 export function BillingPage() {
   const { org: id } = useParams();

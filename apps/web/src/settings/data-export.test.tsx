@@ -98,7 +98,7 @@ describe("the export states", () => {
 
   it("does not offer links for an expired export", async () => {
     const { host } = await open(withRows([row({ state: "expired" })]));
-    expect(host.querySelectorAll("main a")).toHaveLength(0);
+    expect([...host.querySelectorAll("main a")].filter((link) => !link.closest("nav"))).toHaveLength(0);
   });
 });
 

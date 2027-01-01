@@ -18,6 +18,7 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime, LocalizedNumber } from "../../ui/localized";
+import { PageHead } from "../../ui/page-head";
 import { SearchBox } from "../../ui/search-box";
 import { Select } from "../../ui/select";
 import { StatusTag, TagRow } from "../../ui/tag";
@@ -555,9 +556,7 @@ function Posts({ ws }: { ws: string }) {
       data-state={stateName(state, show, narrowedDown)}
       className="flex flex-col gap-5"
     >
-      <h1 className="font-heading text-2xl">
-        <Trans id="posts.title">Posts</Trans>
-      </h1>
+      <PageHead title={<Trans id="posts.title">Posts</Trans>} />
       <div className="flex flex-wrap items-end gap-5">
         <Filter show={show} onChange={(next) => choose(next)} />
         <NarrowFilters workspace={ws} narrow={narrow} onChange={(to) => choose(show, { ...narrow, ...to })} />

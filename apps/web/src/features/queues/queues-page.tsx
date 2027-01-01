@@ -11,6 +11,7 @@ import { Button } from "../../ui/button";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus, useFirstSettled } from "../../ui/loading-status";
+import { PageHead } from "../../ui/page-head";
 import { useTemporal } from "../../zones/zone-pair";
 import { type Channel, channelSchema } from "../channels/channel-facts";
 import { QueueCard } from "./queue-card";
@@ -24,16 +25,8 @@ const channelList = z.array(channelSchema);
 
 type Editing = { queue: Queue | null } | null;
 
-// As tall as the New queue button, so the row does not grow when the button joins it.
 function Header({ children }: { children?: ReactNode }) {
-  return (
-    <div className="flex min-h-10 flex-wrap items-center justify-between gap-3">
-      <h1 className="font-heading text-2xl">
-        <Trans id="queues.title">Queues</Trans>
-      </h1>
-      {children}
-    </div>
-  );
+  return <PageHead title={<Trans id="queues.title">Queues</Trans>} action={children} />;
 }
 
 function QueueList({

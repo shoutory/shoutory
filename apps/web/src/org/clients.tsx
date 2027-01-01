@@ -20,6 +20,7 @@ import { Dialog } from "../ui/dialog";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
+import { PageHead } from "../ui/page-head";
 import { Select } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { TextField } from "../ui/text-field";
@@ -292,9 +293,7 @@ function Clients({ org, clients }: { org: Organization; clients: Workspace[] }) 
   }, [added]);
   return (
     <>
-      <h1 ref={heading} tabIndex={-1} className="font-heading text-2xl outline-none">
-        <Trans id="org.clients.title">Clients</Trans>
-      </h1>
+      <PageHead ref={heading} tabIndex={-1} title={<Trans id="org.clients.title">Clients</Trans>} />
       <p role="status">{added > 0 ? <Trans id="org.clients.added">Client added.</Trans> : null}</p>
       {empty && canAdd ? null : (
         <div className="flex flex-col items-start gap-2">
@@ -339,12 +338,7 @@ function Clients({ org, clients }: { org: Organization; clients: Workspace[] }) 
 export function ClientsPage() {
   const { org: id } = useParams();
   const data = useShellData();
-  if ("error" in data)
-    return (
-      <h1 className="font-heading text-2xl">
-        <Trans id="org.clients.title">Clients</Trans>
-      </h1>
-    );
+  if ("error" in data) return <PageHead title={<Trans id="org.clients.title">Clients</Trans>} />;
   const org = data.organizations.find((candidate) => candidate.id === id);
   if (!org || org.type === "personal") return <NotFoundPage />;
   return (

@@ -16,6 +16,7 @@ import {
 import { EmptyState } from "../../../ui/empty-state";
 import { ErrorPanel } from "../../../ui/error-panel";
 import { keepPlace } from "../../../ui/keep-place";
+import { PageHead } from "../../../ui/page-head";
 import { DeveloperGate } from "../developer-gate";
 import { WEBHOOKS_REFUSED } from "../webhooks/write-copy";
 import { DeliveryItem } from "./delivery-item";
@@ -198,9 +199,7 @@ function Attempts({ workspace, endpoint }: { workspace: string; endpoint: string
       >
         <Trans id="webhooks.log.back">Back to webhooks</Trans>
       </Link>
-      <h1 ref={heading.ref} tabIndex={-1} className="font-heading text-2xl outline-none">
-        <Trans id="webhooks.log.title">Delivery log</Trans>
-      </h1>
+      <PageHead ref={heading.ref} tabIndex={-1} title={<Trans id="webhooks.log.title">Delivery log</Trans>} />
       <p className="mt-2 max-w-prose text-text-muted">
         <Trans id="webhooks.log.intro">Attempts from the last 30 days, newest first.</Trans>
       </p>

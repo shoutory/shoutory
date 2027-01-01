@@ -12,6 +12,7 @@ import { changeCopy, Listed, useChange } from "../ui/change-actions";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { LocalizedDateTime } from "../ui/localized";
+import { PageHead } from "../ui/page-head";
 import { ArchivedBanner } from "./archive";
 import { TypedConfirm } from "./typed-confirm";
 
@@ -205,9 +206,7 @@ export function DangerPage() {
   const current = "error" in data ? undefined : data.workspaces.find((one) => one.id === ws);
   return (
     <>
-      <h1 className="font-heading text-2xl">
-        <Trans id="danger.title">Delete workspace</Trans>
-      </h1>
+      <PageHead title={<Trans id="danger.title">Delete workspace</Trans>} />
       {current ? <DangerBody workspace={current.id} name={current.name} /> : null}
     </>
   );

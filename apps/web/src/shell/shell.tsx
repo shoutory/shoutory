@@ -13,6 +13,7 @@ import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
 import { LoadingStatus } from "../ui/loading-status";
+import { PageHead, TitleSlot } from "../ui/page-head";
 import { PHONE, useMediaQuery } from "../ui/use-media-query";
 import { AccountMenu, HelpLink } from "./account-menu";
 import { AttentionProvider } from "./attention";
@@ -115,21 +116,21 @@ export function Shell() {
               <TopBar />
             </div>
             <Rail />
-            {/* A section's tabs are navigation, so they stand before the page's content, not inside it. */}
-            <div className="flex min-w-0 flex-col">
-              <SectionNav />
-              <main
-                id="main"
-                tabIndex={-1}
-                className="flex min-w-0 flex-col gap-5 px-5 py-8 pb-20 outline-none md:pb-8 [nav+&]:pt-5"
-              >
-                <NoticeLine />
-                <OfflineBanner />
-                <ArchiveBanners />
-                <RestoreBanner />
+            <main
+              id="main"
+              tabIndex={-1}
+              className="flex w-full min-w-0 max-w-7xl flex-col gap-6 px-4 py-6 pb-20 outline-none md:px-6 md:pb-6 xl:px-8"
+            >
+              {/* What every page shows alike stands first, so each title is at the same height; tabs follow it. */}
+              <NoticeLine />
+              <OfflineBanner />
+              <ArchiveBanners />
+              <RestoreBanner />
+              <TitleSlot>
+                <SectionNav />
                 <Outlet />
-              </main>
-            </div>
+              </TitleSlot>
+            </main>
           </div>
         </NoticeProvider>
       </AttentionProvider>
@@ -137,11 +138,7 @@ export function Shell() {
   );
 }
 
-const Welcome = () => (
-  <h1 className="font-heading text-2xl">
-    <Trans id="shell.welcome">Welcome to Shoutory</Trans>
-  </h1>
-);
+const Welcome = () => <PageHead title={<Trans id="shell.welcome">Welcome to Shoutory</Trans>} />;
 
 function NoWorkspaces() {
   return (
@@ -252,9 +249,7 @@ function Today({ current }: { current: Workspace }) {
   const placed = !setup.allowed || setup.failure !== null || !setup.loading;
   return (
     <>
-      <h1 className="font-heading text-2xl" data-testid="workspace-name">
-        <DirText>{current.name}</DirText>
-      </h1>
+      <PageHead data-testid="workspace-name" title={<DirText>{current.name}</DirText>} />
       <AttentionList ws={current.id} onAnswered={() => setAnswered(true)} />
       {/* The list above is of unknown length until it answers: what follows loads beside it and waits, hidden, so
           that it is never pushed down. */}

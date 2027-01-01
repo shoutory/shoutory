@@ -13,6 +13,7 @@ import { type Column, DataTable } from "../../../ui/data-table";
 import { DirText } from "../../../ui/dir-text";
 import { EmptyState } from "../../../ui/empty-state";
 import { DATE_CELL, LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
+import { PageHead } from "../../../ui/page-head";
 import { scopeWords } from "../consent/consent-data";
 import { ConnectPanel } from "./connect-panel";
 import {
@@ -385,9 +386,11 @@ export function ConnectedAppsPage() {
   return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-2">
-        <h1 ref={heading.ref} tabIndex={-1} className="font-heading text-2xl outline-none">
-          <Trans id="connected_apps.title">Connected apps</Trans>
-        </h1>
+        <PageHead
+          ref={heading.ref}
+          tabIndex={-1}
+          title={<Trans id="connected_apps.title">Connected apps</Trans>}
+        />
         <p className="text-text-muted">
           <Trans id="connected_apps.intro">
             These apps can act for you in the workspaces shown. They never do more than your role allows.
