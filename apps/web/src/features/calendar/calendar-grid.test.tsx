@@ -57,6 +57,25 @@ describe("the grid as a region", () => {
   });
 });
 
+describe("the day on a phone", () => {
+  // A time grid with no height of its own starts at midnight; the list starts at the first post.
+  it("is a list, so it opens on the first post and not at midnight", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query) =>
+        ({
+          matches: query.includes("max-width"),
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        }) as never,
+    );
+    const host = mount({ view: "day" });
+    await vi.waitFor(() => expect(host.querySelector('[data-testid="seeded"]')).not.toBeNull());
+    expect(host.textContent).not.toMatch(/12\s?a\.?m|00:00/i);
+    vi.restoreAllMocks();
+  });
+});
+
 describe("what reaches the grid", () => {
   it.each([
     [1, "Mon"],
