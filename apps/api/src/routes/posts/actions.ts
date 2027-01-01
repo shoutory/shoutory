@@ -46,6 +46,8 @@ export interface ActionFacts {
   readonly onHold: boolean;
   /** A restore holds the target: it may have gone out already, so nothing but a member's own answer moves it. */
   readonly restoreHeld: boolean;
+  /** Whether the network gave the post an id; without one no edit and no delete can reach it. Absent counts as yes. */
+  readonly hasRemoteId?: boolean;
   /** A signed-in person asks: only a person may release a client's hold. */
   readonly person: boolean;
   readonly now: Date;
@@ -62,7 +64,7 @@ const WAITING: ReadonlySet<string> = new Set(["pending", "retry_wait", "paused",
 const NEEDS_PERSON: ReadonlySet<string> = new Set(["needs_human", "unverified", "missed"]);
 
 function publishedActions(facts: ActionFacts, busy: boolean): TargetAction[] {
-  if (facts.publishedAt === null || busy) return [];
+  if (facts.publishedAt === null || busy || facts.hasRemoteId === false) return [];
   const capabilities = facts.provider?.capabilities ?? [];
   const closesAt = facts.publishedAt.getTime();
   const inWindow = (window: number | undefined) =>

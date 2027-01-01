@@ -174,6 +174,17 @@ const CASES: [string, ActionFacts, string[]][] = [
   ],
 ];
 
+describe("a post the network never gave an id", () => {
+  // A person's word that it went out carries no id, so neither can be sent to the network.
+  it.each([
+    [true, ["edit", "delete"]],
+    [false, []],
+  ] as const)("with an id %s offers %j of edit and delete", (hasRemoteId, offered) => {
+    const actions = targetActions(published({ hasRemoteId }));
+    expect(actions.filter((one) => one === "edit" || one === "delete")).toEqual(offered);
+  });
+});
+
 describe("targetActions", () => {
   it.each(CASES)("%s", (_name, facts, expected) => {
     expect(targetActions(facts)).toEqual(expected);

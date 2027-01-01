@@ -113,6 +113,10 @@ const targetSchema = z.object({
   client_held: z.boolean().optional(),
   /** Still waiting in a restored workspace, and it may have been sent early after the backup. */
   may_have_gone_out: z.boolean().optional(),
+  /** It is out, and the network never gave it an id to change it by. */
+  no_remote_id: z.boolean().optional(),
+  /** A person said it went out: its time is the time of that word. */
+  confirmed_by_person: z.boolean().optional(),
 });
 export type Target = z.infer<typeof targetSchema>;
 

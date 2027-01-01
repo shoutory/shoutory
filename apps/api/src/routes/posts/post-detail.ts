@@ -78,6 +78,14 @@ export const TARGETS_COLUMN = `
             ORDER BY o.created_at DESC, o.id DESC LIMIT 1))
         || CASE WHEN ${MAY_HAVE_GONE_OUT} THEN jsonb_build_object('may_have_gone_out', true) ELSE '{}'::jsonb END
         || CASE WHEN ${COPY_FAILED} THEN jsonb_build_object('copy_failed', true) ELSE '{}'::jsonb END
+        || CASE WHEN s.published_at IS NOT NULL AND s.external_id IS NULL
+          THEN jsonb_build_object('no_remote_id', true) ELSE '{}'::jsonb END
+        -- A person's word that it went out: the time kept is the time of that word, not of the post.
+        || CASE WHEN EXISTS (SELECT 1 FROM app.operations AS o JOIN app.operation_evidence AS e
+              ON e.workspace_id = o.workspace_id AND e.operation_id = o.id
+            WHERE o.workspace_id = s.workspace_id AND o.variant_id = s.id AND o.kind = 'publish'
+              AND o.state = 'published' AND o.part_index = 0 AND e.kind = 'human_confirmed' AND e.outcome_kind = 'post')
+          THEN jsonb_build_object('confirmed_by_person', true) ELSE '{}'::jsonb END
         || coalesce((${THREAD_PARTS}), '{}'::jsonb)
         -- A client's hold under a restore's, which the reason above hides; it never leaves the server.
         || CASE WHEN s.restore_held_at IS NOT NULL AND s.held_at IS NOT NULL
@@ -117,6 +125,8 @@ export interface RawTarget {
   hold_reason: string | null;
   client_held?: boolean;
   may_have_gone_out?: boolean;
+  no_remote_id?: boolean;
+  confirmed_by_person?: boolean;
   operation:
     | ({
         state: string;
@@ -151,6 +161,7 @@ export function actionFactsOf(target: RawTarget, facts: DetailFacts): ActionFact
     scheduleState: target.schedule_state,
     presence: target.presence,
     publishedAt: target.published_at === null ? null : new Date(target.published_at),
+    hasRemoteId: target.no_remote_id !== true,
     operation: target.operation,
     postAuthorId: facts.authorId,
     principalId: facts.scope.principalId,
@@ -164,6 +175,12 @@ export function actionFactsOf(target: RawTarget, facts: DetailFacts): ActionFact
   };
 }
 
+// What the post's page says of a post that is out, beside what it offers.
+const personalFlags = (noId: boolean | undefined, attested: boolean | undefined) => ({
+  ...(noId === true ? { no_remote_id: true as const } : {}),
+  ...(attested === true ? { confirmed_by_person: true as const } : {}),
+});
+
 // The provider id leaves the answer: the screens work from the actions, not from who the provider is.
 export function targetsWithActions(
   targets: readonly RawTarget[],
@@ -171,12 +188,15 @@ export function targetsWithActions(
 ): (Omit<RawTarget, "provider_id" | "operation" | "client_held" | "may_have_gone_out"> & {
   client_held?: true;
   may_have_gone_out?: true;
+  no_remote_id?: true;
+  confirmed_by_person?: true;
   operation: (NonNullable<RawTarget["operation"]> & { resolutions: Resolution[] }) | null;
   actions: TargetAction[];
   confirms: boolean;
 })[] {
   return targets.map((raw) => {
-    const { provider_id: _providerId, client_held: clientHeld, may_have_gone_out: early, ...target } = raw;
+    const { provider_id: _providerId, client_held: clientHeld, may_have_gone_out: early, ...rest } = raw;
+    const { no_remote_id: noId, confirmed_by_person: attested, ...target } = rest;
     const answers = facts.person && facts.scope.permissions.has("publish.resolve");
     const actionFacts = actionFactsOf(raw, facts);
     const op = target.operation;
@@ -196,6 +216,7 @@ export function targetsWithActions(
       // A restore's hold hides a client's under it; a person is told of both before one press lifts them.
       ...(clientHeld === true && facts.person ? { client_held: true } : {}),
       ...(early === true && answers ? { may_have_gone_out: true } : {}),
+      ...(facts.person ? personalFlags(noId, attested) : {}),
       operation,
       actions: targetActions(actionFacts),
       confirms: manifest !== undefined && manifest.readBackMode !== "E",

@@ -4064,6 +4064,10 @@ msgid "posts.evidence.confirmed"
 msgstr "Confirmed"
 
 #. js-lingui-explicit-id
+msgid "posts.target.confirmed_at"
+msgstr "Confirmed as published <0/>"
+
+#. js-lingui-explicit-id
 msgid "posts.evidence.you"
 msgstr "Confirmed by you"
 
@@ -12812,6 +12816,10 @@ msgstr "Shoutory {own}, other programs {other}"
 #. js-lingui-explicit-id
 msgid "system.startup_failure.title"
 msgstr "Shoutory did not start correctly"
+
+#. js-lingui-explicit-id
+msgid "posts.target.no_id"
+msgstr "Shoutory has no id for this post on the network, so it cannot be edited or deleted from here."
 
 #. js-lingui-explicit-id
 msgid "system.about.licence"

@@ -239,7 +239,11 @@ function TargetTimes({ target }: { target: Target }) {
   const published = dateOf(target.published_at);
   const due = dateOf(target.due_at);
   if (published !== null) {
-    return (
+    return target.confirmed_by_person ? (
+      <Trans id="posts.target.confirmed_at">
+        Confirmed as published <LocalizedDateTime value={published} timeZone={readZone()} />
+      </Trans>
+    ) : (
       <Trans id="posts.row.published_at">
         Published <LocalizedDateTime value={published} timeZone={readZone()} />
       </Trans>
@@ -440,6 +444,13 @@ function TargetSummary({ target, named, unapprovable, readAt }: SummaryProps) {
       <p className="text-sm text-text-muted">
         <TargetTimes target={target} />
       </p>
+      {target.no_remote_id ? (
+        <p data-testid="target-no-id" className="text-sm text-text-muted">
+          <Trans id="posts.target.no_id">
+            Shoutory has no id for this post on the network, so it cannot be edited or deleted from here.
+          </Trans>
+        </p>
+      ) : null}
       {line === null ? null : (
         <p data-testid="target-evidence" className="text-sm">
           <EvidenceWords line={line} provider={named.provider} />

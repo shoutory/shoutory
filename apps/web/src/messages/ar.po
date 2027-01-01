@@ -4064,6 +4064,10 @@ msgid "posts.evidence.confirmed"
 msgstr "مؤكَّد"
 
 #. js-lingui-explicit-id
+msgid "posts.target.confirmed_at"
+msgstr "تأكّد نشره <0/>"
+
+#. js-lingui-explicit-id
 msgid "posts.evidence.you"
 msgstr "تأكدتَ أنت منه"
 
@@ -12812,6 +12816,10 @@ msgstr "Shoutory: {own}، برامج أخرى: {other}"
 #. js-lingui-explicit-id
 msgid "system.startup_failure.title"
 msgstr "لم يبدأ Shoutory عمله بشكل صحيح"
+
+#. js-lingui-explicit-id
+msgid "posts.target.no_id"
+msgstr "ليس لدى Shoutory معرّف لهذا المنشور على الشبكة، فلا يمكن تعديله أو حذفه من هنا."
 
 #. js-lingui-explicit-id
 msgid "system.about.licence"

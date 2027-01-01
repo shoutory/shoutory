@@ -54,6 +54,18 @@ describe("sharing a post's preview", () => {
   });
 });
 
+describe("a post a person said went out", () => {
+  // The kept time is when they said so, and without an id nothing can be sent to change the post.
+  it("says when it was confirmed and why nothing can change it, and claims no time of publishing", async () => {
+    const { host } = await visit(
+      showing(detailTarget({ confirmed_by_person: true, no_remote_id: true, actions: ["duplicate"] })),
+    );
+    expect(host.textContent).toContain("Confirmed as published");
+    expect(host.textContent).not.toMatch(/(?<!Confirmed as )Published \D*\d{4}/);
+    expect(text(host, "target-no-id")).toContain("cannot be edited or deleted from here");
+  });
+});
+
 const waiting = {
   published_at: null,
   schedule_state: "scheduled",
