@@ -175,7 +175,7 @@ function Actions({
   const pressed = session.items[0]?.sent;
   const channels = fittable(open.targets).length;
   return (
-    <div className="flex flex-col items-start gap-2">
+    <div data-testid="ai-actions" className="flex flex-wrap items-start gap-2">
       {ACTIONS.filter((one) => offered(open, one, fitted)).map((one) => {
         const mine = busy && pressed?.action === one.action && pressed.language === one.language;
         // An action is offered only where its figure is known.
@@ -205,7 +205,7 @@ function Actions({
         );
       })}
       {busy ? (
-        <p data-testid="ai-running" className="text-sm text-text-muted">
+        <p data-testid="ai-running" className="basis-full text-sm text-text-muted">
           <Trans id="ai.write.running">Closing this does not stop the request. It still counts.</Trans>
         </p>
       ) : null}

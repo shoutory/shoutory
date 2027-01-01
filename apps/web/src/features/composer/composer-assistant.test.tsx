@@ -200,6 +200,21 @@ describe("the figure that is shown", () => {
   });
 });
 
+describe("the actions in the sheet", () => {
+  // Seven full rows pushed the suggestion out of sight on a phone.
+  it("stand side by side and wrap, each with its own line under it", async () => {
+    await open();
+    await openPanel();
+    const row = byId("ai-actions");
+    expect(row?.className).toContain("flex-wrap");
+    expect(row?.className).not.toContain("flex-col");
+    for (const action of document.querySelectorAll('[data-testid^="ai-action-"]')) {
+      expect(action.parentElement?.parentElement).toBe(row);
+    }
+    expect(byId("ai-cost-channels")?.parentElement?.parentElement).toBe(row);
+  });
+});
+
 describe("instead of the actions", () => {
   it("says that the text is too long instead of the actions", async () => {
     const tooLong = () => refusal("unprocessable_content", 422, { reason: "ai_text_too_long" });
