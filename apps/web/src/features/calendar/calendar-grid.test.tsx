@@ -76,6 +76,37 @@ describe("the day on a phone", () => {
   });
 });
 
+describe("where a day or week grid opens", () => {
+  const post = (id: string, start: string) => ({ id, title: id, start });
+  it.each([
+    [
+      "week",
+      "at the earliest post of the week",
+      [post("a", "2026-12-02T14:40:00Z"), post("b", "2026-12-03T11:00:00Z")],
+      660,
+    ],
+    ["day", "at the row of the day's post", [post("a", "2026-12-02T14:40:00Z")], 870],
+    ["week", "at the start of the working day with no post", [], 480],
+    [
+      "day",
+      "at the start of the working day when the post is on another day",
+      [post("a", "2026-12-05T03:00:00Z")],
+      480,
+    ],
+  ] as const)("opens the %s %s", async (view, _name, events, minute) => {
+    // Each row of the grid stands where its time of day says.
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const [hour, min] = (this.getAttribute("data-time") ?? "0:0").split(":").map(Number);
+      return { top: (hour ?? 0) * 60 + (min ?? 0) } as DOMRect;
+    });
+    const host = mount({ view, events: [...events] });
+    const region = host.querySelector<HTMLElement>('[data-testid="calendar-grid"]');
+    await vi.waitFor(() => expect(region?.scrollTop).toBe(minute));
+    expect(region?.className).toContain("max-h-");
+    vi.restoreAllMocks();
+  });
+});
+
 describe("what reaches the grid", () => {
   it.each([
     [1, "Mon"],

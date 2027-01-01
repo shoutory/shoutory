@@ -248,6 +248,7 @@ function Grid({
       firstDay={c.week.firstDay}
       weekend={c.week.weekend}
       events={c.events}
+      {...(c.state.status === "done" ? { answer: c.state.path } : {})}
       card={(id) => {
         const found = c.byId.get(id);
         if (found === undefined) return null;

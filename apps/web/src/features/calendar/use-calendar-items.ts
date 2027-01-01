@@ -12,6 +12,8 @@ export type ItemsState =
       readonly truncated: boolean;
       /** When this answer was read. */
       readonly at: Date;
+      /** The address the answer was read from. */
+      readonly path: string;
     }
   | { readonly status: "failed"; readonly error: ApiError };
 
@@ -40,7 +42,7 @@ export function useCalendarItems(path: string | null) {
         if (controller.signal.aborted) return;
         setBehind(false);
         shown.current = path;
-        setState({ status: "done", ...answer, at: new Date() });
+        setState({ status: "done", ...answer, at: new Date(), path });
       },
       (error: unknown) => {
         if (controller.signal.aborted) return;

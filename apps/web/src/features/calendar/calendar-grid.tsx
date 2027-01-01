@@ -13,6 +13,7 @@ import { type ReactNode, useEffect, useRef } from "react";
 import type { LoadingShape } from "../../ui/loading-status";
 import { useMediaQuery } from "../../ui/use-media-query";
 import "./calendar.css";
+import { useOpeningTime } from "./opening-time";
 import { FC_VIEW, type View } from "./query-range";
 import { fcFirstDay } from "./week-info";
 
@@ -31,6 +32,8 @@ export interface GridProps {
   firstDay: number;
   weekend: readonly number[];
   events: EventInput[];
+  /** Names the answer the events came from, so a time grid finds its opening hour again for a new one. */
+  answer?: string;
   /** What an event shows: the card of the item the id names. */
   card: (id: string) => ReactNode;
   onOpen: (id: string) => void;
@@ -115,13 +118,17 @@ export function CalendarGrid(props: GridProps) {
   useEffect(() => {
     ref.current?.getApi().changeView(shown, date);
   }, [shown, date]);
+  const { zone, answer, events } = props;
+  const region = useOpeningTime({ shown, date, zone, answer, events, calendar: ref });
   const weekendClass = (info: { dow: number }) =>
     props.weekend.includes(isoDay(info.dow)) ? "calendar-weekend" : undefined;
   return (
-    // The library gets no height of its own (`height="auto"`), so it has no scroll area inside the page; any sideways
-    // overflow on a narrow screen scrolls in this region, which has a name and takes the keyboard.
+    // The library gets no height of its own (`height="auto"`), so it has no scroll area of its own. This region, which
+    // has a name and takes the keyboard, scrolls sideways on a narrow screen, and up and down for a time grid, so that
+    // the grid can open at an hour other than midnight.
     <section
-      className="calendar-grid min-w-0 overflow-x-auto"
+      ref={region.ref}
+      className={`calendar-grid min-w-0 overflow-x-auto${region.scrollClass}`}
       data-testid="calendar-grid"
       dir={props.direction}
       aria-label={t({ id: "calendar.grid_label", message: "Calendar" })}
