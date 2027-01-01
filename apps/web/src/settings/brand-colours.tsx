@@ -74,7 +74,7 @@ export function ColourFields({
           label={label}
           name={field}
           testId={`branding-${field}`}
-          placeholder={t({ id: "org.branding.ph.colour", message: "#1a73e8" })}
+          placeholder={t({ id: "org.branding.ph.colour", message: "#RRGGBB" })}
           value={value[field]}
           onChange={(colour) => onChange({ ...value, [field]: colour })}
           {...(value[field] !== "" && !HEX_COLOR.test(value[field])

@@ -477,8 +477,8 @@ describe("the fields show an example", () => {
   ];
 
   it.each([
-    ["en" as const, ["#1a73e8", "#1a73e8", "#1a73e8", "#1a73e8", "hello@agency.com", "Agency name"]],
-    ["ar" as const, ["#1a73e8", "#1a73e8", "#1a73e8", "#1a73e8", "hello@agency.com", "اسم الوكالة"]],
+    ["en" as const, ["#RRGGBB", "#RRGGBB", "#RRGGBB", "#RRGGBB", "hello@agency.com", "Agency name"]],
+    ["ar" as const, ["#RRGGBB", "#RRGGBB", "#RRGGBB", "#RRGGBB", "hello@agency.com", "اسم الوكالة"]],
   ])(
     "names a colour, an address and a sender name before anything is typed, in %s",
     async (locale, expected) => {

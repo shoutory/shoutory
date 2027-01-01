@@ -668,7 +668,7 @@ msgstr "@team_updates"
 
 #. js-lingui-explicit-id
 msgid "org.branding.ph.colour"
-msgstr "#1a73e8"
+msgstr "#RRGGBB"
 
 #. js-lingui-explicit-id
 msgid "posts.meaning.did_not_go"
