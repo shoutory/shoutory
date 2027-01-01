@@ -234,6 +234,19 @@ describe("uploading from the composer", () => {
     expect(allById("media-item")).toHaveLength(1);
   });
 
+  it("a file removed from the post leaves the list of sent files", async () => {
+    await open({
+      answer: (call) =>
+        call.method === "POST" && call.path === "media"
+          ? json({ data: { id: ID_1, duplicate: true } }, 201)
+          : undefined,
+    });
+    await send(new File([new Uint8Array([1, 2, 3])], "photo.png", { type: "image/png" }), "media-item");
+    await click(byId("media-remove") as HTMLElement);
+    await settle();
+    expect(byId("upload-entry")).toBeNull();
+  });
+
   it("a HEIC photo says how to send a JPEG instead, and offers no second try", async () => {
     const error = { code: "unprocessable_content", message: "x", requestId: "r" };
     await open({

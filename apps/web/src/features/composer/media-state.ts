@@ -131,6 +131,8 @@ export interface Entry {
   status: "uploading" | "done" | "failed";
   duplicate: boolean;
   error: ApiError | null;
+  /** The file it became, once sent. */
+  mediaId?: string;
 }
 
 type Uploaded = (id: string, mime: string, duplicate: boolean, name: string, key: number) => void;
@@ -180,7 +182,7 @@ export function useUploader(workspace: string, onUploaded: Uploaded) {
           },
           onProgress: (percent) => change(key, { percent }),
         });
-        change(key, { status: "done", duplicate: done.duplicate, percent: 100 });
+        change(key, { status: "done", duplicate: done.duplicate, percent: 100, mediaId: done.id });
         (one.into ?? onDone.current)(done.id, one.file.type, done.duplicate, one.file.name, key);
       } catch (error) {
         if (!(error instanceof ApiError)) throw error;
@@ -204,5 +206,7 @@ export function useUploader(workspace: string, onUploaded: Uploaded) {
     last.current = key;
     void run(key);
   };
-  return { entries, add, retry, last };
+  // A file taken off what it was sent for is no longer listed as sent.
+  const forget = (mediaId: string) => setEntries((now) => now.filter((entry) => entry.mediaId !== mediaId));
+  return { entries, add, retry, forget, last };
 }

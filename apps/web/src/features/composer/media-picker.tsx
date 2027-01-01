@@ -201,7 +201,14 @@ function useFileNotes(ids: readonly string[], fits: ReturnType<typeof useFits>, 
 
 type Files = ReturnType<typeof useFiles>;
 
-function Items({ workspace, files, readOnly }: { workspace: string; files: Files; readOnly: boolean }) {
+interface ItemsProps {
+  workspace: string;
+  files: Files;
+  readOnly: boolean;
+  onRemoved: (mediaId: string) => void;
+}
+
+function Items({ workspace, files, readOnly, onRemoved }: ItemsProps) {
   const { list, edit } = files;
   return (
     <ul className="flex flex-col gap-2">
@@ -215,7 +222,10 @@ function Items({ workspace, files, readOnly }: { workspace: string; files: Files
           smaller={files.smallerOf(medium.media_id)}
           altLength={files.altLength}
           readOnly={readOnly}
-          onRemove={() => edit((now) => now.filter((one) => one.media_id !== medium.media_id))}
+          onRemove={() => {
+            edit((now) => now.filter((one) => one.media_id !== medium.media_id));
+            onRemoved(medium.media_id);
+          }}
           onAlt={(alt) =>
             edit((now) =>
               now.map((one) =>
@@ -253,7 +263,7 @@ export function MediaSection(props: FilesArgs & { readOnly: boolean }) {
           <Trans id="composer.media.same">Same files as the base</Trans>
         </p>
       ) : null}
-      <Items workspace={workspace} files={files} readOnly={readOnly} />
+      <Items workspace={workspace} files={files} readOnly={readOnly} onRemoved={uploader.forget} />
       {readOnly ? null : (
         <div className="flex flex-wrap items-start gap-3">
           <Button
