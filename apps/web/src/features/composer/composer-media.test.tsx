@@ -273,6 +273,20 @@ describe("uploading from the composer", () => {
   });
 });
 
+describe("leaving the composer while a file is being sent", () => {
+  it("asks inside the app too, and stays on the page until the person chooses", async () => {
+    const { router } = await open({
+      answer: (call) =>
+        call.method === "POST" && call.path === "media" ? new Promise<Response>(() => undefined) : undefined,
+    });
+    await send(new File([new Uint8Array([1])], "photo.png", { type: "image/png" }), "upload-entry");
+    await act(async () => void router.navigate("/w/w1/calendar"));
+    await settle();
+    expect(byId("upload-leave-stay")).not.toBeNull();
+    expect(router.state.location.pathname).toBe(`/w/w1/posts/${POST}/edit`);
+  });
+});
+
 describe("a file being sent when another tab is opened", () => {
   it("keeps its line, the warning about leaving and, when refused, its second try", async () => {
     let refuse: () => void = () => undefined;
