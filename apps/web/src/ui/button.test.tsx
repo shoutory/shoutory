@@ -25,6 +25,16 @@ const key = (button: HTMLElement, type: "keydown" | "keyup", name: string) =>
     button.dispatchEvent(new KeyboardEvent(type, { key: name, bubbles: true }));
   });
 
+describe("the width of a Button", () => {
+  // A column stretches what has no width of its own.
+  it.each([
+    ["a button", <Button key="b">Check now</Button>],
+    ["a submit", <Button key="s" type="submit">Delete workspace</Button>],
+  ])("is its own, for %s", (_what, element) => {
+    expect([...render(element).classList]).toContain("w-fit");
+  });
+});
+
 describe("the Button while aria-disabled is set", () => {
   it("stays focusable, is not natively disabled and links its reason", () => {
     const button = render(

@@ -17,7 +17,7 @@ type Props = Omit<ButtonProps, "isDisabled"> & {
 };
 
 const BASE =
-  "inline-flex min-h-10 pointer-coarse:min-h-11 items-center justify-center gap-3 rounded-md border border-border-control " +
+  "inline-flex w-fit min-h-10 pointer-coarse:min-h-11 items-center justify-center gap-3 rounded-md border border-border-control " +
   "px-5 text-md font-medium outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus";
 
 const RANKS: Record<ButtonRank, { look: string; hover: string }> = {
