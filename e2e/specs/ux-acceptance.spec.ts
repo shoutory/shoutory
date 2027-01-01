@@ -425,14 +425,13 @@ const withSecondWorkspace = (browser: Browser) => {
   return secondWorkspace;
 };
 for (const locale of ["en", "ar"] as const) {
-  for (const width of [1280, 1024, 768]) {
+  for (const width of [1280, 1024, 768, 390]) {
     topBarCase(locale, width);
   }
 }
 
 function topBarCase(locale: "en" | "ar", width: number) {
-  const rows = width >= 1024 ? "one row" : "inputs of at least the minimum and no sideways scroll";
-  test(`the top bar has ${rows} at ${width} px (${locale}) with wide fallback text in place of the web fonts`, async ({
+  test(`the top bar has one row at ${width} px (${locale}) with wide fallback text in place of the web fonts`, async ({
     browser,
   }) => {
     const { workspace } = await loadFounder();
@@ -462,18 +461,23 @@ function topBarCase(locale: "en" | "ar", width: number) {
         ),
         inputs: [...header.querySelectorAll("input")].map((e) => Math.round(e.getBoundingClientRect().width)),
         overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        // Pairs of controls whose boxes cross, such as the bell lying over the switcher.
+        crossed: [...header.querySelectorAll("button, input, a")]
+          .map((e) => e.getBoundingClientRect())
+          .filter((box) => box.width > 1)
+          .flatMap((one, at, all) =>
+            all.slice(at + 1).filter((two) => one.left < two.right - 1 && two.left < one.right - 1),
+          ).length,
       }));
-      expect(seen.inputs.length, "the one switcher is in the bar").toBe(1);
-      expect(Math.min(...seen.inputs), `input widths ${seen.inputs.join(", ")}`).toBeGreaterThanOrEqual(
-        MIN_INPUT,
-      );
+      // A phone has the switcher as a button; wider screens as a field.
+      expect(seen.inputs.length, "the one switcher is in the bar").toBe(width < 768 ? 0 : 1);
+      for (const input of seen.inputs) expect(input).toBeGreaterThanOrEqual(MIN_INPUT);
       expect(seen.overflow, "the page scrolls sideways by this many px").toBeLessThanOrEqual(0);
-      if (width >= 1024) {
-        expect(
-          seen.barHeight,
-          `the bar is ${seen.barHeight} px tall, its tallest control ${seen.controlHeight} px`,
-        ).toBeLessThan(seen.controlHeight + 40);
-      }
+      expect(seen.crossed, "controls lying over each other").toBe(0);
+      expect(
+        seen.barHeight,
+        `the bar is ${seen.barHeight} px tall, its tallest control ${seen.controlHeight} px`,
+      ).toBeLessThan(seen.controlHeight + 40);
     });
   });
 }

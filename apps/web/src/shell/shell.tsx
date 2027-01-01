@@ -76,11 +76,14 @@ function TopBar() {
   const { revalidate } = useRevalidator();
   const inWorkspace = !("error" in data) && data.workspaces.some((workspace) => workspace.id === ws);
   return (
-    <header className="flex flex-wrap items-center gap-3 border-b border-border bg-surface px-5 py-3 lg:flex-nowrap">
-      <span translate="no" className="font-heading text-lg">
+    // One row at every width: the switcher gives up its room first. Only a failed read's panel may take another line.
+    <header
+      className={`flex items-center gap-3 border-b border-border bg-surface px-5 py-3 ${"error" in data ? "flex-wrap" : ""}`}
+    >
+      <span translate="no" className="font-heading text-lg max-sm:sr-only">
         Shoutory
       </span>
-      <div className="flex min-w-0 flex-[1_1_100%] flex-wrap items-center gap-3 sm:flex-[1_1_16rem] lg:flex-nowrap">
+      <div className="flex min-w-0 flex-1 items-center gap-3">
         {"error" in data ? (
           <ErrorPanel
             what={

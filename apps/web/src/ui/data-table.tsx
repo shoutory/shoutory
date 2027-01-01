@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 import { Button } from "./button";
 import { Card } from "./card";
-import { useMediaQuery } from "./use-media-query";
+import { PHONE, useMediaQuery } from "./use-media-query";
 
 export interface Column<Row> {
   readonly id: string;
@@ -28,8 +28,6 @@ interface Props<Row> {
   columns: readonly Column<Row>[];
   actions?: (row: Row) => readonly RowAction[];
 }
-
-const PHONE = "(width < 48rem)";
 
 function ActionMenu({ name, actions }: { name: string; actions: readonly RowAction[] }) {
   return (
