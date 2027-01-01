@@ -105,11 +105,11 @@ async function typedLink(value: string) {
 }
 
 describe("a setting of text with a rule", () => {
-  it("is drawn with its longest length, a long one as an area and a link as an address", async () => {
+  it("is drawn with nothing that cuts it, a long one as an area and a link as an address", async () => {
     await open(RULED);
-    expect(field("setting-embed_title")?.maxLength).toBe(256);
+    expect(field("setting-embed_title")?.hasAttribute("maxlength")).toBe(false);
     expect(field("setting-embed_text")?.tagName).toBe("TEXTAREA");
-    expect(field("setting-embed_text")?.maxLength).toBe(4096);
+    expect(field("setting-embed_text")?.hasAttribute("maxlength")).toBe(false);
     expect(field("setting-embed_link")?.type).toBe("url");
     expect(field("setting-embed_link")?.getAttribute("dir")).toBe("ltr");
   });
@@ -146,6 +146,43 @@ describe("a setting of text with a rule", () => {
   ] as const)("is named in %s", async (locale, names) => {
     await open(RULED, {}, locale);
     for (const name of names) expect(byId("channel-settings")?.textContent).toContain(name);
+  });
+});
+
+describe("a text over its setting's length", () => {
+  const SHORT = [{ key: "embed_title", type: "string", default: "", allowed: null, max_length: 5 }];
+  const typed = async (value: string) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const stub = await open(SHORT);
+    const title = field("setting-embed_title") as HTMLInputElement;
+    await act(async () => title.focus());
+    typeInto(title, value);
+    await settle();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    const saved = callsOf(stub, "PATCH", "/posts/").map((call) => {
+      const body = call.body as { draft: { variants: { settings: unknown }[] } };
+      return body.draft.variants[0]?.settings;
+    });
+    return { stub, title, saved };
+  };
+
+  it("is kept whole, never saved or sent, and named in the checks with how far over it is", async () => {
+    const { stub, title, saved } = await typed("ab😀cd");
+    expect(title.value).toBe("ab😀cd");
+    expect(saved).toEqual([]);
+    const checks = byId("composer-checks")?.textContent?.replace(/[⁨⁩]/g, "");
+    expect(checks).toContain("“Embed title” is too long for Thread One");
+    expect(checks).toContain("1 over");
+    await click(byId("publish-now") as HTMLElement);
+    await settle();
+    expect(callsOf(stub, "POST", `/posts/${POST}/publish`)).toHaveLength(0);
+  });
+
+  it("saves a text at the limit, an emoji counted as the network counts it", async () => {
+    const { saved } = await typed("ab😀c");
+    expect(saved).toEqual([{ embed_title: "ab😀c" }]);
   });
 });
 

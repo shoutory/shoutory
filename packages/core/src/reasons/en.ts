@@ -1799,6 +1799,11 @@ export const TEXTS: EnglishTexts = {
     next_step: "Choose another value for it.",
     agent_next_step: "Ask a person to fix the channel's settings in Shoutory.",
   },
+  "settings.too_long": {
+    message: "A setting of this channel is longer than it allows.",
+    next_step: "Shorten that setting.",
+    agent_next_step: "Shorten it with update_post, then check with validate_post.",
+  },
   "local_due.invalid_local": {
     message: "The date and time are not in the expected form.",
     next_step: "Enter the date and time again.",

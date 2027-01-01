@@ -1,7 +1,9 @@
 import {
   type Draft,
   draftSchema,
+  type SettingsIssue,
   sentMediaIds,
+  settingExcess,
   settingsIssues,
   supportsVariant,
   targetOf,
@@ -174,6 +176,17 @@ async function timeCode(tx: TenantTx, workspaceId: string, asked: AskedTime): Pr
   return (await isPast(tx, resolved.instant)) ? "in_the_past" : undefined;
 }
 
+// A text past its setting's length is reported as a length, with the numbers; any other refusal as a wrong value.
+function settingIssue(draft: Draft, found: SettingsIssue, rules: ReturnType<typeof settingsRules>["text"]) {
+  const variant = draft.variants[found.variant];
+  const rule = rules[variant?.channel_id.toLowerCase() ?? ""]?.[found.key];
+  const value = variant?.settings[found.key];
+  const over = rule && typeof value === "string" ? settingExcess(value, rule) : undefined;
+  return over
+    ? issue("too_long", `settings.${found.key}`, over)
+    : issue(`settings_${found.reason}`, `settings.${found.key}`);
+}
+
 function settingsRules(channels: Map<string, HealthProvider>) {
   const of = <T>(pick: (manifest: HealthProvider["manifest"]) => T) =>
     Object.fromEntries([...channels].map(([id, provider]) => [id, pick(provider.manifest)]));
@@ -255,7 +268,7 @@ export async function verdictOf(
       ...channel.issues,
       ...cards,
       ...(copies.get(channel.channel_id) ?? []),
-      ...mine.map((one) => issue(`settings_${one.reason}`, `settings.${one.key}`)),
+      ...mine.map((one) => settingIssue(draft, one, text)),
       ...(code === undefined ? [] : [issue(code, "local_due")]),
     ];
     return { ...channel, valid: issues.length === 0, issues };

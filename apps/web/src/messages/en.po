@@ -12,6 +12,10 @@ msgid "approval.handed_by"
 msgstr ", handed over by <0/>"
 
 #. js-lingui-explicit-id
+msgid "composer.issue.setting_too_long"
+msgstr "“{name}” is too long for {channel}"
+
+#. js-lingui-explicit-id
 msgid "org.branding.ratio"
 msgstr "({shown} / {least})"
 
@@ -15417,6 +15421,10 @@ msgstr "This is a different account"
 #. js-lingui-explicit-id
 msgid "ai.words.duplicate"
 msgstr "This is already in the list."
+
+#. js-lingui-explicit-id
+msgid "composer.setting.too_long"
+msgstr "This is longer than allowed. Shorten it."
 
 #. js-lingui-explicit-id
 msgid "import.file.malformed.what"

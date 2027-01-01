@@ -1306,6 +1306,10 @@ export const TEXTS: Texts = {
     message: "أحد إعدادات هذه القناة يحمل قيمة لا تقبلها.",
     next_step: "اختر له قيمة أخرى.",
   },
+  "settings.too_long": {
+    message: "أحد إعدادات هذه القناة أطول مما تسمح به.",
+    next_step: "اختصر ذلك الإعداد.",
+  },
   "local_due.invalid_local": {
     message: "التاريخ والوقت ليسا بالصيغة المطلوبة.",
     next_step: "أدخل التاريخ والوقت من جديد.",

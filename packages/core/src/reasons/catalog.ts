@@ -531,6 +531,7 @@ export const REASONS = {
   "media.media_unavailable": { kind: "issue", fix: null },
   "settings.settings_undeclared": { kind: "issue", fix: null },
   "settings.settings_type": { kind: "issue", fix: null },
+  "settings.too_long": { kind: "issue", fix: null },
   "local_due.invalid_local": { kind: "issue", fix: null },
   "local_due.invalid_zone": { kind: "issue", fix: null },
   "local_due.local_time_nonexistent": { kind: "issue", fix: null },

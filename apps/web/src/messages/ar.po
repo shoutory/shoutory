@@ -12,6 +12,10 @@ msgid "approval.handed_by"
 msgstr "، برابط سلّمه <0/>"
 
 #. js-lingui-explicit-id
+msgid "composer.issue.setting_too_long"
+msgstr "«{name}» أطول مما تسمح به {channel}"
+
+#. js-lingui-explicit-id
 msgid "org.branding.ratio"
 msgstr "({shown} من {least})"
 
@@ -15417,6 +15421,10 @@ msgstr "هذا حساب مختلف"
 #. js-lingui-explicit-id
 msgid "ai.words.duplicate"
 msgstr "هذه الكلمة موجودة في القائمة."
+
+#. js-lingui-explicit-id
+msgid "composer.setting.too_long"
+msgstr "هذا أطول من المسموح. اختصره."
 
 #. js-lingui-explicit-id
 msgid "import.file.malformed.what"

@@ -57,6 +57,8 @@ const bareManifest: typeof manifest = { ...manifest, id: "fixture_bare", capabil
 // The same network run on a server of the channel's own, which states its limits.
 const { egressHosts: _, ...hosted } = manifest;
 const onInstance = { ...hosted, id: "fixture_instance", egressHostSource: "channel" as const };
+// A network that holds a text setting to four units.
+const noted: typeof manifest = { ...manifest, id: "fixture_noted", settingsText: { note: { max: 4 } } };
 let c1: string;
 let cOther: string;
 let cBare: string;
@@ -134,6 +136,10 @@ beforeAll(async () => {
         fixture_instance: {
           adapter: createFixtureAdapter({ baseUrl: "http://127.0.0.1:1", clientId: "c" }),
           manifest: onInstance,
+        },
+        fixture_noted: {
+          adapter: createFixtureAdapter({ baseUrl: "http://127.0.0.1:1", clientId: "c" }),
+          manifest: noted,
         },
       },
       fetch,
@@ -1376,6 +1382,27 @@ describe("the autosave limit", () => {
     } finally {
       await forget();
     }
+  });
+});
+
+describe("a text setting at its length, counted in the network's own unit", () => {
+  let noted: string;
+  beforeAll(async () => {
+    noted = await seedChannel(fx, ws, "connected", "posts-noted", "fixture_noted");
+  });
+  const asked = (note: string) => draftBody(variant(noted, { settings: { note } }));
+
+  it("names the setting and both lengths in a verdict, an emoji counted as two units", async () => {
+    const answer = await call(user("editor"), "POST", `${base(ws)}/validate`, asked("ab😀c"));
+    const [channel] = (await dataOf(answer)).channels as { issues: object[] }[];
+    expect(channel?.issues).toContainEqual(
+      expect.objectContaining({ code: "too_long", field: "settings.note", limit: 4, actual: 5 }),
+    );
+  });
+
+  it("saves a text at the limit and refuses one over it", async () => {
+    expect((await call(user("editor"), "POST", base(ws), asked("ab😀"))).status).toBe(201);
+    expect((await call(user("editor"), "POST", base(ws), asked("ab😀c"))).status).toBe(422);
   });
 });
 

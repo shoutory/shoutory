@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
-import { isWebLink } from "@shoutory/core/content";
-import { type ComponentProps, useContext, useRef, useState } from "react";
+import { isWebLink, settingExcess } from "@shoutory/core/content";
+import { useContext, useRef, useState } from "react";
 import { Select } from "../../ui/select";
 import { useSettingWords } from "../../ui/setting-words";
 import { Switch } from "../../ui/switch";
@@ -8,7 +8,7 @@ import { TextArea } from "../../ui/text-area";
 import { TextField } from "../../ui/text-field";
 import { type Provider, type VariantDoc, variantKey } from "./composer-data";
 import { EditLocked } from "./edit-lock";
-import { HeldLinks, heldAt } from "./held-links";
+import { type Fault, HeldLinks, heldAt } from "./held-links";
 
 type Setting = Provider["settings"][number];
 type Value = string | number | boolean;
@@ -16,12 +16,13 @@ type Value = string | number | boolean;
 interface ControlProps {
   setting: Setting;
   place: { channelId: string; variant: string; key: string };
+  counting: Provider["counting"];
   value: unknown;
   readOnly: boolean;
   onChange: (value: Value) => void;
 }
 
-function Control({ setting, place, value, readOnly, onChange }: ControlProps) {
+function Control({ setting, place, counting, value, readOnly, onChange }: ControlProps) {
   const words = useSettingWords();
   const { key, type, allowed } = setting;
   const label = words.name(key) ?? key;
@@ -45,70 +46,81 @@ function Control({ setting, place, value, readOnly, onChange }: ControlProps) {
       />
     );
   }
-  const field = {
-    testId,
-    label,
-    value: String(value),
-    isReadOnly: readOnly,
-    onChange,
-    ...(setting.max_length === undefined ? {} : { maxLength: setting.max_length }),
+  const field = { testId, label, value: String(value), isReadOnly: readOnly, onChange };
+  const { max_length: max, link = false } = setting;
+  // No input is cut short: a text the network would refuse stays on screen, whole, until it is mended.
+  const fault = (text: string): Fault | undefined => {
+    const over = max === undefined ? undefined : settingExcess(text, { max, counting });
+    if (over) return { reason: "setting_too_long", over: over.actual - over.limit };
+    return link && text !== "" && !isWebLink(text) ? { reason: "link_invalid" } : undefined;
   };
-  if (setting.link) return <LinkField {...field} place={place} />;
-  if ((setting.max_length ?? 0) > LONG_TEXT) return <TextArea {...field} />;
-  return <TextField {...field} />;
+  if (max === undefined && !link) return <TextField {...field} />;
+  return (
+    <HeldField {...field} place={place} fault={fault} link={link} long={!link && (max ?? 0) > LONG_TEXT} />
+  );
 }
 
 // Above this a text is written in an area of several lines.
 const LONG_TEXT = 512;
-const handsOn = (value: string) => value === "" || isWebLink(value);
 
-/** A save with half an address would be refused: only a whole one, or none, is handed on. */
-function LinkField({
-  value,
-  onChange,
-  place,
-  ...field
-}: Omit<ComponentProps<typeof TextField>, "value" | "onChange"> & {
-  place: ControlProps["place"];
+interface HeldProps {
+  testId: string;
+  label: string;
+  isReadOnly: boolean;
   value: string;
   onChange: (value: string) => void;
-}) {
+  place: ControlProps["place"];
+  fault: (text: string) => Fault | undefined;
+  link: boolean;
+  long: boolean;
+}
+
+// What the field says of its text. A link being written is not yet said to be none.
+function useFaultWords(found: Fault | undefined, writing: boolean): string | undefined {
   const { t } = useLingui();
+  if (found?.reason === "setting_too_long") {
+    return t({ id: "composer.setting.too_long", message: "This is longer than allowed. Shorten it." });
+  }
+  return found === undefined || writing
+    ? undefined
+    : t({
+        id: "composer.setting.link_invalid",
+        message: "Enter a full link that starts with https:// or http://.",
+      });
+}
+
+/** A save with a text the network refuses would fail: only one it takes is handed on. */
+function HeldField({ value, onChange, place, fault, link, long, ...field }: HeldProps) {
   const { links, hold } = useContext(HeldLinks);
   const [typed, setTyped] = useState<string | null>(null);
   const [writing, setWriting] = useState(false);
   const before = useRef(value);
   const shown = typed ?? links[heldAt(place)]?.text ?? value;
-  const bad = !writing && !handsOn(shown);
+  const errorMessage = useFaultWords(fault(shown), writing);
+  const Field = long ? TextArea : TextField;
   return (
-    <TextField
+    <Field
       {...field}
-      type="url"
+      {...(link ? { type: "url" } : {})}
       field={`${place.key}:${place.variant}`}
       value={shown}
       onFocus={() => {
         before.current = value;
       }}
       onChange={(next) => {
+        const found = fault(next);
         setTyped(next);
         setWriting(true);
-        hold(place, handsOn(next) ? null : next);
-        if (handsOn(next)) onChange(next);
+        hold(place, found ? next : null, found);
+        if (!found) onChange(next);
       }}
       onBlur={() => {
         setWriting(false);
-        if (typed !== null && handsOn(typed)) setTyped(null);
-        // The start of a link was handed on as it was typed; left unfinished, the draft gets its old one back.
-        if (!handsOn(shown) && value !== before.current) onChange(before.current);
+        if (typed !== null && !fault(typed)) setTyped(null);
+        // What fitted on the way was handed on as it was typed; left unfinished, the draft gets its old text back.
+        if (fault(shown) && value !== before.current) onChange(before.current);
       }}
-      {...(bad
-        ? {
-            errorMessage: t({
-              id: "composer.setting.link_invalid",
-              message: "Enter a full link that starts with https:// or http://.",
-            }),
-          }
-        : {})}
+      {...(errorMessage === undefined ? {} : { errorMessage })}
     />
   );
 }
@@ -139,6 +151,7 @@ export function ChannelSettings({
           key={`${variantKey(variant)} ${setting.key}`}
           place={{ channelId: variant.channelId, variant: variantKey(variant), key: setting.key }}
           setting={setting}
+          counting={provider.counting}
           value={variant.settings[setting.key] ?? setting.default}
           readOnly={readOnly || (published && !provider.edit_settings.includes(setting.key))}
           onChange={(value) => set(setting, value)}

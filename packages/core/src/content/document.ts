@@ -280,8 +280,13 @@ const WEB_LINK = /^https?:\/\/\S+$/i;
 export const isWebLink = (value: string) => WEB_LINK.test(value) && URL.canParse(value);
 const lengthOf = (value: string, counting: CountingRule | undefined) =>
   counting?.unit === "codepoints" ? countText(counting, value) : value.length;
-const fitsText = (value: string, { max, link, counting }: TextRule) =>
-  lengthOf(value, counting) <= max && (!link || value === "" || isWebLink(value));
+/** How far a setting's text runs past its longest, counted in the network's own unit. */
+export function settingExcess(value: string, { max, counting }: TextRule) {
+  const actual = lengthOf(value, counting);
+  return actual > max ? { limit: max, actual } : undefined;
+}
+const fitsText = (value: string, rule: TextRule) =>
+  settingExcess(value, rule) === undefined && (!rule.link || value === "" || isWebLink(value));
 
 // The channel's `providerDefault`, `settingsAllowed` and `settingsText` maps arrive as plain records keyed by the
 // lower-case channel id, so core imports nothing from the provider package.

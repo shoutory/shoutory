@@ -79,6 +79,10 @@ export function useIssueWords() {
           message: `Enter a full link in “${name}” for ${channel}`,
         });
       }
+      case "setting_too_long": {
+        const name = settings.name(issue.key) ?? issue.key;
+        return t({ id: "composer.issue.setting_too_long", message: `“${name}” is too long for ${channel}` });
+      }
       case "too_long":
         return t({ id: "composer.issue.too_long", message: `The text is too long for ${channel}` });
       case "empty":
