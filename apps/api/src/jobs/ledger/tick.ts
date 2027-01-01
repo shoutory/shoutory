@@ -140,7 +140,13 @@ async function admission(
 
 interface SweepAnswer {
   readonly moved: number;
-  readonly refused: readonly { readonly id: string; readonly reason: string }[];
+  /** `from` and `to` are named where the ledger refused an ending over an unproven send. */
+  readonly refused: readonly {
+    readonly id: string;
+    readonly reason: string;
+    readonly from?: string;
+    readonly to?: string;
+  }[];
 }
 
 // A sweep that put rows back in play wakes the publish queues at once: a shortcut for latency, since the wake at the
@@ -156,7 +162,10 @@ const sweeper =
       return typeof n === "object" ? n : { moved: Number(n ?? 0), refused: [] };
     });
     for (const row of answer.refused)
-      logger.warn({ operation: row.id, reason: row.reason }, "ledger row refused by a sweep");
+      logger.warn(
+        { operation: row.id, reason: row.reason, from: row.from, to: row.to },
+        "ledger row refused by a sweep",
+      );
     if (answer.moved > 0) await wake();
   };
 
@@ -188,9 +197,9 @@ export function createLedgerTick({
     ticking.restart();
     // One reading of the clock for the whole tick: both sweeps see the same live list.
     const sweeps = sweepsAt(registry, clock());
-    await step("expired leases", sweep("SELECT app.sweep_expired_leases($1::jsonb) AS n", sweeps.leases));
+    await step("expired leases", sweep("SELECT app.sweep_leases($1::jsonb) AS n", sweeps.leases));
     await step("due moves", sweep("SELECT app.sweep_due_moves($1::jsonb) AS n", sweeps.due));
-    await step("reconnect holds", sweep("SELECT app.sweep_blocked_moves() AS n"));
+    await step("reconnect holds", sweep("SELECT app.sweep_reconnects() AS n"));
     const providers = channelProvidersOf(registry, adapters);
     await step("revoking credentials", () =>
       finishRevoking({ pool, credentials, providers, logger, closing: closing.signal }),

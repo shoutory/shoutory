@@ -77,7 +77,9 @@ export async function readOperation(pool: AppPool, claim: Claim): Promise<Operat
       `SELECT o.id, o.workspace_id, o.channel_id, o.variant_id, o.part_index, o.provider_id, o.idempotency_marker,
               o.frozen_version_id, o.attempt_count, o.step_cursor, o.provider_refs,
               r.refused AS refusals, r.refused_uploads,
-              extract(epoch FROM o.lateness_deadline + o.blocked_total - clock_timestamp())::float8 AS lateness_left_seconds,
+              CASE o.kind WHEN 'delete' THEN 'infinity'::float8
+                ELSE extract(epoch FROM o.lateness_deadline + CASE o.kind WHEN 'publish' THEN interval '0'
+                  ELSE o.blocked_total END - clock_timestamp())::float8 END AS lateness_left_seconds,
               (SELECT v.locale FROM app.post_variants v WHERE v.workspace_id = o.workspace_id AND v.id = o.variant_id) AS locale,
               coalesce(
                 (SELECT p.external_id FROM app.operations p WHERE p.workspace_id = o.workspace_id

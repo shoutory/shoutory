@@ -832,7 +832,8 @@ const SPENT: [string, "publish" | "edit" | "delete", Sent[], string][] = [
     "a refusal that may have sent counts",
     "publish",
     [LIMITED, ...times(4, REFUSED_GRANT), { error: "rate_limited", effect: "possible" }],
-    "failed",
+    // It may have gone out, so its tries end with a person and never as failed.
+    "needs_human",
   ],
   [
     "a refused preparation takes no counted attempt away",
@@ -943,7 +944,6 @@ const ENDED: [string, Plant, Sent[], string | null][] = [
   ],
   ["whose last send was refused a grant", { state: "retry_wait" }, [LIMITED, REFUSED_GRANT], null],
   ["never sent at all", { state: "pending" }, [], null],
-  ["of a refused delete", { state: "retry_wait", extra: { kind: "delete" } }, [LIMITED], null],
 ];
 
 describe("how a post the network did not accept ends", () => {

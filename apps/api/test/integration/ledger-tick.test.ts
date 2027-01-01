@@ -622,9 +622,7 @@ describe("one failing step of the tick", () => {
     const variant = await admin((a) => seedDueTarget(a, ws));
     await admin(
       async (a) =>
-        void (await a.query(
-          "REVOKE EXECUTE ON FUNCTION app.sweep_expired_leases(jsonb) FROM shoutory_worker",
-        )),
+        void (await a.query("REVOKE EXECUTE ON FUNCTION app.sweep_leases(jsonb) FROM shoutory_worker")),
     );
     try {
       const tick = createLedgerTick({
@@ -638,9 +636,7 @@ describe("one failing step of the tick", () => {
     } finally {
       await admin(
         async (a) =>
-          void (await a.query(
-            "GRANT EXECUTE ON FUNCTION app.sweep_expired_leases(jsonb) TO shoutory_worker",
-          )),
+          void (await a.query("GRANT EXECUTE ON FUNCTION app.sweep_leases(jsonb) TO shoutory_worker")),
       );
       await queue.stop({ graceful: true });
     }
@@ -651,6 +647,73 @@ describe("one failing step of the tick", () => {
       a.query("SELECT count(*)::int AS n FROM app.operations WHERE variant_id = $1", [variant]),
     );
     expect(made.rows[0].n).toBe(1);
+  });
+});
+
+// A way out that forgets to ask whether an earlier send is unproven: the move as it was before that question.
+const FORGETFUL = `CREATE OR REPLACE FUNCTION app.ledger_due_move(p_ws uuid, p_id uuid) RETURNS void
+  LANGUAGE plpgsql SET search_path TO 'pg_catalog', 'pg_temp' AS $$
+  BEGIN
+    PERFORM app.ledger_prelock(p_ws, p_id);
+    UPDATE app.operations AS o SET state = 'missed', last_actor = 'S' WHERE o.workspace_id = p_ws AND o.id = p_id;
+    INSERT INTO app.outbox (workspace_id, type, payload) VALUES (p_ws, 'operation.missed',
+      jsonb_build_object('operation_id', p_id, 'from', 'pending', 'to', 'missed'));
+  END $$`;
+
+describe("a sweep that meets a refused ending goes on with the others and logs it once", () => {
+  it("names the row and both states, and leaves it alone for a while", async () => {
+    const queue = boss();
+    await queue.start();
+    const sound = await admin(async (a) => {
+      const found = await a.query(
+        "SELECT pg_get_functiondef('app.ledger_due_move(uuid,uuid)'::regprocedure) AS f",
+      );
+      return found.rows[0].f as string;
+    });
+    try {
+      const variants = [await admin((a) => seedDueTarget(a, ws)), await admin((a) => seedDueTarget(a, ws))];
+      await withSystem(db.pool("worker"), "ledger", (tx) => admitAndWake(tx, queue, registry));
+      const [unproven, proven] = await admin(async (a) => {
+        const ids: string[] = [];
+        for (const variant of variants) {
+          const made = await a.query(
+            "UPDATE app.operations SET lateness_deadline = now() - interval '1 minute' WHERE variant_id = $1 RETURNING id",
+            [variant],
+          );
+          ids.push(made.rows[0].id as string);
+        }
+        await a.query(
+          `INSERT INTO app.operation_attempts (workspace_id, operation_id, attempt_no, step, fencing_token, effect)
+           SELECT workspace_id, id, 1, 'commit', 1, 'possible' FROM app.operations WHERE id = $1`,
+          [ids[0]],
+        );
+        await a.query(FORGETFUL);
+        return ids;
+      });
+      const tick = createLedgerTick({
+        pool: db.pool("worker"),
+        boss: queue,
+        registry,
+        logger,
+        credentials: credentials(),
+      });
+      lines.length = 0;
+      await tick.tick();
+      await tick.tick();
+      const states = await admin(async (a) =>
+        a.query("SELECT id, state FROM app.operations WHERE id = ANY ($1)", [[unproven, proven]]),
+      );
+      expect(Object.fromEntries(states.rows.map((row) => [row.id, row.state]))).toEqual({
+        [unproven as string]: "pending",
+        [proven as string]: "missed",
+      });
+      const named = lines.filter((line) => line.includes(unproven as string));
+      expect(named).toHaveLength(1);
+      expect(JSON.parse(named[0] as string)).toMatchObject({ from: "pending", to: "missed" });
+    } finally {
+      await admin(async (a) => void (await a.query(sound)));
+      await queue.stop({ graceful: true });
+    }
   });
 });
 

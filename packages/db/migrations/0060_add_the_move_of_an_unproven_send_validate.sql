@@ -1,0 +1,1 @@
+ALTER TABLE app.ledger_transitions VALIDATE CONSTRAINT ledger_transitions_row_no_check;

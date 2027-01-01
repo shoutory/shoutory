@@ -150,7 +150,8 @@ const GONE: [string, string, string][] = [
     "the post was archived",
     `UPDATE app.posts p SET status = 'archived' FROM app.post_variants v JOIN app.operations o ON o.variant_id = v.id
       WHERE v.post_id = p.id AND o.id = $1`,
-    "failed",
+    // The first send had no answer, so the row cannot end as not done.
+    "needs_human",
   ],
   [
     "the channel was disabled",

@@ -915,9 +915,9 @@ const WRITERS = [
   "restore_access_channel",
   "restore_hold",
   "restore_went_out",
-  "sweep_blocked_moves",
   "sweep_due_moves",
-  "sweep_expired_leases",
+  "sweep_leases",
+  "sweep_reconnects",
 ];
 describe("the ledger tables are written only by ledger definers", () => {
   it("ledger tables are written only by ledger definer functions", async () => {

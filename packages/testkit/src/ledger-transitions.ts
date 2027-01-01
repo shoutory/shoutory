@@ -116,6 +116,8 @@ const ROWS: readonly Spec[] = [
   // After a restore of an older backup: every unfinished send goes to a person, and a person says what had gone out.
   [54, [...CANCELLABLE, ...HELD_BY_SEND], ["needs_human"], ["S"], "restored", ["S"]],
   [55, ["none"], ["published"], ["U"], "went_out"],
+  // A send with no proof that would be ended or cancelled goes to a person.
+  [56, CANCELLABLE, ["needs_human"], ["S", "W", "U"], "send_unproven", ["S", "W", "U"]],
 ];
 
 export const LEDGER_TRANSITIONS: readonly LedgerTransition[] = ROWS.flatMap(

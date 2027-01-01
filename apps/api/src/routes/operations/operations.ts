@@ -237,7 +237,12 @@ function registerCancel(app: App, ipHmac: IpHmac): void {
         c.get("requestId"),
         ipHmac(clientAddress),
       ]);
-      return { operation_id: ids.operation_id, state: "cancelled" };
+      // A send with no proof goes to a person instead of being cancelled, and the answer says so.
+      const now = await tx.query<{ state: string }>(
+        "SELECT state FROM app.operations WHERE workspace_id = $1 AND id = $2",
+        [scope.workspaceId, ids.operation_id],
+      );
+      return { operation_id: ids.operation_id, state: now.rows[0]?.state ?? "cancelled" };
     },
   });
 }

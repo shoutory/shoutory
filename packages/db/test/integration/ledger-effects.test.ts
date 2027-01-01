@@ -256,7 +256,8 @@ describe("usage and quota", () => {
   it.each(BOOKS)("%s", async (_name, planted, quota, move, usage, quotas) => {
     const op = (await plant(planted)).id;
     await reserve(op);
-    if (quota) await attempt(op, "possible", false, true);
+    // A row that waits holds an attempt that had no effect; one left unproven would not end at all.
+    if (quota) await attempt(op, planted.effect ?? "none", false, true);
     expect((await move(op)).error).toBeUndefined();
     expect(await usageOf(op)).toEqual(usage);
     expect(await quotaOf(op)).toEqual(quotas);

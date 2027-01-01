@@ -114,12 +114,12 @@ const plant = (made: Made) =>
   });
 
 describe("the seed of the transition table", () => {
-  it("holds every seeded state move, ids 1..55 contiguous, and equals the core table", async () => {
+  it("holds every seeded state move, ids 1..56 contiguous, and equals the core table", async () => {
     const seeded = await rows(
       "SELECT row_no, from_state, to_state, actor, guard, bumps_fence FROM app.ledger_transitions",
     );
     const numbers = [...new Set(seeded.map((row) => row.row_no as number))].sort((a, b) => a - b);
-    expect(numbers).toEqual(Array.from({ length: 55 }, (_, i) => i + 1));
+    expect(numbers).toEqual(Array.from({ length: 56 }, (_, i) => i + 1));
     const text = (row: Record<string, unknown>) =>
       [row.row_no, row.from_state, row.to_state, row.actor, row.guard, row.bumps_fence].join("|");
     const wanted = LEDGER_TRANSITIONS.map((t) =>
