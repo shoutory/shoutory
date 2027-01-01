@@ -98,4 +98,9 @@ export const APP_ONLY: readonly Family[] = [
     reason: "takes back a click made on screen, inside the minutes the screen offers it",
     match: exactly(`POST ${WS}/post-bulk/undo`),
   },
+  {
+    name: "late posts",
+    reason: "what was due while a channel was away goes out only on a person's word, for the sends they saw",
+    match: exactly(`POST ${WS}/post-bulk/(late-move|drop)`),
+  },
 ];

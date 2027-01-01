@@ -586,9 +586,167 @@ async function latePost(): Promise<{ post: string; operation: string }> {
   return { post, operation };
 }
 
+const lateBody = (posts: { post: string; operation: string }[], more: object = {}, channel = w.channel) => ({
+  channel_id: channel,
+  posts: posts.map((one) => ({ post_id: one.post, operation_ids: [one.operation] })),
+  ...more,
+});
+const done = (post: string) => ({ post_id: post, outcome: "done", state: "scheduled" });
+
+// A thread whose first part went out before the channel went away: what waits is its second part.
+async function halfSent(): Promise<{ post: string; operation: string }> {
+  const late = await latePost();
+  await w.fx.admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(
+      `INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, state, effect,
+         fencing_token, last_actor, due_at, lateness_deadline, idempotency_marker, requested_by, settled_at)
+       SELECT workspace_id, variant_id, channel_id, provider_id, queue, kind, 'published', 'confirmed', 1, 'W', due_at,
+         lateness_deadline, $2, requested_by, due_at FROM app.operations WHERE id = $1`,
+      [late.operation, `bulk-${randomUUID()}`],
+    );
+    await client.query("UPDATE app.operations SET part_index = 1 WHERE id = $1", [late.operation]);
+    await client.query("COMMIT");
+  });
+  return late;
+}
+// What another person's answer leaves: the send is no longer the one that waited.
+async function answeredMeanwhile(): Promise<{ post: string; operation: string }> {
+  const late = await latePost();
+  await w.fx.admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query("UPDATE app.operations SET state = 'retry_wait', reason_code = NULL WHERE id = $1", [
+      late.operation,
+    ]);
+    await client.query("COMMIT");
+  });
+  return late;
+}
+
+describe("late posts are moved together, and a half-sent thread is refused alone", () => {
+  it("answers each post for itself", async () => {
+    const [half, changed, waiting] = [await halfSent(), await answeredMeanwhile(), await latePost()];
+    const body = lateBody([half, changed, waiting], { shift_days: 7 });
+    expect(await rowsOf(await bulk(w.editor, "late-move", body))).toEqual([
+      ...refused(half.post, "resolution_not_allowed"),
+      ...refused(changed.post, "version_changed"),
+      done(waiting.post),
+    ]);
+    expect((await timeOf(half.post))?.state).toBe("held");
+    expect((await timeOf(waiting.post))?.state).toBe("scheduled");
+  });
+});
+
+// A late post of the Owner's, so an Editor may not answer it.
+async function ownersLatePost(): Promise<{ post: string; operation: string }> {
+  const late = await latePost();
+  await query("UPDATE app.posts SET author_id = $2 WHERE id = $1", [late.post, w.owner.id]);
+  return late;
+}
+
+describe("a late move touches no post of another workspace, of another channel, or that the presser may not resolve", () => {
+  it("moves the Editor's own late post and refuses the Owner's", async () => {
+    const [own, theirs] = [await latePost(), await ownersLatePost()];
+    const answer = await bulk(w.editor, "late-move", lateBody([own, theirs], { shift_days: 7 }));
+    expect(await rowsOf(answer)).toEqual([done(own.post), ...refused(theirs.post, "not_found")]);
+    expect((await timeOf(theirs.post))?.state).toBe("held");
+  });
+
+  it("answers a post of another channel and of another workspace as it answers an unknown one", async () => {
+    const late = await latePost();
+    const beside = await bulk(w.editor, "late-move", lateBody([late], { shift_days: 7 }, second));
+    expect(await rowsOf(beside)).toEqual(refused(late.post, "not_found"));
+    const foreign = { post: await newPost(w.foreign, w.other, w.otherChannel), operation: randomUUID() };
+    const unknown = { post: randomUUID(), operation: randomUUID() };
+    const answer = await bulk(w.editor, "late-move", lateBody([foreign, unknown], { shift_days: 7 }));
+    expect(await rowsOf(answer)).toEqual([
+      ...refused(foreign.post, "not_found"),
+      ...refused(unknown.post, "not_found"),
+    ]);
+    expect((await timeOf(late.post))?.state).toBe("held");
+  });
+});
+
+// Copies of one late post on a channel of their own, a minute apart, written past the triggers.
+async function copies(of: { post: string }, channel: string, count: number, state: "held" | "scheduled") {
+  const shift = state === "held" ? "n * interval '1 minute'" : "interval '3 days' + n * interval '1 minute'";
+  await w.fx.admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(
+      `WITH made AS (SELECT n, uuidv7() AS post, uuidv7() AS variant FROM generate_series(1, $3) AS n),
+       posts AS (INSERT INTO app.posts (id, workspace_id, author_kind, author_id, status, current_version_id)
+         SELECT made.post, p.workspace_id, p.author_kind, p.author_id, 'needs_attention', p.current_version_id
+           FROM made, app.posts AS p WHERE p.id = $1),
+       variants AS (INSERT INTO app.post_variants (id, workspace_id, post_id, channel_id, "text", schedule_state,
+           frozen_version_id, local_due, due_tz, due_at)
+         SELECT made.variant, v.workspace_id, made.post, $2, v."text", $4, v.frozen_version_id, v.local_due + ${shift},
+           v.due_tz, v.due_at + ${shift} FROM made, app.post_variants AS v WHERE v.post_id = $1)
+       INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, state, effect,
+         fencing_token, last_actor, reason_code, due_at, lateness_deadline, idempotency_marker, requested_by)
+       SELECT o.workspace_id, made.variant, $2, o.provider_id, o.queue, o.kind, 'needs_human', 'none', 1, 'S',
+         'past_due_after_reconnect', o.due_at, o.lateness_deadline, 'copy-' || made.variant, o.requested_by
+         FROM made, app.operations AS o JOIN app.post_variants AS v ON v.id = o.variant_id
+         WHERE v.post_id = $1 AND $4 = 'held'`,
+      [of.post, channel, count, state],
+    );
+    await client.query("COMMIT");
+  });
+}
+
+interface LateList {
+  data: { post_id: string; group: string; due_at: string; may_answer: boolean; operation_ids: string[] }[];
+  meta: { ahead: number; next_cursor: string | null };
+}
+
+describe("the list of late posts holds 100 rows a page, in order of their time, and counts those still ahead", () => {
+  let channel: string;
+  beforeAll(async () => {
+    channel = await seedChannel(w.fx, w.ws, "connected", "bulk-late", "fixture_oauth");
+    const late = await latePost();
+    await copies(late, channel, 101, "held");
+    await copies(late, channel, 2, "scheduled");
+  });
+  const read = async (who: User, cursor: string | null = null) => {
+    const after = cursor === null ? "" : `&cursor=${cursor}`;
+    const path = `/api/v1/workspaces/${w.ws}/late-posts?channel_id=${channel}${after}`;
+    const answer = await send(w, "GET", path, { headers: { cookie: who.cookie } });
+    expect(answer.status, await answer.clone().text()).toBe(200);
+    return (await answer.json()) as LateList;
+  };
+
+  it("reads them in two pages, each row after the one before", async () => {
+    const first = await read(w.editor);
+    const rest = await read(w.editor, first.meta.next_cursor);
+    expect([first.data.length, rest.data.length, rest.meta.next_cursor]).toEqual([100, 1, null]);
+    const times = [...first.data, ...rest.data].map((row) => row.due_at);
+    expect(times).toEqual([...times].sort());
+    expect(new Set([...first.data, ...rest.data].map((row) => row.post_id)).size).toBe(101);
+    expect([first.meta.ahead, first.data[0]?.group, first.data[0]?.operation_ids.length]).toEqual([
+      2,
+      "late",
+      1,
+    ]);
+  });
+
+  it("says which rows the reader may answer", async () => {
+    const answerable = async (who: User) => new Set((await read(who)).data.map((row) => row.may_answer));
+    expect(await answerable(w.editor)).toEqual(new Set([true]));
+    expect(await answerable(viewer)).toEqual(new Set([false]));
+  });
+
+  it("is not read by an API key", async () => {
+    const path = `/api/v1/workspaces/${w.ws}/late-posts?channel_id=${channel}`;
+    const answer = await send(w, "GET", path, { headers: bearer(apiKey) });
+    expect(answer.status).toBe(401);
+  });
+});
+
 describe("a second press of a bulk move moves nothing twice", () => {
   it.each<[string, object, string]>([
-    ["reschedule", { shift_days: 7 }, "scheduled"],
+    ["late-move", { shift_days: 7 }, "scheduled"],
     ["drop", {}, "draft"],
   ])("two presses of %s at once act once and say so for the other", async (action, more, state) => {
     const late = await latePost();

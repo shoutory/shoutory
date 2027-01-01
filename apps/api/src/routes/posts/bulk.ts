@@ -31,11 +31,11 @@ interface BulkRow {
   outcome: "done" | "refused";
   reason?: string;
 }
-interface Audit {
+export interface Audit {
   requestId: string;
   ip: Buffer;
 }
-type OnePost = (tx: TenantTx, workspaceId: string, postId: string) => Promise<object | undefined>;
+export type OnePost = (tx: TenantTx, workspaceId: string, postId: string) => Promise<object | undefined>;
 
 function reasonOf(error: unknown): string {
   const refused = error instanceof Refusal ? error : definerRefusal(error);
@@ -44,7 +44,7 @@ function reasonOf(error: unknown): string {
   return typeof reason === "string" ? reason : refused.code;
 }
 
-async function eachPost(
+export async function eachPost(
   scoped: Scoped,
   ids: readonly string[],
   one: OnePost,
@@ -166,8 +166,8 @@ const row = z.object({
   outcome: z.enum(["done", "refused"]),
   reason: z.string().optional(),
 });
-const rowsOutput = z.object({ rows: z.array(row) });
-const movedOutput = z.object({
+export const rowsOutput = z.object({ rows: z.array(row) });
+export const movedOutput = z.object({
   rows: z.array(
     row.extend({
       state: z

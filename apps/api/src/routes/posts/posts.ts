@@ -22,6 +22,8 @@ import { recordedDraft, resolveDraft, timeFields, verdictOf, verdictOutput } fro
 import { PageResult } from "../../public/v1/envelope.js";
 import { registerBulk } from "./bulk.js";
 import { registerDuplicate } from "./duplicate.js";
+import { registerLateAnswers } from "./late-answers.js";
+import { registerLateList } from "./late-list.js";
 import {
   confirmingOperations,
   firstConfirmedPost,
@@ -656,4 +658,6 @@ export function registerPosts(
   registerPublish(app, options.auth.ipHmac, { providers, now, links: options.links });
   registerReschedule(app, options.auth.ipHmac);
   registerBulk(app, options.auth.ipHmac);
+  registerLateList(app);
+  registerLateAnswers(app, options.auth.ipHmac);
 }
