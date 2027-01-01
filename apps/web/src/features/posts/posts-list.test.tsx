@@ -1,3 +1,4 @@
+import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   click,
@@ -79,6 +80,18 @@ describe("the names on a posts list row", () => {
   it("names the author, not only the kind", async () => {
     const { host } = await visit({ postList: () => page([listRow(1, { author_name: "Mona Adel" })]) });
     expect(byId(host, "post-row")?.textContent).toContain("Mona Adel");
+  });
+});
+
+describe("whose words a row shows", () => {
+  it.each([
+    ["channels whose texts differ", { excerpt_channel_id: listTarget().channel_id }, true],
+    ["one text for all", {}, false],
+  ])("says the channel for %s", async (_name, change, said) => {
+    const { host } = await visit({
+      postList: () => page([listRow(1, { targets: [target(1, { channel_name: "Shop front" })], ...change })]),
+    });
+    expect(byId(host, "post-excerpt-of") !== null).toBe(said);
   });
 });
 
@@ -182,6 +195,20 @@ describe("the search field of the posts list", () => {
       expect((byId(host, "posts-search") as HTMLInputElement).value).toBe("boom");
     },
   );
+});
+
+describe("searching with no connection", () => {
+  it("is unavailable with the reason, and keeps the rows on screen", async () => {
+    const { stub, host } = await visit({ postList: () => page([listRow(1)]) });
+    act(() => void window.dispatchEvent(new Event("offline")));
+    await search(host, "launch");
+    expect(byId(host, "posts-search-submit")?.getAttribute("aria-disabled")).toBe("true");
+    expect(host.textContent).toContain("You are offline");
+    expect(listCalls(stub)).toHaveLength(1);
+    expect(all(host, "post-row")).toHaveLength(1);
+    act(() => void window.dispatchEvent(new Event("online")));
+    expect(byId(host, "posts-search-submit")?.getAttribute("aria-disabled")).toBeNull();
+  });
 });
 
 describe("the language of a target in the list", () => {

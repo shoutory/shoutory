@@ -1385,6 +1385,21 @@ describe("the autosave limit", () => {
   });
 });
 
+describe("whose words the list's excerpt is", () => {
+  it("is named for a person where the channels' texts differ, and for no one where they agree", async () => {
+    const second = await seedChannel(fx, ws, "connected", "posts-excerpt", "fixture_oauth");
+    const rows = async (...variants: object[]) => {
+      const made = await dataOf(await call(user("editor"), "POST", base(ws), draftBody(...variants)));
+      const listed = (await (await call(user("editor"), "GET", base(ws))).json()) as {
+        data: { id: string; excerpt_channel_id: string | null }[];
+      };
+      return listed.data.find((row) => row.id === made.id)?.excerpt_channel_id;
+    };
+    expect(await rows(variant(c1, { text: "one" }), variant(second, { text: "two" }))).toBe(c1);
+    expect(await rows(variant(c1, { text: "same" }), variant(second, { text: "same" }))).toBeNull();
+  });
+});
+
 describe("a text setting at its length, counted in the network's own unit", () => {
   let noted: string;
   beforeAll(async () => {

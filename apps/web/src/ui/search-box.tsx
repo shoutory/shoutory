@@ -1,5 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Input, Label, Button as PlainButton, SearchField } from "react-aria-components";
+import { useNeedsServer, useOnline } from "../shell/offline-banner";
+
+// Read only while offline, so that the box itself asks nothing of the catalogue.
+function OfflineReason({ id }: { id: string }) {
+  const { reason } = useNeedsServer();
+  return (
+    <span id={id} className="text-sm text-text-muted">
+      {reason}
+    </span>
+  );
+}
 
 interface Props {
   label: string;
@@ -23,6 +34,12 @@ export function SearchBox({
   maxLength,
 }: Props) {
   const [text, setText] = useState(initial);
+  // Every search is asked of the server: offline it would only replace the rows on screen with a failure.
+  const online = useOnline();
+  const reasonId = useId();
+  const ask = (value: string) => {
+    if (online) onSearch(value.trim());
+  };
   // The search changed from outside the field, such as a cleared filter.
   useEffect(() => setText(initial), [initial]);
   // Outside the field: a button inside it takes the field's clear-button behaviour and name.
@@ -31,8 +48,8 @@ export function SearchBox({
       <SearchField
         value={text}
         onChange={setText}
-        onSubmit={(value) => onSearch(value.trim())}
-        onClear={() => onSearch("")}
+        onSubmit={ask}
+        onClear={() => ask("")}
         className="flex min-w-0 flex-col gap-2"
       >
         <Label className="text-sm font-medium">{label}</Label>
@@ -57,11 +74,13 @@ export function SearchBox({
       </SearchField>
       <PlainButton
         data-testid={`${testId}-submit`}
-        onPress={() => onSearch(text.trim())}
-        className="min-h-10 pointer-coarse:min-h-11 rounded-md border border-border-control px-3 text-sm font-medium outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"
+        onPress={() => ask(text)}
+        {...(online ? {} : { "aria-disabled": true, "aria-describedby": reasonId })}
+        className="min-h-10 pointer-coarse:min-h-11 rounded-md border border-border-control px-3 text-sm font-medium outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus aria-disabled:cursor-not-allowed aria-disabled:bg-surface-2 aria-disabled:text-text-muted"
       >
         {submitLabel}
       </PlainButton>
+      {online ? null : <OfflineReason id={reasonId} />}
     </div>
   );
 }

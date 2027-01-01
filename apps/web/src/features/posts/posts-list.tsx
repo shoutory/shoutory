@@ -237,6 +237,18 @@ interface RowProps {
   readAt: Date;
 }
 
+// Where the channels' texts differ, the words above are one channel's, and the row says whose.
+function ExcerptOf({ row, names }: Pick<RowProps, "row" | "names">) {
+  const of = row.targets.find((one) => one.channel_id === row.excerpt_channel_id);
+  if (of === undefined) return null;
+  const channel = isolate(names(of.channel_id, of.channel_name).channel);
+  return (
+    <p data-testid="post-excerpt-of" className="text-sm text-text-muted">
+      <Trans id="posts.row.excerpt_of">Text for {channel}. Other channels have their own.</Trans>
+    </p>
+  );
+}
+
 function Row({ row, ws, names, bulk, readAt }: RowProps) {
   const facts = row.targets.map(factsOfList);
   const headline = headlineOf(row.status, facts, row.approval_notice);
@@ -251,6 +263,7 @@ function Row({ row, ws, names, bulk, readAt }: RowProps) {
           {row.excerpt ? <DirText>{row.excerpt}</DirText> : <Trans id="posts.row.no_text">No text yet</Trans>}
         </Link>
       </div>
+      <ExcerptOf row={row} names={names} />
       <div className="flex flex-wrap items-center gap-3">
         <span data-testid="post-headline" className="font-medium">
           <HeadlineWord headline={headline} />

@@ -13665,6 +13665,10 @@ msgid "comments.state.text_changed"
 msgstr "Text changed"
 
 #. js-lingui-explicit-id
+msgid "posts.row.excerpt_of"
+msgstr "Text for {channel}. Other channels have their own."
+
+#. js-lingui-explicit-id
 msgid "connect.snippet"
 msgstr "Text for {name}"
 

@@ -13665,6 +13665,10 @@ msgid "comments.state.text_changed"
 msgstr "تغيّر النص"
 
 #. js-lingui-explicit-id
+msgid "posts.row.excerpt_of"
+msgstr "هذا نص {channel}، ولكل قناة أخرى نصها."
+
+#. js-lingui-explicit-id
 msgid "connect.snippet"
 msgstr "نص {name}"
 

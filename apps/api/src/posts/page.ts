@@ -110,6 +110,12 @@ export const matching = (first: number) => {
 const LIST_POSTS = `
   SELECT p.id, p.status, p.author_kind, p.author_id, p.updated_at, p.current_version_id,
     left(coalesce(t.sent_text, ${DRAFT_TEXT}), 140) AS excerpt,
+    -- Whose words the excerpt is, told only where the channels' texts differ.
+    CASE WHEN (SELECT count(DISTINCT e.item ->> 'text') FROM app.post_versions AS v
+        CROSS JOIN LATERAL jsonb_array_elements(v.snapshot -> 'draft' -> 'variants') AS e (item)
+        WHERE v.workspace_id = p.workspace_id AND v.id = p.current_version_id) > 1
+      THEN coalesce(t.sent_channel, (SELECT v.snapshot #>> '{draft,variants,0,channel_id}' FROM app.post_versions AS v
+        WHERE v.workspace_id = p.workspace_id AND v.id = p.current_version_id)) END AS excerpt_channel_id,
     t.targets, t.published_count, t.target_count, ${LABELS_COLUMN}, ${APPROVAL_NOTICE}
   FROM app.posts AS p
   LEFT JOIN app.posts AS c ON c.workspace_id = $1 AND c.id = $3
@@ -129,7 +135,8 @@ const LIST_POSTS = `
           ORDER BY o.created_at DESC, o.id DESC LIMIT 1))
       ORDER BY s.id), '[]'::jsonb) AS targets,
       count(*)::int AS target_count, count(s.published_at)::int AS published_count,
-      (array_agg(b.body ->> 'text' ORDER BY s.id) FILTER (WHERE b.body IS NOT NULL))[1] AS sent_text
+      (array_agg(b.body ->> 'text' ORDER BY s.id) FILTER (WHERE b.body IS NOT NULL))[1] AS sent_text,
+      (array_agg(s.channel_id::text ORDER BY s.id) FILTER (WHERE b.body IS NOT NULL))[1] AS sent_channel
     FROM app.post_variants AS s
       CROSS JOIN LATERAL (SELECT ${SENT_BODY} AS body OFFSET 0) AS b
     WHERE s.workspace_id = p.workspace_id AND s.post_id = p.id) AS t

@@ -43,6 +43,8 @@ export const listRowSchema = z.object({
   author_name: z.string().nullish(),
   updated_at: z.string(),
   excerpt: z.string().nullable(),
+  /** Whose text the excerpt is, named only where the channels' texts differ; only a signed-in person's answer has it. */
+  excerpt_channel_id: z.string().nullish(),
   targets: z.array(listTargetSchema),
   labels: z.array(chipSchema).default([]),
 });
