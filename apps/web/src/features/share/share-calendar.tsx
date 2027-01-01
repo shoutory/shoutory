@@ -38,7 +38,8 @@ const pathFor = (view: View, date: string, firstDay: number, zone: string) => {
 // The grid shows the post's own wall time as if it were UTC, so its card ends at the hour or at midnight of that day.
 const eventOf = (item: ShareCalendarItem): EventInput => ({
   id: String(item.ref),
-  start: item.local_due,
+  // Written as an instant, which is what the grid reads to open at its first post.
+  start: `${item.local_due}Z`,
   end: endOf(`${item.local_due}Z`, "UTC"),
   allDay: false,
   title: item.excerpt ?? item.channel_name,
