@@ -9,6 +9,11 @@
 @import "@fontsource/ibm-plex-sans-arabic/arabic-700.css";
 @import "./tokens/tokens.css";
 
+/* Every digit takes the same width, so that figures line up and a changing one does not shift its neighbours. */
+:root {
+  font-variant-numeric: tabular-nums;
+}
+
 /* The one look of a link: no screen sets a link's colour or underline itself. */
 @utility link {
   color: var(--color-link);
