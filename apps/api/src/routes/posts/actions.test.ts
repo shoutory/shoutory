@@ -71,11 +71,16 @@ const CASES: [string, ActionFacts, string[]][] = [
       principalId: "author-1",
       operation: { state: "pending", effect: "none" },
     }),
-    ["cancel", "duplicate"],
+    ["schedule", "publish_now", "cancel", "duplicate"],
   ],
   [
     "a waiting operation to an admin",
     base("admin", { scheduleState: "in_progress", operation: { state: "retry_wait", effect: "none" } }),
+    ["schedule", "publish_now", "cancel", "duplicate"],
+  ],
+  [
+    "a send waiting for its channel to be connected again",
+    base("admin", { scheduleState: "held", operation: { state: "blocked_reconnect", effect: "none" } }),
     ["cancel", "duplicate"],
   ],
   [

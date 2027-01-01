@@ -1914,6 +1914,13 @@ const DEFINERS: Definer[] = [
   },
   { name: "post_cancel_sends", args: "p_ws uuid, p_variants uuid[]", callers: [], helper: true },
   {
+    name: "post_send_waiting",
+    args: "p_ws uuid, p_variant uuid, p_states text[]",
+    callers: [],
+    helper: true,
+  },
+  { name: "post_freeze_latest", args: "p_ws uuid, p_variant uuid", callers: [], helper: true },
+  {
     name: "approval_ask_for_move",
     args: "p_ws uuid, p_post uuid, p_moved uuid[]",
     callers: [],

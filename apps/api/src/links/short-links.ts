@@ -58,6 +58,8 @@ export const post = (reason: string, state: "SH409" | "SH422" = "SH409") => refu
 const versionChanged = () => post("version_changed");
 
 const ENDED = "('published', 'failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome')";
+// A send no worker has taken is planned again, so it does not make its channel busy.
+const UNTAKEN = "o.state IN ('pending', 'retry_wait', 'paused', 'blocked_reconnect') AND o.effect = 'none'";
 
 // What the schedule definers refuse for an archived workspace or post, a post in flight or published, and a channel that
 // is not connected, asked before any outbound call.
@@ -72,12 +74,15 @@ async function requireSchedulable(
     state: string;
     published: boolean;
     busy: boolean;
+    waiting: boolean;
     connection: string;
     workspace_archived: boolean;
   }>(
     `SELECT p.status, v.schedule_state AS state, v.published_at IS NOT NULL AS published, c.connection_state AS connection,
        EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id
-         AND o.state NOT IN ${ENDED}) AS busy,
+         AND o.state NOT IN ${ENDED} AND NOT (${UNTAKEN})) AS busy,
+       EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id
+         AND ${UNTAKEN}) AS waiting,
        EXISTS (SELECT 1 FROM app.workspaces AS w WHERE w.id = p.workspace_id AND w.archived_at IS NOT NULL)
          AS workspace_archived
      FROM app.posts AS p JOIN app.post_variants AS v ON v.workspace_id = p.workspace_id AND v.post_id = p.id
@@ -90,7 +95,7 @@ async function requireSchedulable(
     throw refused("SH409", "workspace_guard: workspace_archived");
   }
   if (some((row) => row.status === "archived")) throw post("post_archived");
-  if (some((row) => row.busy || row.state === "held" || row.state === "in_progress")) {
+  if (some((row) => row.busy || (!row.waiting && (row.state === "held" || row.state === "in_progress")))) {
     throw post("post_in_flight");
   }
   if (some((row) => row.published)) throw post("use_edit");

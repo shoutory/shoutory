@@ -448,6 +448,7 @@ async function plantOperation(
 interface Stage {
   state: string;
   op?: string;
+  effect?: string;
   published?: boolean;
   postStatus?: string;
 }
@@ -471,7 +472,7 @@ async function stage(made: Made, s: Stage): Promise<string> {
     [id, s.state, DUE, s.state === "draft" ? null : made.version, s.published ? DUE : null],
   );
   if (s.postStatus) await rows("UPDATE app.posts SET status = $2 WHERE id = $1", [made.post, s.postStatus]);
-  if (s.op) await plantOperation(WA, id, CH1, s.op);
+  if (s.op) await plantOperation(WA, id, CH1, s.op, s.effect ? { effect: s.effect } : {});
   return id;
 }
 const variantState = async (id: string) =>
@@ -490,10 +491,16 @@ const WRITTEN: [string, Stage, string, boolean][] = [
   ["approved", { state: "approved" }, "approved", true],
   ["scheduled", { state: "scheduled" }, "scheduled", true],
   ["failed", { state: "settled", op: "failed", postStatus: "failed" }, "draft", false],
+  ["waiting for its time", { state: "in_progress", op: "pending" }, "in_progress", true],
+  ["waiting for a person", { state: "held", op: "needs_human" }, "held", true],
 ];
 const REFUSED: [string, Stage, string][] = [
-  ["held", { state: "held", op: "needs_human", postStatus: "needs_attention" }, "post_in_flight"],
-  ["in_progress", { state: "in_progress", op: "pending", postStatus: "scheduled" }, "post_in_flight"],
+  [
+    "held with a call that may have sent",
+    { state: "held", op: "needs_human", effect: "possible", postStatus: "needs_attention" },
+    "post_in_flight",
+  ],
+  ["taken by a worker", { state: "in_progress", op: "claimed", postStatus: "scheduled" }, "post_in_flight"],
   ["published", { state: "settled", op: "published", published: true, postStatus: "published" }, "use_edit"],
   ["archived", { state: "draft", postStatus: "archived" }, "post_archived"],
 ];
@@ -623,8 +630,11 @@ describe("the state guard is per variant", () => {
     const one = await createPost([variant(CH1, { text: "a" }), variant(CH2, { text: "b" })], "pair");
     const ids = Object.fromEntries((await variantsOf(one.post)).map((v) => [v.channel_id, v.id as string]));
     const [busy, frozen] = [ids[CH1] as string, ids[CH2] as string];
-    await rows("UPDATE app.post_variants SET schedule_state = 'in_progress' WHERE id = $1", [busy]);
-    await plantOperation(WA, busy, CH1, "pending");
+    await rows(
+      "UPDATE app.post_variants SET schedule_state = 'in_progress', frozen_version_id = $2 WHERE id = $1",
+      [busy, one.version],
+    );
+    await plantOperation(WA, busy, CH1, "claimed");
     await rows(
       "UPDATE app.post_variants SET schedule_state = 'scheduled', due_at = $2, frozen_version_id = $3 WHERE id = $1",
       [frozen, DUE, one.version],
@@ -720,7 +730,7 @@ describe("the state guard sees every bound field", () => {
     "a save changing %s on a running variant is refused only when changed",
     async (_what, edit, changed) => {
       const made = await createPost([BASE], "fields");
-      await stage(made, { state: "in_progress", op: "pending" });
+      await stage(made, { state: "in_progress", op: "claimed" });
       const { error } = await run(EDITOR, write("post_save", made.post, made.version, [edit], "edited"));
       expect(error ?? null).toEqual(changed ? expect.objectContaining(refusal("post_in_flight")) : null);
     },

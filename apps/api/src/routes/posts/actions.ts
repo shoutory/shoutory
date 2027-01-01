@@ -61,6 +61,7 @@ const TERMINAL: ReadonlySet<string> = new Set([
   "superseded_after_unknown_outcome",
 ]);
 const WAITING: ReadonlySet<string> = new Set(["pending", "retry_wait", "paused", "blocked_reconnect"]);
+const REPLANNABLE: ReadonlySet<string> = new Set(["pending", "retry_wait", "paused"]);
 const NEEDS_PERSON: ReadonlySet<string> = new Set(["needs_human", "unverified", "missed"]);
 
 function publishedActions(facts: ActionFacts, busy: boolean): TargetAction[] {
@@ -245,7 +246,7 @@ export function targetActions(facts: ActionFacts): TargetAction[] {
   const busy = op !== null && !TERMINAL.has(op.state);
   const mayAct = mayResolve(facts);
   const draftSide: TargetAction[] =
-    facts.scheduleState === "draft"
+    facts.scheduleState === "draft" || replannable(facts)
       ? ["schedule", "publish_now"]
       : facts.scheduleState === "scheduled"
         ? ["schedule", "publish_now", "unschedule"]
@@ -259,6 +260,14 @@ export function targetActions(facts: ActionFacts): TargetAction[] {
     ...publishedActions(facts, busy),
     "duplicate",
   ];
+}
+
+// A send no worker has taken is planned again, by who may resolve it, on a channel that can still take it.
+function replannable(facts: ActionFacts): boolean {
+  const op = facts.operation;
+  const taken = facts.scheduleState === "in_progress" || facts.scheduleState === "held";
+  if (!taken || facts.publishedAt !== null || op === null) return false;
+  return REPLANNABLE.has(op.state) && op.effect === "none" && mayResolve(facts);
 }
 
 // A held target is never published at once, and only one a client holds that still waits has something to release.

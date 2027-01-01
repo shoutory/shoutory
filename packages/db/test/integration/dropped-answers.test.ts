@@ -63,6 +63,10 @@ const BY_CALL: Record<string, [calls: number, why: string]> = {
   "post_bulk_discard > agent_units_sync": units("the post is deleted"),
   "post_discard > agent_units_sync": units("the post is deleted"),
   "post_discard > post_cancel_sends": [1, "raises if a send began; the whole post is then deleted"],
+  "post_schedule > post_cancel_sends": [
+    1,
+    "raises if a send began; every replaced channel is then planned again",
+  ],
   "post_schedule_apply > agent_units_sync": units("the budget is asked after, or a person wrote the post"),
   "post_undiscard > agent_units_sync": units("the budget was asked before, or the post goes to draft"),
   "post_unschedule > agent_budget_ask": budgetAsk,

@@ -2319,6 +2319,85 @@ describe("a save on a waiting send names the channels that still send the old wo
   });
 });
 
+// A policy of one step an Admin answers. It asks nothing of a post until its author is marked.
+const reviewPolicy = () =>
+  fx.admin(async (client) => {
+    const made = await client.query(
+      "INSERT INTO app.approval_policies (workspace_id) VALUES ($1) RETURNING id",
+      [ws],
+    );
+    const step = await client.query(
+      `INSERT INTO app.approval_policy_steps (workspace_id, policy_id, step_no, kind, min_approvals)
+       VALUES ($1, $2, 1, 'members', 1) RETURNING id`,
+      [ws, made.rows[0].id],
+    );
+    await client.query(
+      "INSERT INTO app.approval_step_approvers (workspace_id, step_id, user_id) VALUES ($1, $2, $3)",
+      [ws, step.rows[0].id, user("admin").id],
+    );
+    return made.rows[0].id as string;
+  });
+const markAuthor = (needsApproval: boolean) =>
+  fx.admin((client) =>
+    client.query(
+      "UPDATE app.workspace_members SET needs_approval = $3 WHERE workspace_id = $1 AND user_id = $2",
+      [ws, user("author").id, needsApproval],
+    ),
+  );
+const openRequests = async (p: Planted) =>
+  (
+    await fx.admin((client) =>
+      client.query(
+        "SELECT version_id AS version FROM app.approval_requests WHERE post_id = $1 AND state = 'open'",
+        [p.post],
+      ),
+    )
+  ).rows;
+
+const answerLate = (who: User, op: string, answer: object) =>
+  send(who, "POST", `/api/v1/workspaces/${ws}/operations/${op}/resolutions`, answer, {
+    "idempotency-key": key(),
+  });
+
+describe("a mended late post that needs approval asks for it and sends nothing", () => {
+  let policy: string;
+  beforeAll(async () => {
+    policy = await reviewPolicy();
+  });
+  afterAll(async () => {
+    await markAuthor(false);
+    await fx.admin((client) =>
+      client.query("UPDATE app.approval_policies SET active = false WHERE id = $1", [policy]),
+    );
+  });
+
+  it.each<[string, () => Record<string, unknown>]>([
+    ["Publish now", () => ({ kind: "publish_late" })],
+    ["a new time", () => ({ kind: "reschedule", local_due: soon() })],
+  ])("after %s", async (_name, answer) => {
+    await markAuthor(false);
+    const p = await waiting();
+    const [op] = await sendsOf(p);
+    await leftAs(
+      op?.id as string,
+      "needs_human",
+      "reason_code = 'past_due_after_reconnect', lateness_deadline = now() - interval '1 hour'",
+      "held",
+    );
+    await markAuthor(true);
+    const saved = await mend(user("author"), p);
+    const resolved = await answerLate(user("author"), op?.id as string, {
+      ...answer(),
+      confirm_approval_reset: true,
+    });
+    expect(resolved.status, await resolved.clone().text()).toBe(200);
+    expect((await dataOf(resolved)).awaiting_approval).toBe(true);
+    await admit();
+    expect(await openRequests(p)).toEqual([{ version: saved.version }]);
+    expect(await sendsOf(p)).toEqual([]);
+  });
+});
+
 describe("a post mended while its channel was away goes out mended", () => {
   it.each<[string, () => Record<string, unknown>]>([
     ["Publish now", () => ({ kind: "publish_late" })],
@@ -2333,14 +2412,8 @@ describe("a post mended while its channel was away goes out mended", () => {
       "held",
     );
     const saved = await mend(user("author"), p);
-    const resolved = await send(
-      user("author"),
-      "POST",
-      `/api/v1/workspaces/${ws}/operations/${op?.id}/resolve`,
-      answer(),
-      { "idempotency-key": key() },
-    );
-    expect(resolved.status).toBe(200);
+    const resolved = await answerLate(user("author"), op?.id as string, answer());
+    expect(resolved.status, await resolved.clone().text()).toBe(200);
     await admit();
     expect(await sendsOf(p)).toMatchObject([{ version: saved.version }]);
   });

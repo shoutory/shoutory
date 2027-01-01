@@ -631,7 +631,7 @@ export const TEXTS: Texts = {
   post_archived: { message: "هذا المنشور مؤرشف.", next_step: "استعده لتتمكن من تعديله." },
   post_in_flight: {
     message: "هذا المنشور قيد الإرسال الآن.",
-    next_step: "انتظر حتى ينتهي الإرسال، أو انسخ المنشور.",
+    next_step: "انتظر حتى ينتهي الإرسال.",
   },
   post_label_cap: { message: "على هذا المنشور العدد الأقصى من التسميات.", next_step: "أزِل واحدة أولًا." },
   post_not_scheduled: { message: "ليس لهذا المنشور موعد قادم لتغييره.", next_step: "جدوله أولًا." },

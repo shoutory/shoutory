@@ -558,6 +558,7 @@ describe("what a shortening does at schedule time", () => {
   });
 });
 
+// A send that waits for a person: one no worker has taken is planned again instead.
 async function plantOperation(planted: { variant: string; version: string }) {
   await fx.admin(async (client) => {
     await client.query("BEGIN");
@@ -566,7 +567,7 @@ async function plantOperation(planted: { variant: string; version: string }) {
       `INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, state, effect,
          last_actor, due_at, next_attempt_at, lateness_deadline, idempotency_marker, frozen_version_id,
          frozen_snapshot_hash, requested_by, lease_seconds, fencing_token)
-       VALUES ($1, $2, $3, 'fixture_oauth', 'publish.fixture_oauth', 'publish', 'pending', 'none', 'S',
+       VALUES ($1, $2, $3, 'fixture_oauth', 'publish.fixture_oauth', 'publish', 'needs_human', 'none', 'S',
          now() + interval '1 hour', now() + interval '1 hour', now() + interval '3 hours', $4, $5,
          decode(repeat('ab', 32), 'hex'), $6, 60, 1)`,
       [ws, planted.variant, channel, `links-${randomUUID()}`, planted.version, user("editor").id],

@@ -892,7 +892,7 @@ export const TEXTS: EnglishTexts = {
   post_archived: { message: "This post is archived.", next_step: "Restore it to make changes." },
   post_in_flight: {
     message: "This post is being sent right now.",
-    next_step: "Wait until sending ends, or duplicate the post.",
+    next_step: "Wait until sending ends.",
     agent_next_step: "Call get_post_status until it is no longer publishing.",
   },
   post_label_cap: { message: "This post has the most labels it can hold.", next_step: "Take one off first." },
