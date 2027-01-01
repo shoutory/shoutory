@@ -198,9 +198,19 @@ If the notes of the release you are leaving only add to the database, go back wi
 docker compose up -d --no-deps shoutory worker
 ```
 
-**Use `--no-deps` here.** A plain `docker compose up -d` runs the older release's migration step first. It stops with
-"this database was built from an older migration set; recreate it" and the app stays down. **Do not recreate the
-database**, whatever that line says: run the line above instead. Run it on every machine that runs Shoutory.
+**Use `--no-deps` here.** A plain `docker compose up -d` runs the older release's migration step first. It stops, the
+app stays down, and the line it prints depends on the release you went back to:
+
+- 0.7.0 and earlier print "this database was built from an older migration set; recreate it". **Do not recreate the
+  database**, whatever that line says.
+- Releases after 0.7.0 print "this database is from a newer release than this one", and that nothing was changed.
+
+Either way, run the line above instead, on every machine that runs Shoutory. To return to the newer release, set its
+version again and run `docker compose up -d`.
+
+A release after 0.7.0 prints "this database was built from a different set of migration files" when the database was
+updated by a build whose files are not its own, such as a build of your own. Start the release that last updated it,
+or restore the backup.
 
 If the notes say that the database was changed in other ways, or you are not sure, go back with
 [a restore](backup-restore.md#restore) of the backup, using the earlier release. What happened since that backup is

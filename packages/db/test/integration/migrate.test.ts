@@ -380,18 +380,35 @@ describe("migration runner: a database built from an older file set", () => {
   const box = sandbox();
 
   it.each([
-    ["a file that is gone", "0002_second.sql", undefined],
-    ["a file under another name", "0001_first.sql", ["0001_other.sql", "SELECT 3;"]],
-  ] as const)("is refused with one clear error when %s", async (_title, gone, replacement) => {
+    [
+      "a database newer than the release is told to start without migrating",
+      "0002_second.sql",
+      undefined,
+      "this database is from a newer release",
+      "--no-deps",
+    ],
+    [
+      "a file under another name is not called newer",
+      "0001_first.sql",
+      ["0001_other.sql", "SELECT 3;"],
+      "this database was built from a different set of migration files",
+      "restore the backup",
+    ],
+  ] as const)("%s", async (_title, gone, replacement, says, road) => {
     await box.write("0001_first.sql", "SELECT 1;");
     await box.write("0002_second.sql", "SELECT 2;");
     await box.migrate();
     await box.remove(gone);
     if (replacement) await box.write(replacement[0], replacement[1]);
-    await expect(box.migrate()).rejects.toMatchObject({
-      name: "MigrationOldSetError",
-      message: expect.stringContaining("built from an older migration set; recreate it"),
-    });
+    const refused = await box.migrate().then(
+      () => undefined,
+      (error: Error) => error,
+    );
+    expect(refused?.name).toBe("MigrationOldSetError");
+    expect(refused?.message).toContain(says);
+    expect(refused?.message).toContain(road);
+    expect(refused?.message).toContain("nothing was changed");
+    expect(refused?.message).not.toContain("recreate");
     expect(await box.recorded()).toEqual(["0001_first.sql", "0002_second.sql"]);
   });
 });

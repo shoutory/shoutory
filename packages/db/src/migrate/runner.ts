@@ -51,9 +51,16 @@ export class MigrationFolderError extends Error {
 }
 
 export class MigrationOldSetError extends Error {
-  constructor(missing: string[]) {
+  /** `newer`: every unknown file is numbered above this release's last, so a later release recorded it. */
+  constructor(missing: string[], newer: boolean) {
+    const files = `(recorded files not in this release: ${missing.join(", ")})`;
     super(
-      `this database was built from an older migration set; recreate it (recorded files not in the folder: ${missing.join(", ")})`,
+      newer
+        ? `this database is from a newer release than this one ${files}; nothing was changed. Start that newer ` +
+            "release again, or restore the backup taken before the update. If its notes say that it only added to " +
+            "the database, this release also runs without migrating: docker compose up -d --no-deps shoutory worker"
+        : `this database was built from a different set of migration files ${files}; nothing was changed. Start ` +
+            "the release that last updated it, or restore the backup taken before the update",
     );
     this.name = "MigrationOldSetError";
   }
@@ -323,7 +330,9 @@ async function applyPending(
   const applied = await readLedger(client);
   const shipped = new Set(migrations.map(({ name }) => name));
   const gone = [...applied.keys()].filter((name) => !shipped.has(name));
-  if (gone.length > 0) throw new MigrationOldSetError(gone);
+  const last = migrations.at(-1)?.name.slice(0, 4) ?? "";
+  const newer = gone.every((name) => name.slice(0, 4) > last);
+  if (gone.length > 0) throw new MigrationOldSetError(gone, newer);
   await recordRevisions(client, revisedFiles(applied, migrations, accepted));
   const pending = migrations.filter((migration) => !applied.has(migration.name));
   const highest = [...applied.keys()].sort().at(-1) ?? "";
