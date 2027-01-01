@@ -5,7 +5,7 @@ import { useCan } from "../../../shell/shell-data";
 /** Where the person who manages settings goes, and what anyone else is told. */
 export function Managers({ workspace }: { workspace: string }) {
   return useCan(workspace, "settings.manage") ? (
-    <Link data-testid="ai-settings-link" to={`/w/${workspace}/settings/agents`} className="underline">
+    <Link data-testid="ai-settings-link" to={`/w/${workspace}/settings/agents`} className="link">
       <Trans id="ai.usage.title">AI usage and limits</Trans>
     </Link>
   ) : (

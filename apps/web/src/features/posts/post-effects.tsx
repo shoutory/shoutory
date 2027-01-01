@@ -5,7 +5,7 @@ import { z } from "zod";
 import { useAction } from "../../auth/auth-frame";
 import { type ApiError, keyedPost } from "../../http/client";
 import { useSignIn } from "../../session/use-sign-in";
-import { Button, type ButtonRank } from "../../ui/button";
+import { Button, type ButtonRank, buttonLook } from "../../ui/button";
 import { ErrorPanel } from "../../ui/error-panel";
 import { type PostRefusal, refusalWords } from "./post-words";
 
@@ -89,8 +89,7 @@ export function EffectButton({ call, testId, children, rank = "quiet" }: EffectP
   );
 }
 
-export const LINK =
-  "inline-flex min-h-10 pointer-coarse:min-h-11 items-center rounded-md border border-border-control px-5 text-md text-link underline";
+export const LINK = buttonLook("quiet");
 
 /** A refusal, with the next steps the server listed (copy to a draft, edit) beside it. */
 export function Refusal({ error, place, words }: { error: ApiError; place: Place; words?: PostRefusal }) {

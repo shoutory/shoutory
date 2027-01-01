@@ -554,10 +554,7 @@ interface ReviewNoteProps {
 
 function RequestLink({ ws, request }: { ws: string; request: string }) {
   return (
-    <Link
-      to={`/w/${ws}/approvals/${request}`}
-      className="min-h-6 pointer-coarse:min-h-11 self-start text-link underline"
-    >
+    <Link to={`/w/${ws}/approvals/${request}`} className="min-h-6 pointer-coarse:min-h-11 self-start link">
       <Trans id="notices.open_request">Open the request</Trans>
     </Link>
   );
@@ -645,10 +642,10 @@ function FirstConfirmed({ ws, confirmed, waiting }: { ws: string; confirmed: boo
             <Trans id="first_post.confirmed">Your first post is live and confirmed</Trans>
           </h3>
           <p className="flex flex-wrap gap-x-4 text-sm">
-            <Link to={`/w/${ws}/posts/new`} className="min-h-6 pointer-coarse:min-h-11 text-link underline">
+            <Link to={`/w/${ws}/posts/new`} className="min-h-6 pointer-coarse:min-h-11 link">
               <Trans id="first_post.next_post">Write another post</Trans>
             </Link>
-            <Link to={`/w/${ws}/channels`} className="min-h-6 pointer-coarse:min-h-11 text-link underline">
+            <Link to={`/w/${ws}/channels`} className="min-h-6 pointer-coarse:min-h-11 link">
               <Trans id="first_post.next_channel">Connect another channel</Trans>
             </Link>
           </p>
@@ -773,7 +770,7 @@ function PostDetail({ ws, postId }: { ws: string; postId: string }) {
   if (state.status === "failed" && state.error.state === "forbidden") return <ForbiddenPage />;
   return (
     <div data-testid="post-state" data-state={state.status} className="flex flex-col gap-5">
-      <Link to={`/w/${ws}/posts`} className="min-h-6 pointer-coarse:min-h-11 self-start text-link underline">
+      <Link to={`/w/${ws}/posts`} className="min-h-6 pointer-coarse:min-h-11 self-start link">
         <Trans id="posts.detail.back">All posts</Trans>
       </Link>
       <h1 className="font-heading text-2xl">

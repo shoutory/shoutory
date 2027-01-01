@@ -12,7 +12,7 @@ import { NewPasswordField, useNewPassword } from "./new-password";
 
 const changed = z.object({ status: z.boolean() });
 const NEW_LINK = (
-  <Link to="/forgot" className="text-link underline">
+  <Link to="/forgot" className="link">
     <Trans id="auth.reset.new_link">Send a new link</Trans>
   </Link>
 );
@@ -51,7 +51,7 @@ export function ResetPage() {
         <p role="status">
           <Trans id="auth.reset.done">Your password was changed. Other devices were signed out.</Trans>
         </p>
-        <Link to="/sign-in" className="text-link underline">
+        <Link to="/sign-in" className="link">
           <Trans id="system.sign_in.title">Sign in</Trans>
         </Link>
       </AuthFrame>

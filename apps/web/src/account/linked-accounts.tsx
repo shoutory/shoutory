@@ -162,7 +162,7 @@ export function LinkedAccounts() {
         <Trans id="account.social.confirm">
           Linking or removing a provider asks you to confirm your password. If you signed up with a provider
           and have no password yet,{" "}
-          <Link to="/forgot" className="text-link underline">
+          <Link to="/forgot" className="link">
             set one with a reset email
           </Link>{" "}
           first. A provider links only when its email is the same as this account's.

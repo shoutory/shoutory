@@ -10,7 +10,7 @@ export function CopyNote({ href }: { href: string | undefined }) {
           href={href}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center underline"
+          className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center link"
         >
           <Trans id="share.media.copy_open">Open that copy</Trans>
           <span className="sr-only">

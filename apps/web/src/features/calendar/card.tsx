@@ -26,7 +26,7 @@ const STRIPE: Record<Colour, string> = {
 export const CLOCK: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
 
 /** The class of a link in the calendar's text, shared by the screen and the quick view. */
-export const LINK = "min-h-6 pointer-coarse:min-h-11 text-link underline";
+export const LINK = "min-h-6 pointer-coarse:min-h-11 link";
 
 interface CardProps {
   item: CalendarItem;

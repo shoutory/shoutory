@@ -42,7 +42,7 @@ export function PostsExport({ ws, query }: { ws: string; query: URLSearchParams 
         data-testid="posts-export"
         aria-busy={busy}
         onClick={press}
-        className="inline-flex min-h-10 pointer-coarse:min-h-11 items-center text-link underline"
+        className="inline-flex min-h-10 pointer-coarse:min-h-11 items-center link"
       >
         <Trans id="posts.export">Export as CSV</Trans>
       </a>

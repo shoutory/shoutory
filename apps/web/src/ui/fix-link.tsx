@@ -41,7 +41,7 @@ function PageLink({ catalog, fix }: { catalog: Catalog; fix: Fix }) {
   const path = catalog.pagePath(fix, { workspace: ws, post: postId, channel: channelId, org, item: id });
   if (path === null || path === pathname) return null;
   return (
-    <Link to={path} className="min-h-6 pointer-coarse:min-h-11 self-start text-sm text-link underline">
+    <Link to={path} className="min-h-6 pointer-coarse:min-h-11 self-start text-sm link">
       <Trans id="system.error.open_page">Open the page</Trans>
     </Link>
   );

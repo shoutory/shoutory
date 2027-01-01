@@ -98,7 +98,7 @@ export function BoardCard({ ws, card, readAt, canEdit, place }: Props) {
       data-post-id={card.id}
       className="flex flex-col items-start gap-2 rounded-md border border-border bg-surface px-4 py-3 outline-offset-2 data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
     >
-      <Link to={`/w/${ws}/posts/${card.id}`} className="min-h-6 pointer-coarse:min-h-11 text-link underline">
+      <Link to={`/w/${ws}/posts/${card.id}`} className="min-h-6 pointer-coarse:min-h-11 link">
         {card.excerpt ? <DirText>{card.excerpt}</DirText> : noText}
       </Link>
       {statusWord ? <span className="text-sm font-medium">{statusWord}</span> : null}

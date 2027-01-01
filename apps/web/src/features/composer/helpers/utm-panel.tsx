@@ -35,7 +35,7 @@ export function UtmPanel({ workspace, onUse }: { workspace: string; onUse: (pres
         <p data-testid="utm-empty">
           <Trans id="composer.helpers.utm.empty">
             There are no UTM presets yet. Create one on the{" "}
-            <Link to={`/w/${workspace}/utm-presets`} className="underline">
+            <Link to={`/w/${workspace}/utm-presets`} className="link">
               UTM presets page
             </Link>
             .

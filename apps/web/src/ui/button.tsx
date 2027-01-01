@@ -48,6 +48,9 @@ function lookOf(rank: ButtonRank, unavailable: boolean, busy: boolean): string {
   return `${BASE} ${RANKS[rank].look} ${RANKS[rank].hover} ${PRESS}`;
 }
 
+/** For a link that stands among buttons: it takes the button's look, not a link's. */
+export const buttonLook = (rank: ButtonRank) => `${BASE} ${RANKS[rank].look}`;
+
 function withLook(className: ButtonProps["className"], look: string): NonNullable<ButtonProps["className"]> {
   if (typeof className === "function") return (state) => `${look} ${className(state)}`;
   return className ? `${look} ${className}` : look;

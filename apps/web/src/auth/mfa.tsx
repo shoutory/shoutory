@@ -80,7 +80,7 @@ export function MfaPage() {
       </div>
       {failure ? <ErrorPanel focusOnMount error={failure} {...authCopy("challenge", failure)} /> : null}
       {expired ? (
-        <Link to="/sign-in" className="text-link underline">
+        <Link to="/sign-in" className="link">
           <Trans id="auth.mfa.start_again">Start again</Trans>
         </Link>
       ) : null}

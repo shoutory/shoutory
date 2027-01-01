@@ -161,7 +161,7 @@ function SessionEndActions({
       {capped ? (
         <Link
           to={signInPath(here)}
-          className="inline-flex min-h-10 pointer-coarse:min-h-11 items-center text-link underline"
+          className="inline-flex min-h-10 pointer-coarse:min-h-11 items-center link"
         >
           <Trans id="session.end.sign_in">Sign in again</Trans>
         </Link>

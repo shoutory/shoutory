@@ -8,8 +8,7 @@ import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
 import type { ListState } from "./all-clients-data";
 
-const TAB =
-  "inline-flex min-h-6 pointer-coarse:min-h-11 items-center text-link underline aria-[current=page]:font-medium";
+const TAB = "inline-flex min-h-6 pointer-coarse:min-h-11 items-center link aria-[current=page]:font-medium";
 
 /** The heading of an all-clients screen and the way between the four of them. */
 export function AllClientsFrame({ title, children }: { title: ReactNode; children: ReactNode }) {

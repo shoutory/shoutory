@@ -487,7 +487,7 @@ export function NoticeItem({
           <Link
             to={step.to}
             {...(onFollow ? { onClick: onFollow } : {})}
-            className="min-h-6 pointer-coarse:min-h-11 text-link underline"
+            className="min-h-6 pointer-coarse:min-h-11 link"
           >
             {STEP_WORDS[step.label]}
           </Link>

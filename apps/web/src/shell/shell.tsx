@@ -103,7 +103,7 @@ function TopBar() {
         target="_blank"
         rel="noopener noreferrer"
         aria-label={t({ id: "shell.help_label", message: "Help (opens in a new tab)" })}
-        className="min-h-6 pointer-coarse:min-h-11 text-link underline"
+        className="min-h-6 pointer-coarse:min-h-11 link"
       >
         <Trans id="shell.help">Help</Trans>
       </a>
@@ -112,7 +112,7 @@ function TopBar() {
   );
 }
 
-const NAV_LINK = "min-h-6 pointer-coarse:min-h-11 text-link underline";
+const NAV_LINK = "min-h-6 pointer-coarse:min-h-11 link";
 
 interface RailLink extends MoreLink {
   /** Kept in the bottom bar below 768 px; every other link is in More there. */
@@ -482,7 +482,7 @@ function AskAnAdmin() {
       >
         <Trans id="onboarding.member_body">Ask an admin to invite you, or start your own organization.</Trans>
       </EmptyState>
-      <Link to="/?new=1" className="text-link underline">
+      <Link to="/?new=1" className="link">
         <Trans id="onboarding.start_own">Start your own organization</Trans>
       </Link>
     </>

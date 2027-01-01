@@ -12,7 +12,7 @@ import { NewPasswordField, useNewPassword } from "./new-password";
 
 const chosen = z.object({ status: z.boolean() });
 const NEW_LINK = (
-  <Link to="/forgot" className="text-link underline">
+  <Link to="/forgot" className="link">
     <Trans id="auth.reset.new_link">Send a new link</Trans>
   </Link>
 );
@@ -52,7 +52,7 @@ export function ChoosePasswordPage() {
         <p role="status">
           <Trans id="auth.choose_password.done">Your password is set. You can sign in with it.</Trans>
         </p>
-        <Link to="/sign-in" className="text-link underline">
+        <Link to="/sign-in" className="link">
           <Trans id="system.sign_in.title">Sign in</Trans>
         </Link>
       </AuthFrame>

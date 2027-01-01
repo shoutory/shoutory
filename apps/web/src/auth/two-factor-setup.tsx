@@ -181,7 +181,7 @@ export function TwoFactorSetupPage() {
         <StepHeading focus>
           <Trans id="auth.setup.done">Two-step verification is on</Trans>
         </StepHeading>
-        <Link to="/" className="text-link underline">
+        <Link to="/" className="link">
           <Trans id="auth.setup.start">Go to the start page</Trans>
         </Link>
       </section>

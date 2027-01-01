@@ -19,7 +19,7 @@ const signedIn = z.union([
 ]);
 const sent = z.object({ status: z.boolean() });
 
-const NEW_LINK_CLASS = "min-h-6 pointer-coarse:min-h-11 self-start text-link underline";
+const NEW_LINK_CLASS = "min-h-6 pointer-coarse:min-h-11 self-start link";
 
 function NewLink() {
   return (

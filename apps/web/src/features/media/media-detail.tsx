@@ -277,7 +277,7 @@ function Download({ medium, base }: { medium: Detail; base: string }) {
       data-testid="media-download"
       href={`${base}/original`}
       download={name}
-      className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center self-start wrap-anywhere text-link underline"
+      className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center self-start wrap-anywhere link"
     >
       {/* One flex item: as separate ones, the space between the words and the name is dropped. */}
       <span>
@@ -589,7 +589,7 @@ function BackLink({ ws, ref }: { ws: string; ref?: React.Ref<HTMLAnchorElement> 
       ref={ref}
       data-testid="media-detail-back"
       to={`/w/${ws}/media`}
-      className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center self-start text-link underline"
+      className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center self-start link"
     >
       <Trans id="media.detail.back">Back to the library</Trans>
     </Link>

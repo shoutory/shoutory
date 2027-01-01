@@ -66,7 +66,7 @@ function Card({
         />
       )}
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <Link to={`/portal/r/${item.request_id}`} className="line-clamp-2 text-link underline" dir="auto">
+        <Link to={`/portal/r/${item.request_id}`} className="line-clamp-2 link" dir="auto">
           {item.preview === "" ? <Trans id="portal.card.no_text">A post without text</Trans> : item.preview}
         </Link>
         <span className="text-sm text-text-muted">
@@ -222,7 +222,7 @@ function Decided({ items }: { items: ListItem[] }) {
             <td className="py-3 pe-5">
               <Link
                 to={`/portal/r/${item.request_id}`}
-                className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center text-link underline"
+                className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center link"
                 dir="auto"
               >
                 {item.preview === "" ? (

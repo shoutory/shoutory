@@ -31,7 +31,7 @@ function Staleness({ ws, view }: { ws: string; view: RequestAnswer }) {
         <Trans id="approval.stale.replaced">This request was replaced because the post changed.</Trans>{" "}
         <Link
           to={`/w/${ws}/approvals/${view.successor_request_id}`}
-          className="text-link underline"
+          className="link"
           data-testid="approval-successor"
         >
           <Trans id="approval.stale.review">
@@ -49,7 +49,7 @@ function Staleness({ ws, view }: { ws: string; view: RequestAnswer }) {
           This post changed after it was submitted. Decisions are off until it is submitted again.
         </Trans>
       </span>{" "}
-      <Link to={`/w/${ws}/posts/${view.post_id}`} className="text-link underline">
+      <Link to={`/w/${ws}/posts/${view.post_id}`} className="link">
         <Trans id="approval.stale.open_post">Open the post</Trans>
       </Link>
     </Banner>
@@ -71,11 +71,7 @@ function ClientStep({ ws, step, count }: { ws: string; step: StepRow; count: Rea
         <span className="block text-text-muted" data-testid="approval-no-link">
           <Trans id="approval.step.no_link">No working link reaches them.</Trans>{" "}
           {manages ? (
-            <Link
-              to={`/w/${ws}/settings/share-links`}
-              className="text-link underline"
-              data-testid="approval-links"
-            >
+            <Link to={`/w/${ws}/settings/share-links`} className="link" data-testid="approval-links">
               <Trans id="approval.step.send_link">Send them a link</Trans>
             </Link>
           ) : (

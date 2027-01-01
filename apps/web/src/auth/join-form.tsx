@@ -17,7 +17,7 @@ const signedIn = z.object({ user: z.object({ email: z.string() }) });
 
 function SignInLink({ to }: { to: string }) {
   return (
-    <Link to={to} className="text-link underline">
+    <Link to={to} className="link">
       <Trans id="system.sign_in.title">Sign in</Trans>
     </Link>
   );

@@ -132,7 +132,7 @@ function PostCell({ ws, item, why }: { ws: string; item: InboxItem; why: Why | n
         <div className="flex min-w-0 flex-col">
           {/* The press stays on the link: with a selection, the row around it would select as well. */}
           <Pressable>
-            <Link to={`/w/${ws}/approvals/${item.request_id}`} className="text-link underline">
+            <Link to={`/w/${ws}/approvals/${item.request_id}`} className="link">
               <DirText>
                 {item.preview === ""
                   ? t({ id: "approval.inbox.no_text", message: "(no text)" })

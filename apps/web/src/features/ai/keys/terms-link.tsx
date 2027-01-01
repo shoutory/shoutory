@@ -10,7 +10,7 @@ export function TermsLink({ choice }: { choice: ProviderChoice }) {
       href={choice.terms}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center self-start text-sm text-link underline"
+      className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center self-start text-sm link"
     >
       <Trans id="ai.keys.terms">{name} data terms</Trans>
     </a>

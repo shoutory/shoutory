@@ -30,7 +30,7 @@ function Failed({ error }: { error: ApiError }) {
           </Trans>
         }
       />
-      <Link to="/sign-in" className="text-link underline">
+      <Link to="/sign-in" className="link">
         <Trans id="system.sign_in.title">Sign in</Trans>
       </Link>
     </>
@@ -60,7 +60,7 @@ export function EmailChangePage() {
         <BadLink
           reloaded={token === null}
           action={
-            <Link to="/account/security" className="text-link underline">
+            <Link to="/account/security" className="link">
               <Trans id="auth.email_change.again">Ask again from Account security</Trans>
             </Link>
           }
@@ -76,7 +76,7 @@ export function EmailChangePage() {
             Your sign-in address was changed. Sign in with the new one from now on.
           </Trans>
         </p>
-        <Link to="/sign-in" className="text-link underline">
+        <Link to="/sign-in" className="link">
           <Trans id="system.sign_in.title">Sign in</Trans>
         </Link>
       </AuthFrame>

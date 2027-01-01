@@ -20,7 +20,7 @@ function Page({ title, children }: { title: ReactNode; children: ReactNode }) {
   );
 }
 
-const ACTION = "text-link underline";
+const ACTION = "link";
 
 function HomeLink() {
   return (

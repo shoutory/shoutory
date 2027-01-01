@@ -9,6 +9,12 @@
 @import "@fontsource/ibm-plex-sans-arabic/arabic-700.css";
 @import "./tokens/tokens.css";
 
+/* The one look of a link: no screen sets a link's colour or underline itself. */
+@utility link {
+  color: var(--color-link);
+  text-decoration-line: underline;
+}
+
 /*
  * Stand-in faces sized to take the same room as the web fonts, so the font swap moves no text. The numbers follow
  * https://web.dev/articles/css-size-adjust (read 2026-11-20). The Latin range keeps Arabic text on its own face.

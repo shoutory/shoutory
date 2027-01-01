@@ -10,7 +10,7 @@ declare global {
 }
 
 const REPOSITORY = "https://github.com/shoutory/shoutory";
-const LINK = "min-h-6 pointer-coarse:min-h-11 text-link underline";
+const LINK = "min-h-6 pointer-coarse:min-h-11 link";
 
 export function AboutPage() {
   const { t } = useLingui();

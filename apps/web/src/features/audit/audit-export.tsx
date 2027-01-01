@@ -19,7 +19,7 @@ const downloadHref = (ws: string, id: string) => `${exportBase(ws)}/${id}/downlo
 function ExportState({ ws, status }: { ws: string; status: ExportStatus }) {
   if (status.state === "ready") {
     return (
-      <a data-testid="audit-export-download" className="underline" href={downloadHref(ws, status.id)}>
+      <a data-testid="audit-export-download" className="link" href={downloadHref(ws, status.id)}>
         <Trans id="audit.export.download">Download the file (kept for 7 days)</Trans>
       </a>
     );
@@ -84,7 +84,7 @@ function ExportItem({ ws, item }: { ws: string; item: ExportStatus }) {
         {item.from} – {item.to}
       </span>
       {item.state === "ready" ? (
-        <a className="underline" href={downloadHref(ws, item.id)}>
+        <a className="link" href={downloadHref(ws, item.id)}>
           <Trans id="audit.export.item.download">Download</Trans>
         </a>
       ) : (

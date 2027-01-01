@@ -128,7 +128,7 @@ function Failure({
     return (
       <p role="alert" data-testid="queue-no-slot">
         <Trans id="composer.queue.no_slot">No free slot in the next 60 days.</Trans>{" "}
-        <Link to={`/w/${workspace}/queues`} className="text-link underline">
+        <Link to={`/w/${workspace}/queues`} className="link">
           <Trans id="composer.queue.add_slots">Add slots</Trans>
         </Link>
       </p>
@@ -210,7 +210,7 @@ function QueueChoice({
     return (
       <p data-testid="queue-none">
         <Trans id="composer.queue.none">There are no queues yet.</Trans>{" "}
-        <Link to={`/w/${workspace}/queues`} className="text-link underline">
+        <Link to={`/w/${workspace}/queues`} className="link">
           <Trans id="composer.queue.make">Make a queue</Trans>
         </Link>
       </p>
@@ -374,7 +374,7 @@ function SlotList({
     return (
       <p data-testid="queue-no-slot-peek">
         <Trans id="composer.queue.no_slot">No free slot in the next 60 days.</Trans>{" "}
-        <Link to={`/w/${workspace}/queues`} className="text-link underline">
+        <Link to={`/w/${workspace}/queues`} className="link">
           <Trans id="composer.queue.add_slots">Add slots</Trans>
         </Link>
       </p>

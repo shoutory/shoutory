@@ -7,7 +7,7 @@ import { AttentionDot, useAttention } from "../shell/attention";
 import { useShellData } from "../shell/shell-data";
 import { ErrorPanel } from "../ui/error-panel";
 
-const NAV_LINK = "min-h-6 pointer-coarse:min-h-11 text-link underline";
+const NAV_LINK = "min-h-6 pointer-coarse:min-h-11 link";
 
 function MonitoringLink() {
   const { state } = useAttention();

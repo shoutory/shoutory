@@ -133,7 +133,7 @@ export function TwoFactorBlock() {
           <p>
             <Trans id="account.security.off">Two-step verification is off.</Trans>
           </p>
-          <Link to="/account/security/two-factor" className="text-link underline">
+          <Link to="/account/security/two-factor" className="link">
             <Trans id="account.security.set_up">Set up</Trans>
           </Link>
         </>

@@ -22,12 +22,7 @@ const Code = ({ text }: { text: string }) => (
 
 // A link that stands alone is as tall as a finger or a pointer needs.
 const GuideLink = ({ href, children }: { href: string; children: ReactNode }) => (
-  <a
-    href={href}
-    target="_blank"
-    rel="noreferrer"
-    className="min-h-6 pointer-coarse:min-h-11 self-start text-link underline"
-  >
+  <a href={href} target="_blank" rel="noreferrer" className="min-h-6 pointer-coarse:min-h-11 self-start link">
     {children}
   </a>
 );

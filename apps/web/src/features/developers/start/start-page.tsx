@@ -6,7 +6,7 @@ import { DeveloperGate } from "../developer-gate";
 import { Snippet } from "../snippet";
 
 const SOURCE = "https://github.com/shoutory/shoutory/tree/main";
-const LINK = "inline-flex min-h-6 pointer-coarse:min-h-11 items-center text-link underline";
+const LINK = "inline-flex min-h-6 pointer-coarse:min-h-11 items-center link";
 
 // The reader puts their own key here. It is kept apart so the line never reads as a command carrying a real one.
 const KEY_PLACEHOLDER = "shy_YOUR_KEY";

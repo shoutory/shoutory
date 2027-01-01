@@ -246,7 +246,7 @@ function Tile({ media, ws, words, onTag, selectable, kept }: TileProps) {
             <Link
               data-testid="tile-link"
               to={`/w/${ws}/media/${media.id}`}
-              className="inline-block min-h-6 max-w-full pointer-coarse:leading-11 text-link underline"
+              className="inline-block min-h-6 max-w-full pointer-coarse:leading-11 link"
             >
               <DirText>{media.file_name}</DirText>
             </Link>

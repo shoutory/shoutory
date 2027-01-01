@@ -21,7 +21,7 @@ export function Tokens({ tokens }: { tokens: readonly Token[] }) {
   return tokens.map((one, at) =>
     one.kind === "link" ? (
       // biome-ignore lint/suspicious/noArrayIndexKey: tokens have no identity but their place
-      <a key={at} href={one.href} rel={LINK_REL} target="_blank" className="text-link underline">
+      <a key={at} href={one.href} rel={LINK_REL} target="_blank" className="link">
         {one.text}
         <span className="sr-only">
           {" "}

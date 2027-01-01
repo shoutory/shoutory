@@ -309,7 +309,7 @@ function Names({ row, context, nameId }: { row: Channel; context: CardContext; n
       <span id={nameId} data-testid="card-display-name" className="text-md font-medium">
         <Link
           to={`/w/${context.ws}/channels/${row.id}`}
-          className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center text-link underline"
+          className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center link"
         >
           <DirText>{row.display_name}</DirText>
         </Link>

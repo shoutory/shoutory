@@ -138,7 +138,7 @@ function ImageGrid({ ws, onPick, busy }: GridProps) {
       <EmptyState kind="first-use" title={<Trans id="avatar.empty.title">No images yet</Trans>}>
         <Trans id="avatar.empty.body">
           Images in the{" "}
-          <Link to={`/w/${ws}/media`} className="text-link underline">
+          <Link to={`/w/${ws}/media`} className="link">
             media library
           </Link>{" "}
           appear here once they are ready.

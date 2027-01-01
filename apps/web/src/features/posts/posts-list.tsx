@@ -10,7 +10,7 @@ import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
 import { useSignIn } from "../../session/use-sign-in";
 import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Box } from "../../ui/box";
-import { Button } from "../../ui/button";
+import { Button, buttonLook } from "../../ui/button";
 import { DirText, isolate } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -249,7 +249,7 @@ function Row({ row, ws, names, bulk, readAt }: RowProps) {
         {bulk === null ? null : <Choose row={row} bulk={bulk} />}
         <Link
           to={`/w/${ws}/posts/${row.id}`}
-          className="min-h-6 pointer-coarse:min-h-11 min-w-0 wrap-anywhere text-link underline"
+          className="min-h-6 pointer-coarse:min-h-11 min-w-0 wrap-anywhere link"
         >
           {row.excerpt ? <DirText>{row.excerpt}</DirText> : <Trans id="posts.row.no_text">No text yet</Trans>}
         </Link>
@@ -546,19 +546,11 @@ function Posts({ ws }: { ws: string }) {
         <Filter show={show} onChange={(next) => choose(next)} />
         <NarrowFilters workspace={ws} narrow={narrow} onChange={(to) => choose(show, { ...narrow, ...to })} />
         <PostSearch initial={narrow.q} onSearch={(q) => choose(show, { ...narrow, q })} />
-        <Link
-          to={`/w/${ws}/board`}
-          data-testid="posts-board"
-          className="inline-flex min-h-10 pointer-coarse:min-h-11 items-center rounded-md border border-border-control px-5 text-md text-link underline"
-        >
+        <Link to={`/w/${ws}/board`} data-testid="posts-board" className={buttonLook("quiet")}>
           <Trans id="shell.nav.board">Board</Trans>
         </Link>
         {canCompose ? (
-          <Link
-            to={`/w/${ws}/posts/new`}
-            data-testid="posts-new"
-            className="inline-flex min-h-10 pointer-coarse:min-h-11 items-center rounded-md border border-border-control bg-primary px-5 text-md font-medium text-on-primary"
-          >
+          <Link to={`/w/${ws}/posts/new`} data-testid="posts-new" className={buttonLook("primary")}>
             <Trans id="posts.new">New post</Trans>
           </Link>
         ) : null}

@@ -30,7 +30,7 @@ type Export = NonNullable<z.infer<typeof newest>>;
 const asked = z.object({ id: z.string() });
 
 const POLL_MS = 5000;
-const FILE_LINK = "inline-flex min-h-6 min-w-6 pointer-coarse:min-h-11 items-center text-link underline";
+const FILE_LINK = "inline-flex min-h-6 min-w-6 pointer-coarse:min-h-11 items-center link";
 
 function Files({ id, names }: { id: string; names: readonly string[] }) {
   return (

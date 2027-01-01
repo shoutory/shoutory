@@ -77,19 +77,19 @@ export function AccountMenu() {
                 <DirText dir="ltr">{session.user.email}</DirText>
               </span>
             ) : null}
-            <Link to="/account/profile" onClick={() => setOpen(false)} className="text-link underline">
+            <Link to="/account/profile" onClick={() => setOpen(false)} className="link">
               <Trans id="shell.profile">Profile</Trans>
             </Link>
-            <Link to="/account/security" onClick={() => setOpen(false)} className="text-link underline">
+            <Link to="/account/security" onClick={() => setOpen(false)} className="link">
               <Trans id="shell.security">Security</Trans>
             </Link>
-            <Link to="/account/connected-apps" onClick={() => setOpen(false)} className="text-link underline">
+            <Link to="/account/connected-apps" onClick={() => setOpen(false)} className="link">
               <Trans id="connected_apps.title">Connected apps</Trans>
             </Link>
-            <Link to="/account/data" onClick={() => setOpen(false)} className="text-link underline">
+            <Link to="/account/data" onClick={() => setOpen(false)} className="link">
               <Trans id="account.data.title">Your data</Trans>
             </Link>
-            <Link to="/about" onClick={() => setOpen(false)} className="text-link underline">
+            <Link to="/about" onClick={() => setOpen(false)} className="link">
               <Trans id="system.about.link">About Shoutory</Trans>
             </Link>
             <Button

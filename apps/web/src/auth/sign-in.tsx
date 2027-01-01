@@ -105,7 +105,7 @@ function WaysOff({ resetNeeded }: { resetNeeded: boolean }) {
   const { open, mail, waiting } = useInstanceMode();
   return (
     <div className="flex flex-col items-start gap-2">
-      <Link to="/forgot" className="text-link underline">
+      <Link to="/forgot" className="link">
         {resetNeeded ? (
           <Trans id="auth.sign_in.reset">Reset your password</Trans>
         ) : (
@@ -113,7 +113,7 @@ function WaysOff({ resetNeeded }: { resetNeeded: boolean }) {
         )}
       </Link>
       {open && mail && !waiting ? (
-        <Link to="/sign-up" className="text-link underline">
+        <Link to="/sign-up" className="link">
           <Trans id="auth.sign_in.sign_up">Create an account</Trans>
         </Link>
       ) : null}

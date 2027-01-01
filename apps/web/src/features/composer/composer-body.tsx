@@ -540,7 +540,7 @@ function PostOutNote({ targets }: { targets: readonly Target[] }) {
       {stuck ? (
         <Trans id="composer.out.post_decide">
           The last change to a channel of this post needs a decision.{" "}
-          <Link to=".." relative="path" className="underline">
+          <Link to=".." relative="path" className="link">
             Settle it on the post
           </Link>
           .
@@ -564,7 +564,7 @@ function HeldNote({ workspace, request }: { workspace: string; request: string }
     <p data-testid="post-held" className="text-sm text-text-muted">
       <Trans id="composer.held.edit">
         A change to this post waits for approval. To write on, wait for the decision or withdraw the request.{" "}
-        <Link to={`/w/${workspace}/approvals/${request}`} className="underline">
+        <Link to={`/w/${workspace}/approvals/${request}`} className="link">
           See where the request stands
         </Link>
         .

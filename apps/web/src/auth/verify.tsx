@@ -84,7 +84,7 @@ export function VerifyPage() {
         <p role="status" data-testid="verify-done">
           <Trans id="auth.verify.done">Your email is confirmed.</Trans>
         </p>
-        <Link to="/sign-in" className="text-link underline">
+        <Link to="/sign-in" className="link">
           <Trans id="system.sign_in.title">Sign in</Trans>
         </Link>
       </AuthFrame>

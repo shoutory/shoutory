@@ -28,7 +28,7 @@ function NoMail() {
           runs it to set up mail.
         </Trans>
       </p>
-      <Link to="/sign-in" className="text-link underline">
+      <Link to="/sign-in" className="link">
         <Trans id="system.sign_in.title">Sign in</Trans>
       </Link>
     </section>
@@ -60,7 +60,7 @@ function SignUpStep({ sent, onSent }: { sent: boolean; onSent: () => void }) {
             Check your email. If this address can sign up, we sent a link to confirm it.
           </Trans>
         </p>
-        <Link to="/sign-in" className="text-link underline">
+        <Link to="/sign-in" className="link">
           <Trans id="system.sign_in.title">Sign in</Trans>
         </Link>
       </>

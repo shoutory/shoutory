@@ -17,7 +17,7 @@ export function RestoreLeftOut({ channels, nameOf, postPath }: Props) {
       <p key={channelId} data-testid="restore-left-out">
         <Trans id="composer.publish.restore_left_out">
           {channel} is held after a restore.{" "}
-          <Link to={postPath} className="text-link underline">
+          <Link to={postPath} className="link">
             Say on the post page
           </Link>{" "}
           whether it was posted.

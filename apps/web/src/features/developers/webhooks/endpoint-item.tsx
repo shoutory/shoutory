@@ -154,7 +154,7 @@ function Actions(props: Props & { test: ReturnType<typeof useTest> }) {
       <Link
         to={`/w/${workspace}/settings/webhooks/${encodeURIComponent(endpoint.id)}`}
         data-testid="webhook-log"
-        className="inline-flex min-h-6 items-center pointer-coarse:min-h-11 text-link underline"
+        className="inline-flex min-h-6 items-center pointer-coarse:min-h-11 link"
       >
         <Trans id="webhooks.row.log">Delivery log</Trans>
         <SrName>{endpoint.url}</SrName>

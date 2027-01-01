@@ -34,7 +34,7 @@ export function SendMailChoice({ mail }: { mail: ReturnType<typeof useSendMail> 
           href={MAIL_GUIDE}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center text-link underline"
+          className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center link"
         >
           <Trans id="invite.mail_guide">How to set up mail (opens in a new tab)</Trans>
         </a>

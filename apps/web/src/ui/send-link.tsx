@@ -5,7 +5,7 @@ import { mailHref, SHARE_TARGETS } from "./share-targets";
 import { TextField } from "./text-field";
 
 const AWAY =
-  "inline-flex min-h-10 pointer-coarse:min-h-11 items-center text-link underline outline-offset-2 " +
+  "inline-flex min-h-10 pointer-coarse:min-h-11 items-center link outline-offset-2 " +
   "focus-visible:outline-2 focus-visible:outline-focus";
 
 function Away({ href, children }: { href: string; children: React.ReactNode }) {

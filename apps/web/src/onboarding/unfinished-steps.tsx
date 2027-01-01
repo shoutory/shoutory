@@ -70,7 +70,7 @@ export function UnfinishedSteps({ ws, permissions }: { ws: string; permissions: 
           <li key={step} data-testid="unfinished-step" data-step={step}>
             <Link
               to={step === "channel" ? `/w/${ws}/channels` : `/w/${ws}/posts/new`}
-              className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center text-link underline"
+              className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center link"
             >
               {step === "channel" ? (
                 <Trans id="onboarding.unfinished.channel">Connect your first channel</Trans>

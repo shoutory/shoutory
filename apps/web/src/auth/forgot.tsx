@@ -30,7 +30,7 @@ export function ForgotPage() {
         <p role="status">
           <Trans id="auth.forgot.sent">If an address matches, we sent a link to reset the password.</Trans>
         </p>
-        <Link to="/sign-in" className="text-link underline">
+        <Link to="/sign-in" className="link">
           <Trans id="system.sign_in.title">Sign in</Trans>
         </Link>
       </AuthFrame>
