@@ -396,6 +396,61 @@ describe("migration runner: a database built from an older file set", () => {
   });
 });
 
+describe("migration runner: a busy table", () => {
+  const box = sandbox();
+
+  it("a migration that meets a busy table tries again and finishes", async () => {
+    await box.write("0001_widgets.sql", CREATE_WIDGETS);
+    await box.migrate();
+    await box.write("0002_note.sql", "ALTER TABLE public.widgets ADD COLUMN note text;");
+    const holder = await writingClient(box.db().url("owner"));
+    const told: string[] = [];
+    const release = (line: string) => {
+      told.push(line);
+      if (told.length === 2) void holder.query("ROLLBACK");
+    };
+    try {
+      const limits = { fileLockTimeoutMs: 200, retryPausesMs: [50, 50, 50, 50], tell: release };
+      expect(await box.migrate(limits)).toEqual(["0002_note.sql"]);
+    } finally {
+      await holder.end();
+    }
+    expect(told).toEqual([
+      expect.stringContaining("0002_note.sql met a busy table; trying again in 0.05 s (try 2 of 5)"),
+      expect.stringContaining("(try 3 of 5)"),
+    ]);
+  });
+
+  // The sequence counts the tries, because a rollback does not take a number back.
+  const failing = (code: string, times: number) =>
+    `DO $$ BEGIN IF nextval('public.tries') <= ${times} THEN RAISE EXCEPTION 'no' USING ERRCODE = '${code}'; END IF; END $$;`;
+
+  it.each([
+    ["a lock that is busy four times", "55P03", 4, 5, undefined],
+    ["a deadlock four times", "40P01", 4, 5, undefined],
+    ["a lock that stays busy", "55P03", 99, 5, "MigrationLockTimeoutError"],
+    ["a deadlock every time", "40P01", 99, 5, "MigrationLockTimeoutError"],
+    ["any other error, which is not tried again", "22012", 99, 1, "error"],
+  ])("tries a file at most five times: %s", async (_title, code, times, tries, failure) => {
+    await box.write("0001_tries.sql", "CREATE SEQUENCE public.tries;");
+    await box.migrate();
+    await box.write("0002_busy.sql", failing(code, times));
+    const ran = box.migrate({ retryPausesMs: [0, 0, 0, 0] });
+    if (failure === undefined) expect(await ran).toEqual(["0002_busy.sql"]);
+    else await expect(ran).rejects.toMatchObject({ name: failure });
+    expect((await box.query("SELECT last_value::int AS n FROM public.tries")).rows).toEqual([{ n: tries }]);
+  });
+
+  it("names the file in the error of the last try", async () => {
+    await box.write("0001_tries.sql", "CREATE SEQUENCE public.tries;");
+    await box.migrate();
+    await box.write("0002_busy.sql", failing("55P03", 99));
+    await expect(box.migrate({ retryPausesMs: [] })).rejects.toThrow(
+      "a lock was not available in time for 0002_busy.sql",
+    );
+  });
+});
+
 describe("migration runner: timeouts", () => {
   const box = sandbox();
 
@@ -408,9 +463,9 @@ describe("migration runner: timeouts", () => {
     try {
       await holder.query("BEGIN");
       await holder.query("LOCK TABLE public.widgets IN ACCESS EXCLUSIVE MODE");
-      await expect(box.migrate({ fileLockTimeoutMs: 300 })).rejects.toMatchObject({
-        name: "MigrationLockTimeoutError",
-      });
+      await expect(
+        box.migrate({ fileLockTimeoutMs: 300, retryPausesMs: [0, 0, 0, 0] }),
+      ).rejects.toMatchObject({ name: "MigrationLockTimeoutError" });
     } finally {
       await holder.query("ROLLBACK");
       await holder.end();

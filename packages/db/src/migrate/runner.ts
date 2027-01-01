@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { Pool, type PoolClient } from "pg";
 import { withAdvisoryLock } from "../locks.js";
@@ -75,23 +76,29 @@ export class MigrationInvalidIndexError extends Error {
 }
 
 export class MigrationLockTimeoutError extends Error {
-  constructor() {
-    super("a lock was not available in time, so the run stopped; nothing past the last recorded file ran");
+  constructor(file?: string, cause?: unknown) {
+    const where = file ? ` for ${file}` : "";
+    super(
+      `a lock was not available in time${where}, so the run stopped; nothing past the last recorded file ran`,
+      { cause },
+    );
     this.name = "MigrationLockTimeoutError";
   }
 }
 
 /**
- * Waits for the migrate lock (default 15 minutes) and for each file's table locks (default 5 seconds); a file run
- * outside a transaction waits without limit, and `tell` is given a line before it starts.
+ * Waits for the migrate lock (default 15 minutes) and for each file's table locks (default 5 seconds); a file that
+ * meets a busy table is tried again after each pause. A file run outside a transaction waits without limit. `tell` is
+ * given a line before such a wait and before each new try.
  */
 export interface MigrateLimits {
   lockWaitMs?: number;
   fileLockTimeoutMs?: number;
+  retryPausesMs?: readonly number[];
   tell?: (line: string) => void;
 }
 
-type FileRun = Required<Pick<MigrateLimits, "fileLockTimeoutMs" | "tell">>;
+type FileRun = Required<Pick<MigrateLimits, "fileLockTimeoutMs" | "retryPausesMs" | "tell">>;
 
 // The number of the last file of the shipped baseline: later files are ordinary files whatever their first line says.
 const LAST_BASELINE_NUMBER = "0017";
@@ -103,6 +110,9 @@ const CONNECT_TIMEOUT_MS = 10_000;
 const LOCK_WAIT_MS = 15 * 60_000;
 const FILE_LOCK_TIMEOUT_MS = 5_000;
 const LOCK_NOT_AVAILABLE = "55P03";
+const DEADLOCK_DETECTED = "40P01";
+// Four pauses: a file is tried at most five times.
+const RETRY_PAUSES_MS = [1_000, 2_000, 4_000, 8_000];
 
 // Numbers run 0001, 0002, ... with no gap and no repeat; any other .sql name is refused, not skipped.
 function assertFolderNames(names: string[]): void {
@@ -196,6 +206,27 @@ async function applyOne(client: PoolClient, migration: Migration, limits: FileRu
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
+  }
+}
+
+// A busy lock or a deadlock leaves nothing behind: the transaction rolled back, and a concurrent build's invalid
+// index is dropped at the start of the next try. Any other error is the file's own and ends the run at once.
+async function applyWithRetries(client: PoolClient, migration: Migration, limits: FileRun): Promise<void> {
+  const tries = limits.retryPausesMs.length + 1;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await applyOne(client, migration, limits);
+      return;
+    } catch (error) {
+      const { code } = error as { code?: string };
+      if (code !== LOCK_NOT_AVAILABLE && code !== DEADLOCK_DETECTED) throw error;
+      const pause = limits.retryPausesMs[attempt - 1];
+      if (pause === undefined) throw new MigrationLockTimeoutError(migration.name, error);
+      limits.tell(
+        `${migration.name} met a busy table; trying again in ${pause / 1000} s (try ${attempt + 1} of ${tries})`,
+      );
+      await delay(pause);
+    }
   }
 }
 
@@ -311,7 +342,7 @@ async function applyPending(
       .map((found) => `${name}: ${found.rule}`),
   );
   if (unsafe.length > 0) throw new MigrationLintError(unsafe);
-  for (const migration of pending) await applyOne(client, migration, limits);
+  for (const migration of pending) await applyWithRetries(client, migration, limits);
   return pending.map((migration) => migration.name);
 }
 
@@ -325,6 +356,7 @@ export async function migrateDatabase(
   const migrations = await loadMigrations(dir);
   const run: FileRun = {
     fileLockTimeoutMs: Math.trunc(limits.fileLockTimeoutMs ?? FILE_LOCK_TIMEOUT_MS),
+    retryPausesMs: limits.retryPausesMs ?? RETRY_PAUSES_MS,
     tell: limits.tell ?? (() => undefined),
   };
   // The pool-wide lock_timeout bounds the wait for the migrate lock; applyPending then sets the file limit.
