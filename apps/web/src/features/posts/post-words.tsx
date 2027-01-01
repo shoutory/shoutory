@@ -258,7 +258,13 @@ function HeadlineNote({ headline }: { headline: Headline }) {
     case "failed":
       return <Trans id="posts.meaning.failed">Nothing was posted</Trans>;
     case "missed":
-      return <Trans id="posts.meaning.headline_missed">Its time passed and we never send late</Trans>;
+      return headline.refused ? (
+        <Trans id="posts.meaning.headline_refused">
+          The network did not accept it before its time passed
+        </Trans>
+      ) : (
+        <Trans id="posts.meaning.headline_missed">Its time passed and we never send late</Trans>
+      );
     case "removing":
       return <Trans id="posts.meaning.removing">Being removed from the channel</Trans>;
     case "removed":

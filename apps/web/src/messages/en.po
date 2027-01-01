@@ -14385,6 +14385,10 @@ msgid "media.edit.refused.what"
 msgstr "The name or a tag was not accepted"
 
 #. js-lingui-explicit-id
+msgid "posts.meaning.headline_refused"
+msgstr "The network did not accept it before its time passed"
+
+#. js-lingui-explicit-id
 msgid "media.fit.provider_unavailable"
 msgstr "The network is not available now."
 

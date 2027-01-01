@@ -14385,6 +14385,10 @@ msgid "media.edit.refused.what"
 msgstr "لم يُقبل الاسم أو أحد الوسوم"
 
 #. js-lingui-explicit-id
+msgid "posts.meaning.headline_refused"
+msgstr "لم تستقبله المنصة قبل انتهاء مهلته"
+
+#. js-lingui-explicit-id
 msgid "media.fit.provider_unavailable"
 msgstr "الشبكة غير متاحة الآن."
 

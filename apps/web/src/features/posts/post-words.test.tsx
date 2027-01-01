@@ -258,6 +258,20 @@ describe("why a post did not go out, in Arabic", () => {
   });
 });
 
+describe("the line under the headline of a missed post", () => {
+  it.each([
+    [
+      "the network refused it until its time passed",
+      "provider_not_accepting",
+      "The network did not accept it before its time passed",
+    ],
+    ["it was not tried in time", null, "Its time passed and we never send late"],
+  ])("says that %s", async (_why, reason_code, words) => {
+    const english = await visit(inState("missed", { reason_code }));
+    expect(text(english, "post-meaning")).toBe(words);
+  });
+});
+
 // It may still end missed, and nothing may be running to send it, so the line promises no sending.
 describe("a post whose time passed and that waits its turn", () => {
   const change = { ...waiting, due_at: "2026-11-30T08:00:00.000Z" };

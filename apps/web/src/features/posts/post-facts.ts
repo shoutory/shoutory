@@ -556,6 +556,8 @@ export interface Headline {
   readonly f: number;
   /** Targets still waiting. */
   readonly waiting: number;
+  /** Every missed target was missed because its network would not accept it before its time passed. */
+  readonly refused: boolean;
 }
 
 const POST_STATUS_KEYS: ReadonlySet<string> = new Set(POST_STATUSES);
@@ -597,8 +599,10 @@ export function headlineOf(
   const counted = classes.filter((one) => one !== "draft").length;
   const key =
     status === "archived" ? "archived" : noticed(pick(count, counted) ?? fromStatus(status), status, notice);
+  const missed = targets.filter((one) => one.state === "missed");
   return {
     key,
+    refused: missed.length > 0 && missed.every((one) => one.reason === "provider_not_accepting"),
     n: count("live"),
     m: classes.length,
     k: count("not_live"),
