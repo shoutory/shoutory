@@ -572,7 +572,7 @@ describe("deciding", () => {
     expect(callsOf(stub, "POST", "/decide")[0]?.body).toEqual({ decision, note: "Fix the date" });
   });
 
-  it("tells that every approver decides again before an approval is undone", async () => {
+  it("says only that the approval is taken back before the undo is sent", async () => {
     const { stub } = await open(requestView({ undo_until: "2099-06-01T06:00:00.000Z" }), (call) =>
       call.method === "POST" && call.path.endsWith("/undo")
         ? json({ data: { request_id: REQ(1), state: "open" } })
@@ -580,7 +580,8 @@ describe("deciding", () => {
     );
     await click(byId("approval-undo") as HTMLElement);
     await settle();
-    expect(byId("approval-impact")?.textContent).toContain("every approver decides again");
+    expect(byId("approval-impact")?.textContent).toContain("Your approval is taken back.");
+    expect(byId("approval-impact")?.textContent).not.toMatch(/again|step|review|post/i);
     await click(byId("approval-dialog-confirm") as HTMLElement);
     await settle();
     expect(callsOf(stub, "POST", "/undo")).toHaveLength(1);

@@ -14565,7 +14565,7 @@ msgstr "سُحب الطلب."
 
 #. js-lingui-explicit-id
 msgid "approval.undo.impact"
-msgstr "يُفتح الطلب من جديد عند الخطوة 1 ويقرّر كل معتمِد مرة أخرى."
+msgstr "تُسحب موافقتك."
 
 #. js-lingui-explicit-id
 msgid "restore.resumed"
@@ -18506,7 +18506,7 @@ msgstr "يمكنك إرسال رابط إلى جهة الاتصال من جدي�
 
 #. js-lingui-explicit-id
 msgid "portal.undo.until"
-msgstr "يمكنك سحب هذه الموافقة حتى {until}. وستبدأ المراجعة من جديد."
+msgstr "يمكنك سحب هذه الموافقة حتى {until}."
 
 #. js-lingui-explicit-id
 msgid "approval.undo.until"

@@ -210,9 +210,7 @@ function useSpecs(view: RequestAnswer): Record<DialogSpec["act"], DialogSpec> {
               <LocalizedDateTime value={until} timeZone={readZone()} />.{" "}
             </>
           )}
-          <Trans id="approval.undo.impact">
-            The request opens again at step 1 and every approver decides again.
-          </Trans>
+          <Trans id="approval.undo.impact">Your approval is taken back.</Trans>
         </>
       ),
       confirm: <Trans id="approval.undo.confirm">Undo my approval</Trans>,

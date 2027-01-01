@@ -14565,7 +14565,7 @@ msgstr "The request is withdrawn."
 
 #. js-lingui-explicit-id
 msgid "approval.undo.impact"
-msgstr "The request opens again at step 1 and every approver decides again."
+msgstr "Your approval is taken back."
 
 #. js-lingui-explicit-id
 msgid "restore.resumed"
@@ -18506,7 +18506,7 @@ msgstr "You can send them a link again. No earlier link comes back."
 
 #. js-lingui-explicit-id
 msgid "portal.undo.until"
-msgstr "You can take this approval back until {until}. The review would start again."
+msgstr "You can take this approval back until {until}."
 
 #. js-lingui-explicit-id
 msgid "approval.undo.until"

@@ -236,6 +236,7 @@ describe("a post in the client's review: deciding", () => {
     expect(host.textContent).toContain("Thank you.");
     expect(host.textContent).toContain("has been told.");
     expect(host.textContent).toContain("You can take this approval back until");
+    expect(host.textContent).not.toContain("start again");
     expect(byId("portal-approve")).toBeNull();
   });
 });

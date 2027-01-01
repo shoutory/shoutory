@@ -191,9 +191,7 @@ function Undo({ view, onDone }: { view: RequestView; onDone: (said: Notice) => v
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm">
-        <Trans id="portal.undo.until">
-          You can take this approval back until {until}. The review would start again.
-        </Trans>
+        <Trans id="portal.undo.until">You can take this approval back until {until}.</Trans>
       </p>
       <div>
         <Button
