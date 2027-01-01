@@ -671,10 +671,6 @@ msgid "org.branding.ph.colour"
 msgstr "#1a73e8"
 
 #. js-lingui-explicit-id
-msgid "ui.table.actions"
-msgstr "الإجراءات"
-
-#. js-lingui-explicit-id
 msgid "posts.meaning.did_not_go"
 msgstr "تعذّر نشر <0/>"
 
@@ -1611,6 +1607,10 @@ msgid "account.security.action"
 msgstr "الإجراء"
 
 #. js-lingui-explicit-id
+msgid "ui.table.actions"
+msgstr "الإجراءات"
+
+#. js-lingui-explicit-id
 msgid "members.col_actions"
 msgstr "إجراءات"
 
@@ -1941,30 +1941,6 @@ msgstr "الإدارة"
 #. js-lingui-explicit-id
 msgid "shell.nav.admin"
 msgstr "الإدارة"
-
-#. js-lingui-explicit-id
-msgid "shell.group.today"
-msgstr "اليوم"
-
-#. js-lingui-explicit-id
-msgid "shell.group.publishing"
-msgstr "النشر"
-
-#. js-lingui-explicit-id
-msgid "shell.group.library"
-msgstr "المكتبة"
-
-#. js-lingui-explicit-id
-msgid "shell.group.clients"
-msgstr "العملاء"
-
-#. js-lingui-explicit-id
-msgid "shell.group.workspace"
-msgstr "مساحة العمل"
-
-#. js-lingui-explicit-id
-msgid "shell.group.organization"
-msgstr "المؤسسة"
 
 #. js-lingui-explicit-id
 msgid "role.admin"
@@ -3841,6 +3817,10 @@ msgstr "العملاء"
 
 #. js-lingui-explicit-id
 msgid "shell.nav.clients"
+msgstr "العملاء"
+
+#. js-lingui-explicit-id
+msgid "shell.group.clients"
 msgstr "العملاء"
 
 #. js-lingui-explicit-id
@@ -7150,6 +7130,10 @@ msgid "admin.grow.connections.gives"
 msgstr "تسمح بتشغيل نسخ أكثر."
 
 #. js-lingui-explicit-id
+msgid "shell.group.library"
+msgstr "المكتبة"
+
+#. js-lingui-explicit-id
 msgid "roles.area.library"
 msgstr "المكتبة"
 
@@ -9825,6 +9809,10 @@ msgid "labels.colour.orange"
 msgstr "برتقالي"
 
 #. js-lingui-explicit-id
+msgid "shell.group.organization"
+msgstr "المؤسسة"
+
+#. js-lingui-explicit-id
 msgid "onboarding.resume_org"
 msgstr "المؤسسة"
 
@@ -10653,6 +10641,10 @@ msgstr "نُشر، و<0/> غير ظاهر بعد"
 #. js-lingui-explicit-id
 msgid "admin.monitoring.open"
 msgstr "عمليات النشر الجارية"
+
+#. js-lingui-explicit-id
+msgid "shell.group.publishing"
+msgstr "النشر"
 
 #. js-lingui-explicit-id
 msgid "posts.target.sending_parts"
@@ -16060,6 +16052,10 @@ msgid "device.approved_later"
 msgstr "لإزالة هذا الوصول لاحقًا، افتح:"
 
 #. js-lingui-explicit-id
+msgid "shell.group.today"
+msgstr "اليوم"
+
+#. js-lingui-explicit-id
 msgid "calendar.today"
 msgstr "اليوم"
 
@@ -18181,6 +18177,10 @@ msgstr "صالح حتى"
 
 #. js-lingui-explicit-id
 msgid "shell.workspace.title"
+msgstr "مساحة العمل"
+
+#. js-lingui-explicit-id
+msgid "shell.group.workspace"
 msgstr "مساحة العمل"
 
 #. js-lingui-explicit-id

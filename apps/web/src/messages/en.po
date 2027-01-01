@@ -671,10 +671,6 @@ msgid "org.branding.ph.colour"
 msgstr "#1a73e8"
 
 #. js-lingui-explicit-id
-msgid "ui.table.actions"
-msgstr "Actions"
-
-#. js-lingui-explicit-id
 msgid "posts.meaning.did_not_go"
 msgstr "<0/> did not go out"
 
@@ -1611,6 +1607,10 @@ msgid "account.security.action"
 msgstr "Action"
 
 #. js-lingui-explicit-id
+msgid "ui.table.actions"
+msgstr "Actions"
+
+#. js-lingui-explicit-id
 msgid "members.col_actions"
 msgstr "Actions"
 
@@ -1941,30 +1941,6 @@ msgstr "Admin"
 #. js-lingui-explicit-id
 msgid "shell.nav.admin"
 msgstr "Admin"
-
-#. js-lingui-explicit-id
-msgid "shell.group.today"
-msgstr "Today"
-
-#. js-lingui-explicit-id
-msgid "shell.group.publishing"
-msgstr "Publishing"
-
-#. js-lingui-explicit-id
-msgid "shell.group.library"
-msgstr "Library"
-
-#. js-lingui-explicit-id
-msgid "shell.group.clients"
-msgstr "Clients"
-
-#. js-lingui-explicit-id
-msgid "shell.group.workspace"
-msgstr "Workspace"
-
-#. js-lingui-explicit-id
-msgid "shell.group.organization"
-msgstr "Organization"
 
 #. js-lingui-explicit-id
 msgid "role.admin"
@@ -3841,6 +3817,10 @@ msgstr "Clients"
 
 #. js-lingui-explicit-id
 msgid "shell.nav.clients"
+msgstr "Clients"
+
+#. js-lingui-explicit-id
+msgid "shell.group.clients"
 msgstr "Clients"
 
 #. js-lingui-explicit-id
@@ -7150,6 +7130,10 @@ msgid "admin.grow.connections.gives"
 msgstr "Lets more copies run."
 
 #. js-lingui-explicit-id
+msgid "shell.group.library"
+msgstr "Library"
+
+#. js-lingui-explicit-id
 msgid "roles.area.library"
 msgstr "Library"
 
@@ -9825,6 +9809,10 @@ msgid "labels.colour.orange"
 msgstr "Orange"
 
 #. js-lingui-explicit-id
+msgid "shell.group.organization"
+msgstr "Organization"
+
+#. js-lingui-explicit-id
 msgid "onboarding.resume_org"
 msgstr "Organization"
 
@@ -10653,6 +10641,10 @@ msgstr "Published, <0/> not live"
 #. js-lingui-explicit-id
 msgid "admin.monitoring.open"
 msgstr "Publishes under way"
+
+#. js-lingui-explicit-id
+msgid "shell.group.publishing"
+msgstr "Publishing"
 
 #. js-lingui-explicit-id
 msgid "posts.target.sending_parts"
@@ -16060,6 +16052,10 @@ msgid "device.approved_later"
 msgstr "To remove this access later, open:"
 
 #. js-lingui-explicit-id
+msgid "shell.group.today"
+msgstr "Today"
+
+#. js-lingui-explicit-id
 msgid "calendar.today"
 msgstr "Today"
 
@@ -18181,6 +18177,10 @@ msgstr "Works until"
 
 #. js-lingui-explicit-id
 msgid "shell.workspace.title"
+msgstr "Workspace"
+
+#. js-lingui-explicit-id
+msgid "shell.group.workspace"
 msgstr "Workspace"
 
 #. js-lingui-explicit-id
