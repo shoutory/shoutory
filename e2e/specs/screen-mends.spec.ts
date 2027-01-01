@@ -38,6 +38,35 @@ for (const [screen, button] of [
   });
 }
 
+// The dialog lists the newest hundred published posts, far more than a phone shows at once.
+test("phone: the add-post dialog of a pool keeps its buttons in reach of a hundred posts", async ({
+  browser,
+}) => {
+  const found = screenOf("evergreen");
+  const options = { audience: found.audience, locale: "en", theme: "light", viewport: PHONE } as const;
+  await inPage(browser, options, async (page) => {
+    const data = Array.from({ length: 100 }, (_, at) => ({
+      id: `0190a000-0000-7000-8000-${String(at).padStart(12, "0")}`,
+      excerpt: `Published post ${at} with a line long enough to wrap in a narrow dialog`,
+    }));
+    await page.route("**/posts?status=published*", (route) =>
+      route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ data, meta: { next_cursor: "more" } }),
+      }),
+    );
+    await openScreen(page, found, browser);
+    await page.getByTestId("evergreen-add-post").first().click();
+    await expect(page.getByTestId("evergreen-post-choice")).toHaveCount(100);
+    for (const id of ["evergreen-posts-more", "evergreen-post-submit"]) {
+      await page.getByTestId(id).scrollIntoViewIfNeeded();
+      await expect(page.getByTestId(id)).toBeInViewport({ ratio: 1 });
+    }
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    expect(wide).toBe(false);
+  });
+});
+
 for (const locale of LOCALES) {
   test(`phone: a client can answer from the first screen of a long post (${locale})`, async ({ browser }) => {
     const found = screenOf("portal-request");

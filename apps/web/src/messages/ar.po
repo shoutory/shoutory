@@ -970,11 +970,11 @@ msgstr "قناة تحتاج إلى إعادة الربط"
 
 #. js-lingui-explicit-id
 msgid "evergreen.status.channel_not_in_queue"
-msgstr "لم تعد إحدى قنوات منشور ضمن قائمة النشر."
+msgstr "لم تعد إحدى قنوات أحد المنشورات ضمن قائمة النشر."
 
 #. js-lingui-explicit-id
 msgid "evergreen.status.channel_not_connected"
-msgstr "إحدى قنوات منشور غير متصلة. أعد توصيلها."
+msgstr "إحدى قنوات أحد المنشورات غير متصلة. أعد توصيلها."
 
 #. js-lingui-explicit-id
 msgid "recurring.reason.channel"
@@ -1279,7 +1279,7 @@ msgstr "تحتفظ المجموعة بمنشورات نُشرت من قبل وت
 
 #. js-lingui-explicit-id
 msgid "evergreen.refused.copy"
-msgstr "أنشأت مجموعة هذا المنشور"
+msgstr "هذا المنشور من إنشاء مجموعة"
 
 #. js-lingui-explicit-id
 msgid "import.row.mixed_media"
@@ -14458,7 +14458,7 @@ msgstr "ما فوقها ما زال معروضًا."
 
 #. js-lingui-explicit-id
 msgid "evergreen.status.within_gap"
-msgstr "تنتظر بقية المواعيد الفارغة حتى يخرج منشور من فاصله."
+msgstr "تنتظر بقية المواعيد الفارغة حتى ينقضي الفاصل لأحد المنشورات."
 
 #. js-lingui-explicit-id
 msgid "roles.code.needed"
@@ -14506,7 +14506,7 @@ msgstr "أوقفت المنصة عملية الربط"
 
 #. js-lingui-explicit-id
 msgid "evergreen.delete.impact"
-msgstr "تُنسى المجموعة وقائمة منشوراتها ولا يُنشأ منها شيء جديد. تبقى المنشورات التي أنشأتها مجدولة. لا يمكن التراجع عن هذا."
+msgstr "تُحذف المجموعة وقائمة منشوراتها ولا يُنشأ منها شيء جديد. تبقى المنشورات التي أنشأتها مجدولة. لا يمكن التراجع عن هذا."
 
 #. js-lingui-explicit-id
 msgid "evergreen.status.pool_empty"
