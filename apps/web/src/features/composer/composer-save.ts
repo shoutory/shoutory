@@ -368,6 +368,11 @@ export function useSaver(args: Args) {
       patch({ conflict: null, failure: null, state: "saved", savedAt: new Date() });
       args.onReplace(doc);
     },
+    // A send was refused because someone saved first: the same choice a refused save asks for.
+    conflicted: (theirs: string) => {
+      held.current = true;
+      patch({ conflict: theirs });
+    },
     // The server moved on by another road: what it now holds is the base of the next save, and the screen stays.
     rebase: (doc: Doc, version: string) => {
       baseline.current = { ...baseline.current, json: JSON.stringify(doc), version };

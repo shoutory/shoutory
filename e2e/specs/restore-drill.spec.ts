@@ -185,9 +185,11 @@ async function scheduled(page: Page, workspace: string, text: string, localDue: 
   const draft = { variants: [{ ...variant, parts: [], settings: {}, media: [] }] };
   const made = await page.request.post(posts, { headers: headers(), data: { draft } });
   expect(made.status()).toBe(201);
-  const { data } = (await made.json()) as { data: { id: string } };
+  const { data } = (await made.json()) as { data: { id: string; version_id: string } };
   const time = { local_due: localDue, due_tz: "UTC" };
-  const planned = await page.request.post(`${posts}/${data.id}/schedule`, { headers: headers(), data: time });
+  // A schedule by a session names the version it read, as the app does.
+  const read = { ...headers(), "if-match": `"${data.version_id}"` };
+  const planned = await page.request.post(`${posts}/${data.id}/schedule`, { headers: read, data: time });
   expect(planned.ok()).toBe(true);
   return `${posts}/${data.id}`;
 }

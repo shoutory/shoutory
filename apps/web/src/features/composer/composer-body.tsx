@@ -825,6 +825,13 @@ export function Composer({
   );
 }
 
+// What a send asks of the saver: the words saved first, their version, and the choice when someone else saved.
+const heldBy = (saver: ReturnType<typeof useSaver>) => ({
+  saveNow: saver.saveNow,
+  version: saver.currentVersion,
+  onStale: saver.conflicted,
+});
+
 // The save state, the version history and the controls that schedule or publish.
 function Footer({
   saver,
@@ -905,7 +912,7 @@ function Footer({
           issues={issues}
           saveState={saver.state}
           online={saver.online}
-          saveNow={saver.saveNow}
+          {...heldBy(saver)}
           onIssues={actions.onIssues}
           onEdit={actions.onRefresh}
           onDuplicate={actions.onDuplicate}

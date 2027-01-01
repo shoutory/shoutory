@@ -24,7 +24,14 @@ import { wallClock } from "../../zones/wall-clock";
 import { cityOf } from "../../zones/zone-picker";
 import { LinkNote } from "../links/link-note";
 import { keptLong } from "../links/links-data";
-import { type Approval, type Issue, type Target, variantKey } from "./composer-data";
+import {
+  type Approval,
+  type Issue,
+  type Target,
+  unlessStale,
+  variantKey,
+  versionHeader,
+} from "./composer-data";
 import type { SaveState } from "./composer-save";
 import { OffLines, useFixFirst } from "./counters";
 import { useMediaFacts } from "./media-state";
@@ -63,6 +70,10 @@ export interface PublishProps {
   saveState: SaveState;
   online: boolean;
   saveNow: (resolve?: boolean) => Promise<boolean>;
+  /** The version the page read, which every send names. */
+  version: () => string | null;
+  /** A send was refused because the post has moved on; `theirs` is the version it holds now. */
+  onStale: (theirs: string) => void;
   onIssues: (issues: Issue[]) => void;
   onEdit: () => void;
   onDuplicate: () => void;
@@ -349,18 +360,36 @@ function useTiming(props: PublishProps, call: Call) {
   return { confirms, setConfirms, confirmFor, when };
 }
 
-function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction<Sent>>, sent: Sent) {
-  const call = useActions();
-  const [post] = useState(keyedPost);
-  const availability = useAvailability(props);
-  const { confirms, setConfirms, confirmFor, when } = useTiming(props, call);
-  const [scheduled, setScheduled] = useState<Scheduled | null>(null);
-  const [awaiting, setAwaiting] = useState(false);
-  const base = `/api/v1/workspaces/${props.workspace}/posts/${props.postId}`;
-  const asker = useAsker(setConfirms);
-  const asked = useAsk({ props, call, post, base, scheduleButton: asker.scheduleButton });
-  const { asking } = asked;
+// A send names the version the page holds once it has saved. A refused one asks whose words stay, and answers null.
+const sendAs =
+  (post: Post, props: PublishProps) =>
+  <T,>(schema: z.ZodType<T>, url: string, body: unknown) => {
+    const headers = versionHeader(props.version());
+    return post(schema, url, body, { headers }).catch(unlessStale(props.onStale));
+  };
 
+// Schedule and Publish now.
+function sendsOf(args: {
+  props: PublishProps;
+  call: Call;
+  post: Post;
+  base: string;
+  timing: ReturnType<typeof useTiming>;
+  asking: boolean;
+  availability: ReturnType<typeof useAvailability>;
+  setAwaiting: (awaiting: boolean) => void;
+  setScheduled: (scheduled: Scheduled) => void;
+  setSent: Dispatch<SetStateAction<Sent>>;
+}) {
+  const { props, call, base, asking, availability, setAwaiting, setScheduled, setSent } = args;
+  const { confirms, confirmFor, when } = args.timing;
+  const send = sendAs(args.post, props);
+  const planned = async (done: z.infer<typeof scheduledSchema>) => {
+    // Read again first: what that adds above would move the answer's button under a press.
+    await props.onChanged();
+    if (done.outcome === "needs_approval") return setAwaiting(true);
+    setScheduled({ at: new Date(done.due_at), zone: done.due_tz, keptLong: keptLong(done.warnings) });
+  };
   const schedule = () =>
     call.run("schedule", async () => {
       if (!browserKnowsZone(when.zone)) return;
@@ -369,26 +398,41 @@ function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction
       const all = availability("schedule").ids;
       const pending = unsent(props.targets).map((one) => one.variant_id);
       const body = scheduleRequest({ pending, all, when, asking, confirms });
-      const done = await post(scheduledSchema, `${base}/schedule`, body).catch((error: unknown) => {
+      const done = await send(scheduledSchema, `${base}/schedule`, body).catch((error: unknown) => {
         confirmFor(error);
         throw shown(props, error);
       });
-      // Read again first: what that adds above would move the answer's button under a press.
-      await props.onChanged();
-      if (done.outcome === "needs_approval") return setAwaiting(true);
-      setScheduled({ at: new Date(done.due_at), zone: done.due_tz, keptLong: keptLong(done.warnings) });
+      if (done) await planned(done);
     });
-
   const publish = () =>
     call.run("publish", async () => {
       if (!(await props.saveNow(true))) return;
       const ids = availability("publish_now").ids;
       const body = { variant_ids: ids, ...(asking ? { require_approval: true } : {}) };
-      const done = await post(idsSchema, `${base}/publish`, body);
+      const done = await send(idsSchema, `${base}/publish`, body);
+      if (!done) return;
       if (done.outcome === "needs_approval") return setAwaiting(true);
       setSent({ ids: done.variant_ids, started: false, keptLong: keptLong(done.warnings) });
     });
+  return { schedule, publish };
+}
 
+function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction<Sent>>, sent: Sent) {
+  const call = useActions();
+  const [post] = useState(keyedPost);
+  const availability = useAvailability(props);
+  const timing = useTiming(props, call);
+  const { confirms, setConfirms, when } = timing;
+  const [scheduled, setScheduled] = useState<Scheduled | null>(null);
+  const [awaiting, setAwaiting] = useState(false);
+  const base = `/api/v1/workspaces/${props.workspace}/posts/${props.postId}`;
+  const asker = useAsker(setConfirms);
+  const asked = useAsk({ props, call, post, base, scheduleButton: asker.scheduleButton });
+  const { asking } = asked;
+  const { schedule, publish } = sendsOf({
+    ...{ props, call, post, base, timing, asking, availability },
+    ...{ setAwaiting, setScheduled, setSent },
+  });
   const sentActions = useSentActions({ props, call, post, base, sent, setSent });
 
   return {

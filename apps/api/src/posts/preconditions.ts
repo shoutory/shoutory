@@ -30,8 +30,12 @@ export function expectedVersion(c: Context<AppEnv>): string {
 }
 
 /** For a write that compares the version only when the caller sends one. */
-export const sentVersion = (c: Context<AppEnv>): string | undefined =>
+const sentVersion = (c: Context<AppEnv>): string | undefined =>
   c.req.header("if-match") === undefined ? undefined : expectedVersion(c);
+
+/** For a write that sends words out: a session names the version it read, so a screen that is behind sends nothing. */
+export const versionOfSender = (c: Context<AppEnv>): string | undefined =>
+  c.get("apiKey") === undefined ? expectedVersion(c) : sentVersion(c);
 
 const QUOTED_NUMBER = /^"([1-9][0-9]{0,8})"$/;
 

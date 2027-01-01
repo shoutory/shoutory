@@ -301,11 +301,11 @@ export async function createMarked(world, seen, org) {
     key: randomUUID(),
   });
   if (made.data) seen.ids[org.name].push(made.data.id);
-  return { sent, post: made.data?.id, etag: made.etag };
+  return { sent, post: made.data?.id, version: made.data?.version_id, etag: made.etag };
 }
 
 export async function publishMarked(world, seen, org) {
-  const { sent, post } = await createMarked(world, seen, org);
+  const { sent, post, version } = await createMarked(world, seen, org);
   if (!post) return;
   const done = await answered(world, seen, org, {
     what: "publish a post",
@@ -313,6 +313,7 @@ export async function publishMarked(world, seen, org) {
     path: `${postsPath(org.target)}/${post}/publish`,
     body: {},
     key: randomUUID(),
+    etag: `"${version}"`,
   });
   sent.accepted = done.data !== null;
 }

@@ -12,6 +12,7 @@ import {
   type World,
 } from "../support/public-posts-world.js";
 import { seedChannel, signedUser } from "../support/tenancy.js";
+import { versionRead } from "../support/version-read.js";
 
 // Whoever moves somebody else's post to another time sends it out then, so the post waits as if they had asked for it,
 // and they are asked to confirm first. The three ways: the calendar's move, the bulk move and the queue's arrangement.
@@ -110,7 +111,7 @@ async function queued(): Promise<{ queue: string; post: string; slot: string }> 
   );
   const post = await newPost();
   const added = await send(w, "POST", postsPath(w.ws, `/${post}/queue`), {
-    headers: session(w.owner),
+    headers: { ...session(w.owner), ...(await versionRead(w.fx, postsPath(w.ws, `/${post}/queue`))) },
     body: { queue_id: queue },
   });
   expect(added.status).toBe(200);

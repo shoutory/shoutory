@@ -303,6 +303,10 @@ function consent(world, url) {
 export const posted = async (world, path, body) =>
   (await world.call("POST", path, body, world.helper)).json?.data;
 
+// A publish by a session names the version it read, as the app does.
+export const publishRead = (world, posts, { id, version_id: version }) =>
+  world.call("POST", `${posts}/${id}/publish`, {}, world.helper, { "if-match": `"${version}"` });
+
 // The wizard's three steps: start, the provider's consent page, and the callback it sends the browser to.
 export async function connectBluesky(world, workspace) {
   const start = `/api/v1/workspaces/${workspace}/connect/bluesky/start`;
@@ -373,8 +377,7 @@ const videoDraft = ({ channel, media }) => ({
 
 async function draftsFor(world, made) {
   const drafts = [];
-  while (drafts.length < POSTS_AT_ONCE)
-    drafts.push((await posted(world, postsPath(made), videoDraft(made))).id);
+  while (drafts.length < POSTS_AT_ONCE) drafts.push(await posted(world, postsPath(made), videoDraft(made)));
   return drafts;
 }
 
@@ -437,11 +440,12 @@ async function watched(world, evidence, made, drafts, probe) {
 }
 
 async function videoPass(world, evidence, made, pass, { hold, probe }) {
-  const drafts = await draftsFor(world, made);
+  const posts = await draftsFor(world, made);
+  const drafts = posts.map((post) => post.id);
   const began = await dbNow(world);
   if (hold) await world.control({ do: "hold", rule: HOLD_UPLOADS });
   try {
-    await Promise.all(drafts.map((post) => posted(world, `${postsPath(made)}/${post}/publish`, {})));
+    await Promise.all(posts.map((post) => publishRead(world, postsPath(made), post)));
     if (hold) evidence.atProvider = await heldUploads(world, drafts);
   } finally {
     if (hold) await world.control({ do: "hold", rule: null });

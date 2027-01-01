@@ -15,6 +15,7 @@ import {
   seedWorkspace,
   signedUser,
 } from "../support/tenancy.js";
+import { versionRead } from "../support/version-read.js";
 import { type Fixture, PEPPER, startFixture, WEB } from "./auth/harness.js";
 
 // The link shortener configuration, the UTM presets and the shortening at schedule time: who may call each route, that
@@ -57,7 +58,7 @@ const POSTS = (workspace: string) => `/api/v1/workspaces/${workspace}/posts`;
 
 let counter = 0;
 const key = () => ({ "idempotency-key": `links-key-${++counter}` });
-const send = (
+const send = async (
   who: User | undefined,
   method: string,
   path: string,
@@ -73,6 +74,7 @@ const send = (
         ...(who ? { cookie: who.cookie } : {}),
         "content-type": "application/json",
         ...(method === "POST" ? key() : {}),
+        ...(await versionRead(fx, path)),
         ...headers,
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),

@@ -182,6 +182,7 @@ async function killedDatabase(world, seen) {
         path: `${postsPath(target)}/${made.data.id}/publish`,
         body: {},
         key: randomUUID(),
+        etag: `"${made.data.version_id}"`,
       });
     }
     const enough = async () => {

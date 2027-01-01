@@ -107,17 +107,20 @@ const draftOf = (channel, text, media) => ({
 const createPost = async (cookie, target, draft) =>
   (await call("POST", `${BASE(target.workspace)}/posts`, draft, cookie)).json.data;
 
+// A publish and a schedule by a session name the version it read, as the app does.
+const read = (post) => ({ ...withKey(), "if-match": `"${post.version_id}"` });
+
 async function publishOne(cookie, target, number) {
   const image = await uploadedImage(cookie, target.workspace);
   const post = await createPost(cookie, target, draftOf(target.channel, `load ${number}`, image.id));
-  await call("POST", `${BASE(target.workspace)}/posts/${post.id}/publish`, {}, cookie, withKey());
+  await call("POST", `${BASE(target.workspace)}/posts/${post.id}/publish`, {}, cookie, read(post));
   return image.readyMs;
 }
 
 async function scheduleOne(cookie, target, number, localDue) {
   const post = await createPost(cookie, target, draftOf(target.channel, `burst ${number}`));
   const when = { local_due: localDue };
-  await call("POST", `${BASE(target.workspace)}/posts/${post.id}/schedule`, when, cookie, withKey());
+  await call("POST", `${BASE(target.workspace)}/posts/${post.id}/schedule`, when, cookie, read(post));
 }
 
 async function steadyLoad(state, seconds) {

@@ -23,6 +23,7 @@ import {
 } from "../support/provenance-world.js";
 import { dataOf, plantPost, postsPath, send, variantOf } from "../support/public-posts-world.js";
 import { seedChannel } from "../support/tenancy.js";
+import { versionRead } from "../support/version-read.js";
 import { WEB } from "./auth/harness.js";
 
 // Every road a version takes keeps, computes or never makes the mark: one case a road.
@@ -53,8 +54,8 @@ afterAll(() => w.fx.close());
 
 const base = () => `/api/v1/workspaces/${w.wsA}`;
 const logger = () => createLogger({ secrets: [], stream: { write: (line) => void w.fx.logged.push(line) } });
-const post = (path: string, body: unknown = {}, headers: Record<string, string> = editorHeaders(w)) =>
-  send(w, "POST", path, { body, headers });
+const post = async (path: string, body: unknown = {}, headers: Record<string, string> = editorHeaders(w)) =>
+  send(w, "POST", path, { body, headers: { ...(await versionRead(w.fx, path)), ...headers } });
 const made = async (answer: Response, status: number) => {
   expect(answer.status).toBe(status);
   return dataOf(answer);

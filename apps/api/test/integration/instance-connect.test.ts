@@ -19,6 +19,7 @@ import { runTurn } from "../../src/jobs/ledger/turn.js";
 import { createLogger } from "../../src/logging/logger.js";
 import { leaks } from "../support/canary.js";
 import { addWorkspaceMember, seedOrganization, seedWorkspace, signedUser } from "../support/tenancy.js";
+import { versionRead } from "../support/version-read.js";
 import { type Fixture, ORIGIN, PEPPER, startFixture } from "./auth/harness.js";
 
 type User = { id: string; cookie: string };
@@ -291,10 +292,10 @@ async function publishDue(): Promise<void> {
 async function publishOn(channel: string): Promise<string> {
   const posts = `/api/v1/workspaces/${workspace}/posts`;
   const variant = { channel_id: channel, locale: null, post_type: "text", text: "After the key", parts: [] };
-  const write = (path: string, body: object) =>
+  const write = async (path: string, body: object) =>
     fx.request(path, {
       method: "POST",
-      headers: { cookie: admin.cookie, "idempotency-key": randomUUID() },
+      headers: { cookie: admin.cookie, "idempotency-key": randomUUID(), ...(await versionRead(fx, path)) },
       body,
     });
   const made = await write(posts, { draft: { variants: [{ ...variant, settings: {}, media: [] }] } });

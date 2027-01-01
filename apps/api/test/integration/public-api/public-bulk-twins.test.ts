@@ -13,6 +13,7 @@ import {
   variantOf,
   type World,
 } from "../../support/public-posts-world.js";
+import { versionRead } from "../../support/version-read.js";
 
 // The calls that change many posts at once, asked with a key.
 const SCOPES: readonly Scope[] = [
@@ -85,7 +86,7 @@ async function queued(by?: string): Promise<{ queue: string; post: string; slot:
   );
   const post = await newPost(by === undefined ? {} : { by });
   const added = await send(w, "POST", postsPath(w.ws, `/${post}/queue`), {
-    headers: session(),
+    headers: { ...session(), ...(await versionRead(w.fx, postsPath(w.ws, `/${post}/queue`))) },
     body: { queue_id: queue },
   });
   expect(added.status).toBe(200);

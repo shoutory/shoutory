@@ -10,6 +10,7 @@ import {
   seedWorkspace,
   signedUser,
 } from "../support/tenancy.js";
+import { versionRead } from "../support/version-read.js";
 import { type Fixture, PEPPER, startFixture } from "./auth/harness.js";
 
 // The `q` of the five searched lists, through the real routes as the app role: whose rows a search may return, what a
@@ -30,10 +31,14 @@ let outsider: User;
 let keyNo = 0;
 
 const base = (workspace: string) => `/api/v1/workspaces/${workspace}`;
-const send = (who: User, method: string, path: string, body?: unknown) =>
+const send = async (who: User, method: string, path: string, body?: unknown) =>
   fx.request(path, {
     method,
-    headers: { cookie: who.cookie, "idempotency-key": `search-key-${++keyNo}` },
+    headers: {
+      cookie: who.cookie,
+      "idempotency-key": `search-key-${++keyNo}`,
+      ...(await versionRead(fx, path)),
+    },
     ...(body === undefined ? {} : { body }),
   });
 const draftOf = (channel: string, text: string) => ({

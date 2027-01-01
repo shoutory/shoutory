@@ -120,8 +120,8 @@ async function invitedAdmin(client: Client): Promise<APIRequestContext> {
 }
 
 // A write of the public API names itself, so a repeat of it does nothing twice.
-const send = <T>(api: APIRequestContext, url: string, data: object) =>
-  answered<T>(api.post(url, { data, headers: { "idempotency-key": randomUUID() } }));
+const send = <T>(api: APIRequestContext, url: string, data: object, headers: Record<string, string> = {}) =>
+  answered<T>(api.post(url, { data, headers: { "idempotency-key": randomUUID(), ...headers } }));
 
 const posts = ({ workspace }: Client) => `/api/v1/workspaces/${workspace}/posts`;
 
@@ -137,9 +137,16 @@ const statusOf = async (client: Client, post: string) =>
 const published = (client: Client, post: string) =>
   expect.poll(() => statusOf(client, post)).toBe("published");
 
+// A publish and a schedule by a session name the version it read, as the app does; the release takes no notice.
+async function versionRead(client: Client, post: string): Promise<Record<string, string>> {
+  const url = `${posts(client)}/${post}`;
+  const found = await answered<{ current_version_id: string }>(client.api.get(url));
+  return { "if-match": `"${found.current_version_id}"` };
+}
+
 async function publishNow(client: Client, text: string): Promise<void> {
   const post = await draft(client, text);
-  await send(client.api, `${posts(client)}/${post}/publish`, {});
+  await send(client.api, `${posts(client)}/${post}/publish`, {}, await versionRead(client, post));
   await published(client, post);
 }
 
@@ -159,7 +166,8 @@ async function schedule(
     due_tz: "UTC",
     require_approval: requireApproval,
   };
-  return send<Scheduled>(client.api, `${posts(client)}/${post}/schedule`, data);
+  const url = `${posts(client)}/${post}/schedule`;
+  return send<Scheduled>(client.api, url, data, await versionRead(client, post));
 }
 
 const approvalState = async (client: Client, id: string) =>

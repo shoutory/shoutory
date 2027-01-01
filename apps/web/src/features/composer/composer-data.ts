@@ -17,6 +17,7 @@ import { countingRuleSchema } from "@shoutory/core/counting";
 import { mediaSetExcess } from "@shoutory/core/media";
 import { measureText } from "@shoutory/core/posts/validate";
 import { z } from "zod";
+import { ApiError } from "../../http/client";
 import { browserKnowsZone } from "../../zones/known-zone";
 import { wallClock } from "../../zones/wall-clock";
 import { hasEnded, needsDecision } from "../posts/post-facts";
@@ -115,6 +116,21 @@ const TO_BE_SENT: ReadonlySet<string> = new Set(["scheduled", "needs_approval", 
 
 /** Still due to be sent: the server keeps its channel and its language until it is unscheduled. */
 export const isToBeSent = (one: Target): boolean => TO_BE_SENT.has(one.schedule_state);
+
+/** A send names the version this page read, so a page that is behind sends nothing. */
+export const versionHeader = (version: string | null) => ({ "If-Match": `"${version}"` });
+
+/**
+ * Someone else saved since this page read the post: nothing was sent, and the composer asks whose words stay. Answers
+ * null for that refusal and passes every other one on.
+ */
+export const unlessStale =
+  (onStale: (theirs: string) => void) =>
+  (error: unknown): null => {
+    if (!(error instanceof ApiError) || error.code !== "precondition_failed") throw error;
+    onStale(error.details?.current_version_id ?? "");
+    return null;
+  };
 
 const isOut = (one: Target): boolean => one.published_at !== null;
 

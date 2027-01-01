@@ -18,6 +18,7 @@ import {
   variantOf,
 } from "../../support/public-posts-world.js";
 import { addOrganizationMember, addWorkspaceMember, signedUser } from "../../support/tenancy.js";
+import { versionRead } from "../../support/version-read.js";
 
 let w: McpWorld;
 let dir: string;
@@ -143,8 +144,9 @@ describe("a suspended account (floor)", () => {
     await addOrganizationMember(w.fx, w.org, author.id, "member");
     await addWorkspaceMember(w.fx, w.ws, author.id, "admin");
     const planted = await plantPost(w, "draft", { author });
-    const scheduled = await send(w, "POST", postsPath(w.ws, `/${planted.post}/schedule`), {
-      headers: { cookie: author.cookie, ...idem() },
+    const path = postsPath(w.ws, `/${planted.post}/schedule`);
+    const scheduled = await send(w, "POST", path, {
+      headers: { cookie: author.cookie, ...idem(), ...(await versionRead(w.fx, path)) },
       body: { local_due: "2099-01-05T09:00" },
     });
     expect(scheduled.status).toBe(200);

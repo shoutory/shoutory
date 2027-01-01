@@ -15,6 +15,7 @@ import {
   signedUser,
   unique,
 } from "../support/tenancy.js";
+import { versionRead } from "../support/version-read.js";
 import { type Fixture, PEPPER, startFixture } from "./auth/harness.js";
 
 // The route that withdraws an approval request carries no Idempotency-Key and answers a resend by state.
@@ -155,12 +156,13 @@ async function plant(state: "needs_approval" | "scheduled"): Promise<Planted> {
   });
 }
 
-const send = (who: User, path: string, body: unknown = {}, headers: Record<string, string> = {}) =>
+const send = async (who: User, path: string, body: unknown = {}, headers: Record<string, string> = {}) =>
   fx.request(path, {
     method: "POST",
     headers: {
       cookie: who.cookie,
       ...(path.endsWith("/decide") ? { "idempotency-key": crypto.randomUUID() } : {}),
+      ...(await versionRead(fx, path)),
       ...headers,
     },
     body,

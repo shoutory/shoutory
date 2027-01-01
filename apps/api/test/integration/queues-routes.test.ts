@@ -11,6 +11,7 @@ import {
   seedWorkspace,
   signedUser,
 } from "../support/tenancy.js";
+import { versionRead } from "../support/version-read.js";
 import { type Fixture, PEPPER, startFixture } from "./auth/harness.js";
 
 // The queue routes: who may call each (reads need posts.view, writes posts.edit), what another workspace's queue
@@ -41,7 +42,7 @@ const SEATS: [string, string][] = [
 
 let keyNo = 0;
 const key = () => `queue-key-${++keyNo}`;
-const send = (
+const send = async (
   who: User,
   method: string,
   path: string,
@@ -50,7 +51,7 @@ const send = (
 ) =>
   fx.request(path, {
     method,
-    headers: { cookie: who.cookie, ...headers },
+    headers: { cookie: who.cookie, ...(await versionRead(fx, path)), ...headers },
     ...(body === undefined ? {} : { body }),
   });
 const base = (workspace: string) => `/api/v1/workspaces/${workspace}`;

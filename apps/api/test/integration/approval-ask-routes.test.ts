@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { argsFor, call, idemKey, keyFor, type McpWorld, startMcpWorld } from "../support/mcp-world.js";
 import { bearer, idem, postsPath, type User, variantOf } from "../support/public-posts-world.js";
 import { addWorkspaceMember, seedChannel, signedUser } from "../support/tenancy.js";
+import { versionRead } from "../support/version-read.js";
 
 // Sending one post for approval over the public surfaces: the five ways a post is given a time, the cancel route and
 // what the post detail tells the composer.
@@ -69,10 +70,14 @@ beforeEach(async () => {
   await sql("UPDATE app.workspace_members SET needs_approval = false WHERE workspace_id = $1", [w.ws]);
 });
 
-const web = (who: User, method: string, path: string, body?: unknown) =>
+const web = async (who: User, method: string, path: string, body?: unknown) =>
   w.fx.request(path, {
     method,
-    headers: { cookie: who.cookie, ...(method === "GET" ? {} : idem()) },
+    headers: {
+      cookie: who.cookie,
+      ...(method === "GET" ? {} : idem()),
+      ...(await versionRead(w.fx, path)),
+    },
     ...(body === undefined ? {} : { body }),
   });
 type Json = Record<string, unknown>;

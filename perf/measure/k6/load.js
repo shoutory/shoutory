@@ -181,6 +181,9 @@ function dataOf(answer) {
 const created = (target, text) =>
   dataOf(send("POST", `/api/v1/workspaces/${target.workspace}/posts`, draftOf(target.channel, text), key()));
 
+// A publish and a schedule by a session name the version it read, as the app does.
+const read = (post) => ({ ...key(), "if-match": `"${post.version_id}"` });
+
 // A session: a client opens the lists and the calendar, with the pauses of a person between them.
 export function browsing() {
   began();
@@ -245,7 +248,7 @@ export function scheduling() {
     "POST",
     `/api/v1/workspaces/${target.workspace}/posts/${post.id}/schedule`,
     { local_due: localDue },
-    key(),
+    read(post),
   );
 }
 
@@ -259,7 +262,7 @@ export function publishing() {
   const target = pick(WORLD.targets);
   const post = created(target, textOf("now"));
   if (post === null) return;
-  send("POST", `/api/v1/workspaces/${target.workspace}/posts/${post.id}/publish`, {}, key());
+  send("POST", `/api/v1/workspaces/${target.workspace}/posts/${post.id}/publish`, {}, read(post));
 }
 
 // Built once for the whole run; a virtual user takes its copy at its first upload, and none that never uploads does.

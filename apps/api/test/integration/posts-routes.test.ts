@@ -24,6 +24,7 @@ import {
   seedWorkspace,
   signedUser,
 } from "../support/tenancy.js";
+import { versionRead } from "../support/version-read.js";
 import { type Fixture, PEPPER, startFixture } from "./auth/harness.js";
 
 type User = { id: string; cookie: string };
@@ -1111,13 +1112,13 @@ const withCopy = async (state: "pending" | "failed") => {
   await plantCopyRow(large, state);
   return `${base(ws)}/${made.id}`;
 };
-const send = (url: string, action: "schedule" | "publish") =>
+const send = async (url: string, action: "schedule" | "publish") =>
   call(
     user("owner"),
     "POST",
     `${url}/${action}`,
     action === "schedule" ? { local_due: "2031-06-01T09:00" } : {},
-    { "idempotency-key": randomUUID() },
+    { "idempotency-key": randomUUID(), ...(await versionRead(fx, `${url}/${action}`)) },
   );
 
 describe("a post whose smaller copy could not be made", () => {
@@ -1291,9 +1292,7 @@ describe("a change of a card after scheduling", () => {
         "POST",
         `${url}/schedule`,
         { local_due: "2031-06-01T09:00" },
-        {
-          "idempotency-key": randomUUID(),
-        },
+        { "idempotency-key": randomUUID(), ...(await versionRead(fx, `${url}/schedule`)) },
       ),
     );
     const version = (scheduled.version_id ?? made.version_id) as string;
@@ -1575,7 +1574,8 @@ describe("the limits a channel's own server states", () => {
     const made = await call(editor, "POST", base(ws), long(mine));
     const url = `${base(ws)}/${(await dataOf(made)).id}/schedule`;
     const due = { local_due: "2031-06-01T09:00" };
-    const scheduled = await call(user("owner"), "POST", url, due, { "idempotency-key": `limits-${mine}` });
+    const named = { "idempotency-key": `limits-${mine}`, ...(await versionRead(fx, url)) };
+    const scheduled = await call(user("owner"), "POST", url, due, named);
     expect([scheduled.status, (await errorOf(scheduled)).details?.reason]).toEqual([422, "variant_invalid"]);
     expect(await listed(editor, ws, mine)).toBe(10);
     expect((await inContext()).get(mine)).toBe(10);

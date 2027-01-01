@@ -9,7 +9,7 @@ import { callDefiner, definerRefusal } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
 import { type App, defineRoute, EDIT } from "../../http/define-route.js";
 import { type LinkDeps, type LinkWarning, post, withShortLinks } from "../../links/short-links.js";
-import { expectedVersion, livePost, sentVersion, staleRefusal } from "../../posts/preconditions.js";
+import { expectedVersion, livePost, staleRefusal, versionOfSender } from "../../posts/preconditions.js";
 import { checkVariants, resolveDraft, timeFields } from "../../posts/resolve.js";
 import { Answered } from "../../public/v1/envelope.js";
 
@@ -137,7 +137,7 @@ function registerSchedule(app: App, deps: Deps, ipHmac: IpHmac): void {
     handler: async ({ c, scoped, params, body, clientAddress }) => {
       const precheck = (tx: TenantTx, scope: { workspaceId: string }) =>
         refusePastDue(tx, scope.workspaceId, body);
-      const sent = sentVersion(c);
+      const sent = versionOfSender(c);
       const input = { postId: params.post_id, variantIds: body.variant_ids, sent, precheck, ...deps };
       const { result } = await withShortLinks(
         scoped,
@@ -259,7 +259,7 @@ function registerPublishNow(app: App, deps: Deps, ipHmac: IpHmac): void {
     params: postParams,
     body: publishBody,
     handler: async ({ c, scoped, params, body, clientAddress }) => {
-      const sent = sentVersion(c);
+      const sent = versionOfSender(c);
       const input = { postId: params.post_id, variantIds: body.variant_ids, sent, ...deps };
       const { result } = await withShortLinks(
         scoped,

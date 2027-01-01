@@ -105,7 +105,9 @@ async function schedulePost(workspace, channel, text, due) {
   const post = (await call("POST", `${BASE(workspace)}/posts`, draft)).json.data;
   // The founder is never covered by a policy, so the post is sent for approval.
   const when = { local_due: due.toISOString().slice(0, 16), require_approval: true };
-  const done = await call("POST", `${BASE(workspace)}/posts/${post.id}/schedule`, when, undefined, withKey());
+  // A schedule by a session names the version it read, as the app does.
+  const read = { ...withKey(), "if-match": `"${post.version_id}"` };
+  const done = await call("POST", `${BASE(workspace)}/posts/${post.id}/schedule`, when, undefined, read);
   const request = done.json.data.request_id;
   if (!request) throw new Error(`scheduling ${text} opened no approval request`);
   return request;

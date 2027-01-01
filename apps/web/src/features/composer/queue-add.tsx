@@ -18,6 +18,7 @@ import { LinkNote } from "../links/link-note";
 import { keptLong } from "../links/links-data";
 import { refusalWords } from "../posts/post-words";
 import { addedSchema, freeSlotsSchema, type Queue, queueSchema } from "../queues/queue-data";
+import { unlessStale, versionHeader } from "./composer-data";
 import type { PublishProps } from "./publish-bar";
 import { AskBox, Reviewers } from "./send-for-approval";
 
@@ -173,7 +174,11 @@ function useAdd(
     const body = queueBody(chosen.id, mode, slot, local, asking);
     try {
       if (!(await props.saveNow(true))) return setBusy(false);
-      setAdded(await post(addedSchema, `/api/v1/workspaces/${props.workspace}/posts/${postId}/queue`, body));
+      const headers = versionHeader(props.version());
+      const path = `/api/v1/workspaces/${props.workspace}/posts/${postId}/queue`;
+      const done = await post(addedSchema, path, body, { headers }).catch(unlessStale(props.onStale));
+      if (!done) return setBusy(false);
+      setAdded(done);
       props.onChanged();
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;

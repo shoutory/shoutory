@@ -5,6 +5,7 @@ import type { HealthProvider } from "../../channels/health.js";
 import { Refusal } from "../../errors/refusal.js";
 import { type App, defineRoute, EDIT, type Scoped } from "../../http/define-route.js";
 import { type LinkDeps, type LinkWarning, withShortLinks } from "../../links/short-links.js";
+import { versionOfSender } from "../../posts/preconditions.js";
 import { allocate, type Given, planOf } from "../../queue/queue-post.js";
 import { holdingQueue, marginSeconds } from "../../queue/queues.js";
 import { warningsOutput } from "../posts/publish.js";
@@ -86,6 +87,8 @@ interface Queued {
   readonly providers: Providers;
   readonly now: () => Date;
   readonly audit: { requestId: string; ip: Buffer };
+  /** The version the sender read, when they named one. */
+  readonly sent: string | undefined;
 }
 
 async function claim(
@@ -127,6 +130,7 @@ function queueWithLinks(scoped: Scoped, links: LinkDeps | undefined, call: Queue
     variantIds: call.given.variant_ids,
     providers: call.providers,
     now: call.now,
+    sent: call.sent,
     precheck: async (tx: TenantTx, scope: { workspaceId: string }) =>
       void (await queueOf(tx, scope.workspaceId, call.postId, call.given)),
   };
@@ -148,13 +152,14 @@ export function registerQueuePost(app: App, providers: Providers, options: Optio
     scope: "posts:schedule",
     publicApi: true,
     idempotent: "store",
+    ifMatch: "optional",
     output,
     access: { ...EDIT, split: true },
     params,
     body,
     handler: async ({ c, scoped, params: ids, body: given, clientAddress }) => {
       const audit = { requestId: c.get("requestId"), ip: options.auth.ipHmac(clientAddress) };
-      const call = { given, postId: ids.post_id, providers, now, audit };
+      const call = { given, postId: ids.post_id, providers, now, audit, sent: versionOfSender(c) };
       const { result } = await queueWithLinks(scoped, options.links, call);
       return result;
     },

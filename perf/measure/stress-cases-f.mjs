@@ -8,7 +8,7 @@ import { plantStatements } from "../calendar-kit.mjs";
 import { recordRefusals } from "./records.mjs";
 import { atRate, disturbed, exchange, noisePng, PROBE_EVERY_MS, principal } from "./stress-cases-c.mjs";
 import { receipts } from "./stress-cases-d.mjs";
-import { connectBluesky, posted } from "./stress-cases-e.mjs";
+import { connectBluesky, posted, publishRead } from "./stress-cases-e.mjs";
 import { REFUSAL_SECONDS } from "./stress-rules-f.mjs";
 import {
   AFTER_FAULT_SECONDS,
@@ -640,7 +640,7 @@ async function markedImagePost(world) {
   const made = await posted(world, `${base}/posts`, {
     draft: { variants: [{ ...variant, settings: {}, media: [use] }] },
   });
-  return { base, post: made.id };
+  return { base, post: made.id, version_id: made.version_id };
 }
 
 // Kills the worker each time the marked upload arrives, and counts the new starts that followed one.
@@ -669,7 +669,7 @@ async function endsItsWorker(world, evidence) {
   const others = [];
   await world.control({ do: "hold", rule: UPLOAD_IMAGE });
   try {
-    await posted(world, `${made.base}/posts/${made.post}/publish`, {});
+    await publishRead(world, `${made.base}/posts`, { id: made.post, version_id: made.version_id });
     evidence.startsAfterUpload = await killedAtUpload(world, others);
     const killed = await nowSql(world);
     await world.sleep(ARRIVAL_SECONDS * 1000);

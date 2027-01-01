@@ -11,6 +11,7 @@ import {
   send,
   type World,
 } from "../../support/public-posts-world.js";
+import { versionRead } from "../../support/version-read.js";
 import { makeEndpoint, startWebhookWorld, type workerOf } from "../../support/webhook-world.js";
 
 // Every event an endpoint can list, written by the code that writes it in the product and handed to the fan-out as
@@ -150,8 +151,9 @@ async function requested(): Promise<Names> {
     );
   });
   const { post } = await plantPost(w, "draft");
-  const asked = await send(w, "POST", postsPath(w.ws, `/${post}/schedule`), {
-    headers: { cookie: w.editor.cookie, ...idem() },
+  const path = postsPath(w.ws, `/${post}/schedule`);
+  const asked = await send(w, "POST", path, {
+    headers: { cookie: w.editor.cookie, ...idem(), ...(await versionRead(w.fx, path)) },
     body: { local_due: "2099-01-05T09:00", due_tz: "UTC", require_approval: true },
   });
   expect(asked.status).toBeLessThan(300);

@@ -1484,7 +1484,7 @@ export class Shoutory extends Transport {
   }
 
   queuePost(
-    input: { workspace_id: string; post_id: string; body: QueuePostBody },
+    input: { workspace_id: string; post_id: string; if_match?: string | number; body: QueuePostBody },
     options?: CallOptions,
   ): Promise<QueuePostAnswer> {
     return this.send<QueuePostAnswer>(
@@ -1493,6 +1493,7 @@ export class Shoutory extends Transport {
         path: "/api/v1/workspaces/{workspace_id}/posts/{post_id}/queue",
         query: [],
         keyed: true,
+        ifMatch: "optional",
         body: true,
       },
       input,

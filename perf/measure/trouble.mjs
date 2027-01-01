@@ -359,6 +359,7 @@ const textPost = async (world, target, text) => {
   const post = (await world.call("POST", `${base}/posts`, draft, world.helper)).json.data;
   await world.call("POST", `${base}/posts/${post.id}/publish`, {}, world.helper, {
     "idempotency-key": crypto.randomUUID(),
+    "if-match": `"${post.version_id}"`,
   });
 };
 

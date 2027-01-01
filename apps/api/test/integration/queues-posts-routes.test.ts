@@ -12,6 +12,7 @@ import {
   seedWorkspace,
   signedUser,
 } from "../support/tenancy.js";
+import { versionRead } from "../support/version-read.js";
 import { type Fixture, PEPPER, startFixture } from "./auth/harness.js";
 
 // What the queue routes do for the people who use them: a queue's life, the slots offered and taken, a post added at a
@@ -56,10 +57,14 @@ beforeAll(async () => {
 afterAll(() => fx.close());
 
 let keyNo = 0;
-const send = (who: User, method: string, path: string, body?: unknown, write = method !== "GET") =>
+const send = async (who: User, method: string, path: string, body?: unknown, write = method !== "GET") =>
   fx.request(`/api/v1/workspaces/${ws}${path}`, {
     method,
-    headers: { cookie: who.cookie, ...(write ? { "idempotency-key": `qp-key-${++keyNo}` } : {}) },
+    headers: {
+      cookie: who.cookie,
+      ...(write ? { "idempotency-key": `qp-key-${++keyNo}` } : {}),
+      ...(await versionRead(fx, `/api/v1/workspaces/${ws}${path}`)),
+    },
     ...(body === undefined ? {} : { body }),
   });
 type Json = Record<string, unknown>;

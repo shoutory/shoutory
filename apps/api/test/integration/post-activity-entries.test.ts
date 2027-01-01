@@ -13,6 +13,7 @@ import {
   send,
   variantOf,
 } from "../support/public-posts-world.js";
+import { versionRead } from "../support/version-read.js";
 
 // The activity of a post: which entries it holds, in which order, who each is by, and where it stops.
 let w: McpWorld;
@@ -78,7 +79,7 @@ async function saveAndSchedule(): Promise<string> {
   });
   expect(saved.status).toBeLessThan(300);
   const scheduled = await send(w, "POST", postsPath(w.wsA, `/${post}/schedule`), {
-    headers: { ...headers, ...idem() },
+    headers: { ...headers, ...idem(), ...(await versionRead(w.fx, postsPath(w.wsA, `/${post}/schedule`))) },
     body: { local_due: "2099-01-05T09:00", due_tz: "UTC" },
   });
   expect(scheduled.status).toBeLessThan(300);
@@ -116,7 +117,8 @@ const editorNeedsApproval = (held: boolean) =>
   );
 
 const posted = async (path: string, cookie: string, body: unknown, headers: Record<string, string> = {}) => {
-  const answer = await send(w, "POST", path, { headers: { cookie, ...idem(), ...headers }, body });
+  const named = { cookie, ...idem(), ...(await versionRead(w.fx, path)), ...headers };
+  const answer = await send(w, "POST", path, { headers: named, body });
   expect(answer.status, await answer.clone().text()).toBeLessThan(300);
 };
 

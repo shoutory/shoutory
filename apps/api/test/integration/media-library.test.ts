@@ -20,6 +20,7 @@ import {
   seedWorkspace,
   signedUser,
 } from "../support/tenancy.js";
+import { versionRead } from "../support/version-read.js";
 import { type Fixture, PEPPER, startFixture } from "./auth/harness.js";
 
 type User = { id: string; cookie: string };
@@ -152,12 +153,14 @@ async function undatedDraft(who: User, workspace: string): Promise<string> {
   return ((await made.json()) as { data: { id: string } }).data.id;
 }
 
-const scheduleAt = (who: User, workspace: string, post: string) =>
-  fx.request(`/api/v1/workspaces/${workspace}/posts/${post}/schedule`, {
+const scheduleAt = async (who: User, workspace: string, post: string) => {
+  const path = `/api/v1/workspaces/${workspace}/posts/${post}/schedule`;
+  return fx.request(path, {
     method: "POST",
-    headers: { cookie: who.cookie, "idempotency-key": randomUUID() },
+    headers: { cookie: who.cookie, "idempotency-key": randomUUID(), ...(await versionRead(fx, path)) },
     body: { local_due: "2031-06-01T09:00" },
   });
+};
 
 describe("an editor marks a favourite and schedules an undated draft; a viewer cannot, and another workspace's ids are not found", () => {
   it("the schedule", async () => {

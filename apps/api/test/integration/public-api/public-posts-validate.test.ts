@@ -17,6 +17,7 @@ import {
   type World,
 } from "../../support/public-posts-world.js";
 import { expectedOf, restDraft, VALIDATE_CASES, verdictSaid } from "../../support/validate-cases.js";
+import { versionRead } from "../../support/version-read.js";
 import { PEPPER } from "../auth/harness.js";
 
 // The validate call: a verdict for a post request that writes nothing, asks nobody outside, agrees with what a schedule
@@ -102,8 +103,9 @@ describe("the verdict", () => {
       body: body(text),
     });
     const post = (await dataOf(made)).id as string;
-    const scheduled = await send(w, "POST", postsPath(w.ws, `/${post}/schedule`), {
-      headers: { cookie: w.owner.cookie, ...idem() },
+    const path = postsPath(w.ws, `/${post}/schedule`);
+    const scheduled = await send(w, "POST", path, {
+      headers: { cookie: w.owner.cookie, ...idem(), ...(await versionRead(w.fx, path)) },
       body: { local_due: "2099-01-05T09:00", due_tz: "UTC" },
     });
     const refusal = await errorOf(scheduled);
@@ -127,8 +129,9 @@ const issuesOf = async (answer: Response) =>
   );
 const scheduleOf = async (time: Record<string, string>) => {
   const post = (await plantPost(w, "draft")).post;
-  return send(w, "POST", postsPath(w.ws, `/${post}/schedule`), {
-    headers: { cookie: w.owner.cookie, ...idem() },
+  const path = postsPath(w.ws, `/${post}/schedule`);
+  return send(w, "POST", path, {
+    headers: { cookie: w.owner.cookie, ...idem(), ...(await versionRead(w.fx, path)) },
     body: time,
   });
 };
@@ -220,8 +223,9 @@ describe("what a validate call leaves behind", () => {
       body: body(text),
     });
     shortenerCalls.length = 0;
-    await send(w, "POST", postsPath(w.ws, `/${(await dataOf(made)).id as string}/schedule`), {
-      headers: { cookie: w.owner.cookie, ...idem() },
+    const path = postsPath(w.ws, `/${(await dataOf(made)).id as string}/schedule`);
+    await send(w, "POST", path, {
+      headers: { cookie: w.owner.cookie, ...idem(), ...(await versionRead(w.fx, path)) },
       body: { local_due: "2099-01-05T09:00", due_tz: "UTC" },
     });
     expect([shortenerCalls.length, (await counts()).short_links]).toEqual([1, 1]);

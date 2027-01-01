@@ -10,6 +10,7 @@ import {
   seedWorkspace,
   signedUser,
 } from "../support/tenancy.js";
+import { versionRead } from "../support/version-read.js";
 import { type Fixture, PEPPER, startFixture } from "./auth/harness.js";
 
 // A mention is stored as a neutral token. The draft keeps it, so the editor and a copy see what was typed; the version is
@@ -140,14 +141,9 @@ describe("a mention at scheduling", () => {
         draft: { variants: [variantOf(channels.fixture_at as string, text)] },
       });
       const id = (await dataOf(made)).id as string;
-      return send(
-        "POST",
-        `${posts()}/${id}/schedule`,
-        { local_due: "2099-01-05T09:00" },
-        {
-          "idempotency-key": `mention-${text.length}`,
-        },
-      );
+      const path = `${posts()}/${id}/schedule`;
+      const named = { "idempotency-key": `mention-${text.length}`, ...(await versionRead(fx, path)) };
+      return send("POST", path, { local_due: "2099-01-05T09:00" }, named);
     };
     // 490 characters and a token of 17 are 507 as typed and 496 once written as `@alice`.
     const fits = await send500(`${"x".repeat(490)}{{mention:alice}}`);

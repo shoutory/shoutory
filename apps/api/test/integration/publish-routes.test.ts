@@ -17,6 +17,7 @@ import {
   seedWorkspace,
   signedUser,
 } from "../support/tenancy.js";
+import { versionRead } from "../support/version-read.js";
 import { type Fixture, PEPPER, startFixture } from "./auth/harness.js";
 
 // The publish, schedule, unschedule, cancel, edit and delete routes and the post detail reads: who may call each, what a
@@ -97,7 +98,7 @@ const variantOf = (target: string, text = "hello") => ({
 });
 let keyNo = 0;
 const key = () => `pub-key-${++keyNo}`;
-const send = (
+const send = async (
   who: User,
   method: string,
   path: string,
@@ -106,7 +107,7 @@ const send = (
 ) =>
   fx.request(path, {
     method,
-    headers: { cookie: who.cookie, ...headers },
+    headers: { cookie: who.cookie, ...(await versionRead(fx, path)), ...headers },
     ...(body === undefined ? {} : { body }),
   });
 const errorOf = async (answer: Response) =>
@@ -265,6 +266,7 @@ const ROUTES: Route[] = [
     stage: "draft",
     path: (p) => `${base(p.workspace)}/${p.post}/schedule`,
     body: () => ({ local_due: "2099-01-05T09:00" }),
+    headers: ifMatch,
     effect: async (p) => (await stateOf(p)).variants[0]?.schedule_state === "scheduled",
   },
   {
@@ -281,6 +283,7 @@ const ROUTES: Route[] = [
     stage: "draft",
     path: (p) => `${base(p.workspace)}/${p.post}/publish`,
     body: () => ({}),
+    headers: ifMatch,
     effect: async (p) => {
       const [row] = (await stateOf(p)).variants;
       return row?.schedule_state === "scheduled" && (await publishNowOf(p)) === true;
@@ -2349,24 +2352,9 @@ describe("Publish now from a stale tab sends nothing and opens the conflict", ()
     ["schedule", "schedule", () => ({ local_due: "2099-01-05T09:00" })],
     ["add to queue", "queue", () => ({})],
   ];
-  const queued = async () => {
-    const made = await send(
-      user("owner"),
-      "POST",
-      `/api/v1/workspaces/${ws}/queues`,
-      {
-        name: `stale ${randomUUID()}`,
-        tz: "UTC",
-        slots: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, local_time: "09:00" })),
-        channel_ids: [channel],
-      },
-      { "idempotency-key": key() },
-    );
-    return (await dataOf(made)).id as string;
-  };
   let queue: string;
   beforeAll(async () => {
-    queue = await queued();
+    queue = await dailyQueue();
   });
 
   const REFUSED = ASKS.flatMap(([name, path, body]) =>
@@ -2383,9 +2371,15 @@ describe("Publish now from a stale tab sends nothing and opens the conflict", ()
       const p = await plant("draft");
       const given = path === "queue" ? { queue_id: queue } : body();
       await mend(user("author"), p);
-      const headers: Record<string, string> =
-        sent === "no version" ? { "idempotency-key": key() } : versioned(p.version);
-      const answered = await send(user("author"), "POST", `${base(ws)}/${p.post}/${path}`, given, headers);
+      // Not through `send`, which names the version the post holds now.
+      const answered = await fx.request(`${base(ws)}/${p.post}/${path}`, {
+        method: "POST",
+        headers: {
+          cookie: user("author").cookie,
+          ...(sent === "no version" ? { "idempotency-key": key() } : versioned(p.version)),
+        },
+        body: given,
+      });
       expect(answered.status).toBe(status);
       expect((await stateOf(p)).variants[0]?.schedule_state).toBe("draft");
     },
