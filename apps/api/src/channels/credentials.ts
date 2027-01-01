@@ -111,6 +111,8 @@ interface ConnectInput {
   };
   /** Another account on a reconnected channel is refused. */
   readonly reconnectChannelId?: string | undefined;
+  /** The member's sign-in that connects this, which then remembers the channel for a second answer. */
+  readonly flowId?: string | undefined;
   readonly tokens: ChannelToken;
   /** What the value is: an authorized token, a bot token held on a challenge, or a pasted webhook URL. */
   readonly credential?: { readonly kind: ChannelKind; readonly takenChallengeId?: string | undefined };
@@ -401,6 +403,8 @@ export class CredentialService {
         );
         const { channel_id: channelId, next_generation: generation } = connectedSchema.parse(made.rows[0]);
         await this.#put(tx, input, channelId, generation, salt);
+        if (input.flowId !== undefined)
+          await tx.query("SELECT app.oauth_flow_connected($1, $2)", [input.flowId, channelId]);
         return { channelId, generation };
       };
       // A reconnect names its channel, so two of them are ordered by its advisory lock (the first lock in the lock order).

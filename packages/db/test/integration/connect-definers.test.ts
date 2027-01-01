@@ -166,6 +166,40 @@ describe("oauth_flow_take", () => {
   });
 });
 
+describe("a spent state whose flow connected a channel", () => {
+  const RECORD = "SELECT app.oauth_flow_connected($1, $2)";
+
+  it("is answered with the channel to the member whose flow it is, and to no one else", async () => {
+    const state = `done-${randomUUID()}`;
+    await plantFlow({ state });
+    const channel = randomUUID();
+    const take = async (who: string, request = `req-${randomUUID()}`) =>
+      (await commitAs(db.pool("app"), who, ...takeCall(state, "fixture_oauth", null, request)))[0];
+    expect(await take(U.admin)).toMatchObject({ outcome: "ok" });
+    const flow = (await flowOf(state))?.id;
+    // Another member records nothing on a flow that is not theirs.
+    await commitAs(db.pool("app"), U.owner, RECORD, [flow, randomUUID()]);
+    expect(await take(U.admin)).toMatchObject({ outcome: "consumed", channel_id: null });
+    await commitAs(db.pool("app"), U.admin, RECORD, [flow, channel]);
+    expect(await take(U.owner)).toMatchObject({ outcome: "consumed", channel_id: null });
+    const request = `req-done-${randomUUID()}`;
+    expect(await take(U.admin, request)).toMatchObject({
+      outcome: "connected",
+      workspace_id: WA,
+      channel_id: channel,
+      ciphertext: null,
+    });
+    expect(await auditOf(request)).toEqual([]);
+  });
+
+  it("records nothing on a flow that is not spent yet", async () => {
+    const state = `early-${randomUUID()}`;
+    await plantFlow({ state });
+    await commitAs(db.pool("app"), U.admin, RECORD, [(await flowOf(state))?.id, randomUUID()]);
+    expect((await flowOf(state))?.connected_channel_id).toBeNull();
+  });
+});
+
 describe("oauth_flow_take refusals", () => {
   it.each(REFUSALS)(
     "$name gets the outcome $kind, one audit row naming it, and the state stays spent",

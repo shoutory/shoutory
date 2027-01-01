@@ -304,6 +304,7 @@ const saltSchema = z.object({ salt: bytes });
 const makerOf = (userId: string): TenantCtx => ({ principalKind: "user", principalId: userId });
 const RECORD_HEALTH = "SELECT app.channel_health_record($1, $2, $3, $4, $5, $6, $7, $8, $9)";
 const START_AGAIN = new Set(["consumed", "expired"]);
+const connectedFlowSchema = z.object({ workspace_id: z.uuid(), channel_id: z.uuid() });
 
 export class ConnectService {
   readonly #deps: ConnectDeps;
@@ -638,6 +639,11 @@ export class ConnectService {
     );
     const outcome = String(answer.rows[0]?.outcome);
     if (outcome === "link_flow") return { kind: "link_flow" };
+    // A network may answer one Authorize twice: the same member is led to the channel the first answer connected.
+    if (outcome === "connected") {
+      const made = connectedFlowSchema.parse(answer.rows[0]);
+      return { kind: "connected", channelId: made.channel_id, workspaceId: made.workspace_id };
+    }
     if (outcome !== "ok") return { kind: START_AGAIN.has(outcome) ? "start_again" : "refused" };
     return flowRowSchema.parse(answer.rows[0]);
   }
@@ -865,6 +871,7 @@ export class ConnectService {
         principal,
         workspaceId: flow.workspace_id,
         reconnectChannelId: flow.channel_id ?? undefined,
+        flowId: flow.flow_id,
         snapshot: snapshotWithLimits(snapshotOf(step.provider.manifest, now), step.granted.limits),
         audit: { requestId: step.input.requestId, ipHmac: step.input.ipHmac },
       });

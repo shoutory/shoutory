@@ -2091,6 +2091,11 @@ const DEFINERS: Definer[] = [
     callers: ["shoutory_app"],
   },
   {
+    name: "oauth_flow_connected",
+    args: "p_flow uuid, p_channel uuid",
+    callers: ["shoutory_app"],
+  },
+  {
     name: "instance_app_put",
     args: `p_id uuid, p_ws uuid, p_provider text, p_host text, p_scopes text, p_client_id text, ${SEALED_FIELDS}, p_replaces text`,
     callers: ["shoutory_app"],

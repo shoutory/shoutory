@@ -227,6 +227,12 @@ async function begin(who: User, body: object = {}, tweak?: (query: URLSearchPara
   tweak?.(target.searchParams);
   return { url, state, redirect: await approved(target) };
 }
+// A callback that spends the state and connects nothing.
+async function spendForNothing(flow: Begun): Promise<void> {
+  const without = new URLSearchParams(flow.redirect);
+  without.delete("code");
+  expect(outcomeOf(await callbackAs(admin, without)).reason).toBe("connect_failed");
+}
 async function ownWorkspace(): Promise<string> {
   const ws = await seedWorkspace(fx, org);
   await addWorkspaceMember(fx, ws, admin.id, "admin");
@@ -441,8 +447,9 @@ const REFUSED_STATES: [kind: string, reason: string, scenario: () => Promise<Run
     "consumed",
     "connect_start_again",
     async () => {
+      // Spent by a sign-in that connected nothing; one that connected a channel leads to it instead.
       const flow = await begin(admin);
-      expect(outcomeOf(await callbackAs(admin, flow.redirect)).channel).not.toBeNull();
+      await spendForNothing(flow);
       return { who: admin, params: flow.redirect };
     },
   ],
@@ -710,7 +717,7 @@ describe("the callback redirect carries exactly the keys of its outcome", () => 
       "start_again (a spent flow)",
       async () => {
         const flow = await begin(admin);
-        await callbackAs(admin, flow.redirect);
+        await spendForNothing(flow);
         return { who: admin, params: flow.redirect };
       },
       ["reason"],
@@ -840,6 +847,30 @@ describe("an adapter that names the account at the code exchange", () => {
     for (const call of ["authorize", "exchangeCode"]) {
       expect(await resolvers[call]?.("_atproto.example.com"), call).toEqual(TXT_ANSWER);
     }
+  }, 60_000);
+});
+
+// A network may answer one Authorize twice: the second answer finds the channel the first one connected.
+describe("a sign-in answered a second time", () => {
+  it("leads the member to the channel it connected, with no second exchange and no refusal", async () => {
+    const mine = await ownWorkspace();
+    const redirect = await approved(await authorizeUrl(await startAs(admin, {}, mine)));
+    const first = outcomeOf(await callbackAs(admin, redirect));
+    expect(first.channel).not.toBeNull();
+    const exchanges = tokenCalls();
+    const answer = await callbackAs(admin, redirect);
+    const again = outcomeOf(answer);
+    expect(again).toMatchObject({ status: 302, reason: null, channel: first.channel, workspace: mine });
+    expect(tokenCalls()).toBe(exchanges);
+    expect(await refusalsOf(answer.headers.get("x-request-id"))).toEqual([]);
+    expect(await countOf("channels", mine)).toBe(1);
+  }, 60_000);
+
+  it("tells another member nothing of the channel", async () => {
+    const flow = await begin(admin);
+    expect(outcomeOf(await callbackAs(admin, flow.redirect)).channel).not.toBeNull();
+    const seen = outcomeOf(await callbackAs(admin2, flow.redirect));
+    expect(seen).toMatchObject({ reason: "connect_start_again", channel: null });
   }, 60_000);
 });
 
