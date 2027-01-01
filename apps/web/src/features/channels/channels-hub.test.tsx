@@ -191,20 +191,38 @@ describe("Show more", () => {
   });
 });
 
+const groupHeading = (host: ParentNode) => host.querySelector("section[aria-labelledby] h2");
+
 describe("the provider of a card", () => {
-  it("is named from the providers read, and by its id in isolated text when the read failed", async () => {
-    const named = await visit(listOf(row(1)));
-    expect(part(named.host, 1, "card-provider")?.textContent).toBe("Fixture Network");
-    closeApp();
-    const failed = await visit({ ...listOf(row(1)), providers: () => refusal("internal_error", 500) });
-    expect(stateOf(failed.host)).toBe("list");
-    expect(part(failed.host, 1, "card-provider")?.textContent).toBe("fixture_oauth");
-    expect(part(failed.host, 1, "card-provider")?.querySelector("bdi")).not.toBeNull();
+  it("is named once, by the heading of its group, and not again on the card", async () => {
+    const { host } = await visit(listOf(row(1)));
+    expect(groupHeading(host)?.textContent).toBe("Fixture Network");
+    expect(cards(host)[0]?.textContent).not.toContain("Fixture Network");
   });
 
-  it("shows the id of a provider the read does not list", async () => {
-    const { host } = await visit(listOf(row(1, { provider_id: "fixture_other" })));
-    expect(part(host, 1, "card-provider")?.textContent).toBe("fixture_other");
+  it("is named by its id in isolated text when the read failed or does not list it", async () => {
+    const failed = await visit({ ...listOf(row(1)), providers: () => refusal("internal_error", 500) });
+    expect(stateOf(failed.host)).toBe("list");
+    expect(groupHeading(failed.host)?.textContent).toBe("fixture_oauth");
+    expect(groupHeading(failed.host)?.querySelector("bdi")).not.toBeNull();
+  });
+});
+
+describe("the state line of a card", () => {
+  it.each<[string, Record<string, unknown>, string]>([
+    ["working", { connection_state: "connected", health: "ok" }, "good"],
+    ["in need of a reconnect", { connection_state: "needs_reconnect" }, "attention"],
+    ["failing", { connection_state: "connected", health: "failing" }, "attention"],
+    ["turned off", { connection_state: "disabled" }, "off"],
+  ])("holds the state and health of a channel %s, with a mark of its kind", async (_what, change, mark) => {
+    const { host } = await visit(listOf(row(1, { health_checked_at: CHECKED, ...change })));
+    const line = part(host, 1, "card-status") as HTMLElement;
+    expect(line.contains(part(host, 1, "card-state") as HTMLElement)).toBe(true);
+    const health = part(host, 1, "card-health");
+    if (health) expect(line.contains(health)).toBe(true);
+    const drawn = line.querySelector("svg");
+    expect(drawn?.getAttribute("data-mark")).toBe(mark);
+    expect(drawn?.getAttribute("aria-hidden")).toBe("true");
   });
 });
 

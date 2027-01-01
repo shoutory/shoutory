@@ -325,10 +325,33 @@ function Names({ row, context, nameId }: { row: Channel; context: CardContext; n
           <DirText dir="ltr">{row.handle}</DirText>
         </span>
       )}
-      <span data-testid="card-provider" className="text-sm text-text-muted">
-        <DirText>{context.names.get(row.provider_id)?.name ?? row.provider_id}</DirText>
-      </span>
     </>
+  );
+}
+
+// The words carry the meaning; the mark lets a list be read by eye, so each kind has its own shape.
+const MARKS = {
+  good: "M3 8.5l3.5 3.5L13 4.5",
+  attention: "M8 2.5l6 11H2zM8 6.5v3M8 11.5v.5",
+  off: "M3.5 8h9",
+};
+
+function markOf(state: string, health: string | null): keyof typeof MARKS {
+  if (state === "disabled" || state === "unknown") return "off";
+  const working = state === "connected" && health !== "degraded" && health !== "failing";
+  return working ? "good" : "attention";
+}
+
+function Mark({ kind }: { kind: keyof typeof MARKS }) {
+  return (
+    <svg
+      aria-hidden="true"
+      data-mark={kind}
+      viewBox="0 0 16 16"
+      className={`size-4 shrink-0 fill-none stroke-current stroke-2 ${kind === "attention" ? "text-danger" : ""}`}
+    >
+      <path d={MARKS[kind]} />
+    </svg>
   );
 }
 
@@ -339,7 +362,8 @@ function Status({ row, context }: { row: Channel; context: CardContext }) {
   const checked = health === null || health === "unknown" ? null : dateOf(row.health_checked_at);
   const deadline = RECONNECTABLE.has(state) ? dateOf(row.reconnect_deadline) : null;
   return (
-    <>
+    <p data-testid="card-status" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <Mark kind={markOf(state, health)} />
       <span data-testid="card-state" data-state={state}>
         {words.state.get(state) ?? words.unknownState}
       </span>
@@ -363,7 +387,7 @@ function Status({ row, context }: { row: Channel; context: CardContext }) {
         </span>
       )}
       <ExpiryHint row={row} zone={zone} />
-    </>
+    </p>
   );
 }
 
