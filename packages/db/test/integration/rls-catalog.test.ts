@@ -356,6 +356,12 @@ const DEFINERS: Definer[] = [
   },
   { name: "agent_lock_policies", args: "p_user uuid", callers: [], helper: true },
   {
+    name: "agent_ended_after",
+    args: "p_policies uuid[], p_at timestamp with time zone",
+    callers: [],
+    helper: true,
+  },
+  {
     name: "audit_ended_grants",
     args: "p_ended jsonb, p_actor_kind text, p_actor_ref text, p_request_id text, p_ip_hmac bytea",
     callers: [],

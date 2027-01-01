@@ -250,6 +250,21 @@ describe("a purge removes the apps the workspace registered", () => {
   });
 });
 
+describe("a purge that ends an app's grant elsewhere", () => {
+  it("closes what the app's agent asked for, also when the job's clock is behind the database's", async () => {
+    const a = await t.admin((client) => plantScene(client, "purge-app-slow"));
+    const b = await t.admin((client) => plantScene(client, "purge-app-user"));
+    const app = `purge-slow-${a.ws}`;
+    await registerApp(a.ws, app);
+    const live = await grantWithRequest(b, app);
+    await requestDeletion(a, a.owner);
+    // The grace ended two hours ago, and the job reads its clock an hour behind.
+    await endGraceIn(a.org, -7200, a.ws);
+    expect((await purgeApps(a.ws, new Date(Date.now() - 3_600_000))).error).toBeUndefined();
+    expect(await requestState(live.request)).toEqual({ state: "withdrawn", closed_reason: "agent_revoked" });
+  });
+});
+
 describe("a purge removes the records of the people behind agents", () => {
   it("leaves none of the purged workspace and those of another", async () => {
     const a = await t.admin((client) => plantScene(client, "purge-person-a"));
