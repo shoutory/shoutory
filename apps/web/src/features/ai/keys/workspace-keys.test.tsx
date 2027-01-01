@@ -91,7 +91,7 @@ function kept(secret: string, calls: { path: string }[]): string[] {
 describe("who finds the section", () => {
   it("shows it to whoever holds settings.manage and not developers.manage, with its navigation link", async () => {
     const { calls, fetchStub, host } = await open({ api: { workspaces: PERMITTED(["settings.manage"]) } });
-    expect(byId("nav-agents")).not.toBeNull();
+    expect(byId("tab-agents")).not.toBeNull();
     expect(plain(section())).toContain("No AI keys yet.");
     expect(byId("ai-key-add")).not.toBeNull();
     expect(host.textContent).not.toContain("manage developer settings");

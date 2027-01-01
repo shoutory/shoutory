@@ -591,9 +591,11 @@ describe("who sees the link", () => {
   it.each([
     ["admin", true],
     ["editor", false],
-  ])("a %s sees the rail link: %s", async (role, shown) => {
-    await open({ role });
-    const link = document.querySelector('a[href="/w/w1/settings/approval-policy"]');
+  ])("a %s sees the button in the inbox: %s", async (role, shown) => {
+    stubComposerApi({ workspaces: roleOf(role), answer: () => undefined });
+    await openApp("/w/w1/approvals");
+    await settle();
+    const link = document.querySelector('main a[href="/w/w1/settings/approval-policy"]');
     expect(link !== null).toBe(shown);
   });
 });

@@ -6,9 +6,9 @@ import {
   closeApp,
   json,
   MONITORING,
+  openAccount,
   openAdmin,
   openApp,
-  press,
   refusal,
   settle,
   stubApi,
@@ -22,34 +22,35 @@ const answer = (change: Partial<typeof MONITORING.causes> = {}): Api => ({
 });
 const NEEDS = answer({ list: [{ cause: "no_worker" }] });
 
-const rail = (host: ParentNode) => host.querySelector('[data-testid="nav-admin"]')?.textContent;
+// The account menu holds Admin; its button carries the dot so that it is seen with the menu closed.
+const account = () => document.querySelector<HTMLElement>('[data-testid="account-menu"]');
+const adminLink = async () => {
+  await openAccount();
+  return document.querySelector<HTMLElement>('[data-testid="nav-admin"]');
+};
 const entry = (host: ParentNode) =>
   host.querySelector('nav[aria-label="Admin sections"] a[href="/admin/monitoring"]');
 
 describe("the dot that says something needs the operator", () => {
   it("is on Admin and on Monitoring, with words for a screen reader", async () => {
     const { host } = await openAdmin("/admin/flags", NEEDS);
-    for (const link of [host.querySelector('[data-testid="nav-admin"]'), entry(host)]) {
+    for (const link of [await adminLink(), entry(host)]) {
       expect(link?.querySelector('[data-testid="attention-dot"]')).not.toBeNull();
       expect(link?.querySelector(".sr-only")?.textContent).toMatch(/needs you/i);
     }
   });
 
-  it("is in the phone menu beside Admin, and on the menu's button", async () => {
-    const { host } = await openAdmin("/w/w1", NEEDS);
-    const more = host.querySelector('[data-testid="nav-more"]') as HTMLElement;
-    expect(more.querySelector('[data-testid="attention-dot"]')).not.toBeNull();
-    press(more, "Enter");
-    await settle();
-    const item = document.querySelector('[data-testid="nav-more-admin"]');
-    expect(item?.querySelector('[data-testid="attention-dot"]')).not.toBeNull();
+  it("is on the account menu's button, on every page", async () => {
+    await openAdmin("/w/w1", NEEDS);
+    expect(account()?.querySelector('[data-testid="attention-dot"]')).not.toBeNull();
+    expect(account()?.querySelector(".sr-only")?.textContent).toMatch(/needs you/i);
   });
 
   it("is absent when nothing needs the operator", async () => {
     const { host } = await openAdmin("/admin/flags", answer());
     expect(host.querySelector('[data-testid="attention-dot"]')).toBeNull();
     expect(entry(host)?.textContent).toBe("Monitoring");
-    expect(rail(host)).toBe("Admin");
+    expect((await adminLink())?.textContent).toBe("Admin");
   });
 
   it.each<[string, Api]>([
@@ -60,7 +61,7 @@ describe("the dot that says something needs the operator", () => {
     const { host } = await openAdmin("/admin/flags", api);
     expect(host.querySelector('[data-testid="attention-dot"]')).toBeNull();
     expect(entry(host)?.textContent).toMatch(/state could not be read/i);
-    expect(rail(host)).toBe("Admin");
+    expect((await adminLink())?.textContent).toBe("Admin");
   });
 });
 

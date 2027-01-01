@@ -4,8 +4,10 @@ import {
   closeApp,
   type Organization,
   openApp,
+  openSwitcher,
   pageOf as page,
   stubApi,
+  switcherPage,
   WORKSPACES,
 } from "../../test/support/app";
 
@@ -53,7 +55,14 @@ describe("the organization and settings routes", () => {
   });
 });
 
-describe("the rail", () => {
+// The organization's pages are in the switcher; a person with nowhere else to go has no list to open.
+const inSwitcher = async (host: ParentNode, key: string) => {
+  if (!host.querySelector('header input[role="combobox"]')) return null;
+  if (!document.querySelector('[role="option"]')) await openSwitcher();
+  return switcherPage(key)?.textContent ?? null;
+};
+
+describe("the menu and the switcher", () => {
   it.each([
     ["an agency workspace shows Clients, Billing, Members and Settings", {}, true, true],
     ["a personal organization keeps only Settings", personal, false, false],
@@ -62,13 +71,13 @@ describe("the rail", () => {
     stubApi(api);
     const { host } = await openApp("/w/w1");
     expect(linkTo(host, "/w/w1/settings/general")?.textContent).toBe("Settings");
-    expect(linkTo(host, "/o/o1/clients")?.textContent ?? null).toBe(org ? "Clients" : null);
-    expect(linkTo(host, "/o/o1/billing")?.textContent ?? null).toBe(org ? "Billing" : null);
     expect(linkTo(host, "/w/w1/settings/members")?.textContent ?? null).toBe(members ? "Members" : null);
+    expect(await inSwitcher(host, "clients")).toBe(org ? "Clients" : null);
+    expect(await inSwitcher(host, "billing")).toBe(org ? "Billing" : null);
   });
 });
 
-describe("the organization audit log in the rail (O-09)", () => {
+describe("the organization audit log in the switcher (O-09)", () => {
   const asMember = {
     organizations: page([
       { id: "o1", name: "Acme Agency", slug: "acme", type: "agency", org_role: "member" },
@@ -87,7 +96,7 @@ describe("the organization audit log in the rail (O-09)", () => {
   ])("%s", async (_name, api, label) => {
     stubApi(api);
     const { host } = await openApp("/w/w1");
-    expect(linkTo(host, "/o/o1/audit")?.textContent ?? null).toBe(label);
+    expect(await inSwitcher(host, "org-audit")).toBe(label);
   });
 });
 

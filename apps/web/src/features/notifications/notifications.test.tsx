@@ -79,9 +79,10 @@ describe("the notices page", () => {
     expect(stub.mock.calls.filter(([url]) => url.includes("/notifications"))).toHaveLength(0);
   });
 
-  it("links the rail to the page", async () => {
+  it("is reached from the bell alone", async () => {
     const { host } = await visit({ notices: () => page([]) });
-    expect(host.querySelector(`nav a[href="${PATH}"]`)).not.toBeNull();
+    expect(host.querySelector('header [data-testid="bell"]')).not.toBeNull();
+    expect(host.querySelector(`nav a[href="${PATH}"]`)).toBeNull();
   });
 });
 

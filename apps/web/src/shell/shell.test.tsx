@@ -133,7 +133,7 @@ describe("the Calendar link", () => {
     const rail = [...(host.querySelector("nav")?.querySelectorAll("a") ?? [])].map(
       (link) => link.textContent,
     );
-    expect(rail.slice(0, 5)).toEqual(["New post", "Home", "Calendar", "Board", "Posts"]);
+    expect(rail.slice(0, 5)).toEqual(["New post", "Home", "Calendar", "Posts", "Queues"]);
     const link = [...host.querySelectorAll<HTMLAnchorElement>("nav a")].find(
       (one) => one.textContent === "Calendar",
     );
@@ -163,13 +163,12 @@ describe("the Calendar link", () => {
 });
 
 describe("the Board link", () => {
-  it("sits after Calendar in the rail and goes to the workspace's board", async () => {
+  it("is a tab of Posts and goes to the workspace's board", async () => {
     stubApi();
-    const { host } = await openApp("/w/w1");
-    const rail = [...host.querySelectorAll<HTMLAnchorElement>("nav a")];
-    const names = rail.map((link) => link.textContent);
-    expect(names.indexOf("Board")).toBe(names.indexOf("Calendar") + 1);
-    expect(rail[names.indexOf("Board")]?.getAttribute("href")).toBe("/w/w1/board");
+    const { host, router } = await openApp("/w/w1/posts");
+    click(host.querySelector('[data-testid="tab-board"]') as HTMLElement);
+    await settle();
+    expect(router.state.location.pathname).toBe("/w/w1/board");
   });
 });
 
@@ -196,7 +195,7 @@ describe("the bottom navigation", () => {
     await settle();
     const menu = document.querySelector('[role="menu"]');
     expect(menu).not.toBeNull();
-    const kept = ["labels", "campaigns", "queues", "media", "settings"];
+    const kept = ["campaigns", "queues", "media", "settings"];
     for (const key of kept) expect(menu?.querySelector(`[data-testid="nav-more-${key}"]`)).not.toBeNull();
     for (const key of ["home", "posts", "new-post"]) {
       expect(menu?.querySelector(`[data-testid="nav-more-${key}"]`)).toBeNull();
@@ -212,9 +211,9 @@ describe("the bottom navigation", () => {
     const { host, router } = await openApp("/w/w1");
     press(host.querySelector('[data-testid="nav-more"]') as HTMLElement, "Enter");
     await settle();
-    click(document.querySelector('[data-testid="nav-more-labels"]') as HTMLElement);
+    click(document.querySelector('[data-testid="nav-more-campaigns"]') as HTMLElement);
     await settle();
-    expect(router.state.location.pathname).toBe("/w/w1/labels");
+    expect(router.state.location.pathname).toBe("/w/w1/campaigns");
   });
 });
 

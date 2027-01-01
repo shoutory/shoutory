@@ -28,7 +28,7 @@ import { ForbiddenPage, NotFoundPage } from "../../../pages/system-pages";
 import { useNeedsServer } from "../../../shell/offline-banner";
 import { isUnknownWorkspace, useCan, useShellData } from "../../../shell/shell-data";
 import { Box } from "../../../ui/box";
-import { Button } from "../../../ui/button";
+import { Button, buttonLook } from "../../../ui/button";
 import { DirText, nameList } from "../../../ui/dir-text";
 import { EmptyState } from "../../../ui/empty-state";
 import { ErrorPanel } from "../../../ui/error-panel";
@@ -384,6 +384,7 @@ export function ApprovalInboxPage() {
   const { ws = "" } = useParams();
   const shell = useShellData();
   const allowed = useCan(ws, "posts.view");
+  const canManage = useCan(ws, "settings.manage");
   const [round, setRound] = useState(0);
   const load = useLoad(inboxAnswer, `${rootOf(ws)}?limit=${PAGE}`, round);
   const mine = "error" in shell ? undefined : shell.workspaces.find((one) => one.id === ws);
@@ -394,6 +395,11 @@ export function ApprovalInboxPage() {
       <h1 tabIndex={-1} className="font-heading text-2xl outline-none">
         <Trans id="approval.inbox.title">Approvals</Trans>
       </h1>
+      {canManage ? (
+        <Link to={`/w/${ws}/settings/approval-policy`} className={`self-start ${buttonLook("quiet")}`}>
+          <Trans id="approval.title">Approval policy</Trans>
+        </Link>
+      ) : null}
       <Body ws={ws} load={load} onChanged={() => setRound((now) => now + 1)} />
     </section>
   );

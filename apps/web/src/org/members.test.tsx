@@ -9,6 +9,7 @@ import {
   needsPassword,
   ORGS,
   openApp,
+  openSwitcher,
   optionTexts,
   orgMembersFor,
   pageOf,
@@ -18,6 +19,7 @@ import {
   selectTrigger,
   settle,
   stubApi,
+  switcherPage,
   type,
 } from "../../test/support/app";
 
@@ -69,12 +71,15 @@ describe("the organization members page states", () => {
     expect(when?.classList).toContain("min-w-52");
   });
 
-  it("is in the side rail for owners and admins only", async () => {
-    const owner = await openMembers("owner");
-    expect(owner.host.querySelector('nav a[href="/o/o1/members"]')).not.toBeNull();
+  it("is in the switcher for owners and admins only", async () => {
+    await openMembers("owner");
+    await openSwitcher();
+    expect(switcherPage("org-members")).not.toBeNull();
     closeApp();
-    const member = await openMembers("member");
-    expect(member.host.querySelector('nav a[href="/o/o1/members"]')).toBeNull();
+    await openMembers("member");
+    await openSwitcher();
+    expect(switcherPage("clients")).not.toBeNull();
+    expect(switcherPage("org-members")).toBeNull();
   });
 });
 

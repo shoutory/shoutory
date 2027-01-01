@@ -6114,6 +6114,10 @@ msgid "settings.general.title"
 msgstr "General"
 
 #. js-lingui-explicit-id
+msgid "shell.nav.general"
+msgstr "General"
+
+#. js-lingui-explicit-id
 msgid "connect.secret.word.renew"
 msgstr "Generate a new word"
 
@@ -9342,10 +9346,6 @@ msgstr "Notifications"
 
 #. js-lingui-explicit-id
 msgid "settings.notifications.title"
-msgstr "Notifications"
-
-#. js-lingui-explicit-id
-msgid "shell.nav.notifications"
 msgstr "Notifications"
 
 #. js-lingui-explicit-id
@@ -18795,12 +18795,12 @@ msgid "approval.done.undo"
 msgstr "Your approval is taken back. Every approver decides again from step 1."
 
 #. js-lingui-explicit-id
-msgid "portal.said.undone"
-msgstr "Your approval is withdrawn and the review starts again"
-
-#. js-lingui-explicit-id
 msgid "approval.done.undo_withdrawn"
 msgstr "Your approval is taken back. The post is a draft again and will not go out, and no new review starts."
+
+#. js-lingui-explicit-id
+msgid "portal.said.undone"
+msgstr "Your approval is withdrawn and the review starts again"
 
 #. js-lingui-explicit-id
 msgid "portal.said.withdrawn"

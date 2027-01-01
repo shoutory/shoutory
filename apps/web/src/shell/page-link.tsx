@@ -1,0 +1,55 @@
+import { useContext } from "react";
+import { Link, matchRoutes, UNSAFE_DataRouterContext, useLocation } from "react-router";
+import { isChunkFailure } from "../stale-chunk";
+import type { Page } from "./menu";
+
+// A link to a page that loads its code when opened starts that download as soon as the pointer or the keyboard reaches
+// it, so the click finds it loaded. React Router's own prefetch belongs to its framework mode and is absent here.
+function usePrefetch() {
+  const router = useContext(UNSAFE_DataRouterContext)?.router;
+  return (to: string) => {
+    const lazy = matchRoutes(router?.routes ?? [], to)?.at(-1)?.route.lazy;
+    if (typeof lazy !== "function") return;
+    lazy().catch((error: unknown) => {
+      // The click that follows asks again and reaches the error page, so a failed prefetch is not reported twice.
+      if (!isChunkFailure(error)) throw error;
+    });
+  };
+}
+
+/** What the place one is on looks like, in the menu and in tabs: a fill, an outline and weight, not colour alone. */
+export const CHOSEN =
+  "rounded-md border border-transparent outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus " +
+  "aria-[current]:border-border-control aria-[current]:bg-surface-2 aria-[current]:font-semibold";
+
+/** A link of the menu or of a section's tabs. `here` marks an item one of whose other pages is open. */
+export function PageLink({
+  page,
+  className,
+  testId,
+  here = false,
+  mark,
+}: {
+  page: Page;
+  className: string;
+  testId: string;
+  here?: boolean;
+  mark?: React.ReactNode;
+}) {
+  const prefetch = usePrefetch();
+  const { pathname } = useLocation();
+  const current = pathname === page.to ? "page" : here ? "true" : undefined;
+  return (
+    <Link
+      to={page.to}
+      data-testid={testId}
+      aria-current={current}
+      onPointerEnter={() => prefetch(page.to)}
+      onFocus={() => prefetch(page.to)}
+      className={className}
+    >
+      {page.label}
+      {mark}
+    </Link>
+  );
+}

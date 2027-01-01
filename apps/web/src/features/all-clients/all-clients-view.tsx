@@ -2,13 +2,12 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { Navigate, NavLink, useLocation, useParams } from "react-router";
 import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
+import { TAB } from "../../shell/section-nav";
 import { Button } from "../../ui/button";
 import { ErrorPanel } from "../../ui/error-panel";
 import { keepPlace } from "../../ui/keep-place";
 import { LoadingStatus } from "../../ui/loading-status";
 import type { ListState } from "./all-clients-data";
-
-const TAB = "inline-flex min-h-6 pointer-coarse:min-h-11 items-center link aria-[current=page]:font-medium";
 
 /** The heading of an all-clients screen and the way between the four of them. */
 export function AllClientsFrame({ title, children }: { title: ReactNode; children: ReactNode }) {
@@ -21,7 +20,7 @@ export function AllClientsFrame({ title, children }: { title: ReactNode; childre
       </h1>
       <nav
         aria-label={t({ id: "all_clients.nav", message: "All clients views" })}
-        className="flex flex-wrap gap-x-5 gap-y-1"
+        className="flex flex-wrap gap-1"
       >
         <NavLink to={`/o/${org}`} end className={TAB}>
           <Trans id="all_clients.nav.clients">Clients</Trans>

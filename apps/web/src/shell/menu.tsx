@@ -1,9 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useParams } from "react-router";
-import { AttentionDot } from "./attention";
-import type { MoreLink } from "./more-menu";
 import {
-  type ShellData,
   useAiWriting,
   useCan,
   useCanEditPosts,
@@ -12,307 +9,229 @@ import {
   useShellWorkspace,
 } from "./shell-data";
 
-/** The groups of the menu, in the order it shows them; `other` has no heading. */
-export const GROUPS = [
-  "today",
-  "publishing",
-  "library",
-  "clients",
-  "workspace",
-  "organization",
-  "other",
-] as const;
+/** The groups of the menu, in the order it shows them. */
+export const GROUPS = ["today", "publishing", "library", "clients", "workspace"] as const;
 export type Group = (typeof GROUPS)[number];
 
-export interface RailLink extends MoreLink {
+export interface Page {
+  /** A stable name of the link, for its test id. */
+  readonly key: string;
+  readonly to: string;
+  readonly label: string;
+}
+
+export interface MenuItem extends Page {
   readonly group: Group;
-  /** Kept in the bottom bar below 768 px; every other link is in More there. */
+  /** Kept in the bottom bar below 768 px; every other item is in More there. */
   readonly bar?: true;
+  /** The pages inside the item; from two on they show as tabs on each of them. The item opens the first. */
+  readonly tabs: readonly Page[];
+  /** Pages reached from a button on one of the tabs, which keep the item marked. */
+  readonly under: readonly string[];
+  /** Only its own addresses mark it, never one that merely begins like it. */
   readonly end?: true;
 }
 
-const own = (
+const page = (to: string, key: string, label: string, allowed = true): Page[] =>
+  allowed ? [{ to, key, label }] : [];
+
+// An item the person may open no page of is not offered.
+function item(
   group: Group,
-  to: string,
   key: string,
   label: string,
-  flags: Partial<RailLink> = {},
-): RailLink => ({ group, key, to, label, ...flags });
+  tabs: readonly Page[],
+  flags: Partial<Pick<MenuItem, "bar" | "end" | "under">> = {},
+): MenuItem[] {
+  const first = tabs[0];
+  return first ? [{ group, key, label, to: first.to, tabs, under: [], ...flags }] : [];
+}
 
-function usePostLinks(ws: string, canCompose: boolean): RailLink[] {
+function useDailyItems(ws: string): MenuItem[] {
   const { t } = useLingui();
-  const here = (path: string) => `/w/${ws}${path}`;
+  const canCompose = useCanEditPosts(ws);
+  const at = (path: string) => `/w/${ws}${path}`;
+  const home = t({ id: "shell.nav.home", message: "Home" });
+  const calendar = t({ id: "shell.nav.calendar", message: "Calendar" });
+  const write = t({ id: "posts.new", message: "New post" });
+  const posts = t({ id: "posts.title", message: "Posts" });
   return [
-    own("today", here(""), "home", t({ id: "shell.nav.home", message: "Home" }), { bar: true, end: true }),
-    own("today", here("/calendar"), "calendar", t({ id: "shell.nav.calendar", message: "Calendar" }), {
-      bar: true,
-    }),
-    own("today", here("/board"), "board", t({ id: "shell.nav.board", message: "Board" })),
-    own("publishing", here("/posts"), "posts", t({ id: "posts.title", message: "Posts" }), {
+    ...item("today", "home", home, page(at(""), "home", home), { bar: true, end: true }),
+    ...item("today", "calendar", calendar, page(at("/calendar"), "calendar", calendar), { bar: true }),
+    ...item("publishing", "new-post", write, page(at("/posts/new"), "new-post", write, canCompose), {
       bar: true,
       end: true,
     }),
-    ...(canCompose
-      ? [
-          own("publishing", here("/posts/new"), "new-post", t({ id: "posts.new", message: "New post" }), {
-            bar: true,
-            end: true,
-          }),
-        ]
-      : []),
-    own("publishing", here("/queues"), "queues", t({ id: "shell.nav.queues", message: "Queues" })),
-    own(
+    ...item(
       "publishing",
-      here("/recurring"),
-      "recurring",
-      t({ id: "shell.nav.recurring", message: "Recurring posts" }),
-    ),
-    own(
-      "publishing",
-      here("/evergreen"),
-      "evergreen",
-      t({ id: "shell.nav.evergreen", message: "Evergreen" }),
-    ),
-    own("publishing", here("/rss"), "rss", t({ id: "shell.nav.rss", message: "Feeds" })),
-    own("publishing", here("/import"), "import", t({ id: "shell.nav.import", message: "Import" })),
-    own(
-      "publishing",
-      here("/campaigns"),
-      "campaigns",
-      t({ id: "shell.nav.campaigns", message: "Campaigns" }),
-    ),
-    own("publishing", here("/labels"), "labels", t({ id: "shell.nav.labels", message: "Labels" })),
-    own(
-      "publishing",
-      here("/utm-presets"),
-      "utm-presets",
-      t({ id: "shell.nav.utm_presets", message: "UTM presets" }),
+      "posts",
+      posts,
+      [
+        ...page(at("/posts"), "posts", posts),
+        ...page(at("/board"), "board", t({ id: "shell.nav.board", message: "Board" })),
+      ],
+      { bar: true, under: [at("/import"), at("/restore-hold")] },
     ),
   ];
 }
 
-function useLibraryAndWorkspaceLinks(ws: string, canAudit: boolean): RailLink[] {
+function usePublishingItems(ws: string): MenuItem[] {
   const { t } = useLingui();
-  const here = (path: string) => `/w/${ws}${path}`;
+  const at = (path: string) => `/w/${ws}${path}`;
+  const queues = t({ id: "shell.nav.queues", message: "Queues" });
+  const campaigns = t({ id: "shell.nav.campaigns", message: "Campaigns" });
+  const media = t({ id: "shell.nav.media", message: "Media" });
+  const ideas = t({ id: "shell.nav.ideas", message: "Ideas" });
   return [
-    own("library", here("/media"), "media", t({ id: "shell.nav.media", message: "Media" })),
-    own("library", here("/ideas"), "ideas", t({ id: "shell.nav.ideas", message: "Ideas" })),
-    own("workspace", here("/channels"), "channels", t({ id: "shell.nav.channels", message: "Channels" })),
-    own(
-      "workspace",
-      here("/notifications"),
-      "notifications",
-      t({ id: "shell.nav.notifications", message: "Notifications" }),
-    ),
-    ...(canAudit
-      ? [own("workspace", here("/settings/audit"), "audit", t({ id: "audit.title", message: "Audit log" }))]
-      : []),
+    ...item("publishing", "queues", queues, [
+      ...page(at("/queues"), "queues", queues),
+      ...page(at("/recurring"), "recurring", t({ id: "shell.nav.recurring", message: "Recurring posts" })),
+      ...page(at("/evergreen"), "evergreen", t({ id: "shell.nav.evergreen", message: "Evergreen" })),
+      ...page(at("/rss"), "rss", t({ id: "shell.nav.rss", message: "Feeds" })),
+    ]),
+    ...item("publishing", "campaigns", campaigns, [
+      ...page(at("/campaigns"), "campaigns", campaigns),
+      ...page(at("/labels"), "labels", t({ id: "shell.nav.labels", message: "Labels" })),
+      ...page(at("/utm-presets"), "utm-presets", t({ id: "shell.nav.utm_presets", message: "UTM presets" })),
+    ]),
+    ...item("library", "media", media, page(at("/media"), "media", media)),
+    ...item("library", "ideas", ideas, page(at("/ideas"), "ideas", ideas)),
   ];
 }
 
-// Approval is for workspaces of a shared organization: whoever can read posts sees the inbox, whoever manages settings
-// the policy and the roles, and whoever manages the portal or the client links the share links.
-function useApprovalLinks(
-  ws: string,
-  can: { canView: boolean; canManage: boolean; canShare: boolean },
-): RailLink[] {
+// All clients is for a person who reaches several clients of the organization or owns or administers it: the server
+// answers not-found to anyone else. Its own four tabs are drawn by its pages.
+function useClientItems(ws: string): MenuItem[] {
   const { t } = useLingui();
-  const settings = (path: string) => `/w/${ws}/settings/${path}`;
+  const { org } = useParams();
+  const data = useShellData();
+  const canView = useCan(ws, "posts.view");
+  const canManage = useCan(ws, "settings.manage");
+  const canShare = useCanOpenShareLinks(ws);
+  if ("error" in data) return [];
+  const current = data.workspaces.find((workspace) => workspace.id === ws);
+  const orgId = org ?? current?.organization_id;
+  const mine = data.organizations.find((candidate) => candidate.id === orgId);
+  const type = mine?.type ?? data.workspaces.find((w) => w.organization_id === orgId)?.organization_type;
+  if (orgId === undefined || type === undefined || type === "personal") return [];
+  const admin = mine?.org_role === "owner" || mine?.org_role === "admin";
+  const reaches = data.workspaces.filter((w) => w.organization_id === orgId && !w.archived_at).length;
+  const everyone = `/o/${orgId}`;
+  const all = t({ id: "all_clients.title", message: "All clients" });
+  const inbox = `/w/${ws}/approvals`;
+  const policy = `/w/${ws}/settings/approval-policy`;
+  const approvals = t({ id: "approval.inbox.title", message: "Approvals" });
+  const links = t({ id: "share_links.title", message: "Share links" });
   return [
-    ...(can.canView
-      ? [
-          own(
+    ...item("clients", "all-clients", all, page(everyone, "all-clients", all, admin || reaches > 1), {
+      end: true,
+      under: ["calendar", "approvals", "channels"].map((view) => `${everyone}/${view}`),
+    }),
+    ...(current === undefined || current.organization_type === "personal"
+      ? []
+      : [
+          ...item(
             "clients",
-            `/w/${ws}/approvals`,
             "approvals",
-            t({ id: "approval.inbox.title", message: "Approvals" }),
+            approvals,
+            // The policy is a button in the inbox; who may not read posts but manages settings goes to it directly.
+            canView ? page(inbox, "approvals", approvals) : page(policy, "approvals", approvals, canManage),
+            { under: [policy] },
           ),
-        ]
-      : []),
-    ...(can.canShare
-      ? [
-          own(
+          ...item(
             "clients",
-            settings("share-links"),
             "share-links",
-            t({ id: "share_links.title", message: "Share links" }),
+            links,
+            page(`/w/${ws}/settings/share-links`, "share-links", links, canShare),
           ),
-        ]
-      : []),
-    ...(can.canManage
-      ? [
-          own(
-            "workspace",
-            settings("approval-policy"),
-            "approval-policy",
-            t({ id: "approval.title", message: "Approval policy" }),
-          ),
-          own("workspace", settings("roles"), "roles", t({ id: "roles.title", message: "Roles" })),
-        ]
-      : []),
+        ]),
   ];
 }
 
-// The last links of a workspace: export for whoever holds the export code, deleting the workspace for its Owner, and
-// Settings for everyone.
-function useWorkspaceTailLinks(ws: string | undefined): RailLink[] {
+function useSettingsPages(ws: string, shared: boolean): Page[] {
   const { t } = useLingui();
-  const canExport = useCan(ws ?? "", "data.export");
-  const canDelete = useCan(ws ?? "", "workspace.danger");
-  const canDevelop = useCan(ws ?? "", "developers.manage");
+  const canManage = useCan(ws, "settings.manage");
+  const canDevelop = useCan(ws, "developers.manage");
+  const canAudit = useCan(ws, "audit.read");
+  const canExport = useCan(ws, "data.export");
+  const canDelete = useCan(ws, "workspace.danger");
   // The agents page also holds the AI keys, which settings.manage opens, and, while the writing features are on, the
   // words to avoid, which every reader of the workspace sees.
-  const canManageAi = useCan(ws ?? "", "settings.manage");
-  const canRead = useCan(ws ?? "", "posts.view");
-  const writes = useAiWriting(ws ?? "");
-  if (!ws) return [];
-  const here = (path: string, key: string, label: string) =>
-    own("workspace", `/w/${ws}/settings/${path}`, key, label);
+  const canRead = useCan(ws, "posts.view");
+  const writes = useAiWriting(ws);
+  const at = (path: string, key: string, label: string, allowed = true) =>
+    page(`/w/${ws}/settings/${path}`, key, label, allowed);
   return [
-    ...(canDevelop
-      ? [
-          here("developers", "developers", t({ id: "start.title", message: "Developers" })),
-          here("api-keys", "api-keys", t({ id: "api_keys.title", message: "API keys" })),
-          here("oauth-apps", "oauth-apps", t({ id: "oauth_apps.title", message: "OAuth apps" })),
-          here("webhooks", "webhooks", t({ id: "webhooks.title", message: "Webhooks" })),
-        ]
-      : []),
-    ...(canDevelop || canManageAi || (canRead && writes)
-      ? [here("agents", "agents", t({ id: "agents.policy.title", message: "Agents and AI" }))]
-      : []),
-    ...(canDevelop
-      ? [here("request-log", "request-log", t({ id: "request_log.title", message: "Request log" }))]
-      : []),
-    ...(canExport ? [here("data", "data", t({ id: "data_export.title", message: "Data export" }))] : []),
-    ...(canDelete ? [here("danger", "danger", t({ id: "danger.title", message: "Delete workspace" }))] : []),
-    here("general", "settings", t({ id: "shell.nav.settings", message: "Settings" })),
+    ...at("general", "general", t({ id: "shell.nav.general", message: "General" })),
+    ...at("branding", "branding", t({ id: "settings.brand.title", message: "Client branding" }), shared),
+    ...at(
+      "link-shortener",
+      "link-shortener",
+      t({ id: "shell.nav.link_shortener", message: "Link shortener" }),
+      canManage,
+    ),
+    ...at("developers", "developers", t({ id: "start.title", message: "Developers" }), canDevelop),
+    ...at("api-keys", "api-keys", t({ id: "api_keys.title", message: "API keys" }), canDevelop),
+    ...at("oauth-apps", "oauth-apps", t({ id: "oauth_apps.title", message: "OAuth apps" }), canDevelop),
+    ...at("webhooks", "webhooks", t({ id: "webhooks.title", message: "Webhooks" }), canDevelop),
+    ...at(
+      "agents",
+      "agents",
+      t({ id: "agents.policy.title", message: "Agents and AI" }),
+      canDevelop || canManage || (canRead && writes),
+    ),
+    ...at("request-log", "request-log", t({ id: "request_log.title", message: "Request log" }), canDevelop),
+    ...at("audit", "audit", t({ id: "audit.title", message: "Audit log" }), canAudit),
+    ...at("data", "data", t({ id: "data_export.title", message: "Data export" }), canExport),
+    ...at("danger", "danger", t({ id: "danger.title", message: "Delete workspace" }), canDelete),
   ];
 }
 
-// The organization links of a shared organization. All clients is for a person who reaches several of its clients or
-// owns or administers it: the server answers not-found to anyone else. Clients, Billing and the audit log are for a
-// person with a seat in the organization (its owners and admins read the audit log); one who only holds a seat in a
-// workspace sees All clients alone.
-function useOrganizationLinks(
-  lists: Extract<ShellData, { organizations: unknown }> | undefined,
-  orgId: string | undefined,
-): RailLink[] {
-  const { t } = useLingui();
-  const org = lists?.organizations.find((candidate) => candidate.id === orgId);
-  const type = org?.type ?? lists?.workspaces.find((w) => w.organization_id === orgId)?.organization_type;
-  if (!lists || type === undefined || type === "personal") return [];
-  const admin = org?.org_role === "owner" || org?.org_role === "admin";
-  const reaches = lists.workspaces.filter((w) => w.organization_id === orgId && !w.archived_at).length;
-  const here = (path: string, key: string, label: string) =>
-    own("organization", `/o/${orgId}/${path}`, key, label);
-  return [
-    ...(admin || reaches > 1
-      ? [
-          own(
-            "clients",
-            `/o/${orgId}`,
-            "all-clients",
-            t({ id: "all_clients.title", message: "All clients" }),
-            {
-              end: true,
-            },
-          ),
-        ]
-      : []),
-    ...(org
-      ? [
-          own(
-            "clients",
-            `/o/${orgId}/clients`,
-            "clients",
-            t({ id: "shell.nav.clients", message: "Clients" }),
-          ),
-          here("billing", "billing", t({ id: "shell.nav.billing", message: "Billing" })),
-        ]
-      : []),
-    ...(admin
-      ? [
-          here("members", "org-members", t({ id: "shell.nav.org_members", message: "Organization members" })),
-          here("audit", "org-audit", t({ id: "audit.org.title", message: "Organization audit log" })),
-          here("ai-keys", "ai-keys", t({ id: "ai.keys.title", message: "AI keys" })),
-        ]
-      : []),
-    ...(org?.org_role === "owner"
-      ? [here("data", "org-data", t({ id: "org_data.title", message: "Organization data" }))]
-      : []),
-  ];
-}
-
-// The links that hang on the kind of organization: its members and model servers, and the shortener of a workspace.
-function useOwnerLinks(
-  lists: Extract<ShellData, { organizations: unknown }> | undefined,
-  { ws, orgId, shared }: { ws: string | undefined; orgId: string | undefined; shared: boolean },
-): RailLink[] {
-  const { t } = useLingui();
-  const canManage = useCan(ws ?? "", "settings.manage");
-  const ownServers = lists?.organizations.some(
-    (one) => one.id === orgId && one.type === "personal" && one.can_add_ai_servers,
-  );
-  const inWorkspace = (path: string, key: string, label: string) =>
-    own("workspace", `/w/${ws}/settings/${path}`, key, label);
-  return [
-    // A personal organization has none of the organization links; its owner still adds model servers.
-    ...(ownServers
-      ? [own("workspace", `/o/${orgId}/ai-keys`, "ai-keys", t({ id: "ai.keys.title", message: "AI keys" }))]
-      : []),
-    ...(shared
-      ? [inWorkspace("members", "members", t({ id: "shell.nav.members", message: "Members" }))]
-      : []),
-    ...(ws && canManage
-      ? [
-          inWorkspace(
-            "link-shortener",
-            "link-shortener",
-            t({ id: "shell.nav.link_shortener", message: "Link shortener" }),
-          ),
-        ]
-      : []),
-  ];
-}
-
-/**
- * Every link the person is offered. New post only to a role that may edit posts, the organization links to a shared
- * organization, Members to a workspace of one, and Admin to an instance admin.
- */
-export function useMenuLinks(): RailLink[] {
-  const { org } = useParams();
-  const ws = useShellWorkspace();
+// Members are for workspaces of a shared organization, and their roles for whoever manages settings there.
+function useWorkspaceItems(ws: string): MenuItem[] {
   const { t } = useLingui();
   const data = useShellData();
-  // Every hook is asked on every page; outside a workspace what it answers is not shown.
-  const id = ws ?? "";
-  const canCompose = useCanEditPosts(id);
-  const canManage = useCan(id, "settings.manage");
-  const canView = useCan(id, "posts.view");
-  const canShare = useCanOpenShareLinks(id);
-  const canAudit = useCan(id, "audit.read");
-  const tail = useWorkspaceTailLinks(ws);
-  const lists = "error" in data ? undefined : data;
-  const current = lists?.workspaces.find((workspace) => workspace.id === ws);
-  const orgId = org ?? current?.organization_id;
-  const postLinks = usePostLinks(id, canCompose);
-  const restLinks = useLibraryAndWorkspaceLinks(id, canAudit);
-  const organizationLinks = useOrganizationLinks(lists, orgId);
-  const approvalLinks = useApprovalLinks(id, { canView, canManage, canShare });
-  const shared = current !== undefined && current.organization_type !== "personal";
-  const ownerLinks = useOwnerLinks(lists, { ws, orgId, shared });
+  const canManage = useCan(ws, "settings.manage");
+  const shared =
+    !("error" in data) &&
+    data.workspaces.some((one) => one.id === ws && one.organization_type !== "personal");
+  const settings = useSettingsPages(ws, shared);
+  const channels = t({ id: "shell.nav.channels", message: "Channels" });
+  const members = t({ id: "shell.nav.members", message: "Members" });
   return [
-    ...(ws ? [...postLinks, ...restLinks] : []),
-    ...organizationLinks,
-    ...ownerLinks,
-    ...(ws && shared ? approvalLinks : []),
-    ...tail,
-    ...(lists?.admin === true
-      ? [
-          own("other", "/admin", "admin", t({ id: "shell.nav.admin", message: "Admin" }), {
-            mark: <AttentionDot />,
-          }),
-        ]
-      : []),
+    ...item("workspace", "channels", channels, page(`/w/${ws}/channels`, "channels", channels)),
+    ...item("workspace", "members", members, [
+      ...page(`/w/${ws}/settings/members`, "members", members, shared),
+      ...page(
+        `/w/${ws}/settings/roles`,
+        "roles",
+        t({ id: "roles.title", message: "Roles" }),
+        shared && canManage,
+      ),
+    ]),
+    ...item("workspace", "settings", t({ id: "shell.nav.settings", message: "Settings" }), settings),
   ];
+}
+
+/** Every item of the menu the person is offered, each page of the app in one of them. */
+export function useMenu(): MenuItem[] {
+  // Every hook is asked on every page; outside a workspace what it answers is not shown.
+  const ws = useShellWorkspace();
+  const id = ws ?? "";
+  const daily = useDailyItems(id);
+  const publishing = usePublishingItems(id);
+  const clients = useClientItems(id);
+  const workspace = useWorkspaceItems(id);
+  if (ws === undefined) return clients;
+  return [...daily, ...publishing, ...clients, ...workspace];
+}
+
+const pathsOf = (one: MenuItem) => [...one.tabs.map((tab) => tab.to), ...one.under];
+
+/** The item the address belongs to: one that names it, else one whose page it lies under. */
+export function itemAt(items: readonly MenuItem[], pathname: string): MenuItem | undefined {
+  return (
+    items.find((one) => pathsOf(one).includes(pathname)) ??
+    items.find((one) => !one.end && pathsOf(one).some((path) => pathname.startsWith(`${path}/`)))
+  );
 }

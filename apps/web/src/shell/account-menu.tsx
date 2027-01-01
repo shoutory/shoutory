@@ -10,8 +10,10 @@ import { SESSION_ROUTE_ID, type Session } from "../session/session";
 import { Button } from "../ui/button";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
+import { AttentionDot } from "./attention";
 import { forgetWorkspace } from "./last-workspace";
 import { useOnline } from "./offline-banner";
+import { useShellData } from "./shell-data";
 import { ShortcutsDialog } from "./shortcuts";
 
 function useSignOut() {
@@ -53,6 +55,8 @@ export function AccountMenu() {
   const { t } = useLingui();
   const session = useRouteLoaderData<Session>(SESSION_ROUTE_ID);
   const online = useOnline();
+  const data = useShellData();
+  const admin = !("error" in data) && data.admin === true;
   const [open, setOpen] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
@@ -66,6 +70,7 @@ export function AccountMenu() {
       <DialogTrigger isOpen={open} onOpenChange={setOpen}>
         <Button data-testid="account-menu" ref={opener}>
           <Trans id="shell.account">Account</Trans>
+          {admin ? <AttentionDot /> : null}
         </Button>
         <Popover className="rounded-md border border-border bg-surface p-5 shadow-lg">
           <Dialog
@@ -92,6 +97,12 @@ export function AccountMenu() {
             <Link to="/about" onClick={() => setOpen(false)} className="link">
               <Trans id="system.about.link">About Shoutory</Trans>
             </Link>
+            {admin ? (
+              <Link to="/admin" data-testid="nav-admin" onClick={() => setOpen(false)} className="link">
+                <Trans id="shell.nav.admin">Admin</Trans>
+                <AttentionDot />
+              </Link>
+            ) : null}
             <Button
               data-testid="shortcuts-open"
               onPress={() => {

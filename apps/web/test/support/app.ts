@@ -1445,6 +1445,24 @@ export const press = (element: Element, key: string, modifiers: KeyboardEventIni
 
 export const click = (element: HTMLElement) => act(() => element.click());
 
+/** Opens the switcher's list and answers the words of what it offers. */
+export async function openSwitcher(): Promise<(string | null)[]> {
+  press(document.querySelector('header input[role="combobox"]') as HTMLElement, "ArrowDown");
+  await settle();
+  return [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent);
+}
+
+/** The switcher's entry of an organization page, by its key; `null` where it is not offered. */
+export const switcherPage = (key: string) =>
+  document.querySelector<HTMLElement>(`[data-testid="switch-${key}"]`);
+
+/** Opens the account menu. */
+export async function openAccount(): Promise<void> {
+  click(document.querySelector('[data-testid="account-menu"]') as HTMLElement);
+  await settle();
+  if (!document.querySelector('[role="dialog"]')) throw new Error("the account menu did not open");
+}
+
 /** The workspaces with `w1` held by that role, and the writing features on for it or not. */
 export const roleOf = (role: string, writing = false) =>
   pageOf(

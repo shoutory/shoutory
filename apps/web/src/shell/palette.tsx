@@ -1,31 +1,21 @@
 import { Trans } from "@lingui/react/macro";
 import { useEffect } from "react";
-import {
-  Autocomplete,
-  Input,
-  Label,
-  ListBox,
-  ListBoxItem,
-  SearchField,
-  useFilter,
-} from "react-aria-components";
-import { useNavigate } from "react-router";
+import { Autocomplete, Input, Label, ListBox, SearchField, useFilter } from "react-aria-components";
 import { Dialog } from "../ui/dialog";
-import { DirText } from "../ui/dir-text";
-import { ArchivedMark } from "./choice-list";
-import type { Workspace } from "./shell-data";
+import { drawEntry, type Entry } from "./choice-list";
 
-/** The workspaces in a dialog, which is a sheet on a phone; Ctrl/Cmd+K opens it anywhere. */
+/** The switcher's list in a dialog, which is a sheet on a phone; Ctrl/Cmd+K opens it anywhere. */
 export function Palette({
-  workspaces,
+  entries,
   isOpen,
   onOpenChange,
+  onChoose,
 }: {
-  workspaces: Workspace[];
+  entries: Entry[];
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
+  onChoose: (id: string) => void;
 }) {
-  const navigate = useNavigate();
   const { contains } = useFilter({ sensitivity: "base" });
 
   useEffect(() => {
@@ -57,11 +47,11 @@ export function Palette({
           />
         </SearchField>
         <ListBox
-          items={workspaces}
+          items={entries}
           autoFocus="first"
           onAction={(key) => {
             onOpenChange(false);
-            void navigate(`/w/${String(key)}`);
+            onChoose(String(key));
           }}
           renderEmptyState={() => (
             <p className="p-3 text-text-muted">
@@ -72,16 +62,7 @@ export function Palette({
           // region has something a keyboard can reach.
           className="p-2 outline-none"
         >
-          {(workspace: Workspace) => (
-            <ListBoxItem
-              id={workspace.id}
-              textValue={workspace.name}
-              className="min-h-6 pointer-coarse:min-h-11 cursor-default rounded-sm px-3 py-2 outline-none data-[focused]:bg-highlight"
-            >
-              <DirText>{workspace.name}</DirText>
-              <ArchivedMark choice={workspace} />
-            </ListBoxItem>
-          )}
+          {drawEntry}
         </ListBox>
       </Autocomplete>
     </Dialog>

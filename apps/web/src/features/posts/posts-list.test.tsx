@@ -549,10 +549,11 @@ describe("the navigation", () => {
     expect(host.querySelector(`nav a[href="${PATH}/new"]`)?.textContent).toBe("New post");
   });
 
-  it("offers Labels and Campaigns in the rail", async () => {
+  it("offers Campaigns in the rail, which holds Labels, and the board as a tab", async () => {
     const { host } = await visit();
-    expect(host.querySelector(`nav a[href="/w/${POST_WS}/labels"]`)).not.toBeNull();
     expect(host.querySelector(`nav a[href="/w/${POST_WS}/campaigns"]`)).not.toBeNull();
+    expect(host.querySelector(`nav a[href="/w/${POST_WS}/board"]`)?.textContent).toBe("Board");
+    expect(host.querySelector(`nav a[href="/w/${POST_WS}/labels"]`)).toBeNull();
   });
 });
 

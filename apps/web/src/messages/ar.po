@@ -6114,6 +6114,10 @@ msgid "settings.general.title"
 msgstr "عام"
 
 #. js-lingui-explicit-id
+msgid "shell.nav.general"
+msgstr "عام"
+
+#. js-lingui-explicit-id
 msgid "connect.secret.word.renew"
 msgstr "إنشاء كلمة جديدة"
 
@@ -9342,10 +9346,6 @@ msgstr "الإشعارات"
 
 #. js-lingui-explicit-id
 msgid "settings.notifications.title"
-msgstr "الإشعارات"
-
-#. js-lingui-explicit-id
-msgid "shell.nav.notifications"
 msgstr "الإشعارات"
 
 #. js-lingui-explicit-id
@@ -18795,12 +18795,12 @@ msgid "approval.done.undo"
 msgstr "تراجعت عن موافقتك. يقرّر كل معتمِد من جديد ابتداءً من الخطوة 1."
 
 #. js-lingui-explicit-id
-msgid "portal.said.undone"
-msgstr "سحبت موافقتك، وتبدأ المراجعة من جديد"
-
-#. js-lingui-explicit-id
 msgid "approval.done.undo_withdrawn"
 msgstr "تراجعت عن موافقتك. عاد المنشور مسودة ولن يُنشر، ولا تبدأ مراجعة جديدة."
+
+#. js-lingui-explicit-id
+msgid "portal.said.undone"
+msgstr "سحبت موافقتك، وتبدأ المراجعة من جديد"
 
 #. js-lingui-explicit-id
 msgid "portal.said.withdrawn"

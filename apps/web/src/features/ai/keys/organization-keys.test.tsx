@@ -9,9 +9,11 @@ import {
   json,
   ORGS,
   openApp,
+  openSwitcher,
   pageOf,
   refusal,
   settle,
+  switcherPage,
   type,
   WORKSPACES,
 } from "../../../../test/support/app";
@@ -73,22 +75,30 @@ async function openChoice(held: string[], writes: NonNullable<AiSetup["writes"]>
 }
 
 describe("who sees the screen", () => {
+  // The switcher holds the organization's pages.
+  const listed = async () => {
+    await openSwitcher();
+    return switcherPage("ai-keys");
+  };
+
   it("is reached from the organization's navigation by its Owner or Admin", async () => {
-    await open({}, "/o/o1/members");
-    expect(byId("nav-ai-keys")?.getAttribute("href")).toBe("/o/o1/ai-keys");
+    const { router } = await open({}, "/o/o1/members");
+    click((await listed()) as HTMLElement);
+    await settle();
+    expect(router.state.location.pathname).toBe("/o/o1/ai-keys");
   });
 
   it("tells anyone else who manages the keys, and reads nothing", async () => {
     const organizations = pageOf(ORGS.map((org) => (org.id === "o1" ? { ...org, org_role: "member" } : org)));
     const { calls } = await open({ api: { organizations } });
     expect(main()).toContain("Only organization Owners and Admins manage organization keys.");
-    expect(byId("nav-ai-keys")).toBeNull();
+    expect(await listed()).toBeNull();
     expect(calls).toEqual([]);
   });
 
   it("shows the owner of a personal organization the servers only, from the navigation", async () => {
     const { calls } = await open({ api: personalApi(true), servers: [SERVER] }, "/o/p1/ai-keys");
-    expect(byId("nav-ai-keys")?.getAttribute("href")).toBe("/o/p1/ai-keys");
+    expect(await listed()).not.toBeNull();
     expect(all("ai-server-row")).toHaveLength(1);
     expect(byId("ai-server-add")).not.toBeNull();
     expect(byId("ai-keys")).toBeNull();
@@ -99,13 +109,13 @@ describe("who sees the screen", () => {
 
   it("shows the link from the organization list alone, reading no servers on load", async () => {
     const { calls } = await open({ api: personalApi(true) }, "/w/w9/settings/agents");
-    expect(byId("nav-ai-keys")?.getAttribute("href")).toBe("/o/p1/ai-keys");
+    expect(await listed()).not.toBeNull();
     expect(calls.filter((call) => call.path.endsWith("/ai/servers"))).toEqual([]);
   });
 
   it("is absent from a personal organization where the list says no server can be added", async () => {
     await open({ api: personalApi(false) }, "/o/p1/ai-keys");
-    expect(byId("nav-ai-keys")).toBeNull();
+    expect(await listed()).toBeNull();
     expect(all("ai-server-row")).toHaveLength(0);
     expect(byId("ai-server-add")).toBeNull();
     expect(main()).toContain("Page not found");

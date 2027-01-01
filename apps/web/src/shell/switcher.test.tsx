@@ -40,7 +40,7 @@ describe("a workspace list longer than one page", () => {
     stubApi({ workspaces: pagesOf(many.slice(0, 100), many.slice(100)) });
     const { host } = await openApp("/w/wp149");
     openList(combobox(host, "Workspace"));
-    expect(options()).toHaveLength(150);
+    expect(options().filter((name) => name?.startsWith("Paged "))).toHaveLength(150);
     expect(options()).toContain("Paged 149");
   });
 });
@@ -53,14 +53,15 @@ describe("an archived workspace in the switcher", () => {
     stubApi({ workspaces: page(rows) });
     const { host } = await openApp("/w/w1");
     openList(combobox(host, "Workspace"));
-    expect(options()).toEqual(["Acme One", "Acme Two (Archived)", "Beta Main"]);
+    expect(options().slice(0, 3)).toEqual(["Acme One", "Acme Two (Archived)", "Beta Main"]);
   });
 });
 
 describe("the one switcher", () => {
   it.each<[string, Organization[], Workspace[], boolean]>([
     ["an agency with two workspaces", ORGS, WORKSPACES.slice(0, 2), true],
-    ["an agency with one workspace", [ORGS[0] as Organization], WORKSPACES.slice(0, 1), false],
+    // The organization's pages are something to switch to.
+    ["an agency with one workspace", [ORGS[0] as Organization], WORKSPACES.slice(0, 1), true],
     [
       "a personal organization with two workspaces",
       [PERSONAL],
@@ -83,10 +84,11 @@ describe("the one switcher", () => {
     stubApi();
     const { host, router } = await openApp("/w/w1");
     openList(combobox(host, "Workspace"));
-    expect(options()).toEqual(["Acme One", "Acme Two", "Beta Main"]);
+    expect(options().slice(0, 3)).toEqual(["Acme One", "Acme Two", "Beta Main"]);
     expect([...document.querySelectorAll('[role="listbox"] header')].map((one) => one.textContent)).toEqual([
       "Acme Agency",
       "Beta Team",
+      "Organization",
     ]);
     click(byText(document.body, '[role="option"]', "Beta Main"));
     expect(router.state.location.pathname).toBe("/w/w3");

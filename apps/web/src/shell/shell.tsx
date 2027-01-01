@@ -20,6 +20,7 @@ import { lastWorkspace, rememberWorkspace } from "./last-workspace";
 import { NoticeLine, NoticeProvider } from "./notice";
 import { OfflineBanner } from "./offline-banner";
 import { Rail } from "./rail";
+import { SectionNav } from "./section-nav";
 import { useCan, useShellData, useShellWorkspace } from "./shell-data";
 import { Switchers } from "./switcher";
 import { TodayCard } from "./today-cards";
@@ -122,17 +123,21 @@ export function Shell() {
               <TopBar />
             </div>
             <Rail />
-            <main
-              id="main"
-              tabIndex={-1}
-              className="flex min-w-0 flex-col gap-5 px-5 py-8 pb-20 outline-none md:pb-8"
-            >
-              <NoticeLine />
-              <OfflineBanner />
-              <ArchiveBanners />
-              <RestoreBanner />
-              <Outlet />
-            </main>
+            {/* A section's tabs are navigation, so they stand before the page's content, not inside it. */}
+            <div className="flex min-w-0 flex-col">
+              <SectionNav />
+              <main
+                id="main"
+                tabIndex={-1}
+                className="flex min-w-0 flex-col gap-5 px-5 py-8 pb-20 outline-none md:pb-8 [nav+&]:pt-5"
+              >
+                <NoticeLine />
+                <OfflineBanner />
+                <ArchiveBanners />
+                <RestoreBanner />
+                <Outlet />
+              </main>
+            </div>
           </div>
         </NoticeProvider>
       </AttentionProvider>

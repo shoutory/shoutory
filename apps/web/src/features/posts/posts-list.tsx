@@ -549,6 +549,9 @@ function Posts({ ws }: { ws: string }) {
         <Link to={`/w/${ws}/board`} data-testid="posts-board" className={buttonLook("quiet")}>
           <Trans id="shell.nav.board">Board</Trans>
         </Link>
+        <Link to={`/w/${ws}/import`} className={buttonLook("quiet")}>
+          <Trans id="shell.nav.import">Import</Trans>
+        </Link>
         {canCompose ? (
           <Link to={`/w/${ws}/posts/new`} data-testid="posts-new" className={buttonLook("primary")}>
             <Trans id="posts.new">New post</Trans>

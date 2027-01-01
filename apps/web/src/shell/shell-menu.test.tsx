@@ -29,7 +29,7 @@ const namesIn = (host: ParentNode, name: string) =>
 
 describe("the menu is grouped", () => {
   it.each([
-    ["an agency workspace", {}, ["Today", "Publishing", "Library", "Clients", "Workspace", "Organization"]],
+    ["an agency workspace", {}, ["Today", "Publishing", "Library", "Clients", "Workspace"]],
     ["a personal workspace", personal, ["Today", "Publishing", "Library", "Workspace"]],
   ])("%s has these groups", async (_name, api, expected) => {
     stubApi(api);
@@ -40,7 +40,7 @@ describe("the menu is grouped", () => {
   it("puts each page in its group", async () => {
     stubApi();
     const { host } = await openApp("/w/w1");
-    expect(namesIn(host, "Today")).toEqual(["Home", "Calendar", "Board"]);
+    expect(namesIn(host, "Today")).toEqual(["Home", "Calendar"]);
     expect(namesIn(host, "Library")).toEqual(["Media", "Ideas"]);
     expect(namesIn(host, "Publishing")).toContain("Posts");
     expect(namesIn(host, "Workspace")).toContain("Settings");
@@ -59,11 +59,11 @@ describe("the menu is grouped", () => {
 describe("the current page", () => {
   it("is marked by a fill, an outline and weight, not by colour alone", async () => {
     stubApi();
-    const { host } = await openApp("/w/w1/labels");
+    const { host } = await openApp("/w/w1/media");
     const current = [...nav(host).querySelectorAll('a[aria-current="page"]')];
-    expect(current.map((link) => link.textContent)).toEqual(["Labels"]);
+    expect(current.map((link) => link.textContent)).toEqual(["Media"]);
     for (const part of ["bg-surface-2", "border-border-control", "font-semibold"])
-      expect(current[0]?.className).toContain(`aria-[current=page]:${part}`);
+      expect(current[0]?.className).toContain(`aria-[current]:${part}`);
     expect(current[0]?.className).not.toContain("link");
   });
 });

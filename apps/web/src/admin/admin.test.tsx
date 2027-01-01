@@ -5,6 +5,7 @@ import {
   click,
   closeApp,
   json,
+  openAccount,
   openAdmin,
   openApp,
   refusal,
@@ -26,6 +27,12 @@ const screenCalls = (stub: ReturnType<typeof stubApi>) =>
     .map(([url]) => url)
     .filter((url) => !url.endsWith("/monitoring/attention"));
 
+// The account menu holds the entry to the operator's pages.
+const adminEntry = async () => {
+  await openAccount();
+  return document.querySelector('[role="dialog"] a[href="/admin"]');
+};
+
 describe("the Admin entry and frame", () => {
   it.each([
     ["a non-admin", NOT_ADMIN],
@@ -33,7 +40,7 @@ describe("the Admin entry and frame", () => {
   ])("%s sees no Admin entry and no error page", async (_who, api) => {
     stubHome(api);
     const { host } = await openApp("/w/w1");
-    expect(host.querySelector('nav a[href="/admin"]')).toBeNull();
+    expect(await adminEntry()).toBeNull();
     expect(host.querySelector("nav")).not.toBeNull();
     expect(host.querySelector('main [role="alert"]')).toBeNull();
   });
@@ -67,7 +74,7 @@ describe("the Admin entry and frame", () => {
 
   it("an instance admin sees the entry, /admin lands on the flags, and the nav lists the nine screens", async () => {
     const { host, router } = await openAdmin("/admin");
-    expect(host.querySelector('nav a[href="/admin"]')?.textContent).toBe("Admin");
+    expect((await adminEntry())?.textContent).toBe("Admin");
     expect(router.state.location.pathname).toBe("/admin/flags");
     const links = [...host.querySelectorAll('nav[aria-label="Admin sections"] a')];
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
