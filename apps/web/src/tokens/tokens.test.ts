@@ -48,6 +48,8 @@ const PAIRS: [string, string, number][] = [
   ["link", "surface", 4.5],
   ["on-primary", "primary", 4.5],
   ["text", "highlight", 4.5],
+  // The outline of what is chosen, against its own fill.
+  ["link", "highlight", 3],
   ["on-danger", "danger", 4.5],
   ...STATUS.flatMap((s): [string, string, number][] => [
     [s, "bg", 4.5],

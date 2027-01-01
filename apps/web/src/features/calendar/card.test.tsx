@@ -109,16 +109,28 @@ describe("the calendar card shows member text safely", () => {
 // A timed event has the height of its time, and the card in it wraps what does not fit out of sight, so no line is
 // cut. Only a browser has heights: here, that the card says so, and what comes first.
 describe("a card in a time grid", () => {
-  it("drops whole parts, keeping the time and then one line of text", () => {
+  it("drops whole parts, keeping one line of text under the time", () => {
     const host = render(<CalendarCard item={item({})} channel="Acme Page" />);
     const card = host.querySelector('[data-testid="calendar-card"]') as HTMLElement;
     for (const part of ["flex-wrap", "content-start", "overflow-hidden", "min-h-0", "flex-1", "*:shrink-0"])
       expect(card.className).toContain(`in-[.calendar-timed]:${part}`);
-    const time = host.querySelector('[data-testid="card-time"]');
-    expect(time?.className).toContain("in-[.calendar-timed]:-order-2");
     const label = host.querySelector('[data-testid="card-label"]');
-    expect(label?.className).toContain("in-[.calendar-timed]:-order-1");
     expect(label?.querySelector("p")?.className).toContain("in-[.calendar-timed]:line-clamp-1");
+  });
+
+  it("stands the channel before the text, as it is read, on the time's own line", () => {
+    const host = render(<CalendarCard item={item({})} channel="Acme Page" />);
+    const parts = [...host.querySelectorAll('[data-testid="card-time"], [data-testid="card-channel"], p')];
+    expect(parts.slice(0, 3).map((part) => part.textContent)).toEqual([
+      expect.stringContaining(":00"),
+      "Acme Page",
+      "Plain words",
+    ]);
+    expect(host.querySelector('[data-testid="calendar-card"]')?.innerHTML).not.toContain("order-");
+    const channel = host.querySelector('[data-testid="card-channel"]');
+    for (const part of ["min-w-0", "flex-1", "basis-0", "truncate"])
+      expect(channel?.classList).toContain(`in-[.calendar-timed]:${part}`);
+    expect(channel?.parentElement?.classList).toContain("in-[.calendar-timed]:flex-nowrap");
   });
 });
 

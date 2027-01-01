@@ -21,9 +21,9 @@ type Props = Omit<ButtonProps, "isDisabled"> & {
  * focus alone. The pointer leaves it as it is.
  */
 export const CHOSEN_LOOK =
-  "aria-pressed:border-border-control aria-pressed:bg-highlight aria-pressed:text-text aria-pressed:font-semibold " +
+  "aria-pressed:border-link aria-pressed:bg-highlight aria-pressed:text-text aria-pressed:font-semibold " +
   "aria-pressed:data-[hovered]:bg-highlight " +
-  "aria-[current]:border-border-control aria-[current]:bg-highlight aria-[current]:text-text aria-[current]:font-semibold";
+  "aria-[current]:border-link aria-[current]:bg-highlight aria-[current]:text-text aria-[current]:font-semibold";
 
 /** A button of the top bar on a phone, which gives its room to the workspace's name. */
 export const IN_PHONE_BAR = "max-md:gap-1 max-md:px-2 max-md:text-sm";
@@ -32,15 +32,22 @@ const BASE =
   "inline-flex w-fit min-h-10 pointer-coarse:min-h-11 items-center justify-center gap-3 rounded-md border border-border-control " +
   `px-5 text-md font-medium outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus ${CHOSEN_LOOK}`;
 
-const RANKS: Record<ButtonRank, { look: string; hover: string }> = {
+// A link reads the pointer by CSS alone, a button by what React Aria says of it.
+const RANKS: Record<ButtonRank, { look: string; hover: string; linkHover: string }> = {
   primary: {
     look: "bg-primary text-on-primary",
     hover: "data-[hovered]:shadow-[inset_0_0_0_1px_var(--color-on-primary)]",
+    linkHover: "hover:shadow-[inset_0_0_0_1px_var(--color-on-primary)]",
   },
-  quiet: { look: "bg-surface text-text", hover: "data-[hovered]:bg-surface-2" },
+  quiet: {
+    look: "bg-surface text-text",
+    hover: "data-[hovered]:bg-surface-2",
+    linkHover: "hover:bg-surface-2",
+  },
   danger: {
     look: "bg-danger text-on-danger",
     hover: "data-[hovered]:shadow-[inset_0_0_0_1px_var(--color-on-danger)]",
+    linkHover: "hover:shadow-[inset_0_0_0_1px_var(--color-on-danger)]",
   },
 };
 
@@ -61,7 +68,7 @@ function lookOf(rank: ButtonRank, unavailable: boolean, busy: boolean): string {
 }
 
 /** For a link that stands among buttons: it takes the button's look, not a link's. */
-export const buttonLook = (rank: ButtonRank) => `${BASE} ${RANKS[rank].look}`;
+export const buttonLook = (rank: ButtonRank) => `${BASE} ${RANKS[rank].look} ${RANKS[rank].linkHover}`;
 
 function withLook(className: ButtonProps["className"], look: string): NonNullable<ButtonProps["className"]> {
   if (typeof className === "function") return (state) => `${look} ${className(state)}`;

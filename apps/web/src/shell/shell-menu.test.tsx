@@ -62,9 +62,16 @@ describe("the current page", () => {
     const { host } = await openApp("/w/w1/media");
     const current = [...nav(host).querySelectorAll('a[aria-current="page"]')];
     expect(current.map((link) => link.textContent)).toEqual(["Media"]);
-    for (const part of ["bg-surface-2", "border-border-control", "font-semibold"])
-      expect(current[0]?.className).toContain(`aria-[current]:${part}`);
-    expect(current[0]?.className).not.toContain("link");
+    for (const part of ["bg-highlight", "border-link", "font-semibold"])
+      expect(current[0]?.classList).toContain(`aria-[current]:${part}`);
+    expect(current[0]?.className).not.toContain("link-alone");
+  });
+
+  it("gives New post the line under the pointer that every primary button has", async () => {
+    stubApi();
+    const { host } = await openApp("/w/w1/media");
+    const compose = host.querySelector('[data-testid="nav-new-post"]') as HTMLElement;
+    expect(compose.classList).toContain("hover:shadow-[inset_0_0_0_1px_var(--color-on-primary)]");
   });
 
   it("is the only link the pointer leaves as it is: every other one fills under it", async () => {

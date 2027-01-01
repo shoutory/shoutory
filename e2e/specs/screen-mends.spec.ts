@@ -73,15 +73,19 @@ for (const locale of LOCALES) {
             return { shown, cut: shown && (own.bottom > box.bottom + 1 || own.top < box.top - 1) };
           });
           const text = card.querySelector("[data-testid='card-label']")?.getBoundingClientRect();
+          const channel = card.querySelector("[data-testid='card-channel']")?.getBoundingClientRect();
           return {
             cut: parts.filter((part) => part.cut).length,
             outgrown: box.bottom > event.bottom + 1,
             textShown: text !== undefined && text.left < box.right - 1 && text.bottom <= box.bottom + 1,
+            // Seen in the order it is read: the channel is never under the text.
+            channelFirst: channel === undefined || text === undefined || channel.top < text.top,
           };
         }),
       );
       expect(cards.length).toBeGreaterThan(0);
-      for (const card of cards) expect(card).toEqual({ cut: 0, outgrown: false, textShown: true });
+      for (const card of cards)
+        expect(card).toEqual({ cut: 0, outgrown: false, textShown: true, channelFirst: true });
     });
   });
 }
