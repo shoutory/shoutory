@@ -1,6 +1,7 @@
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import type { ChannelProvider } from "../../channels/credentials.js";
+import { nameNowOffset } from "../../context/named-offsets.js";
 import { refusedTime, workspaceDue } from "../../context/workspace-time.js";
 import { definerRefusal } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
@@ -167,10 +168,10 @@ async function idFromLink(
 
 function registerResolve<K extends readonly [string, ...string[]]>(
   app: App,
-  deps: { ipHmac: IpHmac; providers: Providers },
+  deps: { ipHmac: IpHmac; providers: Providers; now: () => Date },
   route: { path: string; policy: "session" | "step_up"; kinds: K },
 ): void {
-  const { ipHmac, providers } = deps;
+  const { ipHmac, providers, now } = deps;
   defineRoute(app, {
     method: "post",
     path: route.path,
@@ -187,6 +188,8 @@ function registerResolve<K extends readonly [string, ...string[]]>(
           ? await idFromLink(tx, scope.workspaceId, ids.operation_id, rest.permalink, providers)
           : {};
       const args = { ...rest, ...linked, ...(await newTime(tx, scope.workspaceId, kind, localDue, fold)) };
+      // Both may send the post again at an instant the database makes.
+      if (kind === "publish_late" || kind === "supersede") await nameNowOffset(tx, scope.workspaceId, now());
       try {
         const done = await tx.query("SELECT * FROM app.resolve_operation($1, $2, $3, $4::jsonb)", [
           scope.workspaceId,
@@ -250,9 +253,9 @@ function registerCancel(app: App, ipHmac: IpHmac): void {
   });
 }
 
-export function registerOperations(app: App, ipHmac: IpHmac, providers: Providers): void {
+export function registerOperations(app: App, ipHmac: IpHmac, providers: Providers, now: () => Date): void {
   registerCancel(app, ipHmac);
-  const deps = { ipHmac, providers };
+  const deps = { ipHmac, providers, now };
   registerResolve(app, deps, { path: BASE, policy: "session", kinds: SESSION_KINDS });
   registerResolve(app, deps, { path: `${BASE}/confirmed`, policy: "step_up", kinds: STEP_UP_KINDS });
 }

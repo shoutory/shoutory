@@ -26,7 +26,8 @@ export type LintRule =
   | "no-transaction-needs-one-statement"
   | "baseline-no-transaction"
   | "accepted-lock-needs-reason"
-  | "policies-of-two-tables";
+  | "policies-of-two-tables"
+  | "person-zone-in-due-time";
 
 export interface LintFinding {
   rule: LintRule;
@@ -206,6 +207,20 @@ function policyFindings(statements: Statement[]): LintFinding[] {
   return live.length > 1 ? [{ rule: "policies-of-two-tables", statement: live.join(", ") }] : [];
 }
 
+// A literal zone is blanked to '' by the split, so what follows AT TIME ZONE otherwise is a zone a row or a person named.
+const NAMED_ZONE = /\bAT TIME ZONE (?! *'')/i;
+const DUE_WRITE = /\b(local_due|due_at|post_schedule|post_schedule_apply|reschedule_target)\b/i;
+
+// A function body is never inspected for locks, but this rule is about what it writes: the app names the local time of
+// a due instant (app.local_at), so SQL that writes one converts no person's zone itself.
+function zoneFindings(sql: string): LintFinding[] {
+  return [...sql.matchAll(TOKEN)]
+    .filter(([token, tag]) => tag !== undefined && token.startsWith("$"))
+    .flatMap(([token, tag]) => splitStatements(token.slice((tag ?? "").length + 2, -(tag ?? "").length - 2)))
+    .filter(({ text }) => NAMED_ZONE.test(text) && DUE_WRITE.test(text))
+    .map(({ text }) => ({ rule: "person-zone-in-due-time", statement: text.slice(0, 80) }));
+}
+
 const CONCURRENT_INDEX = new RegExp(
   `^CREATE (?:UNIQUE )?INDEX CONCURRENTLY (?:IF NOT EXISTS )?${IDENT} ON (?:ONLY )?((?:${IDENT}\\.)?${IDENT})`,
   "i",
@@ -231,5 +246,5 @@ export function lintMigration(sql: string): LintFinding[] {
     marked && statements.length !== 1
       ? [{ rule: "no-transaction-needs-one-statement", statement: `${statements.length} statements` }]
       : [];
-  return [...single, ...lintStatements(statements), ...policyFindings(statements)];
+  return [...single, ...lintStatements(statements), ...policyFindings(statements), ...zoneFindings(sql)];
 }

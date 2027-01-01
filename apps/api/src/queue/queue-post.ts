@@ -1,6 +1,7 @@
 import { occurrenceAt, QUEUE_LIMITS } from "@shoutory/core/queue";
 import type { ReasonCode } from "@shoutory/core/reasons/catalog";
 import type { TenantTx } from "@shoutory/db/context";
+import { nameSlotOffsets } from "../context/named-offsets.js";
 import { workspaceDue } from "../context/workspace-time.js";
 import { definerRefusal } from "../errors/definer-refusal.js";
 import { Refusal } from "../errors/refusal.js";
@@ -58,6 +59,7 @@ export async function allocate(
   args: { workspaceId: string; given: Given; postId: string; plan: Plan; lead: number; version: string },
 ): Promise<Allocation> {
   const { workspaceId, given, postId, plan, lead, version } = args;
+  await nameSlotOffsets(tx, workspaceId, new Map([[given.queue_id, plan.candidates]]));
   const done = await tx
     .query<Allocation>(
       "SELECT * FROM app.allocate_queue_slot($1, $2, $3, $4, $5::timestamptz[], $6, $7, $8::uuid[], $9, $10, $11, $12)",

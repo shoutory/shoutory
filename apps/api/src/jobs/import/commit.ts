@@ -3,6 +3,7 @@ import { instantText } from "@shoutory/core/queue";
 import type { TenantTx } from "@shoutory/db/context";
 import type { AppPool } from "@shoutory/db/pool";
 import { z } from "zod";
+import { nameSlotOffsets } from "../../context/named-offsets.js";
 import { zoneOf } from "../../context/workspace-time.js";
 import { type Checked, checkCells, failureOf, rawCells } from "../../import/check.js";
 import type { Logger } from "../../logging/logger.js";
@@ -106,6 +107,15 @@ const itemOf = (plan: Plan, checked: Checked | undefined) => {
   return { row_no: plan.row.row_no, error: failureOf(checked?.issues ?? []) };
 };
 
+// The slots a batch may take, by queue.
+function claimedSlots(plans: readonly Plan[]): Map<string, string[]> {
+  const slots = new Map<string, string[]>();
+  for (const { claim } of plans) {
+    if (claim) slots.set(claim.queue_id, [...(slots.get(claim.queue_id) ?? []), ...claim.candidates]);
+  }
+  return slots;
+}
+
 async function commitBatch(deps: ImportCommitDeps, ws: string, jobId: string): Promise<string> {
   return inJob(deps.pool, ws, "import_commit", async (tx) => {
     const job = (
@@ -128,6 +138,7 @@ async function commitBatch(deps: ImportCommitDeps, ws: string, jobId: string): P
       { providers: deps.providers, now: deps.now, workspaceZone: zone },
     );
     const items = plans.map((plan) => itemOf(plan, checked[judged.indexOf(plan)]));
+    await nameSlotOffsets(tx, ws, claimedSlots(plans));
     const made = await tx.query<{ job_state: string }>("SELECT * FROM app.commit_import($1, $2, $3::jsonb)", [
       ws,
       jobId,

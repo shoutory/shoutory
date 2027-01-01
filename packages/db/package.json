@@ -17,6 +17,10 @@
       "@shoutory/source": "./src/context/with-scope.ts",
       "default": "./dist/context/with-scope.js"
     },
+    "./context/offsets": {
+      "@shoutory/source": "./src/context/offsets.ts",
+      "default": "./dist/context/offsets.js"
+    },
     "./context/pepper": {
       "@shoutory/source": "./src/context/pepper.ts",
       "default": "./dist/context/pepper.js"

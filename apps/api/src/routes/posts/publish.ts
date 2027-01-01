@@ -4,6 +4,7 @@ import { providersArgument } from "@shoutory/core/ledger/client";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import type { HealthProvider } from "../../channels/health.js";
+import { nameNowOffset } from "../../context/named-offsets.js";
 import { isPast, workspaceDue } from "../../context/workspace-time.js";
 import { callDefiner, definerRefusal } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
@@ -266,6 +267,7 @@ function registerPublishNow(app: App, deps: Deps, ipHmac: IpHmac): void {
         deps.links,
         input,
         async (tx, scope, version, warnings) => {
+          await nameNowOffset(tx, scope.workspaceId, deps.now());
           const done = await tx
             .query<Scheduled>(
               `SELECT ${SCHEDULED_COLUMNS} FROM app.post_publish_now($1, $2, $3::uuid[], $4, $5)`,

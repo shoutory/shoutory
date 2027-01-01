@@ -4,7 +4,13 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { Pool, type PoolClient } from "pg";
 import { withAdvisoryLock } from "../locks.js";
-import { concurrentIndex, isBaselineFile, lintMigration, NO_TRANSACTION_MARKER } from "./lint.js";
+import {
+  concurrentIndex,
+  isBaselineFile,
+  type LintRule,
+  lintMigration,
+  NO_TRANSACTION_MARKER,
+} from "./lint.js";
 
 export const migrationsDir = fileURLToPath(new URL("../../migrations", import.meta.url));
 
@@ -112,6 +118,12 @@ const LAST_BASELINE_NUMBER = "0017";
 // The rule of one table's policies a file binds from this number on: earlier files that break it are already applied
 // somewhere, and an applied file is never edited.
 const FIRST_ONE_POLICY_TABLE_NUMBER = "0053";
+// Likewise the rule that SQL writing a due time converts no person's zone itself.
+const FIRST_APP_TIME_NUMBER = "0067";
+const FIRST_OF_RULE: Partial<Record<LintRule, string>> = {
+  "policies-of-two-tables": FIRST_ONE_POLICY_TABLE_NUMBER,
+  "person-zone-in-due-time": FIRST_APP_TIME_NUMBER,
+};
 const FILE_NAME = /^\d{4}_[a-z0-9_]+\.sql$/;
 const CONNECT_TIMEOUT_MS = 10_000;
 const LOCK_WAIT_MS = 15 * 60_000;
@@ -345,9 +357,7 @@ async function applyPending(
   assertBaselineAllowed(applied, migrations, pending);
   const unsafe = pending.flatMap(({ name, sql }) =>
     lintMigration(sql)
-      .filter(
-        ({ rule }) => rule !== "policies-of-two-tables" || name.slice(0, 4) >= FIRST_ONE_POLICY_TABLE_NUMBER,
-      )
+      .filter(({ rule }) => name.slice(0, 4) >= (FIRST_OF_RULE[rule] ?? ""))
       .map((found) => `${name}: ${found.rule}`),
   );
   if (unsafe.length > 0) throw new MigrationLintError(unsafe);

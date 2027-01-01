@@ -71,6 +71,10 @@ export function localOf(instant: string, zone: string): { date: string; time: st
   };
 }
 
+/** How many seconds a zone is ahead of UTC at an instant. */
+export const offsetSecondsAt = (instant: string, zone: string): number =>
+  Temporal.Instant.from(instant).toZonedDateTimeISO(zone).offsetNanoseconds / 1_000_000_000;
+
 // The first wall time that exists after a time that falls in a gap; null when the time exists or is not valid.
 export function nextValidLocal(local: string, zone: string): string | null {
   const wall = parseLocal(local);

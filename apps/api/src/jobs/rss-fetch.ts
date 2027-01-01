@@ -5,6 +5,7 @@ import type { FeedItem } from "@shoutory/core/rss/parse";
 import { nextRun } from "@shoutory/core/rss/schedule";
 import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
+import { nameZoneOffsets } from "../context/named-offsets.js";
 import { type FeedFailure, type FeedFetch, type FeedRead, readFeed } from "../feeds/read.js";
 import type { Logger } from "../logging/logger.js";
 import { type FeedProviders, holdOf, type QueueFacts, queuePlan } from "./rss-queue.js";
@@ -133,27 +134,25 @@ async function recordRead(deps: FeedJobDeps, row: Claimed, read: Exclude<FeedRea
   );
   const channels = channelsOf(row, deps.manifestDigests);
   const { providers } = deps;
+  const queued = queuePlan(row, providers, deps.now());
   const result = {
-    ...queuePlan(row, providers, deps.now()),
+    ...queued,
     outcome: feed === null ? "not_modified" : "fetched",
     etag: feed?.etag ?? null,
     last_modified: feed?.lastModified ?? null,
     next_fetch_at: after.nextFetchAt.toISOString(),
     items: feed?.items.map((item) => recordOf(item, channels, { row, providers })) ?? [],
   };
-  const done = await withSystem(
-    deps.pool,
-    "maintenance",
-    async (tx) =>
-      (
-        await tx.query<{ created: number; failed: number }>(RECORD, [
-          row.workspace_id,
-          row.id,
-          row.claim_token,
-          JSON.stringify(result),
-        ])
-      ).rows[0],
-  );
+  const done = await withSystem(deps.pool, "maintenance", async (tx) => {
+    if (row.queue_tz !== null) await nameZoneOffsets(tx, row.queue_tz, queued.candidates ?? []);
+    const made = await tx.query<{ created: number; failed: number }>(RECORD, [
+      row.workspace_id,
+      row.id,
+      row.claim_token,
+      JSON.stringify(result),
+    ]);
+    return made.rows[0];
+  });
   if (done !== undefined && (done.created > 0 || done.failed > 0)) {
     deps.logger.info({ feed: row.id, created: done.created, failed: done.failed }, "a feed was read");
   }

@@ -8,6 +8,7 @@ import {
 import { instantText } from "@shoutory/core/queue";
 import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
+import { nameZoneOffsets } from "../context/named-offsets.js";
 import { factsOf, type PoolRow } from "../evergreen/facts.js";
 import type { Logger } from "../logging/logger.js";
 
@@ -36,20 +37,18 @@ async function applyTo(pool: AppPool, row: PoolRow, plan: PoolPlan): Promise<num
       uses: pick.uses,
     })),
   );
-  const answer = await withSystem(
-    pool,
-    "maintenance",
-    async (tx) =>
-      (
-        await tx.query<{ created: number }>(APPLY, [
-          row.workspace_id,
-          row.pool_id,
-          row.version,
-          picks,
-          plan.status,
-        ])
-      ).rows[0],
-  );
+  const answer = await withSystem(pool, "maintenance", async (tx) => {
+    const slots = plan.picks.map((pick) => pick.slot);
+    await nameZoneOffsets(tx, row.tz, slots);
+    const made = await tx.query<{ created: number }>(APPLY, [
+      row.workspace_id,
+      row.pool_id,
+      row.version,
+      picks,
+      plan.status,
+    ]);
+    return made.rows[0];
+  });
   return answer?.created ?? 0;
 }
 

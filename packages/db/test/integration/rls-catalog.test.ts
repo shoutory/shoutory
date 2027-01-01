@@ -1920,6 +1920,9 @@ const DEFINERS: Definer[] = [
     helper: true,
   },
   { name: "post_freeze_latest", args: "p_ws uuid, p_variant uuid", callers: [], helper: true },
+  { name: "named_offset", args: "p_at timestamp with time zone, p_zone text", callers: [], helper: true },
+  { name: "local_at", args: "p_at timestamp with time zone, p_zone text", callers: [], helper: true },
+  { name: "post_variant_local_time", args: "", callers: [] },
   {
     name: "approval_ask_for_move",
     args: "p_ws uuid, p_post uuid, p_moved uuid[]",

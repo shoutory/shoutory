@@ -1,5 +1,6 @@
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
+import { nameSlotOffsets } from "../../context/named-offsets.js";
 import { definerRefusal } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
 import { type App, defineRoute, EDIT } from "../../http/define-route.js";
@@ -142,6 +143,8 @@ export function registerArrange(app: App, ipHmac: (address: string) => Buffer): 
     body,
     idempotent: "store",
     handler: async ({ c, tx, scope, params: ids, body: asked, clientAddress }) => {
+      const targets = asked.moves.map((move) => move.slot_at);
+      await nameSlotOffsets(tx, scope.workspaceId, new Map([[ids.queue_id, targets]]));
       const answer = await tx
         .query<Moved>("SELECT * FROM app.queue_arrange($1, $2, $3, $4::jsonb, $5)", [
           scope.workspaceId,

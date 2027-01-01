@@ -209,6 +209,33 @@ const cases: [string, string, LintRule[]][] = [
   ],
 ];
 
+const inFunction = (statement: string) =>
+  `CREATE FUNCTION app.f() RETURNS void LANGUAGE plpgsql AS $$\nBEGIN\n  ${statement};\nEND\n$$;`;
+
+describe("the lint refuses a person's zone in SQL that writes a due time", () => {
+  it.each<[string, string, string[]]>([
+    [
+      "a local time worked out from a zone the function was given",
+      "UPDATE app.post_variants SET local_due = p_at AT TIME ZONE p_zone, due_at = p_at",
+      ["person-zone-in-due-time"],
+    ],
+    [
+      "an instant worked out from a zone and handed to a schedule",
+      "PERFORM app.post_schedule(p_ws, p_post, NULL, v_local, v_zone, v_local AT TIME ZONE v_zone, false)",
+      ["person-zone-in-due-time"],
+    ],
+    [
+      "the app's own offsets",
+      "UPDATE app.post_variants SET local_due = app.local_at(p_at, p_zone), due_at = p_at",
+      [],
+    ],
+    ["a fixed zone", "UPDATE app.post_variants SET local_due = p_at AT TIME ZONE 'UTC'", []],
+    ["a zone that writes no due time", "today := (p_at AT TIME ZONE p_zone)::date", []],
+  ])("%s", (_title, statement, expected) => {
+    expect(lintMigration(inFunction(statement)).map((finding) => finding.rule)).toEqual(expected);
+  });
+});
+
 describe("lock lint", () => {
   it.each(cases)("%s", (_title, sql, expected) => {
     expect(

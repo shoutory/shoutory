@@ -1,5 +1,6 @@
 import { SealedSecret } from "@shoutory/core/crypto";
 import { nextOccurrences } from "@shoutory/core/queue";
+import { localOf } from "@shoutory/core/time";
 import { withSystem } from "@shoutory/db/context/system";
 import { manifestSchema } from "@shoutory/provider-sdk/manifest";
 import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
@@ -154,6 +155,54 @@ describe("a queue's life", () => {
   ])("%s is refused and no queue is made", async (_what, over) => {
     const refused = await send(editor, "POST", "/queues", input(over));
     expect([400, 422]).toContain(refused.status);
+  });
+});
+
+// The database's zone data may be newer than the app's: Havana's winter is where the two differ today.
+describe("a slot's local time is the one the app worked out", () => {
+  const variantOfPost = async (post: string) =>
+    (
+      await fx.admin((client) =>
+        client.query(
+          `SELECT to_char(local_due, 'YYYY-MM-DD"T"HH24:MI') AS local, due_at FROM app.post_variants
+           WHERE post_id = $1`,
+          [post],
+        ),
+      )
+    ).rows[0] as { local: string; due_at: Date };
+  const shownIn = (zone: string, at: Date) => {
+    const { date, time } = localOf(at.toISOString(), zone);
+    return `${date}T${time}`;
+  };
+
+  it("when a post is published now from a workspace in that zone", async () => {
+    const zoneIs = (zone: string) =>
+      fx.admin((client) =>
+        client.query("UPDATE app.workspaces SET default_tz = $2 WHERE id = $1", [ws, zone]),
+      );
+    await zoneIs("America/Havana");
+    const post = await newPost();
+    const sent = await send(editor, "POST", `/posts/${post}/publish`, {});
+    await zoneIs("UTC");
+    expect(sent.status, await sent.clone().text()).toBe(200);
+    const made = await variantOfPost(post);
+    expect(made.local).toBe(shownIn("America/Havana", made.due_at));
+  });
+
+  it("when a post is added to a queue, and when the queue is arranged", async () => {
+    const queue = await newQueue({ tz: "America/Havana" });
+    const post = await newPost();
+    const slots = (await dataOf(await send(editor, "GET", `/queues/${queue}/free-slots?post_id=${post}`)))
+      .slots as string[];
+    expect((await send(editor, "POST", `/posts/${post}/queue`, { queue_id: queue })).status).toBe(200);
+    const added = await variantOfPost(post);
+    expect(added.local).toBe(shownIn("America/Havana", added.due_at));
+    const { version } = await dataOf(await send(editor, "GET", `/queues/${queue}/posts`));
+    const moves = [{ post_id: post, slot_at: slots[1] }];
+    const arranged = await send(editor, "POST", `/queues/${queue}/arrange`, { version, moves });
+    expect(arranged.status, await arranged.clone().text()).toBe(200);
+    const moved = await variantOfPost(post);
+    expect(moved.local).toBe(shownIn("America/Havana", moved.due_at));
   });
 });
 
