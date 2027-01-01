@@ -97,4 +97,20 @@ export const mastodonManifest = manifestSchema.parse({
       checked: "2026-12-23",
     },
   },
+  // Not stated, so left out: the shape of the avatar's corners and the card's picture.
+  look: {
+    frame: "column",
+    order: ["head", "text", "media", "card"],
+    media: {
+      grid: "tiles",
+      most: {
+        value: 4,
+        source:
+          "https://github.com/mastodon/mastodon/blob/main/app/javascript/mastodon/components/media_gallery.jsx",
+        checked: "2026-12-30",
+      },
+    },
+    // The server builds the card, and only for a status with no file (app/services/fetch_link_card_service.rb).
+    card: { only_without_media: true },
+  },
 });

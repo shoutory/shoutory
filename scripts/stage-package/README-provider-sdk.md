@@ -6,6 +6,9 @@ A provider is one folder: a manifest that says what the network can do, and an a
 adapter interface, the manifest schema, the result type every adapter call returns, the egress client (the only way an
 adapter reaches the network) and the conformance kit.
 
+Every manifest declares `look`, how its network draws a post; the guide says what goes in it and that a number there names
+its source.
+
 ```sh
 npm install @shoutory/provider-sdk
 ```

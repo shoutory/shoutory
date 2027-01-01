@@ -68,4 +68,12 @@ export const blueskyManifest = manifestSchema.parse({
     videoMaxCount: video(1),
     mediaMaxCountWithVideo: video(1),
   },
+  // Not stated, so left out: the shape of a lone picture, whether several stand as tiles or slides, and the card's layout.
+  look: {
+    frame: "column",
+    order: ["head", "text", "media", "card"],
+    avatar: { shape: "round" },
+    media: { most: { value: 4, source: IMAGES_LEXICON, checked: "2026-12-30" } },
+    card: { only_without_media: true },
+  },
 });

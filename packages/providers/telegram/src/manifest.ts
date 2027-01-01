@@ -88,4 +88,12 @@ export const telegramManifest = manifestSchema.parse({
     // No method takes a description of a file, so none is carried.
     altTextLength: { value: 0, source: `${BOT_API}#sendphoto`, checked: "2026-12-23" },
   },
+  // A caption stands below its media and a link preview below its text unless a send says otherwise (#sendphoto,
+  // #linkpreviewoptions). Not stated, so left out: how an album is laid out and whether a channel's bubble has an avatar.
+  look: {
+    frame: "bubble",
+    order: ["head", "media", "text", "card"],
+    media: { most: { value: 10, source: `${BOT_API}#sendmediagroup`, checked: "2026-12-30" } },
+    card: { place: "below_text", only_without_media: true },
+  },
 });

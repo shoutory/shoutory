@@ -57,4 +57,15 @@ export const fixtureManifest = {
     },
     mediaMaxCount: { value: 4, source: "https://docs.fixture.example/limits", checked: "2026-11-21" },
   },
+  look: {
+    frame: "column",
+    order: ["head", "text", "media", "card", "actions"],
+    avatar: { shape: "round" },
+    media: {
+      grid: "tiles",
+      most: { value: 4, source: "https://docs.fixture.example/look", checked: "2026-11-21" },
+    },
+    card: { place: "below_text", only_without_media: true },
+    actions: { value: 3, source: "https://docs.fixture.example/look", checked: "2026-11-21" },
+  },
 } as const;

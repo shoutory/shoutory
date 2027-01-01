@@ -19,6 +19,46 @@ const REFUSALS: [string, Mutate, string][] = [
     (m) => delete at(at(m, "limits"), "textLength").checked,
     "limits.textLength.checked",
   ],
+  ["no look", (m) => delete m.look, "look"],
+  ["a look with no frame", (m) => delete at(m, "look").frame, "look.frame"],
+  [
+    "a number of the look without a source",
+    (m) => delete at(at(at(m, "look"), "media"), "most").source,
+    "look.media.most.source",
+  ],
+  [
+    "a number of the look without a checked date",
+    (m) => delete at(at(at(m, "look"), "media"), "most").checked,
+    "look.media.most.checked",
+  ],
+  [
+    "a bare number in the look",
+    (m) => {
+      at(at(m, "look"), "media").most = 4;
+    },
+    "look.media.most",
+  ],
+  [
+    "an unknown key in the look",
+    (m) => {
+      at(m, "look").colour = "blue";
+    },
+    "look",
+  ],
+  [
+    "an unknown key in the card of the look",
+    (m) => {
+      at(m, "look").card = { logo: true };
+    },
+    "look.card",
+  ],
+  [
+    "a part the look names twice",
+    (m) => {
+      at(m, "look").order = ["head", "text", "text"];
+    },
+    "look.order",
+  ],
   ["retrySafety missing the commit action", (m) => delete at(m, "retrySafety").commit, "retrySafety.commit"],
   [
     "retrySafety missing the edit action that capabilities list",
@@ -443,6 +483,14 @@ describe("manifestSchema", () => {
 
   it("gives a manifest that declares no quota an empty list", () => {
     expect(manifestSchema.parse(fixtureManifest()).quotas).toEqual([]);
+  });
+});
+
+// What a network's pages do not state is left out, down to the frame alone.
+describe("manifestSchema: look", () => {
+  it("accepts a look that declares only its frame", () => {
+    const manifest = fixtureManifest({ look: { frame: "bubble" } });
+    expect(manifestSchema.safeParse(manifest).success).toBe(true);
   });
 });
 

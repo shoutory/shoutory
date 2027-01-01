@@ -37,6 +37,26 @@ added to this repository may use them, but they are not in the published package
 The manifest must say `dailyCheck`: `true` reads each channel once a day to find a lost connection early. Turn it off
 where that read costs money or counts against a tight quota; a channel is then checked only before a post is due.
 
+## How a post looks
+
+Every manifest must say `look`: how the network draws a post, so that a preview can draw it with neutral marks and no
+logo, colour or name. Only `frame` is required. Give each other field where the network's own pages or source state it,
+and leave it out where they do not: the preview then shows the neutral form (pictures as tiles, nothing cut). A number is
+never bare: it is `{ value, source, checked }`.
+
+| Field                     | What it declares                                                                                      |
+| ------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `frame`                   | `column`, `message`, `headed`, `picture_first`, `bubble`, `full_screen`, `pin` or `titled`            |
+| `order`                   | The parts from the top down: `head`, `text`, `media`, `card`, `actions`                               |
+| `avatar.shape`            | `round`, `square` or `none`                                                                           |
+| `media.min`, `media.max`  | The narrowest and the widest a lone picture is drawn, as width over height                            |
+| `media.grid`              | How several pictures stand together: `tiles`, `slides` or `stack`                                     |
+| `media.most`              | The most pictures shown                                                                               |
+| `card.ratio`              | The shape of a link card's picture, as width over height                                              |
+| `card.place`              | `above_text` or `below_text`                                                                          |
+| `card.only_without_media` | A post with a picture or a video shows no card                                                        |
+| `actions`                 | How many marks stand under a post, 0 to 5                                                             |
+
 ## Files, warnings and follow-ups
 
 Optional manifest fields, each left out where the network has no such thing:

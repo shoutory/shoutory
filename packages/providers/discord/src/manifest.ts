@@ -87,4 +87,10 @@ export const discordManifest = manifestSchema.parse({
     requestMaxBytes: { value: 26_214_400, source: MESSAGE_DOCS, checked: CHECKED },
     altTextLength: { value: 1024, source: MESSAGE_DOCS, checked: "2026-12-23" },
   },
+  // Not stated, so left out: whether text stands above the files, how many files are shown and in what grid, and how an
+  // embed is laid out.
+  look: {
+    frame: "message",
+    avatar: { shape: "round" },
+  },
 });

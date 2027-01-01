@@ -1,6 +1,7 @@
 import { countingRuleSchema } from "@shoutory/core/counting";
 import { BUCKET_KEY_NAMES } from "@shoutory/core/ledger/client";
 import { z } from "zod";
+import { lookSchema } from "./look.js";
 
 const date = z.iso.date();
 const httpsUrl = z.url({ protocol: /^https$/ });
@@ -186,6 +187,8 @@ const manifestShape = z.strictObject({
   editSettings: z.array(name).min(1).max(8).optional(),
   // True where the files are uploaded in prepare, so the commit sends none of their bytes.
   filesInPrepare: z.boolean().optional(),
+  // How the network draws a post, for the preview.
+  look: lookSchema,
 });
 
 type ManifestShape = z.infer<typeof manifestShape>;

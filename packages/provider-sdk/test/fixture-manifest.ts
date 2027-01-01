@@ -1,3 +1,13 @@
+const look = () => ({
+  frame: "column",
+  order: ["head", "text", "media", "card"],
+  avatar: { shape: "round" },
+  media: {
+    grid: "tiles",
+    most: { value: 4, source: "https://docs.fixture.example/limits", checked: "2026-11-21" },
+  },
+});
+
 // `fixture` is the only provider name the SDK tests use.
 export function fixtureManifest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -52,6 +62,7 @@ export function fixtureManifest(overrides: Record<string, unknown> = {}): Record
         checked: "2026-11-21",
       },
     },
+    look: look(),
     ...overrides,
   };
 }
