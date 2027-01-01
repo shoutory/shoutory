@@ -68,6 +68,8 @@ interface TargetSpec {
   frozenEarlier?: boolean;
   /** What the operation carried, where it is not the current version either. */
   sentEarlier?: boolean;
+  /** The channel's own text where a case reads it: a save writes it with the current version. */
+  tableText?: string;
 }
 interface Spec {
   workspace?: string;
@@ -142,9 +144,17 @@ async function plantTarget(
     await client.query(
       `INSERT INTO app.post_variants (workspace_id, post_id, channel_id, text, schedule_state, local_due, due_tz,
          due_at, frozen_version_id, published_at)
-       VALUES ($1, $2, $3, 'the variant table text', $4, '2099-01-05 09:00', 'UTC', '2099-01-05T09:00:00Z',
+       VALUES ($1, $2, $3, $7, $4, '2099-01-05 09:00', 'UTC', '2099-01-05T09:00:00Z',
          CASE WHEN $4 = 'draft' THEN NULL ELSE $5::uuid END, CASE WHEN $6::boolean THEN now() END) RETURNING id`,
-      [at.workspace, at.post, channel, target.state ?? "draft", frozen, target.published ?? false],
+      [
+        at.workspace,
+        at.post,
+        channel,
+        target.state ?? "draft",
+        frozen,
+        target.published ?? false,
+        target.tableText ?? "the variant table text",
+      ],
     )
   ).rows[0].id as string;
   if (target.operation === undefined) return;
@@ -369,7 +379,7 @@ describe("the text a channel sends once the post has changed", () => {
     ["a draft", { state: "draft" }, fresh, false, null],
     ["scheduled and unchanged", { state: "scheduled" }, fresh, false, null],
   ])("%s", async (_title, target, excerpt, unscheduled, sent) => {
-    const { post } = await plant({ text: fresh, targets: [{ channel: c1, ...target }] });
+    const { post } = await plant({ text: fresh, targets: [{ channel: c1, tableText: fresh, ...target }] });
     const listed = (await pageOf(await list(user("viewer"), "?limit=100"))).data.find((r) => r.id === post);
     expect([listed?.excerpt, listed?.targets[0]?.unscheduled_change]).toEqual([excerpt, unscheduled]);
 
