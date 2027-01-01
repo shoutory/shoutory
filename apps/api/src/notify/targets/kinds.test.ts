@@ -36,6 +36,17 @@ describe("the request of each kind", () => {
     },
   );
 
+  // With no public address there is no link, so the words alone must say what and where.
+  it.each([
+    ["needs_check", "A post needs a check.", "منشور يحتاج إلى مراجعة."],
+    ["post_failed", "A post failed to publish.", "فشل نشر منشور."],
+  ] as const)("of %s with no link names the thing and where to look", (group, en, ar) => {
+    const text = messageText(group, undefined);
+    expect(text).toContain(`${en} Open Notifications in Shoutory to see it.`);
+    expect(text).toContain(`${ar} افتح الإشعارات في شاوتوري لتراه.`);
+    expect(messageText(group, "https://app.example.test/w/x/notifications")).not.toContain("Open Notif");
+  });
+
   it.each(["approval_requests", "feed_stopped", "test"] as const)(
     "the message of %s fits the shortest limit of the three kinds",
     (group) => {

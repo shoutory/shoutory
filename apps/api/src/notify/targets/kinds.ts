@@ -74,7 +74,7 @@ const SENTENCES: Record<EventGroup | "test", { en: string; ar: string }> = {
   post_failed: { en: "A post failed to publish.", ar: "فشل نشر منشور." },
   post_missed: { en: "A post missed its time.", ar: "فات منشورًا موعده." },
   post_held: { en: "A post is held back.", ar: "هناك منشور محتجز." },
-  needs_check: { en: "Something needs a check.", ar: "هناك ما يحتاج إلى مراجعة." },
+  needs_check: { en: "A post needs a check.", ar: "منشور يحتاج إلى مراجعة." },
   channel_access: { en: "A channel needs attention.", ar: "قناة تحتاج إلى انتباه." },
   feed_stopped: { en: "A feed stopped.", ar: "توقف مصدر." },
   webhooks: { en: "A webhook endpoint was turned off.", ar: "أُوقفت إحدى نقاط استقبال الويبهوك." },
@@ -82,10 +82,16 @@ const SENTENCES: Record<EventGroup | "test", { en: string; ar: string }> = {
   test: { en: "Test message from Shoutory.", ar: "رسالة اختبار من شاوتوري." },
 };
 
-/** A fixed sentence in both languages and, when the worker has an https public origin, the link to the app. */
+const WHERE = { en: "Open Notifications in Shoutory to see it.", ar: "افتح الإشعارات في شاوتوري لتراه." };
+
+/**
+ * A fixed sentence in both languages and the link to the app, which the worker has only with an https public origin.
+ * Without one, each sentence says where to look.
+ */
 export function messageText(group: EventGroup | "test", link: string | undefined): string {
   const { en, ar } = SENTENCES[group];
-  return link === undefined ? `${en}\n${ar}` : `${en}\n${ar}\n${link}`;
+  if (link !== undefined) return `${en}\n${ar}\n${link}`;
+  return group === "test" ? `${en}\n${ar}` : `${en} ${WHERE.en}\n${ar} ${WHERE.ar}`;
 }
 
 /** The link of a message: only an https origin gives one, never a relative or plain-http address. */
