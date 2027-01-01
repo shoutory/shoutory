@@ -1,13 +1,45 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { closeApp, openApp, stubApi } from "../../test/support/app";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { click, closeApp, openApp, settle, stubApi } from "../../test/support/app";
 import { openCalendar, waitForCards } from "../../test/support/calendar-api";
+import { PHONE, TABLET } from "./use-media-query";
 
-afterEach(closeApp);
+afterEach(() => {
+  closeApp();
+  vi.restoreAllMocks();
+});
 
-// A view has one thing the person came to do: only that button is filled with the primary colour.
-const primary = () => [...document.querySelectorAll("button.bg-primary")].map((button) => button.textContent);
+// A view has one thing the person came to do: only that button is filled with the primary colour. The menu stands
+// beside the page and is counted apart from it.
+const MENU = 'nav[aria-label="Main navigation"]';
+const filled = () => [...document.querySelectorAll("button.bg-primary, a.bg-primary")];
+const primary = () => filled().flatMap((one) => (one.closest(MENU) ? [] : [one.textContent]));
+const menuPrimary = () => filled().flatMap((one) => (one.closest(MENU) ? [one.textContent] : []));
+
+function on(size: string) {
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (query) =>
+      ({ matches: query === size, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as never,
+  );
+}
+
+describe("New post leads in the menu", () => {
+  it.each([
+    ["a desk", ""],
+    ["a tablet", TABLET],
+    ["a phone", PHONE],
+  ])("on %s, and nothing else there does", async (_name, size) => {
+    on(size);
+    stubApi();
+    const { host } = await openApp("/w/w1");
+    if (size === TABLET) {
+      click(host.querySelector('[data-testid="menu-open"]') as HTMLElement);
+      await settle();
+    }
+    expect(menuPrimary()).toEqual(["New post"]);
+  });
+});
 
 describe("a view has at most one primary action", () => {
   it.each([

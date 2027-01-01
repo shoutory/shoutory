@@ -8,17 +8,20 @@ import { GROUPS, type Group, itemAt, type MenuItem, useMenu } from "./menu";
 import { MoreMenu } from "./more-menu";
 import { CHOSEN, PageLink } from "./page-link";
 
-const ITEM =
-  `flex min-h-6 pointer-coarse:min-h-11 items-center px-3 ${CHOSEN} ` +
+const IN_BAR =
   "max-md:min-w-0 max-md:flex-1 max-md:justify-center max-md:px-1 max-md:text-center max-md:text-sm";
+const ITEM = `flex min-h-6 pointer-coarse:min-h-11 items-center px-3 ${CHOSEN} ${IN_BAR}`;
+// New post is what the app is for, so it leads wherever the menu shows it.
+const COMPOSE = `${buttonLook("primary")} ${IN_BAR}`;
 
-function Item({ item, here, className = ITEM }: { item: MenuItem; here: boolean; className?: string }) {
+function Item({ item, here }: { item: MenuItem; here: boolean }) {
+  const look = item.key === "new-post" ? COMPOSE : ITEM;
   return (
     <PageLink
       page={item}
       here={here}
       testId={`nav-${item.key}`}
-      className={item.bar ? className : `${className} max-md:hidden`}
+      className={item.bar ? look : `${look} max-md:hidden`}
     />
   );
 }
@@ -78,7 +81,7 @@ function MainNav() {
       aria-label={t({ id: "shell.nav_label", message: "Main navigation" })}
       className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-1 border-t border-border bg-surface px-3 py-3 max-md:min-h-(--bottom-bar) md:static md:flex-col md:items-stretch md:gap-3 md:border-t-0 lg:border-e"
     >
-      {compose && !phone ? <Item item={compose} here={false} className={buttonLook("quiet")} /> : null}
+      {compose && !phone ? <Item item={compose} here={false} /> : null}
       {groups.map(({ group, items }) => (
         <RailGroup key={group} name={names[group]} items={items} {...(here ? { here } : {})} />
       ))}
