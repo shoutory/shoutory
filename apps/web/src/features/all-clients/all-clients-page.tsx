@@ -134,8 +134,6 @@ function ClientTable({ rows }: { rows: ClientRow[] }) {
   );
 }
 
-// A write started here has no client yet, so the first thing asked is which one; only a client where the person may
-// write posts is offered.
 // A connect records the channel's health, so a client with nothing to reconnect and no health has no channel. A client
 // whose channels may not be seen has neither figure, and nothing is claimed about it.
 const hasNoChannel = (row: ClientRow) => row.reconnect === 0 && row.channel_health === null;
@@ -160,6 +158,8 @@ function FirstChannel({ client }: { client: ClientRow }) {
   );
 }
 
+// A write started here has no client yet, so the first thing asked is which one; only a client where the person may
+// write posts is offered.
 function NewPost({ org, leads }: { org: string; leads: boolean }) {
   const { t } = useLingui();
   const navigate = useNavigate();
