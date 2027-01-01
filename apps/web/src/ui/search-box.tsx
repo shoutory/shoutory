@@ -36,20 +36,23 @@ export function SearchBox({
         className="flex min-w-0 flex-col gap-2"
       >
         <Label className="text-sm font-medium">{label}</Label>
-        <div className="flex items-center gap-1 rounded-md border border-border-control bg-surface px-3 outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-focus">
+        {/* The box is as tall as the other controls, border included, so that labels in one row stand level. */}
+        <div className="flex min-h-10 pointer-coarse:min-h-11 items-center gap-1 rounded-md border border-border-control bg-surface px-3 outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-focus">
           <Input
             data-testid={testId}
             dir="auto"
             {...(maxLength === undefined ? {} : { maxLength })}
-            className="min-h-10 pointer-coarse:min-h-11 w-full min-w-0 grow bg-transparent text-md outline-none [&::-webkit-search-cancel-button]:hidden"
+            className="w-full min-w-0 grow self-stretch bg-transparent text-md outline-none [&::-webkit-search-cancel-button]:hidden"
           />
-          <PlainButton
-            data-testid={`${testId}-clear`}
-            aria-label={clearLabel}
-            className="size-6 pointer-coarse:size-11 shrink-0 rounded-full outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"
-          >
-            ×
-          </PlainButton>
+          {text === "" ? null : (
+            <PlainButton
+              data-testid={`${testId}-clear`}
+              aria-label={clearLabel}
+              className="size-6 pointer-coarse:size-11 shrink-0 rounded-full outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"
+            >
+              ×
+            </PlainButton>
+          )}
         </div>
       </SearchField>
       <PlainButton
