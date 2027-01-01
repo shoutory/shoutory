@@ -1,6 +1,6 @@
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
-import { act } from "react";
+import { act, type ComponentProps, createContext, type ReactNode, useContext } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { click } from "../../test/support/app";
@@ -25,7 +25,7 @@ interface Row {
 }
 const ROWS: Row[] = [{ id: "k1", name: "Build key", scope: "Read posts" }];
 
-function open(phone: boolean) {
+function open(phone: boolean, extra: Partial<ComponentProps<typeof DataTable<Row>>> = {}) {
   vi.spyOn(window, "matchMedia").mockImplementation(
     () => ({ matches: phone, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as never,
   );
@@ -45,6 +45,7 @@ function open(phone: boolean) {
             { id: "scope", header: "Scope", cell: (row) => row.scope },
           ]}
           actions={(row) => [{ id: "revoke", label: "Revoke", danger: true, onAction: () => revoke(row.id) }]}
+          {...extra}
         />
       </I18nProvider>,
     ),
@@ -87,5 +88,44 @@ describe("a table on a phone", () => {
     await act(() => Promise.resolve());
     press("Revoke");
     expect(revoke).toHaveBeenCalledWith("k1");
+  });
+});
+
+const Shared = createContext("");
+function RowScope({ row, children }: { row: Row; children: ReactNode }) {
+  return <Shared.Provider value={`of ${row.id}`}>{children}</Shared.Provider>;
+}
+const Said = () => <>{useContext(Shared)}</>;
+
+const openRich = (phone: boolean) =>
+  open(phone, {
+    testId: "keys-region",
+    rowProps: () => ({ "data-testid": "key-row", "data-key": "k1" }),
+    rowScope: RowScope,
+    columns: [
+      { id: "name", header: "Name", rowHeader: true, cell: (row) => row.name },
+      { id: "said", header: "Said", className: "min-w-52", cell: () => <Said /> },
+    ],
+  });
+
+describe.each([
+  { at: "a wide screen", phone: false },
+  { at: "a phone", phone: true },
+])("what a screen hangs on a table, on $at", ({ phone }) => {
+  it("names its region and each row, and lets the cells of one row share what it holds", () => {
+    const { host } = openRich(phone);
+    expect(host.querySelectorAll('[data-testid="keys-region"]')).toHaveLength(1);
+    const row = host.querySelector('[data-testid="key-row"]');
+    expect(row?.getAttribute("data-key")).toBe("k1");
+    expect(row?.textContent).toContain("of k1");
+  });
+});
+
+describe("the parts of a wide table", () => {
+  it("has a caption, a header for each row and the class a column asks for", () => {
+    const { host } = openRich(false);
+    expect(host.querySelector("caption")?.textContent).toBe("Keys");
+    expect(host.querySelector('tbody th[scope="row"]')?.textContent).toBe("Build key");
+    expect(host.querySelector("tbody td")?.className).toContain("min-w-52");
   });
 });

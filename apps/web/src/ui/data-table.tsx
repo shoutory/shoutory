@@ -1,14 +1,18 @@
 import { Trans } from "@lingui/react/macro";
-import type { ReactNode } from "react";
+import { type ComponentType, Fragment, type ReactNode, type Ref, type RefCallback } from "react";
 import { Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 import { Button } from "./button";
 import { Card } from "./card";
 import { PHONE, useMediaQuery } from "./use-media-query";
 
-interface Column<Row> {
+export interface Column<Row> {
   readonly id: string;
   readonly header: string;
   readonly cell: (row: Row) => ReactNode;
+  /** The column that names its row. */
+  readonly rowHeader?: boolean;
+  /** For the cells of a wide table. */
+  readonly className?: string;
 }
 
 interface RowAction {
@@ -18,15 +22,26 @@ interface RowAction {
   readonly onAction: () => void;
 }
 
+/** What a screen puts on a row, whichever way it is drawn. */
+export type RowProps = {
+  readonly ref?: Ref<HTMLElement> | RefCallback<HTMLElement>;
+  readonly [data: `data-${string}`]: string | undefined;
+};
+
 interface Props<Row> {
   /** What the table lists; it names the table. */
   label: string;
   rows: readonly Row[];
   rowId: (row: Row) => string;
   /** The words that tell one row's actions from another's to a screen reader. */
-  rowName: (row: Row) => string;
+  rowName?: (row: Row) => string;
   columns: readonly Column<Row>[];
   actions?: (row: Row) => readonly RowAction[];
+  /** Names the table's region, which is there on every width. */
+  testId?: string;
+  rowProps?: (row: Row) => RowProps;
+  /** Holds what several cells of one row share; it must draw no element of its own. */
+  rowScope?: ComponentType<{ row: Row; children: ReactNode }>;
 }
 
 function ActionMenu({ name, actions }: { name: string; actions: readonly RowAction[] }) {
@@ -56,75 +71,110 @@ function ActionMenu({ name, actions }: { name: string; actions: readonly RowActi
   );
 }
 
-function CardList<Row>({ label, rows, rowId, rowName, columns, actions }: Props<Row>) {
+function Scoped<Row>({ table, row, children }: { table: Props<Row>; row: Row; children: ReactNode }) {
+  const Scope = table.rowScope;
+  return Scope ? <Scope row={row}>{children}</Scope> : <Fragment>{children}</Fragment>;
+}
+
+function CardRow<Row>({ table, row }: { table: Props<Row>; row: Row }) {
+  const offered = table.actions?.(row) ?? [];
   return (
-    <ul aria-label={label} className="flex flex-col gap-3">
-      {rows.map((row) => {
-        const offered = actions?.(row) ?? [];
-        return (
-          <li key={rowId(row)}>
-            <Card className="flex flex-col gap-3">
-              <dl className="flex flex-col gap-2">
-                {columns.map((column) => (
-                  <div key={column.id} className="flex flex-col">
-                    <dt className="text-sm text-text-muted">{column.header}</dt>
-                    <dd className="min-w-0 wrap-anywhere">{column.cell(row)}</dd>
-                  </div>
-                ))}
-              </dl>
-              {offered.length > 0 ? <ActionMenu name={rowName(row)} actions={offered} /> : null}
-            </Card>
-          </li>
-        );
-      })}
+    <li {...(table.rowProps?.(row) as object)}>
+      <Card className="flex flex-col gap-3">
+        <dl className="flex flex-col gap-2">
+          {table.columns.map((column) => (
+            <div key={column.id} className="flex flex-col">
+              <dt className="text-sm text-text-muted">{column.header}</dt>
+              <dd className="min-w-0 wrap-anywhere">{column.cell(row)}</dd>
+            </div>
+          ))}
+        </dl>
+        {offered.length > 0 ? <ActionMenu name={table.rowName?.(row) ?? ""} actions={offered} /> : null}
+      </Card>
+    </li>
+  );
+}
+
+function CardList<Row>(table: Props<Row>) {
+  return (
+    <ul aria-label={table.label} data-testid={table.testId} className="flex flex-col gap-3">
+      {table.rows.map((row) => (
+        <Scoped key={table.rowId(row)} table={table} row={row}>
+          <CardRow table={table} row={row} />
+        </Scoped>
+      ))}
     </ul>
   );
 }
 
-function Grid<Row>({ label, rows, rowId, columns, actions }: Props<Row>) {
+function GridHead<Row>({ columns, actions }: Props<Row>) {
+  return (
+    <thead className="bg-surface-2">
+      <tr>
+        {columns.map((column) => (
+          <th key={column.id} scope="col" className="p-3 text-start font-medium">
+            {column.header}
+          </th>
+        ))}
+        {actions ? (
+          <th scope="col" className="p-3 text-start font-medium">
+            <Trans id="ui.table.actions">Actions</Trans>
+          </th>
+        ) : null}
+      </tr>
+    </thead>
+  );
+}
+
+function GridRow<Row>({ table, row }: { table: Props<Row>; row: Row }) {
+  return (
+    <tr {...(table.rowProps?.(row) as object)} className="border-b border-border">
+      {table.columns.map((column) => {
+        const Cell = column.rowHeader ? "th" : "td";
+        return (
+          <Cell
+            key={column.id}
+            scope={column.rowHeader ? "row" : undefined}
+            className={`p-3 text-start align-top font-normal ${column.className ?? ""}`}
+          >
+            {column.cell(row)}
+          </Cell>
+        );
+      })}
+      {table.actions ? (
+        <td className="p-3 align-top">
+          <div className="flex flex-wrap gap-3">
+            {table.actions(row).map((action) => (
+              <Button key={action.id} rank={action.danger ? "danger" : "quiet"} onPress={action.onAction}>
+                {action.label}
+              </Button>
+            ))}
+          </div>
+        </td>
+      ) : null}
+    </tr>
+  );
+}
+
+function Grid<Row>(table: Props<Row>) {
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset would group form fields; this is a scrolling region
     // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region has to take the keyboard to be scrolled
-    <div role="group" aria-label={label} tabIndex={0} className="overflow-x-auto">
-      <table aria-label={label} className="w-full text-sm">
-        <thead className="bg-surface-2">
-          <tr>
-            {columns.map((column) => (
-              <th key={column.id} scope="col" className="p-3 text-start font-medium">
-                {column.header}
-              </th>
-            ))}
-            {actions ? (
-              <th scope="col" className="p-3 text-start font-medium">
-                <Trans id="ui.table.actions">Actions</Trans>
-              </th>
-            ) : null}
-          </tr>
-        </thead>
+    <div
+      role="group"
+      aria-label={table.label}
+      tabIndex={0}
+      data-testid={table.testId}
+      className="overflow-x-auto"
+    >
+      <table aria-label={table.label} className="w-full text-sm">
+        <caption className="sr-only">{table.label}</caption>
+        <GridHead {...table} />
         <tbody>
-          {rows.map((row) => (
-            <tr key={rowId(row)} className="border-b border-border">
-              {columns.map((column) => (
-                <td key={column.id} className="p-3 align-top">
-                  {column.cell(row)}
-                </td>
-              ))}
-              {actions ? (
-                <td className="p-3 align-top">
-                  <div className="flex flex-wrap gap-3">
-                    {actions(row).map((action) => (
-                      <Button
-                        key={action.id}
-                        rank={action.danger ? "danger" : "quiet"}
-                        onPress={action.onAction}
-                      >
-                        {action.label}
-                      </Button>
-                    ))}
-                  </div>
-                </td>
-              ) : null}
-            </tr>
+          {table.rows.map((row) => (
+            <Scoped key={table.rowId(row)} table={table} row={row}>
+              <GridRow table={table} row={row} />
+            </Scoped>
           ))}
         </tbody>
       </table>
