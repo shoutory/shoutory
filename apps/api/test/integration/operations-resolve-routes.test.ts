@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { SealedSecret } from "@shoutory/core/crypto";
 import { resolveLocal } from "@shoutory/core/time";
 import { withSystem } from "@shoutory/db/context/system";
+import { manifestSchema } from "@shoutory/provider-sdk/manifest";
+import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
+import { fixtureManifest } from "@shoutory/testkit/fixture-provider/manifest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { seedFrozenVersion } from "../support/ledger-seed.js";
 import {
@@ -11,7 +15,7 @@ import {
   signedUser,
   unique,
 } from "../support/tenancy.js";
-import { type Fixture, startFixture } from "./auth/harness.js";
+import { type Fixture, PEPPER, startFixture } from "./auth/harness.js";
 
 // Route A (`.../resolutions/confirmed`) has the step-up policy and the kinds attest_published, attest_not_executed,
 // supersede and confirm_removed; route B (`.../resolutions`) has the session policy and publish_late, reschedule, drop
@@ -37,7 +41,18 @@ const SEATS: [string, string][] = [
 ];
 
 beforeAll(async () => {
-  fx = await startFixture();
+  fx = await startFixture({
+    channels: {
+      providers: {
+        fixture: {
+          adapter: createFixtureAdapter({ baseUrl: "http://127.0.0.1:1" }),
+          manifest: manifestSchema.parse(fixtureManifest),
+        },
+      },
+      fetch,
+      pepper: new SealedSecret(PEPPER),
+    },
+  });
   const founder = await signedUser(fx, "res-org");
   ws = await seedWorkspace(fx, await seedOrganization(fx, founder.id));
   for (const [name, role] of SEATS) {
@@ -284,6 +299,7 @@ describe("the body of a resolution", () => {
     ["a lone surrogate in the ack_text", "A", { kind: "supersede", ack_text: "ab\ud800" }],
     ["a key the route does not know", "B", { kind: "dismiss", token: "x" }],
     ["a permalink that is not a URL", "A", { kind: "attest_published", permalink: "javascript:alert(1)" }],
+    ["an id of the caller's own", "A", { kind: "attest_published", external_id: "someone-elses" }],
   ];
   it.each(BAD)("%s is a 400 and writes nothing", async (_name, route, body) => {
     const op = await plantOp({ author: user("writer").id, effect: "none" });
@@ -612,6 +628,52 @@ const operationsOfVariant = async (op: string) =>
       ),
     )
   ).rows.map((row) => row.state as string);
+
+// With the id the post can be edited and deleted later, so only a link that names the channel gives one.
+describe("a link given when a person confirms a post", () => {
+  it.each([
+    ["this channel", undefined, "posted-1"],
+    ["another account", "someone-else", null],
+  ])("naming %s gives the post the id it holds, or none", async (_name, another, id) => {
+    const op = await plantOp({ author: user("writer").id });
+    const planted = await fx.admin((client) =>
+      client.query(
+        `SELECT c.provider_account_id AS account, v.post_id FROM app.operations AS o
+           JOIN app.channels AS c ON c.id = o.channel_id JOIN app.post_variants AS v ON v.id = o.variant_id
+           WHERE o.id = $1`,
+        [op],
+      ),
+    );
+    const { account, post_id: postId } = planted.rows[0];
+    // The post page reads the post's current version, which a planted post does not name.
+    await fx.admin((client) =>
+      client.query(
+        `UPDATE app.posts SET current_version_id =
+           (SELECT id FROM app.post_versions WHERE post_id = $1 LIMIT 1) WHERE id = $1`,
+        [postId],
+      ),
+    );
+    const permalink = `https://fixture.example/${another ?? account}/posted-1`;
+    const done = await post(user("admin"), routeA(ws, op), { kind: "attest_published", permalink });
+    expect(done.status).toBe(200);
+    const kept = await fx.admin((client) =>
+      client.query(
+        `SELECT o.external_id AS op, v.external_id AS variant, e.external_id AS evidence, e.permalink
+           FROM app.operations AS o JOIN app.post_variants AS v ON v.id = o.variant_id
+           JOIN app.operation_evidence AS e ON e.operation_id = o.id AND e.kind = 'human_confirmed'
+           WHERE o.id = $1`,
+        [op],
+      ),
+    );
+    expect(kept.rows).toEqual([{ op: id, variant: id, evidence: id, permalink }]);
+    const detail = await fx.request(`/api/v1/workspaces/${ws}/posts/${postId}`, {
+      headers: { cookie: user("admin").cookie },
+    });
+    const [target] = ((await detail.json()) as { data: { targets: { actions: string[] }[] } }).data.targets;
+    const offered = target?.actions.filter((action) => action === "edit" || action === "delete");
+    expect(offered).toEqual(id === null ? [] : ["edit", "delete"]);
+  });
+});
 
 describe("a send left unconfirmed", () => {
   // It blocks only its own post on that channel, which is what the screen says.

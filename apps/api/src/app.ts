@@ -546,7 +546,7 @@ export function createApp(options: AppOptions): App {
   registerOrganizationMembers(app, options.auth, options.logger);
   registerSso(app, options.auth);
   registerBranding(app, options.auth, options.mail ?? { from: undefined, dkimSelector: undefined });
-  registerOperations(app, options.auth.ipHmac);
+  registerOperations(app, options.auth.ipHmac, providers);
   registerRestoreHold(app, options.auth.ipHmac);
   registerAudit(app, auditDeps(options));
   registerNotices(app);

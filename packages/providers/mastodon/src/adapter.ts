@@ -14,7 +14,9 @@ import {
   factsOf,
   type IdentityInput,
   type InspectInput,
+  type LinkedChannel,
   type LookupInput,
+  linkPath,
   type MediaFile,
   type MediaItem,
   MediaReadError,
@@ -872,8 +874,23 @@ function settingsWithDefaults(settings: Readonly<Record<string, string | number 
   return parsed.success ? { ...settings, spoiler_text: parsed.data.spoiler_text ?? "" } : settings;
 }
 
+// The two addresses of a status of a local account: its page (`url`) and its federation address (`uri`)
+// (https://docs.joinmastodon.org/entities/Status/, read 2027-01-01). Mastodon's ids are numbers.
+function externalIdOf(link: string, { instanceHost, handle }: LinkedChannel): string | undefined {
+  if (instanceHost === undefined || handle === undefined) return undefined;
+  const path = linkPath(link, instanceHost) ?? [];
+  const short = path.length === 2 && path[0]?.startsWith("@");
+  const long = path.length === 4 && path[0] === "users" && path[2] === "statuses";
+  if (!short && !long) return undefined;
+  const name = short ? path[0]?.slice(1) : path[1];
+  const id = path.at(-1) ?? "";
+  const own = name?.toLowerCase() === handle.split("@")[0]?.toLowerCase();
+  return own && /^\d{1,64}$/.test(id) ? id : undefined;
+}
+
 export function createMastodonAdapter(): ProviderAdapter {
   return {
+    externalIdOf,
     prepare,
     commit,
     pollMedia,

@@ -826,6 +826,37 @@ describe("the permalink of an attestation", () => {
   });
 });
 
+describe("the id of an attested post", () => {
+  const LINK = "https://example.test/post/1";
+
+  it("is kept on the operation, its evidence and the variant", async () => {
+    const planted = await plant({ state: "needs_human", effect: "possible" });
+    const args = { permalink: LINK, external_id: "linked-1" };
+    expect((await resolve(planted.id, "attest_published", args)).error).toBeUndefined();
+    const kept = await admin((client) =>
+      client.query(
+        `SELECT o.external_id AS op, v.external_id AS variant, e.external_id AS evidence
+           FROM app.operations AS o JOIN app.post_variants AS v ON v.id = o.variant_id
+           JOIN app.operation_evidence AS e ON e.operation_id = o.id WHERE o.id = $1`,
+        [planted.id],
+      ),
+    );
+    expect(kept.rows).toEqual([{ op: "linked-1", variant: "linked-1", evidence: "linked-1" }]);
+  });
+
+  it.each([
+    ["with no link beside it", "attest_published", { external_id: "linked-1" }],
+    ["with another kind", "attest_not_executed", { permalink: LINK, external_id: "linked-1", ack_text: "x" }],
+    ["that is no text", "attest_published", { permalink: LINK, external_id: 42 }],
+    ["that is empty", "attest_published", { permalink: LINK, external_id: "" }],
+    ["longer than any id", "attest_published", { permalink: LINK, external_id: "9".repeat(513) }],
+  ])("%s is refused", async (_name, kind, args) => {
+    const planted = await plant({ state: "needs_human", effect: "possible" });
+    expect((await resolve(planted.id, kind, args)).error?.code).toBe("22023");
+    expect(await opOf(planted.id)).toMatchObject({ state: "needs_human", resolutions: 0 });
+  });
+});
+
 describe("a delete beside a publish in flight", () => {
   it("is refused while a publish of the same target is in flight", async () => {
     const planted = await plant({ state: "dispatching", effect: "possible" });

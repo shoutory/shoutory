@@ -11,6 +11,8 @@ import {
   type ExchangeInput,
   factsOf,
   type InspectInput,
+  type LinkedChannel,
+  linkPath,
   type MediaFile,
   type MediaItem,
   MediaReadError,
@@ -231,6 +233,16 @@ function rkeyOf(marker: string): string {
 
 const uriOf = (did: string, rkey: string) => `at://${did}/${POST_COLLECTION}/${rkey}`;
 const permalinkOf = (did: string, rkey: string) => `https://bsky.app/profile/${did}/post/${rkey}`;
+
+// The app's address of a post names the account by DID or handle and the record by its key
+// (https://github.com/bluesky-social/social-app/blob/main/src/routes.ts, `/profile/:name/post/:rkey`, read 2027-01-01).
+function externalIdOf(link: string, { providerAccountId, handle }: LinkedChannel): string | undefined {
+  const [profile, name, post, rkey, ...more] = linkPath(link, "bsky.app") ?? [];
+  if (profile !== "profile" || post !== "post" || more.length > 0) return undefined;
+  const own =
+    name === providerAccountId || (name !== undefined && name.toLowerCase() === handle?.toLowerCase());
+  return own && rkey !== undefined && TID.test(rkey) ? uriOf(providerAccountId, rkey) : undefined;
+}
 
 const recordAnswer = z.object({ uri: z.string().max(512), cid: z.string().min(1).max(256) });
 const uploadAnswer = z.object({ blob: blobRef });
@@ -562,6 +574,7 @@ export function createBlueskyAdapter(): ProviderAdapter {
     delete: noted(refusing(remove)),
     refresh: noted(refresh),
     inspect: noted(refusing(inspect)),
+    externalIdOf,
     connect: { ...connect, authorize: noted(authorize), exchangeCode: noted(exchangeCode) },
   };
 }

@@ -59,6 +59,13 @@ media poll, `mediaPoll.resend` says the network gave the file up and takes it ag
 The fault matrix takes two options for such networks: `filesInCommit` where a video is sent inside the commit, so there is
 no upload to fail, and `unlinkedFollowUps` where follow-ups name no parent.
 
+## The id in a post's link
+
+A person who confirms by hand that a post went out can give its link. Where the network's link holds the whole id of a
+post, the adapter may read it with `externalIdOf(link, channel)`, and the post can then be edited and deleted. Answer an id
+only for a link that names this channel (`linkPath` of `./adapter` takes one host apart), and nothing for any other. Leave
+the method out where a link holds less than the id: an id is never guessed.
+
 ## One folder per provider
 
 ```

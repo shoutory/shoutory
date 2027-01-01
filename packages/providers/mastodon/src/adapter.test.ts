@@ -5,6 +5,34 @@ import { createMastodonAdapter } from "./adapter.js";
 
 const account = { accessToken: new SealedSecret("token-for-goldens"), instanceHost: "social.example" };
 
+// The id read from a link lets a post be edited or deleted later, so only a link naming this account yields one.
+describe("the id a post's link holds", () => {
+  const channel = { providerAccountId: "7", instanceHost: "social.example", handle: "ann@social.example" };
+  const id = "103270115826048975";
+  it.each([
+    ["the page of the status", `https://social.example/@ann/${id}`, id],
+    ["the status's federation address", `https://social.example/users/ann/statuses/${id}`, id],
+    ["the name written with capitals", `https://social.example/@Ann/${id}`, id],
+    ["another server", `https://other.example/@ann/${id}`, undefined],
+    ["another account of the server", `https://social.example/@bob/${id}`, undefined],
+    ["a remote account's copy of a status", `https://social.example/@ann@other.example/${id}`, undefined],
+    ["a page of the account that is no status", "https://social.example/@ann/media", undefined],
+    ["an address under the status", `https://social.example/@ann/${id}/embed`, undefined],
+    ["an address with a query", `https://social.example/@ann/${id}?from=share`, undefined],
+    ["an address without TLS", `http://social.example/@ann/${id}`, undefined],
+    ["an address with a sign-in in it", `https://ann@social.example/@ann/${id}`, undefined],
+    ["text that is no address", "the post", undefined],
+  ])("%s gives %s", (_name, link, expected) => {
+    expect(createMastodonAdapter().externalIdOf?.(link, channel)).toBe(expected);
+  });
+
+  it("gives none for a channel whose name is not known", () => {
+    const { handle: _handle, ...unnamed } = channel;
+    const link = `https://social.example/@ann/${id}`;
+    expect(createMastodonAdapter().externalIdOf?.(link, unnamed)).toBeUndefined();
+  });
+});
+
 // The instance, not the adapter, turns text into a status: what the person wrote must arrive as it was written.
 describe("the text of a post reaches the instance byte for byte", () => {
   it.each([

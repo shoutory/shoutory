@@ -29,6 +29,25 @@ import { blueskyManifest } from "./manifest.js";
 
 const REDIRECT = "https://app.example.test/api/v1/connect/bluesky/callback";
 
+// The id read from a link lets a post be deleted later, so only a link naming this account yields one.
+describe("the id a post's link holds", () => {
+  const did = "did:plc:ownaccount";
+  const channel = { providerAccountId: did, handle: "ann.example" };
+  const uri = `at://${did}/app.bsky.feed.post/3kznmn7xqxl22`;
+  it.each([
+    ["the account's DID", `https://bsky.app/profile/${did}/post/3kznmn7xqxl22`, uri],
+    ["the account's handle", "https://bsky.app/profile/Ann.example/post/3kznmn7xqxl22", uri],
+    ["another account", "https://bsky.app/profile/bob.example/post/3kznmn7xqxl22", undefined],
+    ["another site", "https://sky.example/profile/ann.example/post/3kznmn7xqxl22", undefined],
+    ["a key no post has", "https://bsky.app/profile/ann.example/post/latest", undefined],
+    ["the profile alone", "https://bsky.app/profile/ann.example", undefined],
+    ["a page under the post", "https://bsky.app/profile/ann.example/post/3kznmn7xqxl22/liked-by", undefined],
+    ["text that is no address", "the post", undefined],
+  ])("%s", (_name, link, expected) => {
+    expect(createBlueskyAdapter().externalIdOf?.(link, channel)).toBe(expected);
+  });
+});
+
 const exchangeInput = (keys: Keys, loginHint: string): ExchangeInput => ({
   code: "authorization-code-1",
   codeVerifier: new SealedSecret("code-verifier-for-bluesky-tests-0123456789abcdef"),

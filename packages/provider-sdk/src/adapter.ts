@@ -208,8 +208,32 @@ export interface RemotePost {
   readonly account?: AccountAccess;
 }
 
+/** What of a connected channel a post's link is checked against. */
+export interface LinkedChannel {
+  readonly providerAccountId: string;
+  readonly instanceHost?: string;
+  readonly handle?: string;
+}
+
+/**
+ * The path of a post's link on one host, segment by segment; nothing for an address that is not plain https on that
+ * host, or that carries a sign-in, a query or a fragment.
+ */
+export function linkPath(link: string, host: string): readonly string[] | undefined {
+  if (!URL.canParse(link)) return undefined;
+  const url = new URL(link);
+  const plain = url.protocol === "https:" && url.username === "" && url.password === "";
+  if (!plain || url.host !== host.toLowerCase() || url.search !== "" || url.hash !== "") return undefined;
+  return url.pathname.split("/").filter((segment) => segment !== "");
+}
+
 // Every method answers with a `ProviderResult` and never throws a raw error; throwing is for bugs only.
 export interface ProviderAdapter {
+  /**
+   * The id a post's link holds, when the link names this channel; otherwise nothing. No call is made. The id lets the
+   * post be edited or deleted later, so it is read and never guessed: present only where a link holds the whole id.
+   */
+  externalIdOf?(link: string, channel: LinkedChannel): string | undefined;
   prepare(context: AdapterContext, input: CommitInput): Promise<ProviderResult>;
   commit(context: AdapterContext, input: CommitInput): Promise<ProviderResult>;
   /** Asks the provider whether media it is still processing are ready; a read, so it never has an effect. */

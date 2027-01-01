@@ -1,5 +1,6 @@
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
+import type { ChannelProvider } from "../../channels/credentials.js";
 import { refusedTime, workspaceDue } from "../../context/workspace-time.js";
 import { definerRefusal } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
@@ -119,11 +120,45 @@ async function newTime(
   return chosen === null ? due : { ...due, due_disambiguation: chosen };
 }
 
+type Providers = Readonly<Record<string, ChannelProvider>>;
+
+interface LinkedRow {
+  readonly provider_id: string;
+  readonly provider_account_id: string;
+  readonly instance_host: string | null;
+  readonly handle: string | null;
+}
+
+const CHANNEL_OF = `SELECT c.provider_id, c.provider_account_id, c.instance_host, c.handle FROM app.operations AS o
+  JOIN app.channels AS c ON c.workspace_id = o.workspace_id AND c.id = o.channel_id
+  WHERE o.workspace_id = $1 AND o.id = $2`;
+
+// The id the link of a confirmed post holds, where the network's own code reads it and the link names this channel.
+// Without one the link is kept as evidence alone.
+async function idFromLink(
+  tx: TenantTx,
+  workspaceId: string,
+  operationId: string,
+  link: string,
+  providers: Providers,
+): Promise<{ external_id?: string }> {
+  const { rows } = await tx.query<LinkedRow>(CHANNEL_OF, [workspaceId, operationId]);
+  const channel = rows[0];
+  if (channel === undefined) return {};
+  const id = providers[channel.provider_id]?.adapter.externalIdOf?.(link, {
+    providerAccountId: channel.provider_account_id,
+    ...(channel.instance_host === null ? {} : { instanceHost: channel.instance_host }),
+    ...(channel.handle === null ? {} : { handle: channel.handle }),
+  });
+  return id === undefined ? {} : { external_id: id };
+}
+
 function registerResolve<K extends readonly [string, ...string[]]>(
   app: App,
-  ipHmac: IpHmac,
+  deps: { ipHmac: IpHmac; providers: Providers },
   route: { path: string; policy: "session" | "step_up"; kinds: K },
 ): void {
+  const { ipHmac, providers } = deps;
   defineRoute(app, {
     method: "post",
     path: route.path,
@@ -135,7 +170,11 @@ function registerResolve<K extends readonly [string, ...string[]]>(
       const { kind, local_due: localDue, fold, ...rest } = body;
       if (kind === "reschedule") requireIdempotencyKey(c);
       await requireOffered(tx, scope.workspaceId, ids.operation_id, body);
-      const args = { ...rest, ...(await newTime(tx, scope.workspaceId, kind, localDue, fold)) };
+      const linked =
+        kind === "attest_published" && rest.permalink !== undefined
+          ? await idFromLink(tx, scope.workspaceId, ids.operation_id, rest.permalink, providers)
+          : {};
+      const args = { ...rest, ...linked, ...(await newTime(tx, scope.workspaceId, kind, localDue, fold)) };
       try {
         const done = await tx.query("SELECT * FROM app.resolve_operation($1, $2, $3, $4::jsonb)", [
           scope.workspaceId,
@@ -194,8 +233,9 @@ function registerCancel(app: App, ipHmac: IpHmac): void {
   });
 }
 
-export function registerOperations(app: App, ipHmac: IpHmac): void {
+export function registerOperations(app: App, ipHmac: IpHmac, providers: Providers): void {
   registerCancel(app, ipHmac);
-  registerResolve(app, ipHmac, { path: BASE, policy: "session", kinds: SESSION_KINDS });
-  registerResolve(app, ipHmac, { path: `${BASE}/confirmed`, policy: "step_up", kinds: STEP_UP_KINDS });
+  const deps = { ipHmac, providers };
+  registerResolve(app, deps, { path: BASE, policy: "session", kinds: SESSION_KINDS });
+  registerResolve(app, deps, { path: `${BASE}/confirmed`, policy: "step_up", kinds: STEP_UP_KINDS });
 }

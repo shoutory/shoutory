@@ -1,13 +1,15 @@
 import { refreshAnswerSchema } from "@shoutory/core/channels";
 import { SealedSecret } from "@shoutory/core/crypto";
-import type {
-  AdapterContext,
-  CommitInput,
-  ConnectAdapter,
-  InspectInput,
-  ProviderAdapter,
-  RefreshInput,
-  RemotePost,
+import {
+  type AdapterContext,
+  type CommitInput,
+  type ConnectAdapter,
+  type InspectInput,
+  type LinkedChannel,
+  linkPath,
+  type ProviderAdapter,
+  type RefreshInput,
+  type RemotePost,
 } from "@shoutory/provider-sdk/adapter";
 import { errorResult, type ProviderResult } from "@shoutory/provider-sdk/result";
 import { z } from "zod";
@@ -253,6 +255,12 @@ function connectOf(options: FixtureAdapterOptions & { readonly clientId: string 
 const isAbsent = (options: FixtureAdapterOptions, status: number | undefined): boolean =>
   (options.absentAnswers ?? fixtureManifest.absentAnswers).some((answer) => answer.status === status);
 
+// A post's link is `https://fixture.example/<account>/<id>`.
+function externalIdOf(link: string, { providerAccountId }: LinkedChannel): string | undefined {
+  const [account, id, ...more] = linkPath(link, "fixture.example") ?? [];
+  return account === providerAccountId && more.length === 0 ? id : undefined;
+}
+
 export function createFixtureAdapter(options: FixtureAdapterOptions): ProviderAdapter {
   const call = (
     context: AdapterContext,
@@ -275,6 +283,7 @@ export function createFixtureAdapter(options: FixtureAdapterOptions): ProviderAd
   const done = (answer: Answer): ProviderResult => (answer.ok ? { ok: true, effect: "none" } : answer.result);
 
   return {
+    externalIdOf,
     prepare: async (context: AdapterContext, input: CommitInput) =>
       done(await call(context, "POST", "/v1/validate", { body: { text: input.text }, write: false })),
     commit: async (context, input) =>
