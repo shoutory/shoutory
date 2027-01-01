@@ -1,6 +1,7 @@
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  byText,
   click,
   closeApp,
   json,
@@ -36,11 +37,12 @@ interface Setup {
   media?: ReturnType<typeof ref>[];
   fit?: () => Response;
   answer?: (call: Call) => Response | Promise<Response> | undefined;
+  mediaList?: (query: URLSearchParams) => Response;
 }
 
 async function open(setup: Setup = {}) {
   const stub = stubComposerApi({
-    mediaList: () => mediaPage(rows),
+    mediaList: setup.mediaList ?? (() => mediaPage(rows)),
     medium: () => json({ data: { ...mediaRow({ id: ID_1 }), post_count: 0 } }),
     mediaFit: () => setup.fit?.() ?? mediaPage([]),
     answer: (call) => {
@@ -67,6 +69,28 @@ const chooseFromLibrary = async (at = 0) => {
 };
 
 describe("files from the library", () => {
+  it("keeps the files listed through a failed read of more and through a second one", async () => {
+    await open({
+      mediaList: (query) =>
+        query.has("cursor") ? refusal("service_unavailable", 503) : mediaPage(rows, "more"),
+    });
+    await click(byId("media-add-library") as HTMLElement);
+    await settle();
+    const seen: number[][] = [];
+    for (const label of ["Show more", "Retry"]) {
+      await click(byText(byId("library-dialog") as HTMLElement, "button", label));
+      await settle();
+      seen.push([
+        allById("library-add").length,
+        byId("library-dialog")?.querySelectorAll("[data-error-panel]").length ?? 0,
+      ]);
+    }
+    expect(seen).toEqual([
+      [2, 1],
+      [2, 1],
+    ]);
+  });
+
   it("adds a file to the base, shows its name and state, and the type follows it", async () => {
     await open();
     await chooseFromLibrary();
