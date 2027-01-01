@@ -59,8 +59,7 @@ describe("the linked providers block of the security page", () => {
     try {
       const { host } = await open({ ...offered(GOOGLE, GITHUB), ...linked([ROW], true) });
       const written = section(host)?.querySelector("time")?.textContent ?? "";
-      expect(written).toContain("GMT+4");
-      expect(written).not.toContain("UTC");
+      expect(written).toMatch(/ at 2:00 PM$/);
     } finally {
       localStorage.removeItem("shoutory.zone");
     }

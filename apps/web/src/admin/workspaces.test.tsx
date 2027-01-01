@@ -35,7 +35,8 @@ describe("the operator's workspaces", () => {
     const deleting = host.querySelector('[data-testid="workspace-w8"]') as HTMLElement;
     expect(kept.textContent).toMatch(/4.*120.*Active/);
     expect(deleting.getAttribute("data-state")).toBe("deleting");
-    expect(deleting.textContent).toMatch(/purged after December 31, 2099.*GMT\+3/);
+    expect(deleting.textContent).toMatch(/purged after December 31, 2099/);
+    expect(deleting.textContent).not.toContain("GMT");
   });
 
   it("shows each workspace's channels, stored bytes and publishing, and has words for never", async () => {

@@ -45,7 +45,7 @@ describe("the operator's users", () => {
     const second = host.querySelector('[data-testid="user-u3"]') as HTMLElement;
     expect(first.getAttribute("data-state")).toBe("active");
     expect(first.querySelector('[data-testid="last-sign-in"]')?.textContent).toMatch(
-      /December 2, 2026.*11:30.*GMT\+3/,
+      /December 2, 2026.*11:30 AM$/,
     );
     expect(second.getAttribute("data-state")).toBe("suspended");
     expect(second.querySelector('[data-testid="last-sign-in"]')?.textContent).toBe("Never");

@@ -377,9 +377,9 @@ describe("invitations made to the person's own address", () => {
     expect(host.textContent).not.toContain("Try again in a moment");
   });
 
-  it("gives the date an invitation is open until with its time zone", async () => {
+  it("gives the date and time an invitation is open until, in the person's own zone", async () => {
     const { host } = await invitedStart([], [mine("Acme Studio", "inv-1")]);
     const said = (host.textContent ?? "").replace(/[\u2066-\u2069]/g, "");
-    expect(said).toMatch(/Open until (December 31, 2098|January 1, 2099) at .*(UTC|GMT[+-]?\d*|E[ES]T)/);
+    expect(said).toMatch(/Open until (December 31, 2098|January 1, 2099) at \d{1,2}:\d{2}/);
   });
 });

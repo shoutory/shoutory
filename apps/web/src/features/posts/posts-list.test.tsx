@@ -324,7 +324,8 @@ describe("a channel with a newer change not sent yet", () => {
 });
 
 describe("the time and the attention badge of a row", () => {
-  it("shows when it goes out with the zone named, and when it was published otherwise", async () => {
+  it("shows when it goes out in the person's zone, and when it was published otherwise", async () => {
+    localStorage.setItem("shoutory.zone", "Africa/Cairo");
     const waiting = target(1, {
       operation_state: "pending",
       published_at: null,
@@ -336,7 +337,8 @@ describe("the time and the attention badge of a row", () => {
       postList: () => page([listRow(1, { status: "scheduled", targets: [waiting] }), listRow(2)]),
     });
     const [first, second] = all(host, "post-row");
-    expect(first?.textContent).toMatch(/Goes out .*2026.*GMT\+2/);
+    expect(first?.textContent).toMatch(/Goes out .*2026 at 9:00 AM/);
+    expect(first?.textContent).not.toContain("GMT");
     expect(second?.textContent).toMatch(/Published .*2026/);
   });
 });
@@ -352,7 +354,7 @@ describe("a row whose time had passed when the list was read", () => {
     });
     const { host } = await visit({ postList: () => page([listRow(1, { targets: [late] })]) });
     const row = byId(host, "post-row")?.textContent;
-    expect(row).toMatch(/Was due .*2026.*GMT\+2/);
+    expect(row).toMatch(/Was due .*2026 at 8:00 AM/);
     expect(row).toContain("Waiting its turn");
     expect(row).not.toContain("Goes out");
   });

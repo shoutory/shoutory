@@ -59,7 +59,7 @@ describe("the workspace audit log (T-08)", () => {
     expect(rows(host)).toHaveLength(2);
     expect(rows(host)[0]?.textContent).toContain("Person Sample");
     expect(rows(host)[0]?.textContent).toContain("post.created");
-    expect(rows(host)[0]?.textContent).toContain("GMT+3");
+    expect(rows(host)[0]?.textContent).toContain("November 27, 2026 at 1:00 PM");
     expect(rows(host)[0]?.textContent).toContain("req-1");
     expect(host.querySelector('[data-testid="audit-actor-deleted"]')?.textContent).toBe("Deleted user");
   });

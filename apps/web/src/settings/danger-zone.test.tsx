@@ -149,7 +149,7 @@ describe("who sees the danger zone and what it says", () => {
     const { host } = await openApp(PATH);
     await settle();
     expect(host.querySelector('[data-testid="deletion-state"]')?.textContent).toMatch(
-      /December 31, 2026.*12:00.*GMT\+3/,
+      /December 31, 2026.*12:00/,
     );
     expect(host.querySelector('[data-testid="deletion-open"]')).toBeNull();
     click(host.querySelector('[data-testid="deletion-restore"]') as HTMLElement);

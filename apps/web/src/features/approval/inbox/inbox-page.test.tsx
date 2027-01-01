@@ -89,9 +89,8 @@ describe("the waiting requests", () => {
   it("writes the due time in the zone the person saved, not the zone of the run", async () => {
     localStorage.setItem("shoutory.zone", "Asia/Dubai");
     await open([inboxRow(1)]);
-    const written = (rows()[0] as HTMLElement).querySelector("time")?.textContent ?? "";
-    expect(written).toContain("GMT+4");
-    expect(written).not.toContain("UTC");
+    const written = (rows()[0] as HTMLElement).querySelector("time")?.textContent;
+    expect(written).toBe("June 1, 2099 at 10:00 AM");
   });
 
   it("says nothing is waiting, and says it could not load with a retry", async () => {

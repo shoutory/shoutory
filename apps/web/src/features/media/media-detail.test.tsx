@@ -110,12 +110,14 @@ describe("one media file", () => {
 });
 
 describe("the facts of one media file", () => {
-  it("shows size, dimensions and the zone of its date; duration only for a video", async () => {
+  it("shows size, dimensions and its date in the person's zone; duration only for a video", async () => {
     setZone("UTC");
     const { host } = await visit({ medium: () => medium() });
     expect(text(host, "fact-dimensions")).toMatch(/640.*480/);
     expect(byId(host, "fact-duration")).toBeNull();
-    expect(byId(host, "fact-created")?.querySelector("time")?.textContent).toContain("UTC");
+    expect(byId(host, "fact-created")?.querySelector("time")?.textContent).toBe(
+      "November 22, 2026 at 10:00 AM",
+    );
     closeApp();
     const video = await visit({ medium: () => medium({ mime: "video/mp4", duration_ms: 65000 }) }, "ar");
     expect(text(video.host, "fact-duration")).toMatch(ARABIC);

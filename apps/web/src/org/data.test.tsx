@@ -78,7 +78,7 @@ describe("the organization data screen", () => {
     localStorage.setItem("shoutory.zone", "Asia/Riyadh");
     const { host, stub } = await open({ lifecycle: { orgGrace: () => json(IN_GRACE) } });
     expect(host.querySelector('[data-testid="org-deletion-state"]')?.textContent).toMatch(
-      /December 31, 2026.*12:00.*GMT\+3/,
+      /December 31, 2026.*12:00/,
     );
     expect(host.querySelector('[data-testid="org-deletion-open"]')).toBeNull();
     click(host.querySelector('[data-testid="org-deletion-restore"]') as HTMLElement);

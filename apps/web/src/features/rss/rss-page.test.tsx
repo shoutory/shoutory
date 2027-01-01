@@ -157,10 +157,11 @@ describe("what the feeds screen shows for a feed and for who is looking", () => 
     }
   });
 
-  it("names the address in its own direction and the time with its zone", async () => {
+  it("names the address in its own direction and writes the time in the person's zone", async () => {
+    localStorage.setItem("shoutory.zone", "Africa/Cairo");
     await open();
     expect(byId("rss-row")?.querySelector("bdi")?.getAttribute("dir")).toBe("ltr");
-    expect(byId("rss-row")?.querySelector("time")?.textContent).toMatch(/UTC|GMT/);
+    expect(byId("rss-row")?.querySelector("time")?.textContent).toMatch(/^Nov 27, 2026, 12:00 PM$/);
   });
 
   it("renders in Arabic with the feeds heading and a table that has a caption and column headers", async () => {

@@ -216,9 +216,7 @@ describe("the time of a request in the approvals queue", () => {
   it("is written in the saved zone and not in the zone of the run", async () => {
     localStorage.setItem("shoutory.zone", "Asia/Dubai");
     await visit("/o/o1/approvals", { approvals: pagedAnswer([approvalOf(1, 1)]) });
-    const written = document.querySelector("time")?.textContent ?? "";
-    expect(written).toContain("GMT+4");
-    expect(written).not.toContain("UTC");
+    expect(document.querySelector("time")?.textContent).toBe("December 1, 2026 at 1:00 PM");
   });
 });
 

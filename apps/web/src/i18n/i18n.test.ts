@@ -85,6 +85,17 @@ describe("digits and calendar per locale for fixed instants", () => {
     expect(formatDate(INSTANT, prefs, "UTC")).toBe(date);
   });
 
+  it.each([
+    ["the person's own, unnamed", "Africa/Cairo", /^2:00 PM$/],
+    ["another's, named", "UTC", /^12:00 PM UTC$/],
+    ["another with the same clock, named still", "Europe/Helsinki", /^2:00 PM GMT\+2$/],
+  ])("a time in a zone that is %s", (_name, zone, shown) => {
+    localStorage.setItem("shoutory.zone", "Africa/Cairo");
+    const time = { hour: "numeric", minute: "2-digit", timeZoneName: "short" } as const;
+    expect(formatDate(INSTANT, { locale: "en", digits: "latn" }, zone, time)).toMatch(shown);
+    localStorage.clear();
+  });
+
   it("a date is shown in the zone it is given", () => {
     const prefs = { locale: "en", digits: "latn" } as const;
     expect(formatDate(INSTANT, prefs, "Pacific/Chatham")).toBe("November 20, 2026");

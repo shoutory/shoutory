@@ -450,8 +450,7 @@ describe("the times of a decision, in the saved zone", () => {
   it("writes the decision line in the zone the person saved, not the zone of the run", async () => {
     localStorage.setItem("shoutory.zone", "Asia/Dubai");
     await open(requestView({ decisions: [decision({})] }));
-    expect(zoned(byId("approval-decision"))).toContain("GMT+4");
-    expect(zoned(byId("approval-decision"))).not.toContain("UTC");
+    expect(zoned(byId("approval-decision"))).toBe("June 1, 2099 at 1:00 PM");
   });
 
   it("writes the undo-until time of the impact dialog in the saved zone", async () => {
@@ -459,8 +458,7 @@ describe("the times of a decision, in the saved zone", () => {
     await open(requestView({ undo_until: "2099-06-01T06:00:00.000Z" }));
     await click(byId("approval-undo") as HTMLElement);
     await settle();
-    expect(zoned(byId("approval-impact"))).toContain("GMT+4");
-    expect(zoned(byId("approval-impact"))).not.toContain("UTC");
+    expect(zoned(byId("approval-impact"))).toBe("June 1, 2099 at 10:00 AM");
   });
 });
 

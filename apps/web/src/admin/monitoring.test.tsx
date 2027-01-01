@@ -267,7 +267,8 @@ describe("the time the figures were read", () => {
   it("is said once, under the title", async () => {
     const { host } = await open();
     expect(host.querySelector("main")?.textContent?.match(/as of/gi)).toHaveLength(1);
-    expect(host.querySelector("main")?.textContent).toMatch(/as of [\d:]+\s?[AP]M (UTC|GMT)/i);
+    // In the person's own zone, so no zone is written.
+    expect(host.querySelector("main")?.textContent).toMatch(/as of [\d:]+\s?[AP]M(?! ?(UTC|GMT))/i);
     for (const name of SECTIONS) expect(part(host, name), name).not.toMatch(/as of/i);
   });
 
@@ -512,10 +513,11 @@ describe("the servers", () => {
     expect(document.activeElement?.textContent).toBe("Servers");
   });
 
-  it("says since when each running server is up, with the time zone", async () => {
+  it("says since when each running server is up, in the person's own zone", async () => {
     const { host } = await open(servers(SERVER, gone));
     const rows = [...host.querySelectorAll('[data-testid="monitoring-servers"] tbody tr th')];
-    expect(rows[0]?.textContent).toMatch(/up since November 19, 2026.*(UTC|GMT)/i);
+    expect(rows[0]?.textContent).toMatch(/up since November 19, 2026/i);
+    expect(rows[0]?.textContent).not.toMatch(/GMT|UTC/);
     expect(rows[1]?.textContent).not.toMatch(/up since/i);
   });
 

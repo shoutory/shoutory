@@ -49,10 +49,10 @@ async function walkDeleteAndRestore(
   await expect(dialog).toBeHidden();
   await expect(page.getByTestId("deletion-state")).toBeVisible();
 
-  // The grace shows on every screen of the workspace, with the day and its time zone, and the workspace reads on.
+  // The grace shows on every screen of the workspace, with the day in the person's own zone, and the workspace reads on.
   await page.goto(`/w/${made.id}/settings/general`);
   await expect(banner).toContainText("will be deleted for good after");
-  await expect(banner).toContainText("UTC");
+  await expect(banner).not.toContainText(/UTC|GMT/);
 
   await page.getByTestId("deletion-restore").focus();
   await page.keyboard.press("Enter");

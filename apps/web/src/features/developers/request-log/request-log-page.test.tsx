@@ -150,6 +150,7 @@ describe("a row of the request log", () => {
   });
 
   it("shows the route left to right with its method, the status, the time taken, the id and the tool", async () => {
+    localStorage.setItem("shoutory.zone", "Africa/Cairo");
     stubLog({ rows: [call(7, { status: 403, tool: "list_channels", method: "POST", route: "/mcp" })] });
     await open();
     expect(byId("request-route")?.getAttribute("dir")).toBe("ltr");
@@ -158,7 +159,7 @@ describe("a row of the request log", () => {
     expect(byId("request-duration")?.textContent).toBe("34 ms");
     expect(byId("request-id")?.textContent).toBe("req-7");
     expect(byId("request-tool")?.textContent).toContain("list_channels");
-    expect(document.querySelector("time")?.textContent).toMatch(/UTC|GMT/);
+    expect(document.querySelector("time")?.textContent).toBe("December 20, 2026 at 12:00 PM");
   });
 
   it("says the page lists calls to this workspace, in Arabic too", async () => {

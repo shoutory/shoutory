@@ -279,12 +279,12 @@ describe("the state and health words of a card", () => {
 });
 
 describe("the dates of a card", () => {
-  it("names the zone of the check time and keeps the instant", async () => {
+  it("writes the check time in the person's zone, which needs no name, and keeps the instant", async () => {
     setZone("UTC");
     const { host } = await visit(listOf(row(1, { health: "ok", health_checked_at: CHECKED })));
     const time = part(host, 1, "card-checked")?.querySelector("time");
     expect(time?.getAttribute("datetime")).toBe(CHECKED);
-    expect(time?.textContent).toContain("UTC");
+    expect(time?.textContent).toBe("November 22, 2026 at 10:00 AM");
   });
 
   it.each([

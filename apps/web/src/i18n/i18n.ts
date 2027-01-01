@@ -1,4 +1,5 @@
 import { i18n, type Messages } from "@lingui/core";
+import { readZone } from "../account/prefs";
 import { browserKnowsZone, shownZone } from "../zones/known-zone";
 import { reloadReasonWords } from "./reason-words";
 
@@ -77,6 +78,7 @@ export function formatNumber(value: number, prefs: FormatPrefs, options?: Intl.N
   return new Intl.NumberFormat(tagOf(prefs), options).format(value);
 }
 
+// A zone is written only where it is not the person's own, which every other time on the page is in.
 export function formatDate(
   date: Date,
   prefs: FormatPrefs,
@@ -84,7 +86,9 @@ export function formatDate(
   options: Intl.DateTimeFormatOptions = { dateStyle: "long" },
 ) {
   const known = browserKnowsZone(timeZone);
-  const shown = new Intl.DateTimeFormat(tagOf(prefs), { ...options, timeZone: shownZone(timeZone) });
+  const { timeZoneName, ...plain } = options;
+  const named = timeZoneName !== undefined && timeZone === readZone() ? plain : options;
+  const shown = new Intl.DateTimeFormat(tagOf(prefs), { ...named, timeZone: shownZone(timeZone) });
   const text = shown.format(date);
   // A time of day moved to UTC says so, unless its format names the zone already.
   const timed = options.hour !== undefined || options.timeStyle !== undefined;

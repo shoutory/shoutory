@@ -68,11 +68,12 @@ describe("the shared preview page", () => {
     stubApi({ sharePreview: () => preview({ variants: [out] }) });
     const { host } = await openApp("/share/preview");
     await settle();
-    expect(host.textContent).toContain("GMT+9");
+    expect(host.textContent).toContain("December 11, 2026 at 9:00 PM");
     localStorage.removeItem("shoutory.zone");
   });
 
   it.each(["en", "ar"] as const)("names the zone of the planned time once (%s)", async (locale) => {
+    localStorage.setItem("shoutory.zone", "Asia/Tokyo");
     const utc = { local_due: "2026-12-10T09:00:00", due_tz: "UTC", due_at: "2026-12-10T09:00:00.000Z" };
     stubApi({ sharePreview: () => preview({ variants: [variant({ schedule: utc })] }) });
     const { host } = await openApp("/share/preview", locale);

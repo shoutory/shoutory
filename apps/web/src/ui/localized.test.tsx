@@ -77,7 +77,8 @@ describe("localized values", () => {
     expect(host.textContent).toBe(expected);
   });
 
-  it("a date-time names its time zone and carries the instant in the time element", () => {
+  it("a date-time names a zone that is not the person's own and carries the instant in the time element", () => {
+    localStorage.setItem("shoutory.zone", "Africa/Cairo");
     const host = render("en", <LocalizedDateTime value={INSTANT} timeZone="UTC" />);
     expect(host.querySelector("time")?.getAttribute("datetime")).toBe("2026-11-19T12:00:00.000Z");
     expect(host.textContent).toContain("November 19, 2026");

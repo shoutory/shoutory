@@ -164,9 +164,10 @@ describe("a pool that a fill once found empty", () => {
     expect(byId("evergreen-status")?.textContent).toContain(words);
   });
 
-  it("names the time with its zone", async () => {
+  it("writes the time in the person's own zone, which needs no name", async () => {
+    localStorage.setItem("shoutory.zone", "Africa/Cairo");
     await open();
-    expect(byId("evergreen-pool")?.querySelector("time")?.textContent).toMatch(/UTC|GMT/);
+    expect(byId("evergreen-pool")?.querySelector("time")?.textContent).toMatch(/^Nov 27, 2026, 12:00 PM$/);
   });
 });
 

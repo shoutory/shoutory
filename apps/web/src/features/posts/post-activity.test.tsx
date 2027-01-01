@@ -95,11 +95,12 @@ describe("who and when in the activity", () => {
     expect(rows[0]?.textContent?.replace(/[⁦-⁩]/g, "")).toContain(words);
   });
 
-  it("keeps the order given, newest first, sets a name apart and names the time zone", async () => {
+  it("keeps the order given, newest first, sets a name apart and writes the time in the person's zone", async () => {
+    localStorage.setItem("shoutory.zone", "Africa/Cairo");
     const { rows } = await visit([entry("post.edited", member), entry("post.created", member)]);
     expect(rows.map((row) => row.textContent?.includes("Created"))).toEqual([false, true]);
     expect(rows[0]?.querySelector('bdi[dir="auto"]')?.textContent).toBe("Dana");
-    expect(rows[0]?.querySelector("time")?.textContent).toMatch(/UTC|GMT/);
+    expect(rows[0]?.querySelector("time")?.textContent).toBe("December 2, 2026 at 12:00 PM");
   });
 
   it.each([
