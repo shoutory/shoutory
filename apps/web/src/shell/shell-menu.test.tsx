@@ -1,5 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  byText,
+  click,
   closeApp,
   type Organization,
   openApp,
@@ -10,7 +12,10 @@ import {
   WORKSPACES,
 } from "../../test/support/app";
 
-afterEach(closeApp);
+afterEach(() => {
+  closeApp();
+  vi.restoreAllMocks();
+});
 
 const PERSONAL: Organization = { id: "o1", name: "Me", slug: "me", type: "personal", org_role: "owner" };
 const personal = {
@@ -79,6 +84,56 @@ describe("the current page", () => {
     const { host } = await openApp("/w/w1/media");
     const other = nav(host).querySelector('[data-testid="nav-calendar"]') as HTMLElement;
     expect(other.className).toContain("not-aria-[current]:hover:bg-surface-2");
+  });
+});
+
+// Thirteen pages break a row of tabs in two, so Settings has a list of its own.
+describe("the pages inside Settings", () => {
+  const under = (query: string) =>
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (asked) =>
+        ({
+          matches: asked === query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }) as never,
+    );
+  const inner = (host: ParentNode) => host.querySelector('main nav[aria-label="Settings"]') as HTMLElement;
+
+  it("are a list at the start side of the page at a desk, beside what the page shows", async () => {
+    stubApi();
+    const { host } = await openApp("/w/w1/settings/general");
+    const list = inner(host);
+    for (const part of ["flex-col"]) expect(list.classList).toContain(part);
+    expect(list.querySelector('[data-testid="tab-general"]')?.getAttribute("aria-current")).toBe("page");
+    expect(list.querySelectorAll("a").length).toBeGreaterThan(3);
+    const beside = list.nextElementSibling as HTMLElement;
+    expect(list.parentElement?.classList).toContain("grid");
+    expect(beside.contains(list)).toBe(false);
+    // The title stands above both; beside the list is what the page shows.
+    expect(beside.textContent).toContain("Late publish window");
+  });
+
+  it("are one select under a desk, which goes to the page chosen", async () => {
+    under("(width < 64rem)");
+    stubApi();
+    const { host, router } = await openApp("/w/w1/settings/general");
+    expect(inner(host).querySelector("a")).toBeNull();
+    const select = inner(host).querySelector('[data-testid="settings-page"]') as HTMLElement;
+    expect(select.textContent).toContain("General");
+    click(select);
+    await settle();
+    click(byText(document.body, '[role="option"]', "Link shortener"));
+    await settle();
+    expect(router.state.location.pathname).toBe("/w/w1/settings/link-shortener");
+  });
+
+  it("leave other sections their tabs under a desk", async () => {
+    under("(width < 64rem)");
+    stubApi();
+    const { host } = await openApp("/w/w1/campaigns");
+    expect(host.querySelector('[data-testid="tab-labels"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="settings-page"]')).toBeNull();
   });
 });
 

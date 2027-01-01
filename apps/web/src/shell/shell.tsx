@@ -22,7 +22,7 @@ import { lastWorkspace, rememberWorkspace } from "./last-workspace";
 import { NoticeLine, NoticeProvider } from "./notice";
 import { OfflineBanner } from "./offline-banner";
 import { MenuButton, Rail } from "./rail";
-import { SectionNav } from "./section-nav";
+import { SectionFrame } from "./section-nav";
 import { useCan, useShellData, useShellWorkspace, type Workspace } from "./shell-data";
 import { Switchers } from "./switcher";
 import { TodayCard } from "./today-cards";
@@ -127,8 +127,9 @@ export function Shell() {
               <ArchiveBanners />
               <RestoreBanner />
               <TitleSlot>
-                <SectionNav />
-                <Outlet />
+                <SectionFrame>
+                  <Outlet />
+                </SectionFrame>
               </TitleSlot>
             </main>
           </div>

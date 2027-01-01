@@ -195,6 +195,30 @@ for (const locale of LOCALES) {
   });
 }
 
+// The pages of Settings stand beside the page at a desk and in one select under it, and neither widens the page.
+for (const [width, beside] of [
+  [390, false],
+  [768, false],
+  [1280, true],
+] as const) {
+  test(`settings at ${width}: its pages in a ${beside ? "list at the start side" : "select"}`, async ({
+    browser,
+  }) => {
+    const found = screenOf("general");
+    const viewport = { width, height: 900 };
+    const options = { audience: found.audience, locale: "en", theme: "light", viewport } as const;
+    await inPage(browser, options, async (page) => {
+      await openScreen(page, found, browser);
+      await expect(page.getByTestId("settings-page")).toHaveCount(beside ? 0 : 1);
+      await expect(page.getByTestId("tab-general")).toHaveCount(beside ? 1 : 0);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflow).toBe(0);
+    });
+  });
+}
+
 // A grid of cards fills its width, and the cards that share a row end level.
 for (const screen of ["channels", "ideas"]) {
   for (const width of [390, 768, 1280]) {
