@@ -10434,7 +10434,7 @@ msgstr "Posts held back"
 
 #. js-lingui-explicit-id
 msgid "notices.drafts_day_30"
-msgstr "Posts held for {who} are back in your drafts. Nothing was deleted."
+msgstr "Posts held for {who} are back in drafts. Nothing was deleted."
 
 #. js-lingui-explicit-id
 msgid "account.data.erasure.stays"

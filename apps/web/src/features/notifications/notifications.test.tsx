@@ -154,7 +154,7 @@ const SENTENCES: [string, string, Record<string, unknown>, RegExp, string][] = [
     "drafts_day_30",
     "30d",
     { name: "Acme Page" },
-    /Posts held for .*Acme Page.* are back in your drafts/,
+    /Posts held for .*Acme Page.* are back in drafts/,
     `${home}/posts/${SUBJECT}`,
   ],
   [

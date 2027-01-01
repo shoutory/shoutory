@@ -241,7 +241,7 @@ const REFUSED: [string, (ws: string) => Promise<Who>][] = [
   ["a portal contact", async (ws) => userAuthor(await t.admin((client) => plantContact(client, ws)))],
 ];
 
-describe("the fan-out writes nothing for a person who may not have the notification", () => {
+describe("the fan-out tells the admins in place of a person who may not have the notification", () => {
   it.each(REFUSED)("%s", async (_name, plant) => {
     const ws = await t.admin((client) => freshWorkspace(client));
     const control = await failedOperation(ws);
@@ -250,8 +250,10 @@ describe("the fan-out writes nothing for a person who may not have the notificat
     const { who, kind } = await plant(ws);
     const made = await failedOperation(ws, who, kind);
     const answer = await fanOut("operation.failed", randomUUID(), ws, failed(made.operation));
-    expect([answer.error, answer.rows[0]?.written]).toEqual([undefined, 0]);
-    expect(await forSubject(made.operation)).toEqual([]);
+    expect([answer.error, answer.rows[0]?.written]).toEqual([undefined, 2]);
+    expect((await forSubject(made.operation)).map((row) => row.user_id).sort()).toEqual(
+      sorted([U.owner, U.admin]),
+    );
     expect((await forSubject(control.operation)).map((row) => row.user_id)).toEqual([U.editor]);
   });
 

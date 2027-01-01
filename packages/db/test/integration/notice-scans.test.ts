@@ -379,7 +379,7 @@ describe("held media candidates use the one held-media predicate", () => {
     ["a service", ["service", randomUUID()]],
     ["a person who is no member of the workspace", ["user", U.bOwner]],
   ] as [string, [string, string]][])(
-    "a held variant of a post written by %s has no recipient and is not listed",
+    "a held variant of a post written by %s is listed, for those who manage the workspace",
     async (_name, author) => {
       const planted = await plantTarget({
         schedule: "scheduled",
@@ -387,7 +387,7 @@ describe("held media candidates use the one held-media predicate", () => {
         media: await asset("processing"),
         author,
       });
-      expect(await levelsOf(planted.variant)).toEqual([]);
+      expect(await levelsOf(planted.variant)).toEqual(["held"]);
     },
   );
 
@@ -479,6 +479,17 @@ describe("a missed post of someone who left is told to the admins", () => {
     (await run("SELECT user_id FROM app.notice_recipients($1, $2, $3)", [WA, kind, subject]))
       .map((row) => row.user_id)
       .sort();
+  const managers = async () =>
+    (
+      await rows(
+        `SELECT m.user_id FROM app.workspace_members AS m JOIN app.roles AS r ON r.id = m.role_id
+         WHERE m.workspace_id = $1 AND m.status = 'active' AND 'settings.manage' = ANY (r.permissions)
+           AND NOT app.user_suspended(m.user_id)`,
+        [WA],
+      )
+    )
+      .map((row) => row.user_id)
+      .sort();
 
   it("media that holds the post", async () => {
     const planted = await plantTarget({
@@ -488,7 +499,7 @@ describe("a missed post of someone who left is told to the admins", () => {
     });
     await left(planted.post);
     expect(await levelsOf(planted.variant)).toEqual(["held"]);
-    expect(await told("held_media", planted.variant)).toEqual([U.owner, U.admin].sort());
+    expect(await told("held_media", planted.variant)).toEqual(await managers());
   });
 
   it("a draft after thirty days", async () => {
@@ -499,7 +510,7 @@ describe("a missed post of someone who left is told to the admins", () => {
     );
     await left(planted.post);
     expect((await candidates(planted.post)).map((row) => row.kind)).toEqual(["drafts_day_30"]);
-    expect(await told("drafts_day_30", planted.post)).toEqual([U.owner, U.admin].sort());
+    expect(await told("drafts_day_30", planted.post)).toEqual(await managers());
   });
 });
 

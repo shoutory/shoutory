@@ -313,14 +313,14 @@ const NOTICE_TEMPLATES = {
   }),
   drafts_day_30: notice({
     en: {
-      subject: (v) => `Posts held for ${channelOf("en", v)} are back in your drafts`,
+      subject: (v) => `Posts held for ${channelOf("en", v)} are back in drafts`,
       text: (v) =>
-        `${channelOf("en", v)} was not reconnected within 30 days, so the posts waiting for it are back in your drafts. Nothing was deleted. Choose another channel, or reconnect it and schedule them again.`,
+        `${channelOf("en", v)} was not reconnected within 30 days, so the posts waiting for it are back in drafts. Nothing was deleted. Choose another channel, or reconnect it and schedule them again.`,
     },
     ar: {
-      subject: (v) => `عادت المنشورات المنتظرة للقناة ${channelOf("ar", v)} إلى مسوداتك`,
+      subject: (v) => `عادت المنشورات المنتظرة للقناة ${channelOf("ar", v)} إلى المسودات`,
       text: (v) =>
-        `لم تُعد ربط القناة ${channelOf("ar", v)} خلال 30 يومًا، فعادت المنشورات المنتظرة لها إلى مسوداتك. لم يُحذف شيء. اختر قناة أخرى، أو أعد ربطها وجدول المنشورات من جديد.`,
+        `لم تُعد ربط القناة ${channelOf("ar", v)} خلال 30 يومًا، فعادت المنشورات المنتظرة لها إلى المسودات. لم يُحذف شيء. اختر قناة أخرى، أو أعد ربطها وجدول المنشورات من جديد.`,
     },
   }),
   feed_failing: notice({

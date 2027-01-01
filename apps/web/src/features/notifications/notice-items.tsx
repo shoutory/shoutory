@@ -126,7 +126,7 @@ function useScanSentence() {
       case "drafts_day_30":
         return t({
           id: "notices.drafts_day_30",
-          message: `Posts held for ${who} are back in your drafts. Nothing was deleted.`,
+          message: `Posts held for ${who} are back in drafts. Nothing was deleted.`,
         });
       case "feed_failing":
         return t({

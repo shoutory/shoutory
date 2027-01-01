@@ -10434,7 +10434,7 @@ msgstr "منشورات محتجزة"
 
 #. js-lingui-explicit-id
 msgid "notices.drafts_day_30"
-msgstr "عادت المنشورات المنتظرة لـ {who} إلى مسوداتك. لم يُحذف شيء."
+msgstr "عادت المنشورات المنتظرة لـ {who} إلى المسودات. لم يُحذف شيء."
 
 #. js-lingui-explicit-id
 msgid "account.data.erasure.stays"
