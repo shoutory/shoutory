@@ -91,8 +91,7 @@ describe("a saved form and a list on its way", () => {
     await settle();
     await press("recurring-new");
     expect(byId("recurring-no-drafts")).toBeNull();
-    expect(byId("recurring-editor")?.querySelector('[role="status"]')?.textContent).toContain(
-      "Loading your drafts",
-    );
+    const status = () => byId("recurring-editor")?.querySelector('[role="status"]')?.textContent;
+    await vi.waitFor(() => expect(status()).toContain("Loading your drafts"));
   });
 });

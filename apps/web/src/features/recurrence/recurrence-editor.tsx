@@ -11,6 +11,7 @@ import { Button } from "../../ui/button";
 import { Choice, Choices } from "../../ui/choices";
 import { Dialog } from "../../ui/dialog";
 import { ErrorPanel } from "../../ui/error-panel";
+import { LoadingStatus } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
 import { Select } from "../../ui/select";
 import { TextField } from "../../ui/text-field";
@@ -151,13 +152,13 @@ function RepeatFields({ draft, change }: { draft: RuleDraft; change: (part: Part
 
 function TemplatePicker({
   drafts,
-  loading,
+  reading,
   current,
   onChange,
 }: {
   drafts: readonly DraftRow[];
-  /** The drafts are still being read, so none can be called missing yet. */
-  loading: boolean;
+  /** Reads the drafts again while they are still on their way, so none can be called missing yet; else null. */
+  reading: (() => void) | null;
   current: string;
   onChange: (id: string) => void;
 }) {
@@ -177,12 +178,9 @@ function TemplatePicker({
       t({ id: "recurring.editor.template.blank", message: "Draft with no text" }),
   }));
   const options = [...own, ...named].filter((option) => option.value !== "");
-  if (options.length === 0 && loading) {
-    return (
-      <p data-testid="recurring-drafts-loading" role="status" className="text-text-muted">
-        <Trans id="recurring.editor.drafts_loading">Loading your drafts</Trans>
-      </p>
-    );
+  if (options.length === 0 && reading !== null) {
+    const label = <Trans id="recurring.editor.drafts_loading">Loading your drafts</Trans>;
+    return <LoadingStatus shape="rows" label={label} retry={reading} />;
   }
   if (options.length === 0) {
     return (
@@ -279,7 +277,7 @@ interface EditorProps {
   /** The rule being changed, or null for a new one. */
   rule: Rule | null;
   drafts: readonly DraftRow[];
-  draftsLoading: boolean;
+  readingDrafts: (() => void) | null;
   /** The zone a new rule starts in. */
   zone: string;
   onClose: () => void;
@@ -372,7 +370,7 @@ function EditorBody(props: EditorProps) {
         />
         <TemplatePicker
           drafts={drafts}
-          loading={props.draftsLoading}
+          reading={props.readingDrafts}
           current={draft.template}
           onChange={(template) => change({ template })}
         />
