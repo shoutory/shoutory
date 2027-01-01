@@ -1154,6 +1154,52 @@ describe("the error file for rows that are hard to write", () => {
   });
 });
 
+describe("the import review marks stale counts, reads the job again after a lost answer, and names a refused cancel", () => {
+  const edited = { row_no: 1, version: 2, errors: [], valid: true };
+  const job = { ...VALIDATED, imported: 0, failed: 0 };
+  const jobReads = (stub: ReturnType<typeof stubComposerApi>) => calls(stub, "GET", `/imports/${JOB}`).length;
+
+  it("says the counts are from before an edit whose recount failed, and counts again on asking", async () => {
+    let failing = false;
+    await open({
+      answer: (call) => (call.method === "PATCH" ? json({ data: edited }) : undefined),
+      job: () => (failing ? failure(500, "internal_error", {}) : json({ data: { ...job, valid: 1 } })),
+    });
+    await pick(csv());
+    failing = true;
+    await press("import-row-edit-open");
+    await press("import-edit-save");
+    expect(byId("import-counts-stale")?.textContent).toContain("before your last change");
+    failing = false;
+    await press("import-recount");
+    expect(byId("import-counts-stale")).toBeNull();
+  });
+
+  it.each([
+    ["Import", "import-commit", (call: Call) => call.path.endsWith("/commit")],
+    ["Cancel", "import-cancel", (call: Call) => call.method === "DELETE"],
+  ])("reads the job again after the answer to %s is lost", async (_name, control, sent) => {
+    const stub = await open({
+      answer: (call) => (sent(call) ? Promise.reject(new TypeError("Failed to fetch")) : undefined),
+    });
+    await pick(csv());
+    const before = jobReads(stub);
+    await press(control);
+    expect(jobReads(stub)).toBeGreaterThan(before);
+  });
+
+  it("says a refused cancel did not cancel, not that the import failed", async () => {
+    await open({
+      answer: (call) => (call.method === "DELETE" ? failure(409, "conflict", {}) : undefined),
+    });
+    await pick(csv());
+    await press("import-cancel");
+    const alert = document.querySelector('[role="alert"]')?.textContent ?? "";
+    expect(alert).toContain("The import was not cancelled");
+    expect(alert).not.toContain("did not finish");
+  });
+});
+
 describe("the buttons of the error file", () => {
   it("is busy while the rows are read and gives the file only when they all were", async () => {
     const file = captureDownload();

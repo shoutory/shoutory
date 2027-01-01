@@ -4409,6 +4409,10 @@ msgid "admin.system.write_failed"
 msgstr "Could not write to the storage"
 
 #. js-lingui-explicit-id
+msgid "import.review.recount"
+msgstr "Count again"
+
+#. js-lingui-explicit-id
 msgid "approval.off.loading"
 msgstr "Counting the posts that are waiting"
 
@@ -14221,6 +14225,10 @@ msgid "import.review.failed.what"
 msgstr "The import did not finish"
 
 #. js-lingui-explicit-id
+msgid "import.cancel.failed.what"
+msgstr "The import was not cancelled"
+
+#. js-lingui-explicit-id
 msgid "auth.invite.for"
 msgstr "The invitation is for <0>{email}</0>."
 
@@ -14960,6 +14968,10 @@ msgstr "These colours are too faint to read"
 #. js-lingui-explicit-id
 msgid "admin.monitoring.unchecked"
 msgstr "These could not be checked: {list}."
+
+#. js-lingui-explicit-id
+msgid "import.review.counts_stale"
+msgstr "These counts are from before your last change."
 
 #. js-lingui-explicit-id
 msgid "ai.usage.estimate"
@@ -17807,6 +17819,10 @@ msgstr "We could not tell what happened"
 #. js-lingui-explicit-id
 msgid "restore.start.unknown.what"
 msgstr "We could not tell whether posting started"
+
+#. js-lingui-explicit-id
+msgid "import.cancel.unknown.what"
+msgstr "We could not tell whether the import was cancelled"
 
 #. js-lingui-explicit-id
 msgid "queues.move.lost"

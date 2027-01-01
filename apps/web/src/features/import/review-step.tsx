@@ -1,7 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useEffect, useRef, useState } from "react";
-import { type ApiError, request, uuidv7 } from "../../http/client";
+import { ApiError, outcomeUnknown, request, uuidv7 } from "../../http/client";
 import { formatNumber } from "../../i18n/i18n";
 import { Button } from "../../ui/button";
 import { useChange } from "../../ui/change-actions";
@@ -27,7 +27,13 @@ import { RowsTable } from "./rows-table";
 // The import is sent with one key for this review, so pressing the button again after a lost answer continues the same
 // import instead of starting another.
 // The request only starts the posts, fifty rows at a time; the page asks the job until it is done.
-function useCommit(base: string, job: string, mode: Mode, onCommitted: (result: Committed) => void) {
+function useCommit(
+  base: string,
+  job: string,
+  mode: Mode,
+  onCommitted: (result: Committed) => void,
+  onFailure: (error: ApiError) => void,
+) {
   const key = useRef(uuidv7());
   const mounted = useRef(true);
   const [seen, setSeen] = useState<Job | null>(null);
@@ -46,15 +52,72 @@ function useCommit(base: string, job: string, mode: Mode, onCommitted: (result: 
     });
     const found = await settledJob(base, job, { onSeen: setSeen, alive: () => mounted.current });
     if (found?.state === "done") onCommitted(committedSchema.parse(found));
-  });
+  }, onFailure);
   return { ...commit, seen };
 }
 
-function useCancel(base: string, job: string, onCancelled: (kept: number) => void) {
+function useCancel(
+  base: string,
+  job: string,
+  onCancelled: (kept: number) => void,
+  onFailure: (error: ApiError) => void,
+) {
   return useChange(async () => {
     const answer = await request(cancelledSchema, `${base}/${job}`, { method: "DELETE" });
     onCancelled(answer.kept_media);
-  });
+  }, onFailure);
+}
+
+// The counts of the job, which come from the server and never from the screen's own sums. They are behind from an edit
+// until the read after it answers, and stay marked so while that read fails.
+function useCounts(base: string, first: Validated) {
+  const [job, setJob] = useState<Validated>(first);
+  const [behind, setBehind] = useState<"fresh" | "reading" | "failed">("fresh");
+  const recount = () => {
+    setBehind("reading");
+    void request(jobSchema, `${base}/${first.id}`).then(
+      (now) => {
+        const { id, state, total, valid, schedulable, invalid } = now;
+        setJob({ id, state, total, valid, schedulable, invalid });
+        setBehind("fresh");
+      },
+      (error: unknown) => {
+        if (!(error instanceof ApiError)) throw error;
+        setBehind("failed");
+      },
+    );
+  };
+  return { job, behind, recount };
+}
+
+function Stale({ behind, recount }: { behind: "reading" | "failed"; recount: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3" data-testid="import-counts-stale">
+      <p role="status">
+        <Trans id="import.review.counts_stale">These counts are from before your last change.</Trans>
+      </p>
+      <Button data-testid="import-recount" busy={behind === "reading"} onPress={recount}>
+        <Trans id="import.review.recount">Count again</Trans>
+      </Button>
+    </div>
+  );
+}
+
+function CancelFailure({ error }: { error: ApiError }) {
+  const unknown = outcomeUnknown(error);
+  return (
+    <ErrorPanel
+      focusOnMount
+      error={error}
+      what={
+        unknown ? (
+          <Trans id="import.cancel.unknown.what">We could not tell whether the import was cancelled</Trans>
+        ) : (
+          <Trans id="import.cancel.failed.what">The import was not cancelled</Trans>
+        )
+      }
+    />
+  );
 }
 
 function Counts({ job }: { job: Validated }) {
@@ -225,27 +288,17 @@ export function ReviewStep({ workspace, job: first, onCommitted, onCancelled }: 
   const base = `/api/v1/workspaces/${workspace}/imports`;
   const [onlyInvalid, setOnlyInvalid] = useState(false);
   const [mode, setMode] = useState<Mode>("schedule");
-  const [counts, setCounts] = useState<Validated>(first);
-  const job = counts;
-  const commit = useCommit(base, job.id, mode, (result) => onCommitted(result, job));
-  const cancel = useCancel(base, job.id, onCancelled);
-  const failure = commit.failure ?? cancel.failure;
-  // A saved row edit changes how many rows are valid; the numbers come from the job, never from the screen's own sums.
-  const recount = () => {
-    void request(jobSchema, `${base}/${job.id}`).then((now) =>
-      setCounts({
-        id: now.id,
-        state: now.state,
-        total: now.total,
-        valid: now.valid,
-        schedulable: now.schedulable,
-        invalid: now.invalid,
-      }),
-    );
+  const { job, behind, recount } = useCounts(base, first);
+  // A lost answer says nothing of what the server did, so the job is read again.
+  const lost = (error: ApiError) => {
+    if (outcomeUnknown(error)) recount();
   };
+  const commit = useCommit(base, job.id, mode, (result) => onCommitted(result, job), lost);
+  const cancel = useCancel(base, job.id, onCancelled, lost);
   return (
     <section className="flex flex-col gap-5" data-testid="import-review">
       <Counts job={job} />
+      {behind === "fresh" ? null : <Stale behind={behind} recount={recount} />}
       <ModeChoice mode={mode} onMode={setMode} />
       {job.invalid === 0 ? null : (
         <div className="flex flex-wrap items-center gap-5">
@@ -278,7 +331,8 @@ export function ReviewStep({ workspace, job: first, onCommitted, onCancelled }: 
           is no undo for the whole file.
         </Trans>
       </p>
-      {failure ? <Failure error={failure} /> : null}
+      {commit.failure ? <Failure error={commit.failure} /> : null}
+      {cancel.failure ? <CancelFailure error={cancel.failure} /> : null}
       <Actions valid={job.valid} started={job.state === "committing"} commit={commit} cancel={cancel} />
     </section>
   );
