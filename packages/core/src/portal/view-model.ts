@@ -112,6 +112,10 @@ const sendState = (answer: HoldAnswer | undefined) => (answer === undefined ? nu
 export const variantsOf = (row: PortalViewRow): VariantView[] =>
   buildVariantViews(row.snapshot, row.targets, row.channels);
 
+/** The channel under this number of the page; nothing for a number the page does not have. */
+export const portalChannelId = (row: PortalViewRow, ref: number): string | undefined =>
+  variantsOf(row)[ref]?.channel.id;
+
 function portalVariants(
   views: readonly VariantView[],
   row: PortalViewRow,

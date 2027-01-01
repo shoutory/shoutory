@@ -62,9 +62,9 @@ export interface SharePreviewRow {
   readonly expires_at: string;
 }
 
-/** The post as the client sees it: one variant per channel, text as tokens, no id of a channel, variant or author. */
-export function sharePreviewAnswer(row: SharePreviewRow, providers: MarksByProvider): SharePreview {
-  const views = buildVariantViews(
+// The variants in the order the page numbers them.
+const previewViews = (row: SharePreviewRow) =>
+  buildVariantViews(
     row.snapshot,
     row.targets.map((target) => ({ ...target, variant_id: "" })),
     Object.fromEntries(
@@ -74,6 +74,14 @@ export function sharePreviewAnswer(row: SharePreviewRow, providers: MarksByProvi
       ]),
     ),
   );
+
+/** The channel under this number of the page; nothing for a number the page does not have. */
+export const previewChannelId = (row: SharePreviewRow, ref: number): string | undefined =>
+  previewViews(row)[ref]?.channel.id;
+
+/** The post as the client sees it: one variant per channel, text as tokens, no id of a channel, variant or author. */
+export function sharePreviewAnswer(row: SharePreviewRow, providers: MarksByProvider): SharePreview {
+  const views = previewViews(row);
   return sharePreview.parse({
     variants: views.map((view, ref) => {
       const target = row.targets[ref];

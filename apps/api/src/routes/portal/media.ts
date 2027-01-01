@@ -1,18 +1,49 @@
+import { portalChannelId } from "@shoutory/core/portal/view-model";
 import type { StorageDriver } from "@shoutory/core/storage";
 import type { AppPool } from "@shoutory/db/pool";
 import { z } from "zod";
+import { servePicture } from "../../channels/picture.js";
 import { callDefiner } from "../../errors/definer-refusal.js";
 import { Refusal } from "../../errors/refusal.js";
 import { type App, defineRoute } from "../../http/define-route.js";
 import { requirePortal, withPortal } from "../../portal/session.js";
 import { servedProfile, typeOf } from "../media/library.js";
 import { rangedAnswer } from "../media/range.js";
+import { readView } from "./review.js";
 
 // A medium of a request the grant shows, as one of its copies; the original is never served here.
 const params = z.strictObject({
   media_id: z.uuid().transform((id) => id.toLowerCase()),
   profile: servedProfile,
 });
+
+const pictureParams = z.strictObject({
+  request_id: z.uuid().transform((id) => id.toLowerCase()),
+  ref: z.coerce.number().int().nonnegative(),
+});
+
+// The picture of a channel of a request the grant shows, under the number the page gives it.
+function registerPortalPicture(app: App, pool: AppPool, storage: StorageDriver): void {
+  defineRoute(app, {
+    method: "get",
+    path: "/api/portal/review/{request_id}/picture/{ref}",
+    policy: "portal",
+    access: "none",
+    params: pictureParams,
+    handler: async ({ c, portal, params }) => {
+      const session = await requirePortal(portal, "review");
+      const { key } = await withPortal(pool, session, async (tx) => {
+        const view = await readView(tx, session, params.request_id);
+        return callDefiner<{ key: string | null }>(
+          tx,
+          "SELECT app.portal_review_picture($1, $2, $3) AS key",
+          [session.workspaceId, params.request_id, portalChannelId(view, params.ref) ?? null],
+        );
+      });
+      return servePicture(storage, key, c.req.raw);
+    },
+  });
+}
 
 export interface Served extends Record<string, unknown> {
   object_key: string;
@@ -22,6 +53,7 @@ export interface Served extends Record<string, unknown> {
 }
 
 export function registerPortalMedia(app: App, pool: AppPool, storage: StorageDriver): void {
+  registerPortalPicture(app, pool, storage);
   defineRoute(app, {
     method: "get",
     path: "/api/portal/branding/logo",

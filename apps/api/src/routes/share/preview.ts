@@ -1,9 +1,10 @@
-import { type SharePreviewRow, sharePreviewAnswer } from "@shoutory/core/portal/share-view";
+import { previewChannelId, type SharePreviewRow, sharePreviewAnswer } from "@shoutory/core/portal/share-view";
 import type { MarksByProvider } from "@shoutory/core/portal/shown-extras";
 import type { StorageDriver } from "@shoutory/core/storage";
 import type { AppPool } from "@shoutory/db/pool";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
+import { servePicture } from "../../channels/picture.js";
 import { callDefiner } from "../../errors/definer-refusal.js";
 import { type App, defineRoute } from "../../http/define-route.js";
 import { requirePortal, withPortal } from "../../portal/session.js";
@@ -20,6 +21,8 @@ const commentBody = z.strictObject({
   body: z.string().trim().min(1).max(2000),
   name: z.string().trim().min(1).max(80),
 });
+const pictureParams = z.strictObject({ ref: z.coerce.number().int().nonnegative() });
+const PREVIEW = "SELECT app.share_preview($1) AS view";
 const refuse: CommentChallenge = async () => false;
 
 export function registerSharePreview(
@@ -37,9 +40,7 @@ export function registerSharePreview(
     handler: async ({ portal }) => {
       const session = await requirePortal(portal, "preview");
       const { view } = await withPortal(pool, session, (tx) =>
-        callDefiner<{ view: SharePreviewRow }>(tx, "SELECT app.share_preview($1) AS view", [
-          session.workspaceId,
-        ]),
+        callDefiner<{ view: SharePreviewRow }>(tx, PREVIEW, [session.workspaceId]),
       );
       return sharePreviewAnswer(view, providers);
     },
@@ -69,7 +70,31 @@ export function registerSharePreview(
   });
 }
 
+// The picture of a channel the link shows, under the number the page gives it.
+function registerSharePicture(app: App, pool: AppPool, storage: StorageDriver): void {
+  defineRoute(app, {
+    method: "get",
+    path: "/api/share/preview/picture/{ref}",
+    policy: "portal",
+    access: "none",
+    params: pictureParams,
+    handler: async ({ c, portal, params }) => {
+      const session = await requirePortal(portal, "preview");
+      const { key } = await withPortal(pool, session, async (tx) => {
+        const { view } = await callDefiner<{ view: SharePreviewRow }>(tx, PREVIEW, [session.workspaceId]);
+        const channel = previewChannelId(view, params.ref) ?? null;
+        return callDefiner<{ key: string | null }>(tx, "SELECT app.share_preview_picture($1, $2) AS key", [
+          session.workspaceId,
+          channel,
+        ]);
+      });
+      return servePicture(storage, key, c.req.raw);
+    },
+  });
+}
+
 export function registerShareMedia(app: App, pool: AppPool, storage: StorageDriver): void {
+  registerSharePicture(app, pool, storage);
   defineRoute(app, {
     method: "get",
     path: "/api/share/media/{media_id}/{profile}",

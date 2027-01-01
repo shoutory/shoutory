@@ -2082,6 +2082,12 @@ const DEFINERS: Definer[] = [
   },
   { name: "channel_picture_read", args: "p_ws uuid, p_channel uuid", callers: APP_WORKER },
   { name: "channel_picture_set", args: "p_ws uuid, p_channel uuid, p_key text", callers: APP_WORKER },
+  { name: "share_preview_picture", args: "p_ws uuid, p_channel uuid", callers: ["shoutory_app"] },
+  {
+    name: "portal_review_picture",
+    args: "p_ws uuid, p_request uuid, p_channel uuid",
+    callers: ["shoutory_app"],
+  },
   {
     name: "oauth_flow_put",
     args: `flow_id uuid, workspace_id uuid, provider_id text, state_hash bytea, channel_id uuid, instance_host text, ${SEALED_FIELDS}, request_uri text`,
