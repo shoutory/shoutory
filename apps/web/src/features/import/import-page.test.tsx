@@ -651,6 +651,19 @@ describe("the edit of a row", () => {
     expect(byId("import-row-edit")).toBeNull();
     expect(calls(stub, "GET", `/imports/${JOB}`).length).toBeGreaterThan(1);
   });
+
+  it.each(["import-edit-cancel", "import-edit-save"])(
+    "returns focus to the button that opened the editor after %s",
+    async (control) => {
+      await open({ answer: patch(() => json({ data: edited })) });
+      await pick(csv());
+      await press("import-row-edit-open");
+      (byId(control) as HTMLElement).focus();
+      await press(control);
+      expect(byId("import-row-edit")).toBeNull();
+      expect(document.activeElement).toBe(byId("import-row-edit-open"));
+    },
+  );
 });
 
 describe("the done step after edits", () => {

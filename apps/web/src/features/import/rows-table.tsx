@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { readZone } from "../../account/prefs";
 import { ApiError, request } from "../../http/client";
 import { formatNumber } from "../../i18n/i18n";
@@ -232,7 +232,10 @@ function RowResult({ row }: { row: ImportRow }) {
 }
 
 /** A row can be edited while the job waits for review; a person who cannot edit posts sees no button. */
-function useRowColumns(editable: boolean, onOpen: (rowNo: number) => void): Column<ImportRow>[] {
+function useRowColumns(
+  editable: boolean,
+  onOpen: (rowNo: number, opener: Element) => void,
+): Column<ImportRow>[] {
   const { t } = useLingui();
   return [
     { id: "row", header: t({ id: "import.rows.col_row", message: "Row" }), cell: (row) => row.row_no },
@@ -259,7 +262,7 @@ function useRowColumns(editable: boolean, onOpen: (rowNo: number) => void): Colu
       className: "whitespace-nowrap",
       cell: ({ row_no: rowNo, post_id }) =>
         editable && post_id === null ? (
-          <Button data-testid="import-row-edit-open" onPress={() => onOpen(rowNo)}>
+          <Button data-testid="import-row-edit-open" onPress={(event) => onOpen(rowNo, event.target)}>
             <Trans id="import.rows.edit">Edit row {rowNo}</Trans>
           </Button>
         ) : null,
@@ -361,8 +364,16 @@ interface GridProps {
 function RowsGrid({ items, editable, editor }: GridProps) {
   const { t } = useLingui();
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
-  const close = (rowNo: number) => setOpen((now) => new Set([...now].filter((one) => one !== rowNo)));
-  const columns = useRowColumns(editable, (rowNo) => setOpen((now) => new Set(now).add(rowNo)));
+  const openers = useRef(new Map<number, Element>());
+  // Focus goes back before the form leaves, so that it is never left on the page itself.
+  const close = (rowNo: number) => {
+    (openers.current.get(rowNo) as HTMLElement | undefined)?.focus();
+    setOpen((now) => new Set([...now].filter((one) => one !== rowNo)));
+  };
+  const columns = useRowColumns(editable, (rowNo, opener) => {
+    openers.current.set(rowNo, opener);
+    setOpen((now) => new Set(now).add(rowNo));
+  });
   return (
     <div className="min-h-24">
       <DataTable
