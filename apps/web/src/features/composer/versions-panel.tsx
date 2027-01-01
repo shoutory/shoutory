@@ -167,9 +167,9 @@ function Sheet({ props, onClose }: { props: Props; onClose: () => void }) {
       isOpen
       onOpenChange={(open) => !open && onClose()}
       isDismissable={!busy}
-      className="fixed inset-0 z-40 flex justify-end bg-text/40"
+      className="motion-overlay fixed inset-0 z-40 flex justify-end bg-text/40"
     >
-      <Modal className="h-full w-full max-w-md overflow-auto bg-surface p-6 shadow-lg outline-none md:rounded-s-lg">
+      <Modal className="motion-drawer h-full w-full max-w-md overflow-auto bg-surface p-6 shadow-lg outline-none md:rounded-s-lg">
         <AriaDialog className="flex flex-col gap-4 outline-none">
           <Heading slot="title" className="font-heading text-xl">
             <Trans id="composer.versions.title">Version history</Trans>

@@ -36,6 +36,151 @@
 }
 
 /*
+ * How what comes and goes moves. React Aria marks a menu, a popover, a tooltip and a dialog while it enters and while it
+ * leaves. Leaving is quicker than coming, and under reduced motion only the fade is left.
+ */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    translate: 0 var(--slide);
+  }
+}
+
+@keyframes slide-out {
+  to {
+    opacity: 0;
+    translate: 0 var(--slide);
+  }
+}
+
+@keyframes grow-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+
+@keyframes grow-out {
+  to {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+
+@keyframes rise-in {
+  from {
+    translate: 0 100%;
+  }
+}
+
+@keyframes rise-out {
+  to {
+    translate: 0 100%;
+  }
+}
+
+/* A drawer comes from the end side, which --dir turns. */
+@keyframes enter-side {
+  from {
+    opacity: 0;
+    translate: calc(var(--dir) * 16px) 0;
+  }
+}
+
+@keyframes leave-side {
+  to {
+    opacity: 0;
+    translate: calc(var(--dir) * 16px) 0;
+  }
+}
+
+/* A menu, a popover or a tooltip hangs on one side of its opener, and slides 4 px from there. */
+[data-placement] {
+  --slide: -4px;
+}
+
+[data-placement="top"] {
+  --slide: 4px;
+}
+
+[data-placement][data-entering] {
+  animation: slide-in var(--motion-base);
+}
+
+[data-placement][data-exiting] {
+  animation: slide-out var(--motion-fast) forwards;
+}
+
+.motion-overlay[data-entering] {
+  animation: fade-in var(--motion-slow);
+}
+
+.motion-overlay[data-exiting] {
+  animation: fade-out var(--motion-base) forwards;
+}
+
+.motion-dialog[data-entering] {
+  animation: grow-in var(--motion-slow);
+}
+
+.motion-dialog[data-exiting] {
+  animation: grow-out var(--motion-base) forwards;
+}
+
+.motion-drawer[data-entering] {
+  animation: enter-side var(--motion-slow);
+}
+
+.motion-drawer[data-exiting] {
+  animation: leave-side var(--motion-base) forwards;
+}
+
+/* On a phone a dialog is a sheet at the bottom, and rises. */
+@media (width < 48rem) {
+  .motion-dialog[data-entering] {
+    animation-name: rise-in;
+  }
+
+  .motion-dialog[data-exiting] {
+    animation-name: rise-out;
+  }
+}
+
+/* biome-ignore-start lint/complexity/noImportantStyles: only another important rule beats the one that ends motion */
+@media (prefers-reduced-motion: reduce) {
+  [data-placement][data-entering],
+  .motion-overlay[data-entering],
+  .motion-dialog[data-entering],
+  .motion-drawer[data-entering] {
+    --fade: 100ms;
+    animation-name: fade-in !important;
+    animation-duration: var(--fade) !important;
+  }
+
+  [data-placement][data-exiting],
+  .motion-overlay[data-exiting],
+  .motion-dialog[data-exiting],
+  .motion-drawer[data-exiting] {
+    --fade: 100ms;
+    animation-name: fade-out !important;
+    animation-duration: var(--fade) !important;
+  }
+}
+/* biome-ignore-end lint/complexity/noImportantStyles: only another important rule beats the one that ends motion */
+
+/*
  * The two looks of a link: no screen sets a link's colour or underline itself. Inside a sentence a link is told by a
  * line, thin and low enough to clear the dots and tails of Arabic. One that stands alone, a name in a row or a list, is
  * read as a link by its place, so its line waits for the pointer or the keyboard.

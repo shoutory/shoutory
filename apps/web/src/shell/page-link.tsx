@@ -21,7 +21,7 @@ function usePrefetch() {
 
 /** A link of the menu or of tabs: the chosen look where one is, and a quieter fill under the pointer elsewhere. */
 export const CHOSEN =
-  "rounded-md border border-transparent outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus " +
+  "rounded-md border border-transparent transition-colors duration-100 outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus " +
   `not-aria-[current]:hover:bg-surface-2 ${CHOSEN_LOOK}`;
 
 /** A link of the menu or of a section's tabs. `here` marks an item one of whose other pages is open. */

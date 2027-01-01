@@ -53,7 +53,8 @@ const RANKS: Record<ButtonRank, { look: string; hover: string; linkHover: string
   },
 };
 
-const PRESS = "transition-[translate] duration-100 ease-out data-[pressed]:translate-y-px";
+const PRESS =
+  "transition-[translate,background-color,box-shadow] duration-100 ease-out data-[pressed]:translate-y-px";
 const UNAVAILABLE = "bg-surface-2 text-text-muted cursor-not-allowed";
 
 const CALLER_HANDLER = /^on(?:Press|Click|Key)/;

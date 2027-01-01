@@ -24,9 +24,9 @@ export function Dialog({
       onOpenChange={onOpenChange}
       isDismissable={!locked}
       isKeyboardDismissDisabled={locked}
-      className="fixed inset-0 z-40 flex items-end justify-center bg-text/40 md:items-center"
+      className="motion-overlay fixed inset-0 z-40 flex items-end justify-center bg-text/40 md:items-center"
     >
-      <Modal className="flex max-h-dvh w-full flex-col rounded-t-lg bg-surface p-6 shadow-lg outline-none md:max-w-lg md:rounded-lg">
+      <Modal className="motion-dialog flex max-h-dvh w-full flex-col rounded-t-lg bg-surface p-6 shadow-lg outline-none md:max-w-lg md:rounded-lg">
         <AriaDialog role={role} className="-m-1 flex min-h-0 flex-col gap-5 overflow-y-auto p-1 outline-none">
           <Heading slot="title" className="font-heading text-xl">
             {title}
