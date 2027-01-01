@@ -325,7 +325,7 @@ describe("the targets of a posts list row", () => {
       (r) => r.id === planted.post,
     );
     expect(Object.keys(row ?? {}).sort()).toEqual(
-      "approval_notice author_id author_kind author_name current_version_id excerpt id labels published_count state status target_count targets updated_at".split(
+      "approval_notice author_id author_kind author_name confirmed_by_person current_version_id excerpt excerpt_channel_id id labels published_count state status target_count targets updated_at".split(
         " ",
       ),
     );
