@@ -9,6 +9,7 @@ import { formatNumber } from "../../i18n/i18n";
 import { useCan, useShellData, type Workspace } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { ConfirmChange, changeCopy, Listed, useChange, useSubmissionKey } from "../../ui/change-actions";
+import { type Column, DataTable } from "../../ui/data-table";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
@@ -364,77 +365,63 @@ function Label({ row, names }: { row: Row; names: Providers }) {
   );
 }
 
-function Columns() {
+/** The button's own words and then the link's, so each Revoke says which link it ends. */
+function RevokeLink({ row, onRevoke }: { row: Row; onRevoke: (row: Row) => void }) {
   return (
-    <thead>
-      <tr>
-        <th className="pe-5 text-start">
-          <Trans id="client_links.col.link">Link</Trans>
-        </th>
-        <th className="pe-5 text-start">
-          <Trans id="client_links.col.status">Status</Trans>
-        </th>
-        <th className="pe-5 text-start">
-          <Trans id="client_links.col.expires">Works until</Trans>
-        </th>
-        <th className="sr-only">
-          <Trans id="client_links.col.action">Action</Trans>
-        </th>
-      </tr>
-    </thead>
+    <Button
+      id={`client-link-revoke-${row.id}`}
+      aria-labelledby={`client-link-revoke-${row.id} client-link-label-${row.id}`}
+      onPress={() => onRevoke(row)}
+    >
+      <Trans id="client_links.revoke">Revoke</Trans>
+    </Button>
   );
 }
 
 function Table({ rows, names, onRevoke }: { rows: Row[]; names: Providers; onRevoke: (row: Row) => void }) {
   const { t } = useLingui();
   const now = Date.now();
+  const columns: Column<Row>[] = [
+    {
+      id: "link",
+      header: t({ id: "client_links.col.link", message: "Link" }),
+      cell: (row) => (
+        <div id={`client-link-label-${row.id}`} className="min-w-40 max-w-80 break-words">
+          <Label row={row} names={names} />
+        </div>
+      ),
+    },
+    {
+      id: "status",
+      header: t({ id: "client_links.col.status", message: "Status" }),
+      cell: (row) => <Status status={statusOf(row, now)} />,
+    },
+    {
+      id: "expires",
+      header: t({ id: "client_links.col.expires", message: "Works until" }),
+      className: "whitespace-nowrap",
+      cell: (row) => <LocalizedDateTime value={new Date(row.expires_at)} timeZone={readZone()} />,
+    },
+    {
+      id: "action",
+      header: t({ id: "client_links.col.action", message: "Action" }),
+      className: "whitespace-nowrap",
+      cell: (row) =>
+        ["active", "opened"].includes(statusOf(row, now)) ? (
+          <RevokeLink row={row} onRevoke={onRevoke} />
+        ) : null,
+    },
+  ];
   return (
-    // biome-ignore lint/a11y/useSemanticElements: a region with a tab stop, so a keyboard can scroll a wide table
-    <div
-      role="region"
-      aria-label={t({ id: "client_links.list", message: "Client links" })}
-      className="relative overflow-x-auto"
-      data-testid="client-links-scroll"
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll container must be focusable to scroll by keyboard
-      tabIndex={0}
-    >
-      <table
-        aria-label={t({ id: "client_links.list", message: "Client links" })}
-        className="w-full text-start"
-      >
-        <Columns />
-        <tbody>
-          {rows
-            .map((row) => [row, statusOf(row, now)] as const)
-            .map(([row, status]) => (
-              <tr key={row.id} data-testid="client-link-row" data-kind={row.kind}>
-                <td className="py-2 pe-5" id={`client-link-label-${row.id}`}>
-                  <div className="min-w-40 max-w-80 break-words">
-                    <Label row={row} names={names} />
-                  </div>
-                </td>
-                <td className="py-2 pe-5">
-                  <Status status={status} />
-                </td>
-                <td className="py-2 pe-5 whitespace-nowrap">
-                  <LocalizedDateTime value={new Date(row.expires_at)} timeZone={readZone()} />
-                </td>
-                <td className="py-2 whitespace-nowrap">
-                  {status === "active" || status === "opened" ? (
-                    <Button
-                      id={`client-link-revoke-${row.id}`}
-                      aria-labelledby={`client-link-revoke-${row.id} client-link-label-${row.id}`}
-                      onPress={() => onRevoke(row)}
-                    >
-                      <Trans id="client_links.revoke">Revoke</Trans>
-                    </Button>
-                  ) : null}
-                </td>
-              </tr>
-            ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      label={t({ id: "client_links.list", message: "Client links" })}
+      testId="client-links-scroll"
+      uncaptioned
+      rows={rows}
+      rowId={(row) => row.id}
+      rowProps={(row) => ({ "data-testid": "client-link-row", "data-kind": row.kind })}
+      columns={columns}
+    />
   );
 }
 

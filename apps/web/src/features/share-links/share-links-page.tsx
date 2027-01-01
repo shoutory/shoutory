@@ -19,6 +19,7 @@ import {
   useHeadingFocus,
   useSubmissionKey,
 } from "../../ui/change-actions";
+import { type Column, DataTable } from "../../ui/data-table";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
@@ -324,7 +325,7 @@ function GrantStatus({ grant }: { grant: Grant }) {
   return <Trans id="share_links.status.unused">Not opened</Trans>;
 }
 
-function GrantRow({
+function GrantActions({
   grant,
   workspace,
   ways,
@@ -339,43 +340,24 @@ function GrantRow({
 }) {
   const { t } = useLingui();
   const { show } = ways;
-  // A stopped link can come back with its maker's right, so it can still be revoked or replaced.
-  const live = !["revoked", "expired"].includes(statusOf(grant));
   return (
-    <tr data-testid="grant-row">
-      <td className="py-2 pe-5">
-        <div className="min-w-40 max-w-80 break-words">
-          <DirText dir="ltr">{grant.contact_email}</DirText>
-        </div>
-      </td>
-      <td className="py-2 pe-5">
-        <GrantStatus grant={grant} />
-      </td>
-      <td className="py-2 pe-5 whitespace-nowrap">
-        <LocalizedDateTime value={new Date(grant.expires_at)} timeZone={readZone()} />
-      </td>
-      <td className="py-2">
-        {live ? (
-          <div className="flex gap-3 [&_button]:whitespace-nowrap">
-            {grant.scope === REVIEW_SCOPE && ways.mail ? (
-              <SendButton
-                label={t({ id: "share_links.resend", message: "Resend" })}
-                path={`/api/v1/workspaces/${workspace.id}/portal/grants/${grant.id}/resend`}
-                onDone={onChanged}
-              />
-            ) : null}
-            {grant.scope === REVIEW_SCOPE && show ? (
-              <Button onPress={() => show({ id: grant.portal_contact_id, name: grant.contact_email })}>
-                <Trans id="share_links.handed.show_new">Show a new link</Trans>
-              </Button>
-            ) : null}
-            <Button onPress={onRevoke}>
-              <Trans id="share_links.revoke">Revoke</Trans>
-            </Button>
-          </div>
-        ) : null}
-      </td>
-    </tr>
+    <div className="flex flex-wrap gap-3 [&_button]:whitespace-nowrap">
+      {grant.scope === REVIEW_SCOPE && ways.mail ? (
+        <SendButton
+          label={t({ id: "share_links.resend", message: "Resend" })}
+          path={`/api/v1/workspaces/${workspace.id}/portal/grants/${grant.id}/resend`}
+          onDone={onChanged}
+        />
+      ) : null}
+      {grant.scope === REVIEW_SCOPE && show ? (
+        <Button onPress={() => show({ id: grant.portal_contact_id, name: grant.contact_email })}>
+          <Trans id="share_links.handed.show_new">Show a new link</Trans>
+        </Button>
+      ) : null}
+      <Button onPress={onRevoke}>
+        <Trans id="share_links.revoke">Revoke</Trans>
+      </Button>
+    </div>
   );
 }
 
@@ -431,48 +413,53 @@ function GrantTable({
   onRevoke: (grant: Grant) => void;
 }) {
   const { t } = useLingui();
-  const label = t({ id: "share_links.links", message: "Review links" });
+  const columns: Column<Grant>[] = [
+    {
+      id: "contact",
+      header: t({ id: "share_links.col_contact", message: "Contact" }),
+      cell: (grant) => (
+        <div className="min-w-40 max-w-80 break-words">
+          <DirText dir="ltr">{grant.contact_email}</DirText>
+        </div>
+      ),
+    },
+    {
+      id: "status",
+      header: t({ id: "share_links.col_status", message: "Status" }),
+      cell: (grant) => <GrantStatus grant={grant} />,
+    },
+    {
+      id: "expires",
+      header: t({ id: "share_links.col_expires", message: "Expires" }),
+      className: "whitespace-nowrap",
+      cell: (grant) => <LocalizedDateTime value={new Date(grant.expires_at)} timeZone={readZone()} />,
+    },
+    {
+      id: "actions",
+      header: t({ id: "share_links.col_actions", message: "Actions" }),
+      // A stopped link can come back with its maker's right, so it can still be revoked or replaced.
+      cell: (grant) =>
+        ["revoked", "expired"].includes(statusOf(grant)) ? null : (
+          <GrantActions
+            grant={grant}
+            workspace={workspace}
+            ways={ways}
+            onChanged={onChanged}
+            onRevoke={() => onRevoke(grant)}
+          />
+        ),
+    },
+  ];
   return (
-    // biome-ignore lint/a11y/useSemanticElements: a region with a tab stop, so a keyboard can scroll a wide table
-    <div
-      role="region"
-      aria-label={label}
-      data-testid="review-links-scroll"
-      className="relative overflow-x-auto"
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll container must be focusable to scroll by keyboard
-      tabIndex={0}
-    >
-      <table aria-label={label} className="w-full text-start">
-        <thead>
-          <tr>
-            <th className="pe-5 text-start">
-              <Trans id="share_links.col_contact">Contact</Trans>
-            </th>
-            <th className="pe-5 text-start">
-              <Trans id="share_links.col_status">Status</Trans>
-            </th>
-            <th className="pe-5 text-start">
-              <Trans id="share_links.col_expires">Expires</Trans>
-            </th>
-            <th className="sr-only">
-              <Trans id="share_links.col_actions">Actions</Trans>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {grants.map((grant) => (
-            <GrantRow
-              key={grant.id}
-              grant={grant}
-              workspace={workspace}
-              ways={ways}
-              onChanged={onChanged}
-              onRevoke={() => onRevoke(grant)}
-            />
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      label={t({ id: "share_links.links", message: "Review links" })}
+      testId="review-links-scroll"
+      uncaptioned
+      rows={grants}
+      rowId={(grant) => grant.id}
+      rowProps={() => ({ "data-testid": "grant-row" })}
+      columns={columns}
+    />
   );
 }
 
