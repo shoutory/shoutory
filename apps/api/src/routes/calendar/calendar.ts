@@ -2,6 +2,7 @@ import { CALENDAR_STATES } from "@shoutory/core/calendar";
 import { z } from "zod";
 import type { HealthProvider } from "../../channels/health.js";
 import { type App, defineRoute } from "../../http/define-route.js";
+import { VARIANT_TEXT } from "../../posts/page.js";
 import { type EventsOptions, registerEvents } from "../events/events.js";
 import { type ActionFacts, moveVerdict, providerFactsOf, targetActions } from "../posts/actions.js";
 import { idList } from "../posts/posts.js";
@@ -46,7 +47,11 @@ const calendarQuery = z
 const ITEMS = `
   WITH page AS MATERIALIZED (
     SELECT v.variant_id, v.post_id, v.channel_id, v.provider_id, v.due_at, v.local_due, v.due_tz, v.state,
-      v.hold_reason, v.author_kind, v.author_id, v.excerpt, v.labels, v.schedule_state, v.presence, v.published_at,
+      v.hold_reason, v.author_kind, v.author_id, v.labels, v.schedule_state, v.presence, v.published_at,
+      -- What this channel sends or has sent; the view's own excerpt is the post's first channel's.
+      (SELECT nullif(${VARIANT_TEXT}, '') FROM app.post_variants AS s
+        JOIN app.posts AS p ON p.workspace_id = s.workspace_id AND p.id = s.post_id
+        WHERE s.workspace_id = v.workspace_id AND s.id = v.variant_id) AS excerpt,
       v.operation_state, v.operation_effect, v.operation_kind, v.operation_reason_code, v.operation_part_index,
       v.locale, v.unscheduled_change,
       (SELECT coalesce(c.nickname, c.display_name) FROM app.channels AS c

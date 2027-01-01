@@ -393,6 +393,22 @@ describe("a target held by its media", () => {
   });
 });
 
+describe("the excerpt of an item", () => {
+  it("is the text of the item's own channel, not of the post's first one", async () => {
+    const planted = await plantTarget(fx, ws, channel, user("owner").id);
+    await fx.admin((client) =>
+      client.query("UPDATE app.post_variants SET text = 'Words for this channel' WHERE id = $1", [
+        planted.variant,
+      ]),
+    );
+    const answer = (await (await read(user("viewer"))).json()) as {
+      data: { items: { variant_id: string; excerpt: string | null }[] };
+    };
+    const seen = new Map(answer.data.items.map((item) => [item.variant_id, item.excerpt]));
+    expect(seen.get(planted.variant)).toBe("Words for this channel");
+  });
+});
+
 describe("the language of a target", () => {
   it("carries the language of the target, null when it has none", async () => {
     const [arabic, plain] = [
