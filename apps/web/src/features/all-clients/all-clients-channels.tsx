@@ -1,9 +1,9 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useId } from "react";
 import { Link, useParams } from "react-router";
 import { readZone } from "../../account/prefs";
 import { NotFoundPage } from "../../pages/system-pages";
 import { isUnknownOrganization, useShellData } from "../../shell/shell-data";
+import { type Column, DataTable } from "../../ui/data-table";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { DATE_CELL, LocalizedDateTime } from "../../ui/localized";
@@ -59,73 +59,73 @@ function Action({ row, nameId }: { row: ChannelRow; nameId: string }) {
   );
 }
 
-function Row({ row, zone }: { row: ChannelRow; zone: string }) {
-  const words = useWords();
-  const nameId = useId();
+/** The channel's link names its action too, which sits in another cell of the row. */
+const nameIdOf = (row: ChannelRow) => `channel-name-${row.channel_id}`;
+
+function ChannelName({ row }: { row: ChannelRow }) {
   return (
-    <tr data-testid="all-channels-row" data-channel={row.channel_id} data-state={row.connection_state}>
-      <th scope="row" className="py-2 pe-5 text-start font-normal">
-        <span className="flex min-w-40 max-w-80 items-center gap-3 break-words *:min-w-0">
-          <ClientDot colour={row.workspace_colour} />
-          <DirText>{row.workspace_name}</DirText>
-        </span>
-      </th>
-      <td className="py-2 pe-5">
-        <div className="max-w-80 break-words">
-          <Link id={nameId} to={`/w/${row.workspace_id}/channels/${row.channel_id}`} className={ROW_LINK}>
-            <DirText>{row.nickname ?? row.display_name}</DirText>
-          </Link>
-          <span className="block text-sm text-text-muted">
-            <DirText>{row.provider_name}</DirText>
-          </span>
-        </div>
-      </td>
-      <td className="py-2 pe-5">{words.state.get(row.connection_state) ?? words.unknownState}</td>
-      <td className={`py-2 pe-5 ${DATE_CELL}`}>
-        <Deadline row={row} zone={zone} />
-      </td>
-      <td className="py-2">
-        <Action row={row} nameId={nameId} />
-      </td>
-    </tr>
+    <div className="max-w-80 break-words">
+      <Link id={nameIdOf(row)} to={`/w/${row.workspace_id}/channels/${row.channel_id}`} className={ROW_LINK}>
+        <DirText>{row.nickname ?? row.display_name}</DirText>
+      </Link>
+      <span className="block text-sm text-text-muted">
+        <DirText>{row.provider_name}</DirText>
+      </span>
+    </div>
   );
 }
 
 function ChannelTable({ rows }: { rows: ChannelRow[] }) {
   const { t } = useLingui();
+  const words = useWords();
   const zone = readZone();
+  const columns: Column<ChannelRow>[] = [
+    {
+      id: "client",
+      header: t({ id: "all_clients.col.client", message: "Client" }),
+      rowHeader: true,
+      cell: (row) => (
+        <span className="flex min-w-40 max-w-80 items-center gap-3 break-words *:min-w-0">
+          <ClientDot colour={row.workspace_colour} />
+          <DirText>{row.workspace_name}</DirText>
+        </span>
+      ),
+    },
+    {
+      id: "channel",
+      header: t({ id: "all_clients.channels.col_channel", message: "Channel" }),
+      cell: (row) => <ChannelName row={row} />,
+    },
+    {
+      id: "state",
+      header: t({ id: "all_clients.channels.col_state", message: "State" }),
+      cell: (row) => words.state.get(row.connection_state) ?? words.unknownState,
+    },
+    {
+      id: "deadline",
+      header: t({ id: "all_clients.channels.col_deadline", message: "Deadline" }),
+      className: DATE_CELL,
+      cell: (row) => <Deadline row={row} zone={zone} />,
+    },
+    {
+      id: "action",
+      header: t({ id: "all_clients.channels.col_action", message: "Action" }),
+      cell: (row) => <Action row={row} nameId={nameIdOf(row)} />,
+    },
+  ];
   return (
-    <div className="relative overflow-x-auto" data-testid="all-clients-channels-scroll">
-      <table
-        aria-label={t({ id: "all_clients.channels.title", message: "Channels that need you" })}
-        className="w-full text-start"
-      >
-        <thead>
-          <tr>
-            <th scope="col" className="pe-5 text-start">
-              <Trans id="all_clients.col.client">Client</Trans>
-            </th>
-            <th scope="col" className="pe-5 text-start">
-              <Trans id="all_clients.channels.col_channel">Channel</Trans>
-            </th>
-            <th scope="col" className="pe-5 text-start">
-              <Trans id="all_clients.channels.col_state">State</Trans>
-            </th>
-            <th scope="col" className="pe-5 text-start">
-              <Trans id="all_clients.channels.col_deadline">Deadline</Trans>
-            </th>
-            <th scope="col" className="text-start">
-              <Trans id="all_clients.channels.col_action">Action</Trans>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <Row key={row.channel_id} row={row} zone={zone} />
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      label={t({ id: "all_clients.channels.title", message: "Channels that need you" })}
+      testId="all-clients-channels-scroll"
+      rows={rows}
+      rowId={(row) => row.channel_id}
+      rowProps={(row) => ({
+        "data-testid": "all-channels-row",
+        "data-channel": row.channel_id,
+        "data-state": row.connection_state,
+      })}
+      columns={columns}
+    />
   );
 }
 

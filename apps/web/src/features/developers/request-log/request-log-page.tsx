@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import { Button } from "../../../ui/button";
+import { DataTable } from "../../../ui/data-table";
 import { isolate } from "../../../ui/dir-text";
 import { EmptyState } from "../../../ui/empty-state";
 import { ErrorPanel } from "../../../ui/error-panel";
@@ -16,7 +17,7 @@ import {
   STATUS_CLASSES,
   useRequestLog,
 } from "./request-log-data";
-import { kindWords, RequestRow } from "./request-row";
+import { kindWords, useRequestColumns } from "./request-row";
 import { type Caller, useCallers } from "./use-callers";
 
 const ANY = "any";
@@ -83,53 +84,16 @@ function FilterBar({
 
 function Table({ rows }: { rows: readonly CallRow[] }) {
   const { t } = useLingui();
-  const name = t({ id: "request_log.table", message: "Calls" });
-  const columns = [
-    <Trans key="when" id="request_log.col.when">
-      When
-    </Trans>,
-    <Trans key="who" id="request_log.col.who">
-      Who
-    </Trans>,
-    <Trans key="what" id="request_log.col.call">
-      Call
-    </Trans>,
-    <Trans key="status" id="request_log.col.status">
-      Status
-    </Trans>,
-    <Trans key="took" id="request_log.col.duration">
-      Time taken
-    </Trans>,
-    <Trans key="id" id="request_log.col.request">
-      Request id
-    </Trans>,
-  ];
+  const columns = useRequestColumns();
   return (
-    // A wide table scrolls inside its own named region, which the keyboard can reach and scroll.
-    <section
-      aria-label={name}
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll region has to take focus to be scrolled by keyboard.
-      tabIndex={0}
-      className="relative overflow-x-auto outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"
-      data-testid="request-log-scroll"
-    >
-      <table className="w-full text-start" aria-label={name}>
-        <thead>
-          <tr className="text-sm">
-            {columns.map((column) => (
-              <th key={column.key} scope="col" className="p-2 text-start">
-                {column}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <RequestRow key={row.request_id} row={row} />
-          ))}
-        </tbody>
-      </table>
-    </section>
+    <DataTable
+      label={t({ id: "request_log.table", message: "Calls" })}
+      testId="request-log-scroll"
+      rows={rows}
+      rowId={(row) => row.request_id}
+      rowProps={(row) => ({ "data-testid": "request-row", "data-status": String(row.status) })}
+      columns={columns}
+    />
   );
 }
 

@@ -11,6 +11,7 @@ import { NotFoundPage } from "../../../pages/system-pages";
 import { useShellData, type Workspace } from "../../../shell/shell-data";
 import { Button } from "../../../ui/button";
 import { ConfirmChange, Listed, useHeadingFocus } from "../../../ui/change-actions";
+import { type Column, DataTable } from "../../../ui/data-table";
 import { DirText } from "../../../ui/dir-text";
 import { EmptyState } from "../../../ui/empty-state";
 import { DATE_CELL, LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
@@ -56,115 +57,132 @@ function StateBadge({ state }: { state: ReturnType<typeof stateOf> }) {
   return null;
 }
 
-type KeyRowProps = { row: ApiKeyRow; zone: string; now: number; onRevoke: () => void };
-
-function KeyRow({ row, zone, now, onRevoke }: KeyRowProps) {
+function ScopeNames({ scopes }: { scopes: readonly string[] }) {
   const { i18n } = useLingui();
-  const prefs = useFormatPrefs();
-  const state = stateOf(row, now);
-  const scopes = new Intl.ListFormat(i18n.locale, { type: "unit", style: "short" }).format(
-    row.scopes.map((code) => (isScope(code) ? i18n._(SCOPE_NAMES[code]) : code)),
-  );
+  const names = scopes.map((code) => (isScope(code) ? i18n._(SCOPE_NAMES[code]) : code));
+  return <>{new Intl.ListFormat(i18n.locale, { type: "unit", style: "short" }).format(names)}</>;
+}
+
+function NameCell({ row }: { row: ApiKeyRow }) {
   return (
-    <tr data-testid="key-row" data-state={state}>
-      <td className="py-2 pe-5">
-        <div className="min-w-40 max-w-80 break-words">
-          <DirText>{row.name}</DirText>
-          <span className="block text-sm text-text-muted">
-            <StateBadge state={state} />
-          </span>
-        </div>
-      </td>
-      <td className="py-2 pe-5">
+    <div className="min-w-40 max-w-80 break-words">
+      <DirText>{row.name}</DirText>
+      <span className="block text-sm text-text-muted">
+        <StateBadge state={stateOf(row, Date.now())} />
+      </span>
+    </div>
+  );
+}
+
+function Creator({ name }: { name: string | null }) {
+  return (
+    <div className="max-w-80 break-words">
+      {name === null ? (
+        <Trans id="api_keys.row.creator_gone">A member who has left</Trans>
+      ) : (
+        <DirText>{name}</DirText>
+      )}
+    </div>
+  );
+}
+
+function RevokeButton({ row, onRevoke }: { row: ApiKeyRow; onRevoke: () => void }) {
+  return (
+    <Button data-testid={`key-revoke-${row.id}`} onPress={onRevoke}>
+      <Trans id="api_keys.row.revoke">Revoke</Trans>
+      <span className="sr-only">
+        {" "}
+        <DirText>{row.name}</DirText>
+      </span>
+    </Button>
+  );
+}
+
+function useKeyColumns(zone: string, onRevoke: (row: ApiKeyRow) => void): Column<ApiKeyRow>[] {
+  const { t } = useLingui();
+  const prefs = useFormatPrefs();
+  return [
+    {
+      id: "name",
+      header: t({ id: "api_keys.col.name", message: "Name" }),
+      cell: (row) => <NameCell row={row} />,
+    },
+    {
+      id: "prefix",
+      header: t({ id: "api_keys.col.prefix", message: "Key" }),
+      cell: (row) => (
         <code dir="ltr" data-testid="key-prefix">
           {prefixOf(row)}
         </code>
-      </td>
-      <td className="py-2 pe-5">
-        <div className="min-w-40 max-w-80 break-words">{scopes}</div>
-      </td>
-      <td className="py-2 pe-5" data-testid="key-workspaces">
-        {formatNumber(row.workspace_count, prefs)}
-      </td>
-      <td className={`py-2 pe-5 ${DATE_CELL}`}>
-        <ExpiryCell row={row} zone={zone} />
-      </td>
-      <td className={`py-2 pe-5 ${DATE_CELL}`}>
-        {row.last_used_at === null ? (
+      ),
+    },
+    {
+      id: "scopes",
+      header: t({ id: "api_keys.col.scopes", message: "Can do" }),
+      cell: (row) => (
+        <div className="min-w-40 max-w-80 break-words">
+          <ScopeNames scopes={row.scopes} />
+        </div>
+      ),
+    },
+    {
+      id: "workspaces",
+      header: t({ id: "api_keys.col.workspaces", message: "Workspaces" }),
+      cell: (row) => <span data-testid="key-workspaces">{formatNumber(row.workspace_count, prefs)}</span>,
+    },
+    {
+      id: "expires",
+      header: t({ id: "api_keys.col.expires", message: "Expires" }),
+      className: DATE_CELL,
+      cell: (row) => <ExpiryCell row={row} zone={zone} />,
+    },
+    {
+      id: "last_used",
+      header: t({ id: "api_keys.col.last_used", message: "Last used" }),
+      className: DATE_CELL,
+      cell: (row) =>
+        row.last_used_at === null ? (
           <Trans id="api_keys.row.never_used">Never used</Trans>
         ) : (
           <When at={row.last_used_at} zone={zone} />
-        )}
-      </td>
-      <td className="py-2 pe-5">
-        <div className="max-w-80 break-words">
-          {row.creator_name === null ? (
-            <Trans id="api_keys.row.creator_gone">A member who has left</Trans>
-          ) : (
-            <DirText>{row.creator_name}</DirText>
-          )}
-        </div>
-      </td>
-      <td className="py-2 whitespace-nowrap">
-        {state === "active" ? (
-          <Button data-testid={`key-revoke-${row.id}`} onPress={onRevoke}>
-            <Trans id="api_keys.row.revoke">Revoke</Trans>
-            <span className="sr-only">
-              {" "}
-              <DirText>{row.name}</DirText>
-            </span>
-          </Button>
-        ) : null}
-      </td>
-    </tr>
-  );
+        ),
+    },
+    {
+      id: "creator",
+      header: t({ id: "api_keys.col.creator", message: "Created by" }),
+      cell: (row) => <Creator name={row.creator_name} />,
+    },
+    {
+      id: "actions",
+      header: t({ id: "members.col_actions", message: "Actions" }),
+      className: "whitespace-nowrap",
+      cell: (row) =>
+        stateOf(row, Date.now()) === "active" ? (
+          <RevokeButton row={row} onRevoke={() => onRevoke(row)} />
+        ) : null,
+    },
+  ];
 }
 
 function KeysTable({ keys, onRevoke }: { keys: readonly ApiKeyRow[]; onRevoke: (row: ApiKeyRow) => void }) {
   const { t } = useLingui();
   const zone = readZone();
+  const columns = useKeyColumns(zone, onRevoke);
   const now = Date.now();
   return (
-    <div className="relative overflow-x-auto" data-testid="api-keys-scroll">
-      <table aria-label={t({ id: "api_keys.title", message: "API keys" })} className="w-full text-start">
-        <thead>
-          <tr>
-            <th className="pe-5 text-start">
-              <Trans id="api_keys.col.name">Name</Trans>
-            </th>
-            <th className="pe-5 text-start">
-              <Trans id="api_keys.col.prefix">Key</Trans>
-            </th>
-            <th className="pe-5 text-start">
-              <Trans id="api_keys.col.scopes">Can do</Trans>
-            </th>
-            <th className="pe-5 text-start">
-              <Trans id="api_keys.col.workspaces">Workspaces</Trans>
-            </th>
-            <th className="pe-5 text-start">
-              <Trans id="api_keys.col.expires">Expires</Trans>
-            </th>
-            <th className="pe-5 text-start">
-              <Trans id="api_keys.col.last_used">Last used</Trans>
-            </th>
-            <th className="pe-5 text-start">
-              <Trans id="api_keys.col.creator">Created by</Trans>
-            </th>
-            <th className="sr-only">
-              <Trans id="members.col_actions">Actions</Trans>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {keys.map((row) => (
-            <KeyRow key={row.id} row={row} zone={zone} now={now} onRevoke={() => onRevoke(row)} />
-          ))}
-        </tbody>
-      </table>
-      <p className="mt-3 text-sm text-text-muted">
+    <>
+      <DataTable
+        label={t({ id: "api_keys.title", message: "API keys" })}
+        testId="api-keys-scroll"
+        rows={keys}
+        rowId={(row) => row.id}
+        rowProps={(row) => ({ "data-testid": "key-row", "data-state": stateOf(row, now) })}
+        columns={columns}
+      />
+      <p className="text-sm text-text-muted">
         <Trans id="api_keys.zone_note">Times are shown in {zone}.</Trans>
       </p>
-    </div>
+    </>
   );
 }
 

@@ -1,6 +1,7 @@
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { readZone } from "../../../account/prefs";
+import type { Column } from "../../../ui/data-table";
 import { DirText } from "../../../ui/dir-text";
 import { LocalizedDateTime, LocalizedNumber } from "../../../ui/localized";
 import type { CallRow, Principal } from "./request-log-data";
@@ -50,29 +51,55 @@ function What({ row }: { row: CallRow }) {
   );
 }
 
-export function RequestRow({ row }: { row: CallRow }) {
-  return (
-    <tr data-testid="request-row" data-status={row.status} className="border-b border-border align-top">
-      <td className="p-2 whitespace-nowrap">
-        <LocalizedDateTime value={new Date(row.at)} timeZone={readZone()} />
-      </td>
-      <td className="p-2">
-        <Who principal={row.principal} />
-      </td>
-      <td className="p-2">
-        <What row={row} />
-      </td>
-      <td className="p-2" data-testid="request-status">
-        <DirText dir="ltr">{row.status}</DirText>
-      </td>
-      <td className="p-2 whitespace-nowrap" data-testid="request-duration">
-        <Trans id="request_log.took">
-          <LocalizedNumber value={row.duration_ms} /> ms
-        </Trans>
-      </td>
-      <td className="p-2 font-mono text-sm" data-testid="request-id">
-        <DirText dir="ltr">{row.request_id}</DirText>
-      </td>
-    </tr>
-  );
+export function useRequestColumns(): Column<CallRow>[] {
+  const { t } = useLingui();
+  return [
+    {
+      id: "when",
+      header: t({ id: "request_log.col.when", message: "When" }),
+      className: "whitespace-nowrap",
+      cell: (row) => <LocalizedDateTime value={new Date(row.at)} timeZone={readZone()} />,
+    },
+    {
+      id: "who",
+      header: t({ id: "request_log.col.who", message: "Who" }),
+      cell: (row) => <Who principal={row.principal} />,
+    },
+    {
+      id: "call",
+      header: t({ id: "request_log.col.call", message: "Call" }),
+      cell: (row) => <What row={row} />,
+    },
+    {
+      id: "status",
+      header: t({ id: "request_log.col.status", message: "Status" }),
+      cell: (row) => (
+        <span data-testid="request-status">
+          <DirText dir="ltr">{row.status}</DirText>
+        </span>
+      ),
+    },
+    {
+      id: "duration",
+      header: t({ id: "request_log.col.duration", message: "Time taken" }),
+      className: "whitespace-nowrap",
+      cell: (row) => (
+        <span data-testid="request-duration">
+          <Trans id="request_log.took">
+            <LocalizedNumber value={row.duration_ms} /> ms
+          </Trans>
+        </span>
+      ),
+    },
+    {
+      id: "request",
+      header: t({ id: "request_log.col.request", message: "Request id" }),
+      className: "font-mono",
+      cell: (row) => (
+        <span data-testid="request-id">
+          <DirText dir="ltr">{row.request_id}</DirText>
+        </span>
+      ),
+    },
+  ];
 }

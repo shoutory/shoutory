@@ -6,12 +6,14 @@ import { formatNumber } from "../../i18n/i18n";
 import { NotFoundPage } from "../../pages/system-pages";
 import { isUnknownOrganization, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
+import { type Column, DataTable } from "../../ui/data-table";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ListSearch } from "../../ui/list-search";
 import { DATE_CELL, LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
 import { Select } from "../../ui/select";
+import { UNDER_DESK } from "../../ui/use-media-query";
 import { useWords } from "../channels/channel-facts";
 import { type ClientRow, clientRow, pageOf, usePagedList } from "./all-clients-data";
 import { AllClientsFrame, ClientDot, ListBody } from "./all-clients-view";
@@ -38,87 +40,97 @@ function Count({ value }: { value: number }) {
   return <span>{formatNumber(value, prefs)}</span>;
 }
 
-function Row({ row, zone }: { row: ClientRow; zone: string }) {
+function ClientName({ row }: { row: ClientRow }) {
+  return (
+    <span className="flex min-w-40 max-w-80 items-center gap-3 break-words *:min-w-0">
+      <ClientDot colour={row.colour} />
+      <Link to={`/w/${row.workspace_id}`} className={ROW_LINK}>
+        <DirText>{row.name}</DirText>
+      </Link>
+    </span>
+  );
+}
+
+function Health({ value }: { value: ClientRow["channel_health"] }) {
   const words = useWords();
   return (
-    <tr data-testid="all-clients-row" data-workspace={row.workspace_id}>
-      <th scope="row" className="py-2 pe-5 text-start font-normal">
-        <span className="flex min-w-40 max-w-80 items-center gap-3 break-words *:min-w-0">
-          <ClientDot colour={row.colour} />
-          <Link to={`/w/${row.workspace_id}`} className={ROW_LINK}>
-            <DirText>{row.name}</DirText>
-          </Link>
-        </span>
-      </th>
-      <td className="py-2 pe-5">
-        <Count value={row.needs_check} />
-      </td>
-      <td className="py-2 pe-5">
-        <Count value={row.failed} />
-      </td>
-      <td className="py-2 pe-5">
-        {row.reconnect === null ? <NotAvailable /> : <Count value={row.reconnect} />}
-      </td>
-      <td className="py-2 pe-5">
-        <Count value={row.approvals_waiting} />
-      </td>
-      <td className={`py-2 pe-5 ${DATE_CELL}`}>
-        <When value={row.next_post_at} zone={zone} />
-      </td>
-      <td className={`py-2 pe-5 ${DATE_CELL}`}>
-        <When value={row.last_result_at} zone={zone} />
-      </td>
-      <td className="py-2" data-health={row.channel_health ?? "unknown"}>
-        {row.channel_health === null ? <NotAvailable /> : words.health.get(row.channel_health)}
-      </td>
-    </tr>
+    <span data-health={value ?? "unknown"}>
+      {value === null ? <NotAvailable /> : words.health.get(value)}
+    </span>
   );
+}
+
+function useClientColumns(zone: string): Column<ClientRow>[] {
+  const { t } = useLingui();
+  const count = (
+    id: string,
+    header: string,
+    value: (row: ClientRow) => number | null,
+  ): Column<ClientRow> => ({
+    id,
+    header,
+    cell: (row) => {
+      const found = value(row);
+      return found === null ? <NotAvailable /> : <Count value={found} />;
+    },
+  });
+  const date = (id: string, header: string, value: (row: ClientRow) => string | null): Column<ClientRow> => ({
+    id,
+    header,
+    className: DATE_CELL,
+    cell: (row) => <When value={value(row)} zone={zone} />,
+  });
+  return [
+    {
+      id: "client",
+      header: t({ id: "all_clients.col.client", message: "Client" }),
+      rowHeader: true,
+      cell: (row) => <ClientName row={row} />,
+    },
+    count(
+      "needs_check",
+      t({ id: "all_clients.col.needs_check", message: "Needs your check" }),
+      (row) => row.needs_check,
+    ),
+    count("failed", t({ id: "all_clients.col.failed", message: "Failed" }), (row) => row.failed),
+    count("reconnect", t({ id: "all_clients.col.reconnect", message: "Reconnect" }), (row) => row.reconnect),
+    count(
+      "approvals",
+      t({ id: "all_clients.col.approvals", message: "Approvals waiting" }),
+      (row) => row.approvals_waiting,
+    ),
+    date(
+      "next_post",
+      t({ id: "all_clients.col.next_post", message: "Next post" }),
+      (row) => row.next_post_at,
+    ),
+    date(
+      "last_result",
+      t({ id: "all_clients.col.last_result", message: "Last result" }),
+      (row) => row.last_result_at,
+    ),
+    {
+      id: "health",
+      header: t({ id: "all_clients.col.health", message: "Channel health" }),
+      cell: (row) => <Health value={row.channel_health} />,
+    },
+  ];
 }
 
 function ClientTable({ rows }: { rows: ClientRow[] }) {
   const { t } = useLingui();
-  const zone = readZone();
+  const columns = useClientColumns(readZone());
   return (
-    <div className="relative overflow-x-auto" data-testid="all-clients-scroll">
-      <table
-        aria-label={t({ id: "all_clients.title", message: "All clients" })}
-        className="w-full text-start"
-      >
-        <thead>
-          <tr>
-            <th scope="col" className="pe-5 text-start">
-              <Trans id="all_clients.col.client">Client</Trans>
-            </th>
-            <th scope="col" className="pe-5 text-start">
-              <Trans id="all_clients.col.needs_check">Needs your check</Trans>
-            </th>
-            <th scope="col" className="pe-5 text-start">
-              <Trans id="all_clients.col.failed">Failed</Trans>
-            </th>
-            <th scope="col" className="pe-5 text-start">
-              <Trans id="all_clients.col.reconnect">Reconnect</Trans>
-            </th>
-            <th scope="col" className="pe-5 text-start">
-              <Trans id="all_clients.col.approvals">Approvals waiting</Trans>
-            </th>
-            <th scope="col" className="pe-5 text-start">
-              <Trans id="all_clients.col.next_post">Next post</Trans>
-            </th>
-            <th scope="col" className="pe-5 text-start">
-              <Trans id="all_clients.col.last_result">Last result</Trans>
-            </th>
-            <th scope="col" className="text-start">
-              <Trans id="all_clients.col.health">Channel health</Trans>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <Row key={row.workspace_id} row={row} zone={zone} />
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      label={t({ id: "all_clients.title", message: "All clients" })}
+      testId="all-clients-scroll"
+      // Eight columns do not fit beside the menu on a tablet.
+      cardsAt={UNDER_DESK}
+      rows={rows}
+      rowId={(row) => row.workspace_id}
+      rowProps={(row) => ({ "data-testid": "all-clients-row", "data-workspace": row.workspace_id })}
+      columns={columns}
+    />
   );
 }
 
