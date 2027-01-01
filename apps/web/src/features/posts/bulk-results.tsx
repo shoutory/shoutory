@@ -84,10 +84,11 @@ export function BulkResults({ bulk }: { bulk: Bulk }) {
   const { t } = useLingui();
   const noText = t({ id: "posts.row.no_text", message: "No text yet" });
   const answer = useRef<HTMLDivElement>(null);
-  // A delete takes the bar away with the focus in it, so the focus goes to what the delete answered.
+  // A delete takes the bar away with the focus in it, and an undo its own button, so the focus goes to the answer.
   useEffect(() => {
-    if (bulk.deletes > 0) answer.current?.focus();
-  }, [bulk.deletes]);
+    const here = answer.current;
+    if (bulk.followed > 0 && !here?.contains(document.activeElement)) here?.focus();
+  }, [bulk.followed]);
   return (
     <div ref={answer} tabIndex={-1} data-testid="bulk-answer" className="flex flex-col gap-3">
       {bulk.failed ? <Failed error={bulk.failed} /> : null}

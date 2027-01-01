@@ -173,7 +173,15 @@ export function BulkBar({ ws, bulk }: { ws: string; bulk: Bulk }) {
             >
               <Trans id="posts.bulk.delete">Delete</Trans>
             </Button>
-            <Button data-testid="bulk-clear" onPress={bulk.clear}>
+            <Button
+              data-testid="bulk-clear"
+              onPress={() => {
+                // The bar goes with this button, so the keyboard goes back to the first post that was chosen.
+                const first = [...bulk.chosen][0];
+                document.querySelector<HTMLElement>(`[data-post-id="${first}"] input`)?.focus();
+                bulk.clear();
+              }}
+            >
               <Trans id="posts.bulk.clear">Clear the choice</Trans>
             </Button>
           </div>

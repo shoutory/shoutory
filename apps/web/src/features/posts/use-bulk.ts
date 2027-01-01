@@ -159,8 +159,8 @@ const inCalls = (ids: readonly string[]) =>
 export function useBulk(ws: string, rows: readonly ListRow[] | null, view: string, reload: () => void) {
   const choice = useChoice(rows, view);
   const [undoable, setUndoable] = useUndoable();
-  // Counts the deletes that were answered, so the screen can follow each one with the focus.
-  const [deletes, setDeletes] = useState(0);
+  // Counts the deletes and undos that were answered, so the screen can follow each one with the focus.
+  const [followed, setFollowed] = useState(0);
   const { call, show, outcomes, failed, busy } = useBulkCall({
     ws,
     nameOf: (id) =>
@@ -188,7 +188,7 @@ export function useBulk(ws: string, rows: readonly ListRow[] | null, view: strin
 
   const remove = async () => {
     const answered = await call("delete", [{ post_ids: pickedIds() }]);
-    setDeletes((now) => now + 1);
+    setFollowed((now) => now + 1);
     const gone = answered.filter((row) => row.outcome === "done");
     if (gone.length > 0)
       setUndoable((now) => new Map([...now, ...gone.map((row) => [row.post_id, row.name] as const)]));
@@ -198,12 +198,13 @@ export function useBulk(ws: string, rows: readonly ListRow[] | null, view: strin
     const answered = await call("undo", inCalls([...undoable.keys()]));
     const over = new Set(answered.map((row) => row.post_id));
     setUndoable((now) => new Map([...now].filter(([id]) => !over.has(id))));
+    setFollowed((now) => now + 1);
   };
 
   return {
     chosen: new Set(pickedIds()),
     earliest: earliestDay(choice.picked),
-    ...{ outcomes, failed, busy, deletes, remove, undo },
+    ...{ outcomes, failed, busy, followed, remove, undo },
     reset: choice.covered,
     choose: choice.choose,
     undoable: undoable.size,

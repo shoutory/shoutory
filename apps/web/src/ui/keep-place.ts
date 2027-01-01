@@ -24,7 +24,9 @@ function placeOf(node: HTMLElement) {
   return () => {
     if (node.isConnected) return;
     const there = around?.children[at];
-    if (there && !siblings.includes(there)) focusOn(there.querySelector(CONTROL) ?? there);
+    // What took its place: something new, or for a row of a list the next row, which moved up into it.
+    if (there && (node.tagName === "LI" || !siblings.includes(there)))
+      focusOn(there.querySelector(CONTROL) ?? there);
     // The whole list may have gone with its last row, so the nearest part still on screen takes the focus.
     else focusOn(before?.isConnected ? before : (ancestors.find((one) => one.isConnected) ?? null));
   };
