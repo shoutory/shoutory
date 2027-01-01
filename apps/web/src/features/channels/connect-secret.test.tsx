@@ -310,6 +310,20 @@ describe.each(["en", "ar"] as const)("a word held because the bot cannot post (%
   });
 });
 
+describe.each(["en", "ar"] as const)("a word sent in a private chat (%s)", (locale) => {
+  it("is refused with the way: add the bot to a channel and send the word there", async () => {
+    await waitFor(locale, { challengeStatus: () => statusOf("waiting", null, "private_chat")() });
+    await submit("secret-field", "secret-continue", "123456:bot-token-value");
+    await tick();
+    const held = byId("challenge-held");
+    expect(held?.getAttribute("role")).toBe("status");
+    expect(held?.textContent).toMatch(
+      locale === "en" ? /private chat.*Add the bot to a channel/i : /محادثة خاصة.*أضف البوت إلى قناة/,
+    );
+    expect(byId("challenge-word")?.textContent).toBe("abcd234xyz");
+  });
+});
+
 describe.each(["en", "ar"] as const)("a challenge that is done (%s)", (locale) => {
   const wait = (api: Api = {}) => waitFor(locale, api);
 

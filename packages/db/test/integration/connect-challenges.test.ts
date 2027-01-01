@@ -400,6 +400,14 @@ describe("a word a chat sent that cannot be used yet (floor)", () => {
     expect(await status(U.admin, WA, id)).toMatchObject({ state: "matched", reason: null });
   });
 
+  it("records a word sent in a private chat as such", async () => {
+    const mine = bot("private");
+    const word = `private-${randomUUID()}`;
+    const [{ id }] = (await put(U.admin, WA, word, mine)) as [{ id: string }];
+    expect(await hold(WA, mine, word, "private_chat")).toEqual([{ id }]);
+    expect(await status(U.admin, WA, id)).toMatchObject({ state: "waiting", reason: "private_chat" });
+  });
+
   it("never reaches another workspace's challenge that holds the same word, or a word of another bot", async () => {
     const [mine, theirs] = [bot("hold-a"), bot("hold-b")];
     const word = `shared-${randomUUID()}`;

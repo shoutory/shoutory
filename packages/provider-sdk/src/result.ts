@@ -22,7 +22,7 @@ export interface RefreshedCredential {
 }
 
 /** Why a word that reached a chat cannot be used yet. */
-export type HeldReason = "bot_cannot_post";
+export type HeldReason = "bot_cannot_post" | "private_chat";
 
 /**
  * What a read of a bot's updates found: the offset to ask from next, the messages that carry text, and the words that

@@ -38,7 +38,7 @@ const pasteAnswer = z.union([channelAnswer, challengeAnswer]);
 const statusAnswer = z.object({
   state: z.enum(["waiting", "matched", "expired", "done", "ended"]),
   chat_title: z.string().nullable(),
-  reason: z.enum(["bot_cannot_post"]).nullable(),
+  reason: z.enum(["bot_cannot_post", "private_chat"]).nullable(),
 });
 type StatusState = z.infer<typeof statusAnswer>["state"];
 const renewAnswer = z.object({ word: z.string().min(1).max(64) });
@@ -113,7 +113,7 @@ const stopOf = (error: ApiError): "session" | "gone" | null => {
 function useStatusPoll(base: string) {
   const [status, setStatus] = useState<z.infer<typeof statusAnswer>["state"]>("waiting");
   const [chat, setChat] = useState<string | null>(null);
-  const [held, setHeld] = useState(false);
+  const [held, setHeld] = useState<z.infer<typeof statusAnswer>["reason"]>(null);
   const [stopped, setStopped] = useState<"session" | "gone" | null>(null);
   const signInNow = useSignIn();
   const signIn = useRef(signInNow);
@@ -133,7 +133,7 @@ function useStatusPoll(base: string) {
         if (!live) return;
         setStatus(answer.state);
         setChat(answer.chat_title);
-        setHeld(answer.state === "waiting" && answer.reason === "bot_cannot_post");
+        setHeld(answer.state === "waiting" ? answer.reason : null);
       }, refused);
     }, POLL_MS);
     return () => {
@@ -216,12 +216,19 @@ function Waiting({
       <p data-testid="challenge-status" data-state={status} role="status" className="text-sm">
         <StatusWords status={status} chat={chat} />
       </p>
-      {!held ? null : (
+      {held === null ? null : (
         <p data-testid="challenge-held" role="status" className="text-sm">
-          <Trans id="connect.secret.word.held">
-            <DirText>{provider}</DirText> received the word, but the bot cannot post in that chat yet. Give
-            the bot the right to post messages, then send the same word again.
-          </Trans>
+          {held === "private_chat" ? (
+            <Trans id="connect.secret.word.private">
+              <DirText>{provider}</DirText> received the word in a private chat, where a post reaches nobody.
+              Add the bot to a channel, then send the same word there.
+            </Trans>
+          ) : (
+            <Trans id="connect.secret.word.held">
+              <DirText>{provider}</DirText> received the word, but the bot cannot post in that chat yet. Give
+              the bot the right to post messages, then send the same word again.
+            </Trans>
+          )}
         </p>
       )}
       {!gone ? null : (

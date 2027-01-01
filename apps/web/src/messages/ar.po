@@ -781,6 +781,10 @@ msgid "posts.delete.window.meaning"
 msgstr "لم تعد <0>{provider}</0> تسمح بحذفه من هنا. احذفه على <1>{provider}</1> نفسها."
 
 #. js-lingui-explicit-id
+msgid "connect.secret.word.private"
+msgstr "وصلت الكلمة إلى <0>{provider}</0> من محادثة خاصة، والمنشور فيها لا يصل إلى أحد. أضف البوت إلى قناة، ثم أرسل الكلمة نفسها فيها."
+
+#. js-lingui-explicit-id
 msgid "connect.secret.word.held"
 msgstr "وصلت الكلمة إلى <0>{provider}</0>، لكن البوت لا يستطيع النشر في هذه المحادثة بعد. امنح البوت صلاحية نشر الرسائل، ثم أرسل الكلمة نفسها مرة أخرى."
 

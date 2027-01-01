@@ -84,7 +84,7 @@ const takenSchema = z.object({
 const statusSchema = z.object({
   state: z.enum(["waiting", "matched", "expired", "done", "ended"]),
   matched_title: z.string().nullable(),
-  reason: z.enum(["bot_cannot_post"]).nullable(),
+  reason: z.enum(["bot_cannot_post", "private_chat"]).nullable(),
 });
 
 const refused = (reason: ReasonCode) =>

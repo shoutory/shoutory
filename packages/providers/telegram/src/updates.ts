@@ -1,5 +1,5 @@
 import type { AdapterContext, PollChallengeInput } from "@shoutory/provider-sdk/adapter";
-import { errorResult, type ProviderResult } from "@shoutory/provider-sdk/result";
+import { errorResult, type HeldReason, type ProviderResult } from "@shoutory/provider-sdk/result";
 import { z } from "zod";
 import { callApi, type Found, getMe, mayPostIn } from "./api.js";
 
@@ -90,10 +90,34 @@ export async function pollChallenge(
 
 interface Sorted {
   readonly messages: { text: string; chatId: string; title: string }[];
-  readonly held: { word: string; reason: "bot_cannot_post" }[];
+  readonly held: { word: string; reason: HeldReason }[];
 }
 
-// Each chat's rights are asked once per poll; a word from a chat the bot may not write in is held, not dropped.
+// A private chat is the bot and one person, where a post reaches nobody; anywhere else the bot needs the right to post.
+// `rights` keeps each chat's answer, so it is asked once per poll.
+async function heldFor(
+  context: AdapterContext,
+  token: PollChallengeInput["botToken"],
+  botId: number,
+  chat: Chat,
+  rights: Map<number, boolean>,
+): Promise<Found<HeldReason | null>> {
+  if (chat.type === "private") return { found: true, value: "private_chat" };
+  let allowed = rights.get(chat.id);
+  if (allowed === undefined) {
+    const checked = await mayPostIn(context, token, {
+      botId,
+      chatId: String(chat.id),
+      ...(chat.type === undefined ? {} : { chatType: chat.type }),
+    });
+    if (!checked.found) return checked;
+    allowed = checked.value;
+    rights.set(chat.id, allowed);
+  }
+  return { found: true, value: allowed ? null : "bot_cannot_post" };
+}
+
+// A word that cannot be used yet is held with its reason, not dropped.
 async function sortWords(
   context: AdapterContext,
   token: PollChallengeInput["botToken"],
@@ -106,19 +130,11 @@ async function sortWords(
     const found = wordIn(update.message ?? update.channel_post, bot);
     if (found === undefined) continue;
     const { chat } = found;
-    let allowed = rights.get(chat.id);
-    if (allowed === undefined) {
-      const checked = await mayPostIn(context, token, {
-        botId: bot.id,
-        chatId: String(chat.id),
-        ...(chat.type === undefined ? {} : { chatType: chat.type }),
-      });
-      if (!checked.found) return checked;
-      allowed = checked.value;
-      rights.set(chat.id, allowed);
-    }
-    if (allowed) sorted.messages.push({ text: found.text, chatId: String(chat.id), title: titleOf(chat) });
-    else sorted.held.push({ word: found.word, reason: "bot_cannot_post" });
+    const held = await heldFor(context, token, bot.id, chat, rights);
+    if (!held.found) return held;
+    if (held.value === null)
+      sorted.messages.push({ text: found.text, chatId: String(chat.id), title: titleOf(chat) });
+    else sorted.held.push({ word: found.word, reason: held.value });
   }
   return { found: true, value: sorted };
 }

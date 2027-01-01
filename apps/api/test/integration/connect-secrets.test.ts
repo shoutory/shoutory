@@ -40,7 +40,7 @@ const base = {
 } satisfies Omit<ProviderAdapter, "connect">;
 
 const queue: { text: string; chatId: string; title: string }[] = [];
-const heldQueue: { word: string; reason: "bot_cannot_post" }[] = [];
+const heldQueue: { word: string; reason: "bot_cannot_post" | "private_chat" }[] = [];
 const pollCalls: number[] = [];
 let pollResolver = undefined as AdapterContext["resolveTxt"];
 const TXT_ANSWER = ["did=did:plc:poll-row-1"];
@@ -262,6 +262,22 @@ describe("a word sent to a chat the bot cannot post in", () => {
     expect(await statusOf()).toMatchObject({ state: "waiting", reason: "bot_cannot_post" });
     expect(await pollResolver?.("_atproto.example.com")).toEqual(TXT_ANSWER);
     // Left open it would read the queue of the tests after this one.
+    await q("UPDATE app.connect_challenges SET consumed_at = now() WHERE id = $1", [id]);
+  });
+});
+
+describe("a word sent in a private chat", () => {
+  it("is refused with its reason, and the same word sent in a channel connects", async () => {
+    const made = await post(`${BOT}/secret`, { secret: "readable-7:secret-private-value" });
+    const { challenge_id: id, word } = await dataOf<{ challenge_id: string; word: string }>(made);
+    const challenge = `/api/v1/workspaces/${workspace}/connect/${BOT}/challenge/${id}`;
+    const statusOf = async () => dataOf(await fx.request(challenge, { headers: { cookie: admin.cookie } }));
+    heldQueue.push({ word, reason: "private_chat" });
+    await runPoll();
+    expect(await statusOf()).toMatchObject({ state: "waiting", reason: "private_chat" });
+    queue.push({ text: `/connect ${word}`, chatId: "-1007", title: "A channel" });
+    await runPoll();
+    expect(await statusOf()).toMatchObject({ state: "matched", chat_title: "A channel", reason: null });
     await q("UPDATE app.connect_challenges SET consumed_at = now() WHERE id = $1", [id]);
   });
 });

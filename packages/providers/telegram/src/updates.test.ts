@@ -62,6 +62,12 @@ describe("reading the updates of a bot for a connect word", () => {
       { status: "kicked" },
       { messages: [], held: [{ word: "word23", reason: "bot_cannot_post" }] },
     ],
+    [
+      "a word from a private chat is held, where a post would reach nobody",
+      [{ update_id: 10, message: { text: "/connect word23", chat: { id: 77, type: "private" } } }],
+      { status: "member" },
+      { messages: [], held: [{ word: "word23", reason: "private_chat" }] },
+    ],
   ])("%s", async (_name, updates, member, expected) => {
     const context = contextFor({ getMe: BOT, getUpdates: ok(updates), getChatMember: ok(member) });
     const result = await createTelegramAdapter().connect?.pollChallenge?.(context, poll(5));
