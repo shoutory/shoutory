@@ -39,6 +39,7 @@ import {
   useCanEditPosts,
   useCanOpenShareLinks,
   useShellData,
+  useShellWorkspace,
 } from "./shell-data";
 import { Switchers } from "./switcher";
 import { TodayCard } from "./today-cards";
@@ -71,7 +72,7 @@ const focusMain = () => document.getElementById("main")?.focus();
 function TopBar() {
   const { t } = useLingui();
   const data = useShellData();
-  const { ws } = useParams();
+  const ws = useShellWorkspace();
   const { revalidate } = useRevalidator();
   const inWorkspace = !("error" in data) && data.workspaces.some((workspace) => workspace.id === ws);
   return (
@@ -258,11 +259,6 @@ function useWorkspaceTailLinks(ws: string | undefined): RailLink[] {
   ];
 }
 
-function useCanAudit(): boolean {
-  const { ws } = useParams();
-  return useCan(ws ?? "", "audit.read");
-}
-
 // The organization links of a shared organization. All clients is for a person who reaches several of its clients or
 // owns or administers it: the server answers not-found to anyone else. Clients, Billing and the audit log are for a
 // person with a seat in the organization (its owners and admins read the audit log); one who only holds a seat in a
@@ -316,7 +312,8 @@ function useOrganizationLinks(
 // The links in the order of the side rail. New post is offered only to a role that may edit posts, the organization
 // links to a shared organization, Members to a workspace of one, and Admin to an instance admin.
 function useRailLinks(): RailLink[] {
-  const { ws, org } = useParams();
+  const { org } = useParams();
+  const ws = useShellWorkspace();
   const { t } = useLingui();
   const data = useShellData();
   // Every hook is asked on every page; outside a workspace what it answers is not shown.
@@ -325,7 +322,7 @@ function useRailLinks(): RailLink[] {
   const canManage = useCan(id, "settings.manage");
   const canView = useCan(id, "posts.view");
   const canShare = useCanOpenShareLinks(id);
-  const canAudit = useCanAudit();
+  const canAudit = useCan(id, "audit.read");
   const tail = useWorkspaceTailLinks(ws);
   const lists = "error" in data ? undefined : data;
   const current = lists?.workspaces.find((workspace) => workspace.id === ws);
@@ -409,7 +406,7 @@ function Rail() {
 // One stream of live updates for the tab and the workspace, shared by the bell and every screen that follows it. A role
 // that cannot see the workspace's posts is refused it, so it has none and its screens read again when the window returns.
 export function Shell() {
-  const { ws } = useParams();
+  const ws = useShellWorkspace();
   const canFollow = useCan(ws ?? "", "posts.view");
   const data = useShellData();
   // The start address only picks where to go. A frame drawn here has no workspace, and everything in it would move

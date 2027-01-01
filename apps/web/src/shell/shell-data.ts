@@ -1,5 +1,5 @@
 import { i18n } from "@lingui/core";
-import { useRouteLoaderData } from "react-router";
+import { useMatch, useParams, useRouteLoaderData, useSearchParams } from "react-router";
 import { z } from "zod";
 import { appOrigins } from "../features/developers/app-origins";
 import { ApiError, request, requestPages } from "../http/client";
@@ -98,6 +98,20 @@ export const useShellData = (): ShellData => {
   if (!data) throw new Error("the shell data is read outside the shell");
   return data;
 };
+
+/**
+ * The workspace the frame is about: the one in the path, or, on the page a provider sends the person back to, the one
+ * named in its address when it is one of theirs.
+ */
+export function useShellWorkspace(): string | undefined {
+  const { ws } = useParams();
+  const connected = useMatch("/connect/result");
+  const [params] = useSearchParams();
+  const data = useShellData();
+  if (ws !== undefined || !connected) return ws;
+  const asked = params.get("workspace");
+  return "error" in data ? undefined : data.workspaces.find((one) => one.id === asked)?.id;
+}
 
 /** Whether the person's role in this workspace holds the permission code, as the server answered it. */
 export function useCan(workspace: string, permission: string): boolean {

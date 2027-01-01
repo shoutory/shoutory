@@ -4,7 +4,7 @@ import { Button, ComboBox, Input, Label } from "react-aria-components";
 import { useNavigate, useParams } from "react-router";
 import { type Choice, ChoiceList } from "./choice-list";
 import { Palette } from "./palette";
-import type { Organization, Workspace } from "./shell-data";
+import { type Organization, useShellWorkspace, type Workspace } from "./shell-data";
 
 function Switcher({
   label,
@@ -49,7 +49,8 @@ export function Switchers({
   workspaces: Workspace[];
 }) {
   const navigate = useNavigate();
-  const { ws, org } = useParams();
+  const { org } = useParams();
+  const ws = useShellWorkspace();
   const current = workspaces.find((workspace) => workspace.id === ws);
   // The choice belongs to the workspace it was made on: opening another workspace follows that workspace's organization.
   const [chosen, setChosen] = useState<{ on: string | undefined; id: string } | null>(null);
