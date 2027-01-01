@@ -29,6 +29,7 @@ import { useNeedsServer } from "../../../shell/offline-banner";
 import { isUnknownWorkspace, useCan, useShellData } from "../../../shell/shell-data";
 import { Box } from "../../../ui/box";
 import { Button, buttonLook } from "../../../ui/button";
+import { type Column as ColumnOf, DataTable } from "../../../ui/data-table";
 import { DirText, nameList } from "../../../ui/dir-text";
 import { EmptyState } from "../../../ui/empty-state";
 import { ErrorPanel } from "../../../ui/error-panel";
@@ -36,6 +37,7 @@ import { keepPlace } from "../../../ui/keep-place";
 import { LoadingStatus } from "../../../ui/loading-status";
 import { DATE_CELL, LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
 import { MediaStill } from "../../../ui/media-still";
+import { PHONE, useMediaQuery } from "../../../ui/use-media-query";
 import { AiMark } from "../ai-mark";
 import { useKindWord } from "../approval-words";
 import { BulkDialog } from "./bulk-dialog";
@@ -122,41 +124,65 @@ function Thumb({ ws, item }: { ws: string; item: InboxItem }) {
   );
 }
 
-function PostCell({ ws, item, why }: { ws: string; item: InboxItem; why: Why | null }) {
+function PostSummary({ ws, item, why }: { ws: string; item: InboxItem; why: Why | null }) {
   const { t } = useLingui();
   const words = useWhyWords();
   return (
-    <Cell className="pe-5">
-      <div className="flex items-center gap-3">
-        <Thumb ws={ws} item={item} />
-        <div className="flex min-w-0 flex-col">
-          {/* The press stays on the link: with a selection, the row around it would select as well. */}
-          <Pressable>
-            <Link to={`/w/${ws}/approvals/${item.request_id}`} className="link">
-              <DirText>
-                {item.preview === ""
-                  ? t({ id: "approval.inbox.no_text", message: "(no text)" })
-                  : item.preview}
-              </DirText>
-            </Link>
-          </Pressable>
-          <span className="text-sm text-text-muted">{nameList(item.channels)}</span>
-          {item.ai_assisted ? <AiMark level="some" /> : null}
-          {why === null ? null : (
-            <span data-testid="approval-why" data-why={why} className="text-sm text-text-muted">
-              {words[why]}
-            </span>
-          )}
-        </div>
+    <div className="flex items-center gap-3">
+      <Thumb ws={ws} item={item} />
+      <div className="flex min-w-0 flex-col">
+        {/* The press stays on the link: with a selection, the row around it would select as well. */}
+        <Pressable>
+          <Link to={`/w/${ws}/approvals/${item.request_id}`} className="link">
+            <DirText>
+              {item.preview === "" ? t({ id: "approval.inbox.no_text", message: "(no text)" }) : item.preview}
+            </DirText>
+          </Link>
+        </Pressable>
+        <span className="text-sm text-text-muted">{nameList(item.channels)}</span>
+        {item.ai_assisted ? <AiMark level="some" /> : null}
+        {why === null ? null : (
+          <span data-testid="approval-why" data-why={why} className="text-sm text-text-muted">
+            {words[why]}
+          </span>
+        )}
       </div>
-    </Cell>
+    </div>
+  );
+}
+
+function AsksFor({ item }: { item: InboxItem }) {
+  const { t } = useLingui();
+  const kindWord = useKindWord();
+  const prefs = useFormatPrefs();
+  return (
+    <>
+      {kindWord(item.kind)}
+      {" · "}
+      {t({ id: "approval.inbox.version", message: `version ${formatNumber(item.version_no, prefs)}` })}
+    </>
+  );
+}
+
+function StepOf({ item }: { item: InboxItem }) {
+  const { t } = useLingui();
+  const prefs = useFormatPrefs();
+  return t({
+    id: "approval.inbox.step",
+    message: `${formatNumber(item.current_step, prefs)} of ${formatNumber(item.step_count, prefs)}`,
+  });
+}
+
+function Due({ at }: { at: string | null }) {
+  return at === null ? (
+    <Trans id="approval.inbox.no_due">No due time</Trans>
+  ) : (
+    <LocalizedDateTime value={new Date(at)} timeZone={readZone()} />
   );
 }
 
 function InboxRow({ ws, item, why }: { ws: string; item: InboxItem; why: Why | null }) {
   const { t } = useLingui();
-  const kindWord = useKindWord();
-  const prefs = useFormatPrefs();
   const { selectionBehavior } = useTableOptions();
   return (
     <Row
@@ -176,26 +202,138 @@ function InboxRow({ ws, item, why }: { ws: string; item: InboxItem; why: Why | n
           </Checkbox>
         </Cell>
       ) : null}
-      <PostCell ws={ws} item={item} why={why} />
       <Cell className="pe-5">
-        {kindWord(item.kind)}
-        {" · "}
-        {t({ id: "approval.inbox.version", message: `version ${formatNumber(item.version_no, prefs)}` })}
+        <PostSummary ws={ws} item={item} why={why} />
       </Cell>
       <Cell className="pe-5">
-        {t({
-          id: "approval.inbox.step",
-          message: `${formatNumber(item.current_step, prefs)} of ${formatNumber(item.step_count, prefs)}`,
-        })}
+        <AsksFor item={item} />
+      </Cell>
+      <Cell className="pe-5">
+        <StepOf item={item} />
       </Cell>
       <Cell className={DATE_CELL}>
-        {item.due_at === null ? (
-          <Trans id="approval.inbox.no_due">No due time</Trans>
-        ) : (
-          <LocalizedDateTime value={new Date(item.due_at)} timeZone={readZone()} />
-        )}
+        <Due at={item.due_at} />
       </Cell>
     </Row>
+  );
+}
+
+interface ListProps {
+  ws: string;
+  items: InboxItem[];
+  chosen: string[];
+  reasons: ReadonlyMap<string, Why | null>;
+  selection: Selection;
+  onSelect: (selection: Selection) => void;
+}
+
+// A phone has cards in place of the grid: each row's box chooses it, and one above them chooses every request.
+function useCardColumns({ ws, chosen, reasons, onSelect }: ListProps): ColumnOf<InboxItem>[] {
+  const { t } = useLingui();
+  const pick = (id: string, on: boolean) =>
+    onSelect(new Set(on ? [...chosen, id] : chosen.filter((one) => one !== id)));
+  return [
+    {
+      id: "post",
+      header: t({ id: "approval.inbox.col_post", message: "Post" }),
+      cell: (item) => (
+        <div className="flex items-start gap-3">
+          <Checkbox
+            className={BOX_LABEL}
+            isSelected={chosen.includes(item.request_id)}
+            isDisabled={reasons.get(item.request_id) !== null && !chosen.includes(item.request_id)}
+            onChange={(on) => pick(item.request_id, on)}
+            aria-label={t({ id: "approval.inbox.select_one", message: "Select this request" })}
+          >
+            <Box />
+          </Checkbox>
+          <PostSummary ws={ws} item={item} why={reasons.get(item.request_id) ?? null} />
+        </div>
+      ),
+    },
+    {
+      id: "asks",
+      header: t({ id: "approval.inbox.col_asks", message: "Asks for" }),
+      cell: (item) => <AsksFor item={item} />,
+    },
+    {
+      id: "step",
+      header: t({ id: "approval.inbox.col_step", message: "Step" }),
+      cell: (item) => <StepOf item={item} />,
+    },
+    {
+      id: "due",
+      header: t({ id: "approval.inbox.col_due", message: "Due" }),
+      cell: (item) => <Due at={item.due_at} />,
+    },
+  ];
+}
+
+function InboxCards(props: ListProps) {
+  const { t } = useLingui();
+  const columns = useCardColumns(props);
+  const all = t({
+    id: "approval.inbox.select_all",
+    message: "Select every request that can be approved here",
+  });
+  return (
+    <div className="flex flex-col gap-3">
+      <div data-testid="approval-select-all">
+        <Checkbox
+          className={BOX_LABEL}
+          isSelected={props.selection === "all"}
+          onChange={(on) => props.onSelect(on ? "all" : new Set())}
+        >
+          <Box />
+          <span className="ms-3 text-sm">{all}</span>
+        </Checkbox>
+      </div>
+      <DataTable
+        label={t({ id: "approval.inbox.title", message: "Approvals" })}
+        testId="approval-inbox-scroll"
+        rows={props.items}
+        rowId={(item) => item.request_id}
+        rowProps={(item) => ({
+          "data-testid": "approval-row",
+          "data-request": item.request_id,
+          "data-stale": String(item.stale),
+        })}
+        columns={columns}
+      />
+    </div>
+  );
+}
+
+function InboxGrid({ ws, items, chosen, reasons, selection, onSelect }: ListProps) {
+  const { t } = useLingui();
+  const navigate = useNavigate();
+  const cannotJoin = items.map((item) => item.request_id).filter((id) => reasons.get(id) !== null);
+  const step = items.find((item) => item.request_id === chosen[0])?.current_step ?? null;
+  return (
+    <section
+      className="relative overflow-x-auto"
+      aria-label={t({ id: "approval.inbox.title", message: "Approvals" })}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: the labelled region must be reachable to scroll it
+      tabIndex={0}
+      data-testid="approval-inbox-scroll"
+    >
+      <Table
+        aria-label={t({ id: "approval.inbox.title", message: "Approvals" })}
+        selectionMode="multiple"
+        selectionBehavior="toggle"
+        selectedKeys={selection === "all" ? new Set(chosen) : selection}
+        disabledKeys={cannotJoin}
+        disabledBehavior="selection"
+        onSelectionChange={onSelect}
+        onRowAction={(key) => void navigate(`/w/${ws}/approvals/${String(key)}`)}
+        className="w-full text-start"
+      >
+        <Columns />
+        <TableBody items={items} dependencies={[step]}>
+          {(item) => <InboxRow ws={ws} item={item} why={reasons.get(item.request_id) ?? null} />}
+        </TableBody>
+      </Table>
+    </section>
   );
 }
 
@@ -263,46 +401,20 @@ function BulkButton({ count, onPress }: { count: number; onPress: () => void }) 
 }
 
 function Waiting({ ws, first, onChanged }: { ws: string; first: InboxAnswer; onChanged: () => void }) {
-  const { t } = useLingui();
-  const navigate = useNavigate();
+  const phone = useMediaQuery(PHONE);
   const { items, cursor, more, showMore } = usePages(ws, first);
   const [selection, setSelection] = useState<Selection>(new Set());
   const [asking, setAsking] = useState(false);
   const chosen = selectedIds(selection, items);
   const step = items.find((item) => item.request_id === chosen[0])?.current_step ?? null;
   const reasons = new Map(items.map((item) => [item.request_id, whyNot(item, step)]));
-  const cannotJoin = items
-    .filter((item) => reasons.get(item.request_id) !== null)
-    .map((item) => item.request_id);
+  const list = { ws, items, chosen, reasons, selection, onSelect: setSelection };
   return (
     <div className="flex flex-col gap-4" data-testid="approval-inbox">
       <div className="flex flex-wrap items-center gap-3">
         <BulkButton count={chosen.length} onPress={() => setAsking(true)} />
       </div>
-      <section
-        className="relative overflow-x-auto"
-        aria-label={t({ id: "approval.inbox.title", message: "Approvals" })}
-        // biome-ignore lint/a11y/noNoninteractiveTabindex: the labelled region must be reachable to scroll it
-        tabIndex={0}
-        data-testid="approval-inbox-scroll"
-      >
-        <Table
-          aria-label={t({ id: "approval.inbox.title", message: "Approvals" })}
-          selectionMode="multiple"
-          selectionBehavior="toggle"
-          selectedKeys={selection === "all" ? new Set(chosen) : selection}
-          disabledKeys={cannotJoin}
-          disabledBehavior="selection"
-          onSelectionChange={setSelection}
-          onRowAction={(key) => void navigate(`/w/${ws}/approvals/${String(key)}`)}
-          className="w-full text-start"
-        >
-          <Columns />
-          <TableBody items={items} dependencies={[step]}>
-            {(item) => <InboxRow ws={ws} item={item} why={reasons.get(item.request_id) ?? null} />}
-          </TableBody>
-        </Table>
-      </section>
+      {phone ? <InboxCards {...list} /> : <InboxGrid {...list} />}
       {more instanceof ApiError ? (
         <ErrorPanel
           error={more}

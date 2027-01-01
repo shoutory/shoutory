@@ -1,9 +1,10 @@
 import { act } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   click,
   closeApp,
   json,
+  onPhone,
   openApp,
   pageOf,
   refusal,
@@ -18,6 +19,7 @@ import { mouseDown, mouseUp } from "../../../../test/support/pointer";
 // with its summary before and one line per request after.
 afterEach(() => {
   localStorage.removeItem("shoutory.zone");
+  vi.restoreAllMocks();
   closeApp();
 });
 
@@ -219,6 +221,22 @@ describe("choosing every request at once", () => {
     expect((rows()[1] as HTMLElement).querySelector('[data-testid="approval-why"]')?.textContent).toContain(
       "another step",
     );
+  });
+});
+
+describe("the waiting requests on a phone", () => {
+  it("are cards that are chosen, all at once or one by one, as the rows are", async () => {
+    onPhone();
+    await open([inboxRow(1), inboxRow(2, { stale: true })]);
+    expect(document.querySelector("table")).toBeNull();
+    expect(rows().map((row) => row.tagName)).toEqual(["LI", "LI"]);
+    await pick(0);
+    expect(byId("approval-bulk")?.textContent).toBe("Approve 1 selected");
+    await pick(0);
+    await click(box(byId("approval-select-all") as HTMLElement));
+    await settle();
+    expect(rows().map((row) => box(row).checked)).toEqual([true, false]);
+    expect(box(rows()[1] as HTMLElement).disabled).toBe(true);
   });
 });
 
