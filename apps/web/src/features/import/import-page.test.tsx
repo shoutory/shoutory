@@ -1,6 +1,7 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  byText,
   channelPage,
   click,
   closeApp,
@@ -8,6 +9,7 @@ import {
   mediaPage,
   mediaRow,
   openApp,
+  refusal,
   roleOf,
   settle,
   type,
@@ -497,6 +499,25 @@ describe("the tables", () => {
     expect(table?.querySelectorAll('th[scope="col"]')).toHaveLength(3);
     const region = table?.closest<HTMLElement>("section[aria-label]");
     expect([region?.tabIndex, region?.getAttribute("aria-label")]).toEqual([0, "Columns of the file"]);
+  });
+
+  it("keeps the rows on screen through a failed read and through a second one", async () => {
+    let reads = 0;
+    await open({
+      answer: (call) => {
+        if (call.method !== "GET" || !call.path.endsWith("/rows")) return undefined;
+        return reads++ === 0
+          ? json({ data: { items: ROWS.slice(0, 2), next_cursor: 2 } })
+          : refusal("service_unavailable", 503);
+      },
+    });
+    await pick(csv());
+    const rows = () => document.querySelectorAll('[data-testid="import-row"]').length;
+    await press("import-more");
+    expect([rows(), document.querySelector('[role="alert"]') === null]).toEqual([2, false]);
+    await click(byText(document.body, "button", "Retry"));
+    await settle();
+    expect([reads, rows()]).toEqual([3, 2]);
   });
 
   it("announces more rows after Show more", async () => {
