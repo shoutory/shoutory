@@ -146,6 +146,14 @@ describe("the files of a post counted by their kind", () => {
   ])("%s", (_name, ids, reasons) => {
     expect(issuesOf(withFiles(...ids), only(made), facts).map((issue) => issue.reason)).toEqual(reasons);
   });
+
+  it.each([
+    ["a GIF beside a photo", ["gif", "png"], [true]],
+    ["two videos", ["v1", "v2"], [false]],
+  ])("says a GIF goes alone only of %s", (_name, ids, alone) => {
+    const found = issuesOf(withFiles(...ids), only(made), facts);
+    expect(found.map((issue) => issue.gifAlone === true)).toEqual(alone);
+  });
 });
 
 describe("the hashtag cap of a channel", () => {

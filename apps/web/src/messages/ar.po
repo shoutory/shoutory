@@ -1118,6 +1118,10 @@ msgid "approval.member_gone"
 msgstr "عضو سابق"
 
 #. js-lingui-explicit-id
+msgid "composer.issue.gif_alone"
+msgstr "يُنشر ملف GIF وحده على {channel}. أزل الملفات الأخرى أو أزل ملف GIF."
+
+#. js-lingui-explicit-id
 msgid "admin.monitoring.cause.job_lag"
 msgstr "مهمة حان وقتها منذ أكثر من دقيقتين ولم تُنفَّذ."
 

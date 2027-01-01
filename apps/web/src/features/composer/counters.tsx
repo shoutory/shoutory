@@ -75,7 +75,12 @@ export function useIssueWords() {
             })
           : t({ id: "composer.issue.empty", message: `Add text or a file for ${channel}` });
       case "too_many":
-        return t({ id: "composer.issue.too_many", message: `There are too many files for ${channel}` });
+        return issue.gifAlone
+          ? t({
+              id: "composer.issue.gif_alone",
+              message: `A GIF goes alone to ${channel}. Remove the other files, or remove the GIF.`,
+            })
+          : t({ id: "composer.issue.too_many", message: `There are too many files for ${channel}` });
       case "too_large":
         return t({
           id: "composer.issue.too_large",

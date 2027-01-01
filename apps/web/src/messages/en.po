@@ -1118,6 +1118,10 @@ msgid "approval.member_gone"
 msgstr "a former member"
 
 #. js-lingui-explicit-id
+msgid "composer.issue.gif_alone"
+msgstr "A GIF goes alone to {channel}. Remove the other files, or remove the GIF."
+
+#. js-lingui-explicit-id
 msgid "admin.monitoring.cause.job_lag"
 msgstr "A job has been due for over two minutes."
 

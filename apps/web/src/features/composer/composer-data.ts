@@ -652,6 +652,8 @@ export interface Issue {
   key: string;
   reason: string;
   over?: number;
+  /** Too many files because one is a GIF, which this network posts alone. */
+  gifAlone?: true;
   /** The variables still in the text, for `variable_unresolved`. */
   names?: string[];
 }
@@ -742,7 +744,13 @@ export function issuesOf(
       reason,
     });
     if (lacksFile(one, (id) => files.get(id)?.mime)) found.push(media("empty"));
-    if (tooMany(one, provider, files)) found.push(media("too_many"));
+    if (tooMany(one, provider, files)) {
+      const gifAlone =
+        provider.limits.media_max_count_with_animation === 1 &&
+        one.media.length > 1 &&
+        one.media.some(({ media_id }) => files.get(media_id)?.mime === "image/gif");
+      found.push({ ...media("too_many"), ...(gifAlone ? { gifAlone } : {}) });
+    }
     return found;
   });
 }
