@@ -19,7 +19,7 @@ import { AttentionList } from "./attention-list";
 import { lastWorkspace, rememberWorkspace } from "./last-workspace";
 import { NoticeLine, NoticeProvider } from "./notice";
 import { OfflineBanner } from "./offline-banner";
-import { Rail } from "./rail";
+import { MenuButton, Rail } from "./rail";
 import { SectionNav } from "./section-nav";
 import { useCan, useShellData, useShellWorkspace } from "./shell-data";
 import { Switchers } from "./switcher";
@@ -61,6 +61,7 @@ function TopBar() {
     <header
       className={`flex items-center gap-3 border-b border-border bg-surface px-5 py-3 ${"error" in data ? "flex-wrap" : ""}`}
     >
+      <MenuButton />
       <span translate="no" className="font-heading text-lg max-sm:sr-only">
         Shoutory
       </span>
@@ -111,7 +112,7 @@ export function Shell() {
     <LiveStreamProvider workspace={ws} enabled={canFollow}>
       <AttentionProvider asked={!("error" in data) && data.admin === true}>
         <NoticeProvider initial={"error" in data ? null : data.notice}>
-          <div className="flex min-h-dvh flex-col md:grid md:grid-cols-[auto_1fr] md:grid-rows-[auto_1fr]">
+          <div className="flex min-h-dvh flex-col lg:grid lg:grid-cols-[auto_1fr] lg:grid-rows-[auto_1fr]">
             <AriaLink
               href="#main"
               onPress={focusMain}
@@ -119,7 +120,7 @@ export function Shell() {
             >
               <Trans id="shell.skip">Skip to main content</Trans>
             </AriaLink>
-            <div className="md:col-span-2">
+            <div className="lg:col-span-2">
               <TopBar />
             </div>
             <Rail />

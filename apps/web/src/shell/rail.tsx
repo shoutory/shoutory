@@ -1,8 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
-import { useId } from "react";
+import { useId, useState } from "react";
 import { useLocation } from "react-router";
-import { buttonLook } from "../ui/button";
-import { PHONE, useMediaQuery } from "../ui/use-media-query";
+import { Button, buttonLook } from "../ui/button";
+import { Dialog } from "../ui/dialog";
+import { PHONE, TABLET, useMediaQuery } from "../ui/use-media-query";
 import { GROUPS, type Group, itemAt, type MenuItem, useMenu } from "./menu";
 import { MoreMenu } from "./more-menu";
 import { CHOSEN, PageLink } from "./page-link";
@@ -66,8 +67,8 @@ function useGrouped(phone: boolean) {
 }
 
 // Below 768 px the bar is one row of the items marked for it and More, which holds the rest under the same headings.
-// From 768 px every item is in the side rail, and New post stands above the groups as a button.
-export function Rail() {
+// From 768 px every item stands under its heading, and New post above them as a button.
+function MainNav() {
   const { t } = useLingui();
   const names = useGroupNames();
   const phone = useMediaQuery(PHONE);
@@ -75,7 +76,7 @@ export function Rail() {
   return (
     <nav
       aria-label={t({ id: "shell.nav_label", message: "Main navigation" })}
-      className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-1 border-t border-border bg-surface px-3 py-3 max-md:min-h-(--bottom-bar) md:static md:flex-col md:items-stretch md:gap-3 md:border-t-0 md:border-e"
+      className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-1 border-t border-border bg-surface px-3 py-3 max-md:min-h-(--bottom-bar) md:static md:flex-col md:items-stretch md:gap-3 md:border-t-0 lg:border-e"
     >
       {compose && !phone ? <Item item={compose} here={false} className={buttonLook("quiet")} /> : null}
       {groups.map(({ group, items }) => (
@@ -91,5 +92,33 @@ export function Rail() {
           .filter((section) => section.links.length > 0)}
       />
     </nav>
+  );
+}
+
+/** The menu beside the page. Between a phone and a desk there is no room for it: the top bar's button opens it. */
+export function Rail() {
+  return useMediaQuery(TABLET) ? null : <MainNav />;
+}
+
+export function MenuButton() {
+  const { t } = useLingui();
+  const { pathname } = useLocation();
+  // Open only on the page it was opened on, so that going to a page closes it.
+  const [openedOn, setOpenedOn] = useState<string>();
+  const words = t({ id: "shell.menu", message: "Menu" });
+  if (!useMediaQuery(TABLET)) return null;
+  return (
+    <>
+      <Button data-testid="menu-open" onPress={() => setOpenedOn(pathname)}>
+        {words}
+      </Button>
+      <Dialog
+        title={words}
+        isOpen={openedOn === pathname}
+        onOpenChange={(open) => setOpenedOn(open ? pathname : undefined)}
+      >
+        <MainNav />
+      </Dialog>
+    </>
   );
 }

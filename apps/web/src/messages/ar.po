@@ -7698,6 +7698,10 @@ msgid "composer.helpers.tab.mention"
 msgstr "الإشارات"
 
 #. js-lingui-explicit-id
+msgid "shell.menu"
+msgstr "القائمة"
+
+#. js-lingui-explicit-id
 msgid "posts.target.missed"
 msgstr "فات موعده"
 
