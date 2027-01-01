@@ -139,9 +139,19 @@ async function approvedAndUndone(by: Decider, ended: boolean) {
     const gone = await t.exec(asUser(U.owner), "SELECT app.revoke_api_key($1, $2, $3)", args);
     expect(gone.error?.message).toBeUndefined();
   }
-  expect((await DECIDERS[by].undo(w)).error?.message).toBeUndefined();
-  return w;
+  const undone = await DECIDERS[by].undo(w);
+  expect(undone.error?.message).toBeUndefined();
+  return { ...w, answer: undone.rows };
 }
+
+describe("a client's contact who takes an approval back", () => {
+  it.each([
+    ["ended", true, "withdrawn"],
+    ["live", false, "open"],
+  ])("is told the state the request has, for an agent whose key is %s", async (_key, ended, state) => {
+    expect((await approvedAndUndone("contact", ended)).answer).toEqual([{ portal_undo: state }]);
+  });
+});
 
 describe.each(["member", "contact"] as const)("an approval taken back by a %s", (by) => {
   it("closes the request of an agent whose key has ended and leaves its channel a draft", async () => {
