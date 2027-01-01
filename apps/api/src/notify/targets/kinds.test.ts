@@ -47,6 +47,15 @@ describe("the request of each kind", () => {
     expect(messageText(group, "https://app.example.test/w/x/notifications")).not.toContain("Open Notif");
   });
 
+  it.each([
+    ["post_failed", "edit", "A change to a published post could not be made."],
+    ["post_failed", "delete", "A published post could not be deleted. It is still there."],
+    ["post_missed", "edit", "A change to a published post was not tried in time."],
+    ["post_missed", "delete", "A published post was not deleted in time. It is still there."],
+  ] as const)("of %s for a failed %s has words of its own, not of a send", (group, change, en) => {
+    expect(messageText(group, "https://app.example.test/w/x/notifications", change)).toContain(en);
+  });
+
   it.each(["approval_requests", "feed_stopped", "test"] as const)(
     "the message of %s fits the shortest limit of the three kinds",
     (group) => {

@@ -84,12 +84,34 @@ const SENTENCES: Record<EventGroup | "test", { en: string; ar: string }> = {
 
 const WHERE = { en: "Open Notifications in Shoutory to see it.", ar: "افتح الإشعارات في شاوتوري لتراه." };
 
+/** What was asked of a post that is already out, where that and not a send failed or ran out of time. */
+export type Change = "edit" | "delete";
+
+// Such a failure leaves the post on the channel, so it is not told as a send that failed.
+const CHANGES: Partial<Record<EventGroup, Record<Change, { en: string; ar: string }>>> = {
+  post_failed: {
+    edit: { en: "A change to a published post could not be made.", ar: "تعذّر تعديل منشور بعد نشره." },
+    delete: {
+      en: "A published post could not be deleted. It is still there.",
+      ar: "تعذّر حذف منشور بعد نشره، وما زال هناك.",
+    },
+  },
+  post_missed: {
+    edit: { en: "A change to a published post was not tried in time.", ar: "لم يُجرَّب تعديل منشور في وقته." },
+    delete: {
+      en: "A published post was not deleted in time. It is still there.",
+      ar: "لم يُحذف منشور في وقته، وما زال هناك.",
+    },
+  },
+};
+
 /**
  * A fixed sentence in both languages and the link to the app, which the worker has only with an https public origin.
  * Without one, each sentence says where to look.
  */
-export function messageText(group: EventGroup | "test", link: string | undefined): string {
-  const { en, ar } = SENTENCES[group];
+export function messageText(group: EventGroup | "test", link: string | undefined, change?: Change): string {
+  const changed = change === undefined || group === "test" ? undefined : CHANGES[group]?.[change];
+  const { en, ar } = changed ?? SENTENCES[group];
   if (link !== undefined) return `${en}\n${ar}\n${link}`;
   return group === "test" ? `${en}\n${ar}` : `${en} ${WHERE.en}\n${ar} ${WHERE.ar}`;
 }

@@ -1,8 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { EgressError } from "@shoutory/provider-sdk/egress/errors";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { createTargetDelivery } from "../../src/jobs/target-delivery.js";
+import { createLogger } from "../../src/logging/logger.js";
 import { bodyOf, chatEgress, HOSTS, type Kind, ok } from "../support/chat-targets.js";
 import { addWorkspaceMember, seedOrganization, seedWorkspace, signedUser } from "../support/tenancy.js";
-import { type Fixture, startFixture, WEB } from "./auth/harness.js";
+import { type Fixture, keys, startFixture, WEB } from "./auth/harness.js";
 
 // The hardening of a target address, which the delivery job and the milestone-four webhooks share: a host that is not
 // the kind's own and a private address are refused at save in the same words; at delivery a name that now resolves to
@@ -161,6 +164,49 @@ describe("the published group", () => {
     );
     await expect(direct).rejects.toMatchObject({ code: "23514" });
     expect(answer.status).toBe(400);
+  });
+});
+
+// A send job's view of one operation, without the post behind it: the delivery reads only its kind.
+async function plantFailure(target: string, kind: string): Promise<void> {
+  await fx.admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    const op = await client.query(
+      `INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, state, effect,
+         last_actor, due_at, next_attempt_at, lateness_deadline, idempotency_marker, frozen_version_id,
+         frozen_snapshot_hash, requested_by, lease_seconds, fencing_token)
+       VALUES ($1, $2, $3, 'fixture', 'publish.fixture', $4, 'failed', 'none', 'S', now(), now(),
+         now() + interval '2 hours', $5, $6, decode(repeat('ab', 32), 'hex'), $7, 60, 1)
+       RETURNING id`,
+      [ws, randomUUID(), randomUUID(), kind, `chat-${randomUUID()}`, randomUUID(), admin.id],
+    );
+    await client.query(
+      `INSERT INTO app.notification_deliveries (workspace_id, target_id, kind, subject_id, level)
+       VALUES ($1, $2, 'operation_failed', $3, 'failed')`,
+      [ws, target, op.rows[0].id],
+    );
+    await client.query("COMMIT");
+  });
+}
+
+describe("the words of a failure told to a chat", () => {
+  it.each([
+    ["publish", "A post failed to publish."],
+    ["delete", "A published post could not be deleted. It is still there."],
+    ["edit", "A change to a published post could not be made."],
+  ])("of a %s name what failed", async (kind, words) => {
+    await plantFailure(await created("slack"), kind);
+    const delivery = createTargetDelivery({
+      pool: fx.db.pool("worker"),
+      keys,
+      fetchFor: egress.forKind,
+      logger: createLogger({ secrets: [], stream: { write: () => undefined } }),
+    });
+    await delivery.tick();
+    await vi.waitFor(() => expect(egress.calls).toHaveLength(1));
+    expect(String(egress.calls[0]?.body)).toContain(words);
+    await delivery.stop();
   });
 });
 

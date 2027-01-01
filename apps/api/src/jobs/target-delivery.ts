@@ -1,8 +1,9 @@
 import type { KeyProvider } from "@shoutory/core/keys";
+import type { TenantTx } from "@shoutory/db/context";
 import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
 import type { Logger } from "../logging/logger.js";
-import { appLink, type EventGroup, messageText } from "../notify/targets/kinds.js";
+import { appLink, type Change, type EventGroup, messageText } from "../notify/targets/kinds.js";
 import { openTarget } from "../notify/targets/secret.js";
 import { type Sent, sendToTarget, type TargetFetchFor } from "../notify/targets/send.js";
 import { STOP_WAIT_MS } from "../shutdown.js";
@@ -33,7 +34,22 @@ interface Claimed {
   workspace_id: string;
   target_id: string;
   event_group: EventGroup;
+  /** For a failed or missed send, the operation it is about. */
+  subject_id: string;
   attempts: number;
+}
+
+const OF_AN_OPERATION: ReadonlySet<EventGroup> = new Set(["post_failed", "post_missed"]);
+
+// Whether the notice is of an edit or a delete, which is worded apart from a send.
+async function changeOf(tx: TenantTx, row: Claimed): Promise<Change | undefined> {
+  if (!OF_AN_OPERATION.has(row.event_group)) return undefined;
+  const found = await tx.query<{ kind: string }>(
+    "SELECT kind FROM app.operations WHERE workspace_id = $1 AND id = $2",
+    [row.workspace_id, row.subject_id],
+  );
+  const kind = found.rows[0]?.kind;
+  return kind === "edit" || kind === "delete" ? kind : undefined;
 }
 
 type Verdict = Sent | { readonly result: "unusable" } | { readonly result: "gone" };
@@ -76,14 +92,15 @@ async function deliver(run: Running, row: Claimed, claimedAt: number): Promise<v
     await mark(options, row, { result: "rate_limited", retryAfter: 1 });
     return;
   }
-  const opened = await inJob(pool, row.workspace_id, (tx) =>
-    openTarget(tx, keys, row.workspace_id, row.target_id),
-  );
+  const { opened, change } = await inJob(pool, row.workspace_id, async (tx) => ({
+    opened: await openTarget(tx, keys, row.workspace_id, row.target_id),
+    change: await changeOf(tx, row),
+  }));
   if (opened.state !== "ready") {
     await mark(options, row, { result: opened.state === "none" ? "gone" : "unusable" });
     return;
   }
-  const text = messageText(row.event_group, appLink(options.publicOrigin, row.workspace_id));
+  const text = messageText(row.event_group, appLink(options.publicOrigin, row.workspace_id), change);
   const sent = await sendToTarget(options.fetchFor(opened.kind), opened.kind, opened.secret, text, {
     logger,
   });
