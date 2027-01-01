@@ -5,13 +5,13 @@ import { Button } from "./button";
 import { Card } from "./card";
 import { PHONE, useMediaQuery } from "./use-media-query";
 
-export interface Column<Row> {
+interface Column<Row> {
   readonly id: string;
   readonly header: string;
   readonly cell: (row: Row) => ReactNode;
 }
 
-export interface RowAction {
+interface RowAction {
   readonly id: string;
   readonly label: string;
   readonly danger?: boolean;

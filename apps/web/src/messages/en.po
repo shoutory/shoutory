@@ -9825,10 +9825,6 @@ msgid "labels.colour.orange"
 msgstr "Orange"
 
 #. js-lingui-explicit-id
-msgid "shell.switcher.organization"
-msgstr "Organization"
-
-#. js-lingui-explicit-id
 msgid "onboarding.resume_org"
 msgstr "Organization"
 
