@@ -15,7 +15,12 @@ describe("shoutory migrate", { timeout: 30_000 }, () => {
       await migrateCommand(settings, (line) => lines.push(line));
       await migrateCommand(settings, (line) => lines.push(line));
       const names = (await loadMigrations()).map(({ name }) => name);
-      expect(lines).toEqual([...names.map((name) => `applied ${name}`), "no pending migrations"]);
+      // The one shipped file that builds an index concurrently is told of before it starts.
+      expect(lines).toEqual([
+        expect.stringMatching(/^building index \w+ \(0035_\w+\.sql\)/),
+        ...names.map((name) => `applied ${name}`),
+        "no pending migrations",
+      ]);
     } finally {
       await db.drop();
     }

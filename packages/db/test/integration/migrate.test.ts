@@ -42,6 +42,14 @@ function sandbox() {
   };
 }
 
+async function writingClient(url: string): Promise<Client> {
+  const client = new Client({ connectionString: url });
+  await client.connect();
+  await client.query("BEGIN");
+  await client.query("INSERT INTO public.widgets VALUES (1)");
+  return client;
+}
+
 describe("migration runner: history", () => {
   const box = sandbox();
 
@@ -186,17 +194,82 @@ describe("migration runner: transaction modes", () => {
   });
 
   // A failed concurrent build leaves an invalid index; "IF NOT EXISTS" then skips it on the rerun, so the file
-  // would be recorded as applied while the index is unusable.
-  it("refuses to record a marked file while an invalid index exists", async () => {
+  // would be recorded as applied while the index is unusable. An index this file did not make is not the run's to drop.
+  it("refuses to record a marked file while an invalid index of another name exists", async () => {
     await box.write("0001_dups.sql", "CREATE TABLE public.dups AS SELECT 1 AS id UNION ALL SELECT 1;");
-    await box.write(
-      "0002_dups_key.sql",
-      "-- shoutory:no-transaction\nCREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS dups_id_key ON public.dups (id);",
+    await box.migrate();
+    await expect(box.query("CREATE UNIQUE INDEX CONCURRENTLY by_hand ON public.dups (id)")).rejects.toThrow(
+      "could not create unique index",
     );
-    await expect(box.migrate()).rejects.toThrow("could not create unique index");
-    await box.query("DELETE FROM public.dups WHERE ctid = (SELECT max(ctid) FROM public.dups)");
-    await expect(box.migrate()).rejects.toMatchObject({ name: "MigrationInvalidIndexError" });
+    await box.write(
+      "0002_dups_index.sql",
+      "-- shoutory:no-transaction\nCREATE INDEX CONCURRENTLY IF NOT EXISTS dups_id_idx ON public.dups (id);",
+    );
+    await expect(box.migrate()).rejects.toMatchObject({
+      name: "MigrationInvalidIndexError",
+      message: expect.stringContaining("by_hand"),
+    });
     expect(await box.recorded()).toEqual(["0001_dups.sql"]);
+    expect(
+      (await box.query("SELECT indisvalid FROM pg_index WHERE indexrelid = 'public.by_hand'::regclass")).rows,
+    ).toEqual([{ indisvalid: false }]);
+  });
+});
+
+const INDEX_FILE =
+  "-- shoutory:no-transaction\nCREATE INDEX CONCURRENTLY IF NOT EXISTS widgets_id_idx ON public.widgets (id);";
+
+describe("migration runner: concurrent index builds", () => {
+  const box = sandbox();
+  const isValid = async () =>
+    (
+      await box.query(
+        "SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass('public.widgets_id_idx')",
+      )
+    ).rows;
+  // A transaction that has written to the table: a concurrent build waits for it to end.
+  const writer = () => writingClient(box.db().url("owner"));
+
+  beforeEach(async () => {
+    await box.write("0001_widgets.sql", CREATE_WIDGETS);
+    await box.migrate();
+    await box.write("0002_widget_index.sql", INDEX_FILE);
+  });
+
+  // The hold is longer than the 5 s lock limit of an ordinary file, so the test needs a longer time limit of its own.
+  it("a concurrent build waits out a 10 s transaction", async () => {
+    const holder = await writer();
+    const told: string[] = [];
+    const ended = new Promise((resolve) => setTimeout(resolve, 10_000)).then(() => holder.query("COMMIT"));
+    try {
+      expect(await box.migrate({ tell: (line) => told.push(line) })).toEqual(["0002_widget_index.sql"]);
+    } finally {
+      await ended;
+      await holder.end();
+    }
+    expect(told).toEqual([expect.stringContaining("building index widgets_id_idx")]);
+    expect(await isValid()).toEqual([{ indisvalid: true }]);
+  }, 30_000);
+
+  it("a concurrent build cut half way is finished by the next run", async () => {
+    const holder = await writer();
+    const first = box.migrate().then(
+      () => undefined,
+      (error: Error) => error,
+    );
+    try {
+      await expect.poll(isValid).toEqual([{ indisvalid: false }]);
+      await box.query(
+        "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND query LIKE '%CREATE INDEX CONCURRENTLY%' AND pid <> pg_backend_pid()",
+      );
+      expect(await first).toMatchObject({ code: "57014" });
+    } finally {
+      await holder.query("ROLLBACK");
+      await holder.end();
+    }
+    expect(await isValid()).toEqual([{ indisvalid: false }]);
+    expect(await box.migrate()).toEqual(["0002_widget_index.sql"]);
+    expect(await isValid()).toEqual([{ indisvalid: true }]);
   });
 });
 

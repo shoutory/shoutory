@@ -170,6 +170,20 @@ function lintStatements(statements: Statement[]): LintFinding[] {
   return statements.flatMap((statement) => lintStatement(statement, added));
 }
 
+const CONCURRENT_INDEX = new RegExp(
+  `^CREATE (?:UNIQUE )?INDEX CONCURRENTLY (?:IF NOT EXISTS )?${IDENT} ON (?:ONLY )?((?:${IDENT}\\.)?${IDENT})`,
+  "i",
+);
+
+/** The index a concurrent build makes and its table, as PostgreSQL stores the name and as the file names the table. */
+export function concurrentIndex(sql: string): { index: string; table: string } | undefined {
+  for (const { text } of splitStatements(sql)) {
+    const found = CONCURRENT_INDEX.exec(text);
+    if (found?.[1] && found[2]) return { index: nameKey(found[1]), table: found[2] };
+  }
+  return undefined;
+}
+
 export function lintMigration(sql: string): LintFinding[] {
   if (isBaselineFile(sql)) {
     const conflict = sql.split(/\r?\n/).some((line) => line.trim() === NO_TRANSACTION_MARKER);

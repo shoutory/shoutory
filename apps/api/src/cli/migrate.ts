@@ -6,7 +6,7 @@ import { installJobs } from "../jobs/install.js";
 export async function migrateCommand(env: NodeJS.ProcessEnv, write: (line: string) => void): Promise<void> {
   const url = env.SHOUTORY_DATABASE_URL_OWNER;
   if (!url) throw new Error("SHOUTORY_DATABASE_URL_OWNER is not set; migrations run as the owner role");
-  const applied = await migrateDatabase(url);
+  const applied = await migrateDatabase(url, undefined, { tell: write });
   for (const name of applied) write(`applied ${name}`);
   if (applied.length === 0) write("no pending migrations");
   await installJobs(url, createRegistry(builtInManifests).allQueueNames());

@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { Pool, type PoolClient } from "pg";
 import { withAdvisoryLock } from "../locks.js";
-import { isBaselineFile, lintMigration, NO_TRANSACTION_MARKER } from "./lint.js";
+import { concurrentIndex, isBaselineFile, lintMigration, NO_TRANSACTION_MARKER } from "./lint.js";
 
 export const migrationsDir = fileURLToPath(new URL("../../migrations", import.meta.url));
 
@@ -81,11 +81,17 @@ export class MigrationLockTimeoutError extends Error {
   }
 }
 
-/** Waits for the migrate lock (default 15 minutes) and for each file's table locks (default 5 seconds). */
+/**
+ * Waits for the migrate lock (default 15 minutes) and for each file's table locks (default 5 seconds); a file run
+ * outside a transaction waits without limit, and `tell` is given a line before it starts.
+ */
 export interface MigrateLimits {
   lockWaitMs?: number;
   fileLockTimeoutMs?: number;
+  tell?: (line: string) => void;
 }
+
+type FileRun = Required<Pick<MigrateLimits, "fileLockTimeoutMs" | "tell">>;
 
 // The number of the last file of the shipped baseline: later files are ordinary files whatever their first line says.
 const LAST_BASELINE_NUMBER = "0017";
@@ -135,16 +141,46 @@ async function assertNoInvalidIndex(client: PoolClient): Promise<void> {
     throw new MigrationInvalidIndexError(invalid.rows.map((row) => row.name as string));
 }
 
+// A build that stopped part way left its index invalid under this file's own name, and the file is not yet recorded.
+async function dropOwnInvalidIndex(client: PoolClient, index: string, table: string): Promise<void> {
+  const found = await client.query(
+    `SELECT i.indexrelid::regclass::text AS name FROM pg_index AS i JOIN pg_class AS c ON c.oid = i.indexrelid
+     WHERE NOT i.indisvalid AND i.indrelid = to_regclass($1) AND c.relname = $2`,
+    [table, index],
+  );
+  for (const { name } of found.rows as { name: string }[]) {
+    await client.query(`DROP INDEX CONCURRENTLY IF EXISTS ${name}`);
+  }
+}
+
+// A concurrent build waits for every older transaction, and a lock limit would cut that wait and leave the index
+// invalid; it blocks no reads or writes meanwhile, so it waits as long as it takes, and says so.
+async function runWithoutLockLimit(client: PoolClient, migration: Migration, limits: FileRun): Promise<void> {
+  const built = concurrentIndex(migration.sql);
+  await client.query("SET lock_timeout = 0");
+  try {
+    limits.tell(
+      built
+        ? `building index ${built.index} (${migration.name}); it waits for older transactions, with no time limit`
+        : `running ${migration.name}; it waits for older transactions, with no time limit`,
+    );
+    if (built) await dropOwnInvalidIndex(client, built.index, built.table);
+    await client.query(migration.sql);
+  } finally {
+    await client.query(`SET lock_timeout = ${limits.fileLockTimeoutMs}`);
+  }
+}
+
 // A marked file is one statement run on its own, so it must be safe to run again if the process stops before the
 // record is written; an unmarked file and its record commit together.
-async function applyOne(client: PoolClient, migration: Migration): Promise<void> {
+async function applyOne(client: PoolClient, migration: Migration, limits: FileRun): Promise<void> {
   const record = () =>
     client.query("INSERT INTO app.schema_migrations (name, checksum) VALUES ($1, $2)", [
       migration.name,
       migration.checksum,
     ]);
   if (migration.noTransaction) {
-    await client.query(migration.sql);
+    await runWithoutLockLimit(client, migration, limits);
     await assertNoInvalidIndex(client);
     await record();
     return;
@@ -245,11 +281,11 @@ function assertBaselineAllowed(
 async function applyPending(
   client: PoolClient,
   migrations: Migration[],
-  fileLockTimeoutMs: number,
+  limits: FileRun,
   accepted: readonly AcceptedRevision[],
 ): Promise<string[]> {
   // The client is dedicated to this run and discarded with its pool, so the setting never reaches other work.
-  await client.query(`SET lock_timeout = ${Math.trunc(fileLockTimeoutMs)}`);
+  await client.query(`SET lock_timeout = ${limits.fileLockTimeoutMs}`);
   const applied = await readLedger(client);
   const shipped = new Set(migrations.map(({ name }) => name));
   const gone = [...applied.keys()].filter((name) => !shipped.has(name));
@@ -268,7 +304,7 @@ async function applyPending(
     lintMigration(sql).map((found) => `${name}: ${found.rule}`),
   );
   if (unsafe.length > 0) throw new MigrationLintError(unsafe);
-  for (const migration of pending) await applyOne(client, migration);
+  for (const migration of pending) await applyOne(client, migration, limits);
   return pending.map((migration) => migration.name);
 }
 
@@ -280,6 +316,10 @@ export async function migrateDatabase(
   accepted: readonly AcceptedRevision[] = ACCEPTED_REVISIONS,
 ): Promise<string[]> {
   const migrations = await loadMigrations(dir);
+  const run: FileRun = {
+    fileLockTimeoutMs: Math.trunc(limits.fileLockTimeoutMs ?? FILE_LOCK_TIMEOUT_MS),
+    tell: limits.tell ?? (() => undefined),
+  };
   // The pool-wide lock_timeout bounds the wait for the migrate lock; applyPending then sets the file limit.
   const pool = new Pool({
     connectionString: url,
@@ -289,7 +329,7 @@ export async function migrateDatabase(
   });
   try {
     return await withAdvisoryLock(pool, "migrate", (client) =>
-      applyPending(client, migrations, limits.fileLockTimeoutMs ?? FILE_LOCK_TIMEOUT_MS, accepted),
+      applyPending(client, migrations, run, accepted),
     );
   } catch (error) {
     if ((error as { code?: string }).code === LOCK_NOT_AVAILABLE) throw new MigrationLockTimeoutError();
