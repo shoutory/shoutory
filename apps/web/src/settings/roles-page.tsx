@@ -10,6 +10,7 @@ import { NotFoundPage } from "../pages/system-pages";
 import { useShellData, type Workspace } from "../shell/shell-data";
 import { Button } from "../ui/button";
 import { ConfirmChange, Listed, useHeadingFocus } from "../ui/change-actions";
+import { type Column, DataTable } from "../ui/data-table";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { LocalizedNumber, useFormatPrefs } from "../ui/localized";
@@ -94,64 +95,59 @@ function RolesTable({
   onArchive: (role: RoleRow) => void;
 }) {
   const { t, i18n } = useLingui();
+  const count = (id: string, header: string, of: (role: RoleRow) => number): Column<RoleRow> => ({
+    id,
+    header,
+    cell: (role) => <LocalizedNumber value={of(role)} />,
+  });
+  const columns: Column<RoleRow>[] = [
+    {
+      id: "role",
+      header: t({ id: "roles.col_role", message: "Role" }),
+      cell: (role) => (
+        <div className="min-w-40 max-w-80 break-words">
+          <DirText>{roleLabel(i18n, role.key, role.name)}</DirText>
+          {role.custom ? null : (
+            <p className="text-sm text-text-muted">
+              <Trans id="roles.built_in">Built in</Trans>
+            </p>
+          )}
+        </div>
+      ),
+    },
+    count(
+      "permissions",
+      t({ id: "roles.col_permissions", message: "Permissions" }),
+      (role) => role.permissions.length,
+    ),
+    count("members", t({ id: "roles.col_members", message: "Members" }), (role) => role.member_count),
+    count(
+      "invitations",
+      t({ id: "roles.col_invitations", message: "Invitations" }),
+      (role) => role.invitation_count,
+    ),
+    {
+      id: "actions",
+      header: t({ id: "members.col_actions", message: "Actions" }),
+      cell: (role) => (
+        <RoleActions
+          role={role}
+          held={held}
+          onEdit={() => onEdit(role)}
+          onClone={() => onClone(role)}
+          onArchive={() => onArchive(role)}
+        />
+      ),
+    },
+  ];
   return (
-    <div className="relative overflow-x-auto" data-testid="roles-scroll">
-      <table aria-label={t({ id: "roles.title", message: "Roles" })} className="w-full text-start">
-        <thead>
-          <tr>
-            <th className="pe-5 text-start">
-              <Trans id="roles.col_role">Role</Trans>
-            </th>
-            <th className="pe-5 text-start">
-              <Trans id="roles.col_permissions">Permissions</Trans>
-            </th>
-            <th className="pe-5 text-start">
-              <Trans id="roles.col_members">Members</Trans>
-            </th>
-            <th className="pe-5 text-start">
-              <Trans id="roles.col_invitations">Invitations</Trans>
-            </th>
-            <th className="sr-only">
-              <Trans id="members.col_actions">Actions</Trans>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {roles.map((role) => (
-            <tr key={role.id}>
-              <td className="py-2 pe-5">
-                <div className="min-w-40 max-w-80 break-words">
-                  <DirText>{roleLabel(i18n, role.key, role.name)}</DirText>
-                  {role.custom ? null : (
-                    <p className="text-sm text-text-muted">
-                      <Trans id="roles.built_in">Built in</Trans>
-                    </p>
-                  )}
-                </div>
-              </td>
-              <td className="py-2 pe-5">
-                <LocalizedNumber value={role.permissions.length} />
-              </td>
-              <td className="py-2 pe-5">
-                <LocalizedNumber value={role.member_count} />
-              </td>
-              <td className="py-2 pe-5">
-                <LocalizedNumber value={role.invitation_count} />
-              </td>
-              <td className="py-2">
-                <RoleActions
-                  role={role}
-                  held={held}
-                  onEdit={() => onEdit(role)}
-                  onClone={() => onClone(role)}
-                  onArchive={() => onArchive(role)}
-                />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      label={t({ id: "roles.title", message: "Roles" })}
+      testId="roles-scroll"
+      rows={roles}
+      rowId={(role) => role.id}
+      columns={columns}
+    />
   );
 }
 

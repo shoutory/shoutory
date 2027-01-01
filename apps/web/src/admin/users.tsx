@@ -9,6 +9,7 @@ import { keyedPost, requestPages } from "../http/client";
 import { SESSION_ROUTE_ID, type Session } from "../session/session";
 import { Button } from "../ui/button";
 import { ConfirmChange, changeCopy, Listed, useChange } from "../ui/change-actions";
+import { type Column, DataTable } from "../ui/data-table";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
@@ -92,88 +93,85 @@ function Suspend({ user, refresh }: { user: User; refresh: () => void }) {
   );
 }
 
-function UserRow({ user, refresh }: { user: User; refresh: () => void }) {
+function UserActions({ user, refresh }: { user: User; refresh: () => void }) {
   const mode = useInstanceMode();
   const me = (useRouteLoaderData(SESSION_ROUTE_ID) as Session).user.id;
+  if (user.suspended_at) return <Lift user={user} refresh={refresh} />;
   return (
-    <tr data-testid={`user-${user.id}`} data-state={user.suspended_at ? "suspended" : "active"}>
-      <td className="py-2 pe-5">
+    <div className="flex flex-wrap items-start gap-2 [&_button]:whitespace-nowrap">
+      {user.id === me ? null : <Suspend user={user} refresh={refresh} />}
+      {mode.known && !mode.mail && user.id !== me ? <PasswordLink user={user} /> : null}
+    </div>
+  );
+}
+
+function useUserColumns(refresh: () => void): Column<User>[] {
+  const { t } = useLingui();
+  return [
+    {
+      id: "user",
+      header: t({ id: "admin.users.col_user", message: "User" }),
+      rowHeader: true,
+      cell: (user) => (
         <div className="min-w-40 max-w-80 break-words">
           <DirText>{user.name}</DirText>
           <p className="text-sm text-text-muted">
             <DirText dir="ltr">{user.email}</DirText>
           </p>
         </div>
-      </td>
-      <td className="py-2 pe-5">
-        {user.suspended_at ? (
+      ),
+    },
+    {
+      id: "status",
+      header: t({ id: "admin.users.col_status", message: "Status" }),
+      cell: (user) =>
+        user.suspended_at ? (
           <strong>
             <Trans id="admin.users.suspended">Suspended</Trans>
           </strong>
         ) : (
           <Trans id="admin.users.active">Active</Trans>
-        )}
-      </td>
-      <td className="py-2 pe-5 whitespace-nowrap" data-testid="last-sign-in">
-        {user.last_sign_in_at ? (
-          <LocalizedDateTime value={new Date(user.last_sign_in_at)} />
-        ) : (
-          <Trans id="admin.users.never">Never</Trans>
-        )}
-      </td>
-      <td className="py-2">
-        {user.suspended_at ? (
-          <Lift user={user} refresh={refresh} />
-        ) : (
-          <div className="flex items-start gap-2 [&_button]:whitespace-nowrap">
-            {user.id === me ? null : <Suspend user={user} refresh={refresh} />}
-            {mode.known && !mode.mail && user.id !== me ? <PasswordLink user={user} /> : null}
-          </div>
-        )}
-      </td>
-    </tr>
-  );
+        ),
+    },
+    {
+      id: "last_sign_in",
+      header: t({ id: "admin.users.col_last_sign_in", message: "Last sign-in" }),
+      className: "whitespace-nowrap",
+      cell: (user) => (
+        <span data-testid="last-sign-in">
+          {user.last_sign_in_at ? (
+            <LocalizedDateTime value={new Date(user.last_sign_in_at)} />
+          ) : (
+            <Trans id="admin.users.never">Never</Trans>
+          )}
+        </span>
+      ),
+    },
+    {
+      id: "action",
+      header: t({ id: "admin.users.col_action", message: "Action" }),
+      cell: (user) => <UserActions user={user} refresh={refresh} />,
+    },
+  ];
 }
 
 function UserTable({ users, refresh }: { users: User[]; refresh: () => void }) {
   const { t } = useLingui();
-  const label = t({ id: "admin.users.title", message: "Users" });
+  const columns = useUserColumns(refresh);
   if (users.length === 0)
     return <EmptyState kind="cleared" title={<Trans id="admin.users.none">No users</Trans>} />;
   return (
-    // biome-ignore lint/a11y/useSemanticElements: a region with a tab stop, so a keyboard can scroll a wide table
-    <div
-      role="region"
-      aria-label={label}
-      data-testid="users-scroll"
-      className="relative overflow-x-auto"
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll container must be focusable to scroll by keyboard
-      tabIndex={0}
-    >
-      <table aria-label={label} className="w-full text-start">
-        <thead>
-          <tr>
-            <th className="pe-5 text-start">
-              <Trans id="admin.users.col_user">User</Trans>
-            </th>
-            <th className="pe-5 text-start">
-              <Trans id="admin.users.col_status">Status</Trans>
-            </th>
-            <th className="pe-5 text-start">
-              <Trans id="admin.users.col_last_sign_in">Last sign-in</Trans>
-            </th>
-            <th className="text-start">
-              <Trans id="admin.users.col_action">Action</Trans>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {users.map((user) => (
-            <UserRow key={user.id} user={user} refresh={refresh} />
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      label={t({ id: "admin.users.title", message: "Users" })}
+      testId="users-scroll"
+      rows={users}
+      rowId={(user) => user.id}
+      rowProps={(user) => ({
+        "data-testid": `user-${user.id}`,
+        "data-state": user.suspended_at ? "suspended" : "active",
+      })}
+      columns={columns}
+    />
   );
 }
 

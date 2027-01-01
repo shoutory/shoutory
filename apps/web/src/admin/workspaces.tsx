@@ -7,10 +7,12 @@ import { useStepUp } from "../auth/step-up";
 import { keyedPost, requestPages } from "../http/client";
 import { Button } from "../ui/button";
 import { changeCopy, Listed, useChange } from "../ui/change-actions";
+import { type Column, DataTable } from "../ui/data-table";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
 import { DATE_CELL, LocalizedDateTime, LocalizedNumber, useFormatPrefs } from "../ui/localized";
+import { UNDER_DESK } from "../ui/use-media-query";
 import { formatBytes } from "./figure-format";
 
 export const workspacesSchema = z.array(
@@ -89,152 +91,103 @@ function State({ row, kind }: { row: Row; kind: string }) {
   return <Trans id="admin.workspaces.active">Active</Trans>;
 }
 
-// On a phone or a tablet each row is a card, and each figure in it is named by the heading its column has on a wider
-// screen: in the width of a tablet the columns would break a date over many lines.
-interface CellProps {
-  label: ReactNode;
-  size?: boolean;
-  date?: true;
-  children: ReactNode;
-}
+/** One of the figures that say how large a workspace is. */
+const Size = ({ children }: { children: ReactNode }) => (
+  <span data-size>
+    <span data-value>{children}</span>
+  </span>
+);
 
-function Cell({ label, size, date, children }: CellProps) {
-  return (
-    <td
-      {...(size ? { "data-size": true } : {})}
-      className={`py-1 pe-5 max-lg:flex max-lg:justify-between max-lg:gap-4 max-lg:pe-0 lg:py-2 ${date ? DATE_CELL : ""}`}
-    >
-      <span className="shrink-0 text-text-muted lg:hidden">{label}</span>
-      <span data-value className="max-lg:text-end">
-        {children}
-      </span>
-    </td>
-  );
-}
-
-const Members = () => <Trans id="admin.workspaces.col_members">Members</Trans>;
-const Posts = () => <Trans id="admin.workspaces.col_posts">Posts</Trans>;
-const Channels = () => <Trans id="admin.workspaces.col_channels">Channels</Trans>;
-const Stored = () => <Trans id="admin.workspaces.col_stored">Stored</Trans>;
-const Published = () => <Trans id="admin.workspaces.col_published">Published in 30 days</Trans>;
-const LastPublished = () => <Trans id="admin.workspaces.col_last">Last published</Trans>;
-const StateHead = () => <Trans id="admin.workspaces.col_state">State</Trans>;
-
-function Sizes({ row }: { row: Row }) {
+function useSizeColumns(): Column<Row>[] {
+  const { t } = useLingui();
   const prefs = useFormatPrefs();
-  return (
-    <>
-      <Cell label={<Members />}>
-        <LocalizedNumber value={row.member_count} />
-      </Cell>
-      <Cell label={<Posts />}>
-        <LocalizedNumber value={row.post_count} />
-      </Cell>
-      <Cell label={<Channels />} size>
-        <LocalizedNumber value={row.channels} />
-      </Cell>
-      <Cell label={<Stored />} size>
-        <DirText>{formatBytes(row.stored_bytes, prefs)}</DirText>
-      </Cell>
-      <Cell label={<Published />} size>
-        <LocalizedNumber value={row.published_30d} />
-      </Cell>
-      <Cell label={<LastPublished />} size date>
-        {row.last_published_at === null ? (
+  const size = (id: string, header: string, value: (row: Row) => ReactNode): Column<Row> => ({
+    id,
+    header,
+    cell: (row) => <Size>{value(row)}</Size>,
+  });
+  return [
+    size("channels", t({ id: "admin.workspaces.col_channels", message: "Channels" }), (row) => (
+      <LocalizedNumber value={row.channels} />
+    )),
+    size("stored", t({ id: "admin.workspaces.col_stored", message: "Stored" }), (row) => (
+      <DirText>{formatBytes(row.stored_bytes, prefs)}</DirText>
+    )),
+    size("published", t({ id: "admin.workspaces.col_published", message: "Published in 30 days" }), (row) => (
+      <LocalizedNumber value={row.published_30d} />
+    )),
+    {
+      ...size("last", t({ id: "admin.workspaces.col_last", message: "Last published" }), (row) =>
+        row.last_published_at === null ? (
           <Trans id="admin.workspaces.never_published">Nothing published yet</Trans>
         ) : (
           <LocalizedDateTime value={new Date(row.last_published_at)} timeZone={readZone()} />
-        )}
-      </Cell>
-    </>
-  );
+        ),
+      ),
+      className: DATE_CELL,
+    },
+  ];
 }
 
-function WorkspaceRow({ row, refresh }: { row: Row; refresh: () => void }) {
-  // The clock is read once when the row appears.
-  const [now] = useState(() => Date.now());
-  const kind = kindOf(row, now);
-  return (
-    <tr
-      data-testid={`workspace-${row.workspace_id}`}
-      data-state={kind}
-      className="max-lg:mb-3 max-lg:block max-lg:rounded-md max-lg:border max-lg:border-border max-lg:p-3"
-    >
-      <th scope="row" className="py-1 pe-5 text-start font-medium max-lg:block lg:py-2">
+function useWorkspaceColumns(now: number, refresh: () => void): Column<Row>[] {
+  const { t } = useLingui();
+  const sizes = useSizeColumns();
+  return [
+    {
+      id: "name",
+      header: t({ id: "admin.workspaces.col_name", message: "Workspace" }),
+      rowHeader: true,
+      cell: (row) => (
         <div className="max-w-80 break-words">
           <DirText>{row.name}</DirText>
         </div>
-      </th>
-      <Sizes row={row} />
-      <Cell label={<StateHead />}>
-        <State row={row} kind={kind} />
-      </Cell>
-      <td className="py-1 max-lg:block lg:py-2">
-        {kind === "deleting" ? <Restore row={row} refresh={refresh} /> : null}
-      </td>
-    </tr>
-  );
-}
-
-function WorkspaceHead() {
-  const columns = [
-    [
-      "name",
-      <Trans key="name" id="admin.workspaces.col_name">
-        Workspace
-      </Trans>,
-    ],
-    ["members", <Members key="members" />],
-    ["posts", <Posts key="posts" />],
-    ["channels", <Channels key="channels" />],
-    ["stored", <Stored key="stored" />],
-    ["published", <Published key="published" />],
-    ["last", <LastPublished key="last" />],
-    ["state", <StateHead key="state" />],
-    [
-      "action",
-      <Trans key="action" id="admin.workspaces.col_action">
-        Action
-      </Trans>,
-    ],
-  ] as const;
-  return (
-    <thead className="max-lg:sr-only">
-      <tr>
-        {columns.map(([key, title]) => (
-          <th key={key} scope="col" className="pe-5 text-start">
-            {title}
-          </th>
-        ))}
-      </tr>
-    </thead>
-  );
+      ),
+    },
+    {
+      id: "members",
+      header: t({ id: "admin.workspaces.col_members", message: "Members" }),
+      cell: (row) => <LocalizedNumber value={row.member_count} />,
+    },
+    {
+      id: "posts",
+      header: t({ id: "admin.workspaces.col_posts", message: "Posts" }),
+      cell: (row) => <LocalizedNumber value={row.post_count} />,
+    },
+    ...sizes,
+    {
+      id: "state",
+      header: t({ id: "admin.workspaces.col_state", message: "State" }),
+      cell: (row) => <State row={row} kind={kindOf(row, now)} />,
+    },
+    {
+      id: "action",
+      header: t({ id: "admin.workspaces.col_action", message: "Action" }),
+      cell: (row) => (kindOf(row, now) === "deleting" ? <Restore row={row} refresh={refresh} /> : null),
+    },
+  ];
 }
 
 function WorkspaceTable({ rows, refresh }: { rows: Row[]; refresh: () => void }) {
   const { t } = useLingui();
-  const label = t({ id: "admin.workspaces.title", message: "Workspaces" });
+  // The clock is read once when the table appears.
+  const [now] = useState(() => Date.now());
+  const columns = useWorkspaceColumns(now, refresh);
   if (rows.length === 0)
     return <EmptyState kind="cleared" title={<Trans id="admin.workspaces.none">No workspaces</Trans>} />;
   return (
-    // biome-ignore lint/a11y/useSemanticElements: a region with a tab stop, so a keyboard can scroll a wide table
-    <div
-      role="region"
-      aria-label={label}
-      data-testid="workspaces-scroll"
-      className="relative overflow-x-auto"
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll container must be focusable to scroll by keyboard
-      tabIndex={0}
-    >
-      <table aria-label={label} className="w-full text-start max-lg:block">
-        <WorkspaceHead />
-        <tbody className="max-lg:block">
-          {rows.map((row) => (
-            <WorkspaceRow key={row.workspace_id} row={row} refresh={refresh} />
-          ))}
-        </tbody>
-      </table>
-    </div>
+    // In the width of a tablet nine columns would break a date over many lines, so it has cards too.
+    <DataTable
+      label={t({ id: "admin.workspaces.title", message: "Workspaces" })}
+      testId="workspaces-scroll"
+      cardsAt={UNDER_DESK}
+      rows={rows}
+      rowId={(row) => row.workspace_id}
+      rowProps={(row) => ({
+        "data-testid": `workspace-${row.workspace_id}`,
+        "data-state": kindOf(row, now),
+      })}
+      columns={columns}
+    />
   );
 }
 

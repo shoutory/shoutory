@@ -45,6 +45,8 @@ interface Props<Row> {
   actions?: (row: Row) => readonly RowAction[];
   /** Names the table's region, which is there on every width. */
   testId?: string;
+  /** The media query under which rows are cards, for a table too wide for more than a phone. */
+  cardsAt?: string;
   rowProps?: (row: Row) => RowProps;
   /** Holds what several cells of one row share; it must draw no element of its own. */
   rowScope?: ComponentType<{ row: Row; children: ReactNode }>;
@@ -89,12 +91,15 @@ function CardRow<Row>({ table, row }: { table: Props<Row>; row: Row }) {
     <li {...(marks as object)}>
       <Card className={`flex flex-col gap-3 ${className}`}>
         <dl className="flex flex-col gap-2">
-          {table.columns.map((column) => (
-            <div key={column.id} className="flex flex-col">
-              <dt className="text-sm text-text-muted">{column.header}</dt>
-              <dd className="min-w-0 wrap-anywhere">{column.cell(row)}</dd>
-            </div>
-          ))}
+          {table.columns.map((column) => {
+            const value = column.cell(row);
+            return value === null ? null : (
+              <div key={column.id} className="flex flex-col">
+                <dt className="text-sm text-text-muted">{column.header}</dt>
+                <dd className="min-w-0 wrap-anywhere">{value}</dd>
+              </div>
+            );
+          })}
         </dl>
         {offered.length > 0 ? <ActionMenu name={table.rowName?.(row) ?? ""} actions={offered} /> : null}
       </Card>
@@ -196,5 +201,5 @@ function Grid<Row>(table: Props<Row>) {
 
 /** A table on a wide screen; on a phone a list of cards with the actions in a menu, so no page scrolls sideways. */
 export function DataTable<Row>(props: Props<Row>) {
-  return useMediaQuery(PHONE) ? <CardList {...props} /> : <Grid {...props} />;
+  return useMediaQuery(props.cardsAt ?? PHONE) ? <CardList {...props} /> : <Grid {...props} />;
 }

@@ -121,6 +121,18 @@ describe.each([
   });
 });
 
+describe("a card", () => {
+  it("leaves out a field that holds nothing for its row", () => {
+    const { host } = open(true, {
+      columns: [
+        { id: "name", header: "Name", cell: (row) => row.name },
+        { id: "action", header: "Action", cell: () => null },
+      ],
+    });
+    expect([...host.querySelectorAll("dt")].map((term) => term.textContent)).toEqual(["Name"]);
+  });
+});
+
 describe("the parts of a wide table", () => {
   it("has a caption, a header for each row and the class a column asks for", () => {
     const { host } = openRich(false);
