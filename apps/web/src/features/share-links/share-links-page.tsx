@@ -261,49 +261,45 @@ function ContactRow({
   });
   const off = contact.status === "disabled";
   return (
-    <tr>
-      <td className="py-2">
-        {/* One cell, so the buttons go under the contact where both do not fit and the address is not cut short. */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0 max-w-80 break-words">
-            {off ? (
-              <div className="text-text-muted">
-                <Trans id="share_links.contact.disabled">Disabled</Trans>
-              </div>
-            ) : null}
-            {contact.display_name ? (
-              <div>
-                <DirText>{contact.display_name}</DirText>
-              </div>
-            ) : null}
-            <DirText dir="ltr">{contact.email}</DirText>
-          </div>
-          <div className="flex flex-wrap gap-3">
-            {ways.mail && !off ? (
-              <Button
-                busy={issue.pending}
-                aria-disabled={issue.pending || !issue.online}
-                onPress={() => void issue.run()}
-              >
-                {t({ id: "share_links.send", message: "Send a link" })}
-              </Button>
-            ) : null}
-            {show && !off ? (
-              <Button
-                data-testid="contact-show-link"
-                onPress={() => show({ id: contact.id, name: contact.display_name ?? contact.email })}
-              >
-                <Trans id="share_links.handed.show">Show a link</Trans>
-              </Button>
-            ) : null}
-            <ContactStatus workspaceId={workspace.id} contact={contact} onChanged={onSent} />
-          </div>
+    <li className="py-2">
+      {/* The buttons go under the contact where both do not fit, so the address is not cut short. */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 max-w-80 break-words">
+          {off ? (
+            <div className="text-text-muted">
+              <Trans id="share_links.contact.disabled">Disabled</Trans>
+            </div>
+          ) : null}
+          {contact.display_name ? (
+            <div>
+              <DirText>{contact.display_name}</DirText>
+            </div>
+          ) : null}
+          <DirText dir="ltr">{contact.email}</DirText>
         </div>
-        {issue.failure ? (
-          <ErrorPanel focusOnMount error={issue.failure} {...linkCopy(issue.failure)} />
-        ) : null}
-      </td>
-    </tr>
+        <div className="flex flex-wrap gap-3">
+          {ways.mail && !off ? (
+            <Button
+              busy={issue.pending}
+              aria-disabled={issue.pending || !issue.online}
+              onPress={() => void issue.run()}
+            >
+              {t({ id: "share_links.send", message: "Send a link" })}
+            </Button>
+          ) : null}
+          {show && !off ? (
+            <Button
+              data-testid="contact-show-link"
+              onPress={() => show({ id: contact.id, name: contact.display_name ?? contact.email })}
+            >
+              <Trans id="share_links.handed.show">Show a link</Trans>
+            </Button>
+          ) : null}
+          <ContactStatus workspaceId={workspace.id} contact={contact} onChanged={onSent} />
+        </div>
+      </div>
+      {issue.failure ? <ErrorPanel focusOnMount error={issue.failure} {...linkCopy(issue.failure)} /> : null}
+    </li>
   );
 }
 
@@ -375,24 +371,17 @@ function Contacts(props: { workspace: Workspace; load: Reads["contacts"]; ways: 
             </Trans>
           </EmptyState>
         ) : (
-          <div className="relative">
-            <table
-              aria-label={t({ id: "share_links.contacts", message: "Contacts" })}
-              className="w-full text-start"
-            >
-              <tbody>
-                {contacts.map((contact) => (
-                  <ContactRow
-                    key={contact.id}
-                    contact={contact}
-                    workspace={workspace}
-                    ways={ways}
-                    onSent={onSent}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul aria-label={t({ id: "share_links.contacts", message: "Contacts" })} className="w-full">
+            {contacts.map((contact) => (
+              <ContactRow
+                key={contact.id}
+                contact={contact}
+                workspace={workspace}
+                ways={ways}
+                onSent={onSent}
+              />
+            ))}
+          </ul>
         )
       }
     </Listed>
