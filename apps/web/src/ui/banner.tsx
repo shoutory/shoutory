@@ -25,7 +25,7 @@ export function Banner({
   return (
     <div
       {...(announce ? { role: tone === "danger" ? "alert" : "status" } : {})}
-      className={`rounded-md border-s-4 px-5 py-4 text-md text-text ${TONES[tone]}`}
+      className={`rounded-md border px-5 py-4 text-md text-text ${TONES[tone]}`}
     >
       {children}
     </div>

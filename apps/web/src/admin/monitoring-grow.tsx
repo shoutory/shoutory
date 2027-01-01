@@ -155,7 +155,7 @@ function Step({ step, grow, here }: { step: GrowStep; grow: Grow; here: Here }) 
     <li
       data-testid={`grow-${step.step}`}
       data-suggested={suggested}
-      className={`flex min-w-0 flex-col gap-2 border-t border-border pt-3 ${suggested ? "border-s-4 border-s-attention ps-3" : ""}`}
+      className={`flex min-w-0 flex-col gap-2 border-t border-border pt-3 ${suggested ? "rounded-md border border-attention p-3" : ""}`}
     >
       <h3 id={heading} className="font-medium">
         {words.name}

@@ -82,7 +82,7 @@ export function ErrorPanel({
       tabIndex={focusOnMount ? -1 : undefined}
       role="alert"
       data-error-panel
-      className="flex flex-col gap-3 rounded-md border-s-4 border-danger bg-danger-bg px-5 py-4"
+      className="flex flex-col gap-3 rounded-md border border-danger bg-danger-bg px-5 py-4"
     >
       <div className="text-md font-medium">{title}</div>
       <p className="text-sm">{explanation}</p>

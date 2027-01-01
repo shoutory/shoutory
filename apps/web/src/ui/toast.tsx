@@ -40,7 +40,7 @@ export function ToastRegion() {
       {({ toast }) => (
         <Toast
           toast={toast}
-          className={`flex items-start gap-3 rounded-md border-s-4 bg-surface px-5 py-4 text-text shadow-lg ${TONES[toast.content.kind]}`}
+          className={`flex items-start gap-3 rounded-md border bg-surface px-5 py-4 text-text shadow-lg ${TONES[toast.content.kind]}`}
         >
           {/* A success is announced politely (status), an error assertively (alert, the library's default). */}
           <ToastContent

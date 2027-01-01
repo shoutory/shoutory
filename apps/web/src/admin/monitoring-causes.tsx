@@ -26,7 +26,7 @@ function CauseList({ causes, compose }: { causes: readonly Cause[]; compose: boo
         return (
           <li
             key={`${cause.cause}:${cause.provider_id ?? ""}`}
-            className="rounded-md border-s-4 border-danger bg-danger-bg px-4 py-3"
+            className="rounded-md border border-danger bg-danger-bg px-4 py-3"
           >
             <p className="font-medium">{words.what}</p>
             <p className="text-sm">

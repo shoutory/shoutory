@@ -51,7 +51,7 @@ function Answer({ answer, missed, again }: { answer: Monitoring; missed: boolean
       <ReadAt at={answer.now} />
       <div role="status" className="empty:hidden">
         {missed ? (
-          <p className="rounded-md border-s-4 border-attention bg-attention-bg px-4 py-3">
+          <p className="rounded-md border border-attention bg-attention-bg px-4 py-3">
             <Trans id="admin.monitoring.refresh_failed">
               The last refresh did not work. What is below was read at{" "}
               <LocalizedDateTime value={new Date(answer.now)} timeZone={readZone()} />.
