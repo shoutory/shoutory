@@ -83,16 +83,20 @@ describe("where the unfinished steps stand", () => {
   const before = (first: Node, second: Node) =>
     (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
-  it("leads the page with connecting a channel, as its one primary act, while there is none", async () => {
+  const next = (host: ParentNode) => host.querySelector('[data-testid="today-next"]') as HTMLElement;
+
+  // Under the attention list, which is on screen before anything else is read and must not be pushed down.
+  it("leads the day's cards with connecting a channel, as its one primary act, while there is none", async () => {
     const host = await home({ channelList: NO_CHANNELS });
-    expect(before(card(host), attention(host))).toBe(true);
+    expect(before(attention(host), card(host))).toBe(true);
+    expect(before(card(host), next(host))).toBe(true);
     const primary = [...card(host).querySelectorAll("a.bg-primary")].map((one) => one.textContent);
     expect(primary).toEqual(["Connect your first channel"]);
   });
 
-  it("stands last, with no primary act, once a channel is connected", async () => {
+  it("stands after the cards, with no primary act, once a channel is connected", async () => {
     const host = await home({});
-    expect(before(attention(host), card(host))).toBe(true);
+    expect(before(next(host), card(host))).toBe(true);
     expect(card(host).querySelector("a.bg-primary")).toBeNull();
   });
 });

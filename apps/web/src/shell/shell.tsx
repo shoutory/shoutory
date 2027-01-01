@@ -253,20 +253,22 @@ function Today({ current }: { current: Workspace }) {
   const [answered, setAnswered] = useState(false);
   const permissions = current.archived_at ? NOTHING_TO_SET_UP : current.permissions;
   const setup = useUnfinishedSteps(current.id, permissions);
-  // A workspace with no channel has nothing else to show, so the step leads. Otherwise it stands last, so that a card
-  // that turns out to have nothing left to say moves no other card.
+  // A workspace with no channel has nothing else to show, so the step leads the cards. Otherwise it stands last, so
+  // that a card that turns out to have nothing left to say moves no other card.
   const leads = setup.steps.includes("channel");
   const unfinished = <UnfinishedSteps ws={current.id} setup={setup} />;
+  // Where it stands is known only once the steps are read, so the cards wait for that too.
+  const placed = !setup.allowed || setup.failure !== null || !setup.loading;
   return (
     <>
       <h1 className="font-heading text-2xl" data-testid="workspace-name">
         <DirText>{current.name}</DirText>
       </h1>
-      {leads ? unfinished : null}
       <AttentionList ws={current.id} onAnswered={() => setAnswered(true)} />
       {/* The list above is of unknown length until it answers: what follows loads beside it and waits, hidden, so
           that it is never pushed down. */}
-      <div className="flex flex-col gap-5" hidden={!answered}>
+      <div className="flex flex-col gap-5" hidden={!answered || !placed}>
+        {leads ? unfinished : null}
         <div className="grid gap-5 md:grid-cols-2">
           {(["next", "recent"] as const).map((list) => (
             <TodayCard
