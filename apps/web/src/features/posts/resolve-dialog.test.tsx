@@ -302,6 +302,18 @@ describe("the choices that send nothing", () => {
   });
 });
 
+describe("leaving a send unconfirmed", () => {
+  // Nothing blocks the channel: only this post waits on it.
+  it("says that this post stays blocked and others go on, before and after", async () => {
+    await open({ ...answers(UNCLEAR), resolve: () => done("dismiss") });
+    choose("dismiss");
+    expect(document.body.textContent).toContain("This post stays blocked on this channel");
+    await submit();
+    expect(document.body.textContent).toContain("This post stays blocked on this channel");
+    expect(document.body.textContent).not.toContain("blocked for new posts");
+  });
+});
+
 const steppedUp = (kind: string) => {
   let verified = false;
   return {

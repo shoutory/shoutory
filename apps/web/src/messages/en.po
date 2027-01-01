@@ -6920,7 +6920,7 @@ msgstr "Kept"
 
 #. js-lingui-explicit-id
 msgid "posts.resolve.done.leave"
-msgstr "Kept as could not be confirmed. This channel stays blocked for new posts and we remind you every week."
+msgstr "Kept as could not be confirmed. This post stays blocked on this channel, other posts still go to it, and we remind you every week."
 
 #. js-lingui-explicit-id
 msgid "rss.destination.drafts"
@@ -15214,10 +15214,6 @@ msgid "composer.parts.messages"
 msgstr "This channel sends each part as a new message, not as a reply."
 
 #. js-lingui-explicit-id
-msgid "posts.resolve.leave.line"
-msgstr "This channel stays blocked for new posts to it, and we remind you every week."
-
-#. js-lingui-explicit-id
 #. placeholder {0}: files.limit
 msgid "composer.media.full"
 msgstr "This channel takes up to {0} files."
@@ -15725,6 +15721,10 @@ msgstr "This post is out, and it cannot be changed from here. Duplicate the post
 #. js-lingui-explicit-id
 msgid "posts.refused.pick_time.what"
 msgstr "This post needs a new time before it can go out."
+
+#. js-lingui-explicit-id
+msgid "posts.resolve.leave.line"
+msgstr "This post stays blocked on this channel. Other posts still go to it, and we remind you every week."
 
 #. js-lingui-explicit-id
 msgid "portal.refused.decided.what"

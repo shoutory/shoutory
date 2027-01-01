@@ -80,6 +80,8 @@ interface Plant {
   effect?: string;
   kind?: string;
   channel?: string;
+  /** An existing channel to plant on, instead of one of its own. */
+  on?: string;
   /** Why a held operation waits: by default what the ledger records for a send that never started. */
   reason?: string | null;
 }
@@ -89,7 +91,8 @@ async function plantOp(o: Plant): Promise<string> {
   const effect = o.effect ?? "possible";
   const unsentAndHeld = state === "needs_human" && effect === "none";
   const reason = o.reason !== undefined ? o.reason : unsentAndHeld ? "past_due_after_reconnect" : null;
-  const channel = await seedChannel(fx, home, o.channel ?? "connected", unique("res-channel"), "fixture");
+  const channel =
+    o.on ?? (await seedChannel(fx, home, o.channel ?? "connected", unique("res-channel"), "fixture"));
   return fx.admin(async (client) => {
     const made = await client.query(
       "INSERT INTO app.posts (workspace_id, author_kind, author_id, status) VALUES ($1, 'user', $2, 'scheduled') RETURNING id",
@@ -609,6 +612,28 @@ const operationsOfVariant = async (op: string) =>
       ),
     )
   ).rows.map((row) => row.state as string);
+
+describe("a send left unconfirmed", () => {
+  // It blocks only its own post on that channel, which is what the screen says.
+  it("lets another post to the same channel be admitted", async () => {
+    const left = await plantOp({ author: user("writer").id, state: "unknown_external_state" });
+    expect((await post(user("admin"), routeB(ws, left), { kind: "dismiss" })).status).toBe(200);
+    const found = await fx.admin((client) =>
+      client.query("SELECT channel_id FROM app.operations WHERE id = $1", [left]),
+    );
+    const other = await plantOp({
+      author: user("writer").id,
+      state: "missed",
+      effect: "none",
+      on: found.rows[0].channel_id as string,
+    });
+    await pastDue(other);
+    const local = localIn(await zoneOf(), 120_000);
+    await post(user("owner"), routeB(ws, other), { kind: "reschedule", local_due: local });
+    await admitNow();
+    expect(await operationsOfVariant(other)).toContain("pending");
+  }, 30_000);
+});
 
 describe("reschedule takes a new time", () => {
   it.each([

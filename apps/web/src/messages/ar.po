@@ -6920,7 +6920,7 @@ msgstr "الاحتفاظ"
 
 #. js-lingui-explicit-id
 msgid "posts.resolve.done.leave"
-msgstr "بقي «تعذّر التأكد». تظل هذه القناة محجوبة عن المنشورات الجديدة ونذكّرك كل أسبوع."
+msgstr "بقي «تعذّر التأكد». يبقى هذا المنشور وحده محجوبًا على هذه القناة، وتُرسل إليها المنشورات الأخرى، ونذكّرك كل أسبوع."
 
 #. js-lingui-explicit-id
 msgid "rss.destination.drafts"
@@ -15214,10 +15214,6 @@ msgid "composer.parts.messages"
 msgstr "ترسل هذه القناة كل جزء في رسالة جديدة، لا ردًا على ما قبلها."
 
 #. js-lingui-explicit-id
-msgid "posts.resolve.leave.line"
-msgstr "تظل هذه القناة محجوبة عن المنشورات الجديدة إليها، ونذكّرك كل أسبوع."
-
-#. js-lingui-explicit-id
 #. placeholder {0}: files.limit
 msgid "composer.media.full"
 msgstr "تقبل هذه القناة حتى {0} ملفات."
@@ -15725,6 +15721,10 @@ msgstr "نُشر هذا المنشور ولا يمكن تغييره من هنا.
 #. js-lingui-explicit-id
 msgid "posts.refused.pick_time.what"
 msgstr "يحتاج هذا المنشور إلى موعد جديد قبل نشره."
+
+#. js-lingui-explicit-id
+msgid "posts.resolve.leave.line"
+msgstr "يبقى هذا المنشور وحده محجوبًا على هذه القناة، وتُرسل إليها المنشورات الأخرى، ونذكّرك كل أسبوع."
 
 #. js-lingui-explicit-id
 msgid "portal.refused.decided.what"

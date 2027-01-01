@@ -80,7 +80,7 @@ function Option({ kind }: { kind: Resolution }) {
         Leave it unconfirmed for now
       </Trans>,
       <Trans id="posts.resolve.leave.line" key="n">
-        This channel stays blocked for new posts to it, and we remind you every week.
+        This post stays blocked on this channel. Other posts still go to it, and we remind you every week.
       </Trans>,
     ],
     publish_late: [
@@ -161,7 +161,8 @@ function ResultLine({ kind }: { kind: Done }) {
     ),
     dismiss: (
       <Trans id="posts.resolve.done.leave">
-        Kept as could not be confirmed. This channel stays blocked for new posts and we remind you every week.
+        Kept as could not be confirmed. This post stays blocked on this channel, other posts still go to it,
+        and we remind you every week.
       </Trans>
     ),
     publish_late: <Trans id="posts.resolve.done.late">Sending it now.</Trans>,
