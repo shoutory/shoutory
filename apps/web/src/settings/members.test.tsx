@@ -524,6 +524,27 @@ describe("removing a member", () => {
   });
 });
 
+describe("leaving a workspace, when the new list of workspaces is slow to answer", () => {
+  it("still lands in another workspace", async () => {
+    let left = false;
+    const before = roleOf("admin");
+    const after = pageOf(WORKSPACES.slice(1));
+    const { host, router } = await openMembers("admin", {
+      workspaces: () =>
+        left ? new Promise<Response>((done) => setTimeout(() => done(after()), 50)) : before(),
+      leave: () => {
+        left = true;
+        return json({ data: null });
+      },
+    });
+    click(byText(host, "button", "Leave workspace"));
+    await settle();
+    confirm("Leave");
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/w/w2"));
+    expect(document.body.textContent).not.toContain("Acme One");
+  });
+});
+
 describe("leaving a workspace", () => {
   it.each([["admin"], ["viewer"]])("a %s confirms, leaves and lands in another workspace", async (role) => {
     let left = false;

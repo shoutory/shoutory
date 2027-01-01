@@ -210,8 +210,9 @@ function LeaveWorkspace({ workspace }: { workspace: Workspace }) {
   const { name } = workspace;
   const run = async () => {
     await request(nothing, `/api/v1/workspaces/${workspace.id}/members/me/leave`, { method: "POST" });
+    // The start page picks from the lists the frame holds, so they are read again before going there.
+    await revalidator.revalidate();
     await navigate("/");
-    void revalidator.revalidate();
   };
   return (
     <>
