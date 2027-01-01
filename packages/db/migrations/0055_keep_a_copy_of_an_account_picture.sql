@@ -9,14 +9,10 @@ GRANT UPDATE(picture_key) ON TABLE app.channels TO shoutory_definer;
 INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
   ('channels', 'select', 'channel_picture_read', false),
   ('channels', 'select', 'channel_picture_set', false),
-  ('channels', 'update', 'channel_picture_set', true),
-  ('workspaces', 'select', 'channel_picture_set', false),
-  ('organizations', 'select', 'channel_picture_set', false)
+  ('channels', 'update', 'channel_picture_set', true)
   ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
 
 CALL app.rebuild_definer_policies('channels');
-CALL app.rebuild_definer_policies('workspaces');
-CALL app.rebuild_definer_policies('organizations');
 
 SET LOCAL check_function_bodies = false;
 

@@ -107,6 +107,29 @@ const BACKFILL = (step: string, policy: boolean) => `
   END
   $$;`;
 
+describe("migration runner: one table's policies a file", () => {
+  const box = sandbox();
+  const TWO_TABLES = "CREATE POLICY p ON public.a USING (true);\nCREATE POLICY p ON public.b USING (true);";
+
+  it.each([
+    ["applies the policies of two tables in a file numbered 0052", 52, true],
+    ["refuses them in a file numbered 0053", 53, false],
+  ])("%s", async (_title, number, applies) => {
+    await box.write("0001_tables.sql", "CREATE TABLE public.a (id int); CREATE TABLE public.b (id int);");
+    for (let n = 2; n < number; n += 1)
+      await box.write(`${String(n).padStart(4, "0")}_part.sql`, "SELECT 1;");
+    await box.write(`00${number}_two_tables.sql`, TWO_TABLES);
+    const ran = box.migrate().then(
+      () => true,
+      (error: Error) => {
+        expect(error.message).toContain(`00${number}_two_tables.sql: policies-of-two-tables`);
+        return false;
+      },
+    );
+    expect(await ran).toBe(applies);
+  });
+});
+
 describe("migration runner: backfill under forced row security", () => {
   const box = sandbox();
 

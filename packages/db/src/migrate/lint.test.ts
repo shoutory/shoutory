@@ -158,6 +158,41 @@ const cases: [string, string, LintRule[]][] = [
     [],
   ],
   [
+    "the lint refuses two policy rebuilds in one file",
+    "CALL app.rebuild_definer_policies('channels');\nCALL app.rebuild_definer_policies('workspaces');",
+    ["policies-of-two-tables"],
+  ],
+  [
+    "a rebuild and a policy of another table",
+    "CALL app.rebuild_definer_policies('channels');\nDROP POLICY w_select ON app.posts;",
+    ["policies-of-two-tables"],
+  ],
+  [
+    "the policies of two tables inside a DO block",
+    "DO $$ BEGIN CREATE POLICY a ON app.posts USING (true); ALTER POLICY b ON app.tags USING (true); END $$;",
+    ["policies-of-two-tables"],
+  ],
+  [
+    "several policy statements of one table",
+    "DROP POLICY a ON app.posts;\nCREATE POLICY a ON app.posts USING (true);\nCALL app.rebuild_definer_policies('posts');",
+    [],
+  ],
+  [
+    "the policies of tables the same file creates, beside one table that exists",
+    "CREATE TABLE app.a (id int);\nCREATE POLICY p ON app.a USING (true);\nCALL app.rebuild_definer_policies('a');\nCALL app.rebuild_definer_policies('posts');",
+    [],
+  ],
+  [
+    "a table that may already exist is not one the file creates",
+    "CREATE TABLE IF NOT EXISTS app.a (id int);\nCALL app.rebuild_definer_policies('a');\nCALL app.rebuild_definer_policies('posts');",
+    ["policies-of-two-tables"],
+  ],
+  [
+    "a second rebuild whose lock is accepted with a reason",
+    "CALL app.rebuild_definer_policies('posts');\n-- shoutory:accepted-lock nothing reads this table yet\nCALL app.rebuild_definer_policies('tags');",
+    [],
+  ],
+  [
     "an accepted lock with a reason",
     "-- shoutory:accepted-lock the table is empty at this point\nCREATE INDEX posts_ws_idx ON posts (workspace_id);",
     [],

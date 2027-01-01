@@ -95,6 +95,9 @@ type FileRun = Required<Pick<MigrateLimits, "fileLockTimeoutMs" | "tell">>;
 
 // The number of the last file of the shipped baseline: later files are ordinary files whatever their first line says.
 const LAST_BASELINE_NUMBER = "0017";
+// The rule of one table's policies a file binds from this number on: earlier files that break it are already applied
+// somewhere, and an applied file is never edited.
+const FIRST_ONE_POLICY_TABLE_NUMBER = "0053";
 const FILE_NAME = /^\d{4}_[a-z0-9_]+\.sql$/;
 const CONNECT_TIMEOUT_MS = 10_000;
 const LOCK_WAIT_MS = 15 * 60_000;
@@ -301,7 +304,11 @@ async function applyPending(
   }
   assertBaselineAllowed(applied, migrations, pending);
   const unsafe = pending.flatMap(({ name, sql }) =>
-    lintMigration(sql).map((found) => `${name}: ${found.rule}`),
+    lintMigration(sql)
+      .filter(
+        ({ rule }) => rule !== "policies-of-two-tables" || name.slice(0, 4) >= FIRST_ONE_POLICY_TABLE_NUMBER,
+      )
+      .map((found) => `${name}: ${found.rule}`),
   );
   if (unsafe.length > 0) throw new MigrationLintError(unsafe);
   for (const migration of pending) await applyOne(client, migration, limits);

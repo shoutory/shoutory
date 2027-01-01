@@ -3,7 +3,8 @@
 // function bodies are never inspected, so a keyword inside them does not trip a rule; the body of a DO block
 // is the one body that is linted, because it runs at once like top-level SQL. A file whose first line is the baseline
 // marker builds objects in an empty database and obeys no rule, except that it may not also carry the no-transaction
-// marker, because it runs in one transaction.
+// marker, because it runs in one transaction. A file changes the policies of at most one table that already exists:
+// each such change locks its table until the file ends, and a file that holds two can deadlock with the running app.
 
 export const NO_TRANSACTION_MARKER = "-- shoutory:no-transaction";
 const BASELINE_MARKER = "-- shoutory:baseline";
@@ -24,7 +25,8 @@ export type LintRule =
   | "validate-with-add"
   | "no-transaction-needs-one-statement"
   | "baseline-no-transaction"
-  | "accepted-lock-needs-reason";
+  | "accepted-lock-needs-reason"
+  | "policies-of-two-tables";
 
 export interface LintFinding {
   rule: LintRule;
@@ -43,6 +45,12 @@ const IDENT = String.raw`("(?:[^"]|"")+"|\w+)`;
 const ADDED_NAME = new RegExp(`\\bADD CONSTRAINT ${IDENT}`, "gi");
 const VALIDATED_NAME = new RegExp(`\\bVALIDATE CONSTRAINT ${IDENT}`, "i");
 const DO_HEAD = /^DO( LANGUAGE \w+)?$/i;
+const REBUILD_OPEN = /\brebuild_definer_policies\s*\(\s*$/i;
+const TABLE = String.raw`((?:${IDENT}\.)?${IDENT})`;
+const REBUILD = /\brebuild_definer_policies\s*\(\s*'(\w+)'/gi;
+const POLICY = new RegExp(`\\b(?:CREATE|ALTER|DROP) POLICY (?:IF EXISTS )?${IDENT} ON ${TABLE}`, "gi");
+// "IF NOT EXISTS" does not match: such a table may already be there and in use.
+const CREATED = new RegExp(`\\bCREATE TABLE (?!IF\\b)${TABLE}`, "gi");
 
 // A quoted name keeps its exact spelling, an unquoted one is folded to lower case, as PostgreSQL does.
 const nameKey = (raw: string): string =>
@@ -69,7 +77,8 @@ function splitStatements(sql: string): Statement[] {
     if (token === ";") flush();
     else if (token.startsWith("--")) comments.push(token.trim());
     else if (token.startsWith("/*")) text += " ";
-    else if (token.startsWith('"')) text += token;
+    // Kept as written: a quoted name, and the one literal that names a table, the argument of the policy rebuild.
+    else if (token.startsWith('"') || REBUILD_OPEN.test(text)) text += token;
     else {
       if (tag !== undefined && DO_HEAD.test(text.replace(/\s+/g, " ").trim())) {
         bodies.push(token.slice(tag.length + 2, token.length - tag.length - 2));
@@ -170,6 +179,33 @@ function lintStatements(statements: Statement[]): LintFinding[] {
   return statements.flatMap((statement) => lintStatement(statement, added));
 }
 
+const withBodies = (statements: Statement[]): Statement[] =>
+  statements.flatMap((statement) => [
+    statement,
+    ...statement.bodies.flatMap((body) => withBodies(splitStatements(body))),
+  ]);
+
+// A table written without a schema is one of the application's.
+const tableKey = (raw: string): string => {
+  const parts = raw.match(/"(?:[^"]|"")+"|\w+/g)?.map(nameKey) ?? [];
+  return parts.length === 1 ? `app.${parts[0]}` : parts.join(".");
+};
+
+function policyFindings(statements: Statement[]): LintFinding[] {
+  const all = withBodies(statements);
+  const created = new Set(
+    all.flatMap(({ text }) => [...text.matchAll(CREATED)].map((match) => tableKey(match[1] ?? ""))),
+  );
+  const changed = all
+    .filter(({ comments }) => !comments.some((comment) => ACCEPTED.exec(comment)?.[1]?.trim()))
+    .flatMap(({ text }) => [
+      ...[...text.matchAll(REBUILD)].map((match) => tableKey(match[1] ?? "")),
+      ...[...text.matchAll(POLICY)].map((match) => tableKey(match[2] ?? "")),
+    ]);
+  const live = [...new Set(changed)].filter((table) => !created.has(table));
+  return live.length > 1 ? [{ rule: "policies-of-two-tables", statement: live.join(", ") }] : [];
+}
+
 const CONCURRENT_INDEX = new RegExp(
   `^CREATE (?:UNIQUE )?INDEX CONCURRENTLY (?:IF NOT EXISTS )?${IDENT} ON (?:ONLY )?((?:${IDENT}\\.)?${IDENT})`,
   "i",
@@ -195,5 +231,5 @@ export function lintMigration(sql: string): LintFinding[] {
     marked && statements.length !== 1
       ? [{ rule: "no-transaction-needs-one-statement", statement: `${statements.length} statements` }]
       : [];
-  return [...single, ...lintStatements(statements)];
+  return [...single, ...lintStatements(statements), ...policyFindings(statements)];
 }
