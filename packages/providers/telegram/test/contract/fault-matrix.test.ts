@@ -24,9 +24,13 @@ const rows = faultMatrixRows({
 const CHAT = "-1001234567890";
 const now = () => new Date("2026-11-27T00:00:00Z");
 
+const HOUR = 3_600_000;
+
 let sim: TelegramSimulator;
+let waited = 0;
 beforeEach(async () => {
-  sim = await startTelegramSimulator();
+  waited = 0;
+  sim = await startTelegramSimulator({ now: () => new Date(now().getTime() + waited) });
 });
 afterEach(async () => {
   const unused = sim.faults.pending();
@@ -101,6 +105,32 @@ describe("files reach the Telegram simulator through the production transport", 
     expect(result).toMatchObject({ ok: true, effect: "confirmed" });
     expect(result.externalId).toMatch(externalId);
     expect(sim.stored()).toEqual([{ externalId: result.externalId, text: "a caption" }]);
+  });
+});
+
+describe("the Telegram simulator answers a delete as a real bot was answered", () => {
+  const done = { ok: true, effect: "confirmed" };
+  const refused = { ok: false, effect: "none", providerCode: "action_refused" };
+  it.each([
+    ["a post 47 hours old is deleted", 47, done, 0],
+    ["a post older than 48 hours is refused and kept", 49, refused, 1],
+  ])("%s", async (_name, hours, answer, kept) => {
+    const { adapter, context } = harness();
+    const account = { accessToken: new SealedSecret("unused"), providerAccountId: CHAT };
+    const sent = await adapter.commit(context, { idempotencyKey: "old-1", text: "hello", account });
+    waited = hours * HOUR;
+    const result = await adapter.delete(context, { externalId: sent.externalId ?? "", account });
+    expect(result).toMatchObject(answer);
+    expect(sim.stored()).toHaveLength(kept);
+  });
+
+  it("a post already gone is a delete that is done", async () => {
+    const { adapter, context } = harness();
+    const account = { accessToken: new SealedSecret("unused"), providerAccountId: CHAT };
+    const sent = await adapter.commit(context, { idempotencyKey: "gone-1", text: "hello", account });
+    const post = { externalId: sent.externalId ?? "", account };
+    expect(await adapter.delete(context, post)).toMatchObject(done);
+    expect(await adapter.delete(context, post)).toMatchObject({ ok: true, effect: "none" });
   });
 });
 

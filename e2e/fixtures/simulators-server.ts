@@ -20,7 +20,7 @@ import { noteBrokenConnections } from "./simulators-front";
 import { AGENT_CALLBACK, AGENT_CLIENT_ID, APP_HOST, APP_TARGET, SIMULATOR_HOSTS } from "./simulators-plan";
 import { startReceiver } from "./webhook-receiver";
 
-// A step the control adds moves the clock the Mastodon and Bluesky simulators read; the app's own clock stays real.
+// A step the control adds moves the clock the Telegram, Mastodon and Bluesky simulators read; the app's stays real.
 let skewMs = 0;
 const now = () => new Date(Date.now() + skewMs);
 
@@ -115,7 +115,7 @@ function startAgentDocument(): Promise<{ url: string }> {
 async function main(): Promise<void> {
   const token = process.env.SHOUTORY_E2E_CONTROL_TOKEN;
   if (!token) throw new Error("the control token is not set");
-  const telegram = await startTelegramSimulator();
+  const telegram = await startTelegramSimulator({ now });
   const discord = await startDiscordSimulator();
   const mastodon = await startMastodonSimulator({ now });
   // Set only by a run that uploads large videos; unset, the simulator takes its default of 1 MiB.

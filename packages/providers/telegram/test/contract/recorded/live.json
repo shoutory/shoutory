@@ -1,0 +1,313 @@
+{
+  "origin": "live",
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/sendMessage",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"chat_id\":\"[redacted]\",\"text\":\"[redacted]\",\"parse_mode\":\"HTML\"}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":{\"message_id\":0,\"sender_chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"date\":0,\"text\":\"[redacted]\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/botconformance-bad-token-1/sendMessage",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"chat_id\":\"[redacted]\",\"text\":\"[redacted]\",\"parse_mode\":\"HTML\"}"
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":false,\"error_code\":404,\"description\":\"Not Found\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/deleteMessage",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"chat_id\":\"[redacted]\",\"message_id\":0}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":true}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/deleteMessage",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"chat_id\":\"[redacted]\",\"message_id\":0}"
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: message to delete not found\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/sendMessage",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"chat_id\":\"[redacted]\",\"text\":\"[redacted]\"}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":{\"message_id\":0,\"sender_chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"date\":0,\"text\":\"[redacted]\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/deleteMessage",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"chat_id\":\"[redacted]\",\"message_id\":0}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":true}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/getMe",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":{\"id\":0,\"is_bot\":true,\"first_name\":\"[redacted]\",\"username\":\"[redacted]\",\"active_usernames\":[\"[redacted]\"],\"can_join_groups\":true,\"can_read_all_group_messages\":false,\"supports_inline_queries\":false,\"needs_inline_query_location\":false,\"supports_guest_queries\":false,\"can_connect_to_business\":false,\"has_main_web_app\":false,\"has_topics_enabled\":false,\"has_topic_sidebar\":false,\"allows_users_to_create_topics\":false,\"can_manage_bots\":false,\"supports_join_request_queries\":false}}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/getChat",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"chat_id\":\"[redacted]\"}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\",\"invite_link\":\"[redacted]\",\"can_send_gift\":true,\"has_visible_history\":true,\"can_send_paid_media\":true,\"accepted_gift_types\":{\"unlimited_gifts\":true,\"limited_gifts\":true,\"unique_gifts\":true,\"premium_subscription\":true,\"gifts_from_channels\":true},\"available_reactions\":[],\"max_reaction_count\":0,\"accent_color_id\":0}}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/getChatMember",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"chat_id\":\"[redacted]\",\"user_id\":0}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":{\"user\":{\"id\":0,\"is_bot\":true,\"first_name\":\"[redacted]\",\"username\":\"[redacted]\"},\"status\":\"administrator\",\"can_be_edited\":false,\"can_manage_chat\":true,\"can_change_info\":true,\"can_post_messages\":true,\"can_edit_messages\":true,\"can_delete_messages\":true,\"can_invite_users\":true,\"can_restrict_members\":true,\"can_promote_members\":true,\"can_manage_video_chats\":true,\"can_post_stories\":true,\"can_edit_stories\":true,\"can_delete_stories\":true,\"can_manage_direct_messages\":true,\"can_send_welcome_messages\":true,\"is_anonymous\":false,\"can_manage_voice_chats\":true}}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/getUpdates",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"offset\":0,\"timeout\":0}"
+      },
+      "response": {
+        "status": 409,
+        "headers": {
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":false,\"error_code\":409,\"description\":\"Conflict: terminated by other getUpdates request; make sure that only one bot instance is running\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/getUpdates",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"offset\":0,\"timeout\":0}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":[]}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/sendMessage",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"chat_id\":\"[redacted]\",\"text\":\"[redacted]\",\"parse_mode\":\"HTML\"}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-methods": "[redacted]",
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":true,\"result\":{\"message_id\":0,\"sender_chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"chat\":{\"id\":0,\"title\":\"[redacted]\",\"type\":\"channel\"},\"date\":0,\"text\":\"[redacted]\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot[redacted]:[redacted]/deleteMessage",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"chat_id\":\"[redacted]\",\"message_id\":0}"
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "access-control-allow-origin": "[redacted]",
+          "access-control-expose-headers": "[redacted]",
+          "content-length": "[redacted]",
+          "content-type": "application/json",
+          "date": "Sat, 01 Jan 2000 00:00:00 GMT",
+          "server": "[redacted]",
+          "strict-transport-security": "[redacted]"
+        },
+        "body": "{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: message can't be deleted\"}"
+      }
+    }
+  ]
+}

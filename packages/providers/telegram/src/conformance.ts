@@ -26,6 +26,7 @@ import { startTelegramSimulator } from "./simulator.js";
 const SIMULATED_CHAT = "-1001234567890";
 const OLD_KEY = "old";
 const UPDATES_WAIT_SECONDS = 2;
+const OLD_POST_MS = 49 * 3_600_000;
 
 const field = (credentials: Readonly<Record<string, string>>, name: string): string => {
   const value = credentials[name];
@@ -117,6 +118,8 @@ const deleteOld: Scenario = {
     const externalId = scenario.state.get(OLD_KEY);
     if (externalId === undefined) return;
     await scenario.confirmSeen("the old post");
+    // A live run has waited this long between its phases.
+    scenario.elapse(OLD_POST_MS);
     await deletePost(scenario, externalId);
   },
 };
@@ -256,8 +259,8 @@ export const telegramConformance: ProviderConformance = {
   ],
   probes,
   verify,
-  async startSimulator() {
-    const sim = await startTelegramSimulator();
+  async startSimulator(clock) {
+    const sim = await startTelegramSimulator({ now: () => clock.now() });
     // The live test chat is a channel, whose answers differ from a group's.
     sim.setChat({ id: Number(SIMULATED_CHAT), type: "channel", title: "Simulated channel" });
     return {
