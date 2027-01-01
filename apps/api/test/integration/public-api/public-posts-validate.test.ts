@@ -133,6 +133,24 @@ const scheduleOf = async (time: Record<string, string>) => {
   });
 };
 
+describe("validate judges the AI answers a draft names as a create does", () => {
+  const draft = () => ({
+    draft: {
+      variants: [{ ...variantOf(w.channel), ai_assisted: { level: "some", generation_ids: [randomUUID()] } }],
+    },
+  });
+
+  it("refuses an answer the workspace never had, to whoever may write", async () => {
+    const writer = (await mintKey(w, ["posts:read", "drafts:create"])).key;
+    const answer = await validate(draft(), writer);
+    expect([answer.status, (await errorOf(answer))?.details?.reason]).toEqual([422, "ai_generation_unknown"]);
+  });
+
+  it("still answers a key that may only read, whose create is refused whatever it names", async () => {
+    expect((await validate(draft())).status).toBe(200);
+  });
+});
+
 describe("validate says what a create and a schedule would say", () => {
   it("names a setting the channel does not take, which a create refuses", async () => {
     const draft = { draft: { variants: [{ ...variantOf(w.channel), settings: { bogus: true } }] } };

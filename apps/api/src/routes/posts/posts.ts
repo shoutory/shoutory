@@ -91,7 +91,10 @@ function registerValidate(app: App, providers: Providers): void {
     },
     params: workspaceParams,
     body: draftBody.extend(z.strictObject(timeFields).partial().shape),
-    handler: ({ tx, scope, body }) => verdictOf(tx, scope.workspaceId, body.draft, providers, body),
+    handler: ({ tx, scope, body }) => {
+      const mayEdit = scope.permissions.has("posts.edit");
+      return verdictOf(tx, scope.workspaceId, body.draft, providers, { ...body, mayEdit });
+    },
   });
 }
 

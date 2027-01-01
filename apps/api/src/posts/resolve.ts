@@ -237,7 +237,7 @@ export async function verdictOf(
   workspaceId: string,
   given: Draft,
   providers: Providers,
-  asked: AskedTime = {},
+  asked: AskedTime & { mayEdit?: boolean } = {},
 ) {
   const channels = await providersOfChannels(
     tx,
@@ -246,8 +246,10 @@ export async function verdictOf(
     providers,
     () => new Refusal("not_found", "channel row not visible"),
   );
-  // Judged as a create would write it.
-  const draft = await withAltText(tx, workspaceId, given);
+  // Judged as a create would write it. The AI answers a draft names can be looked up only for someone who may write;
+  // anyone else is refused a create whatever it names.
+  const marked = asked.mayEdit ? await withAiMarks(tx, workspaceId, given) : given;
+  const draft = await withAltText(tx, workspaceId, marked);
   const ids = [...new Set(draft.variants.flatMap(sentMediaIds))];
   const ready = ids.length === 0 ? new Map() : await readyMediaOf(tx, workspaceId, ids);
   const rules = new Map([...channels].map(([id, provider]) => [id, provider.manifest]));
