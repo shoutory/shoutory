@@ -39,11 +39,14 @@ const answers = new Map<string, ProviderResult>();
 const atFirst = new Map<string, ProviderResult>();
 const heldBack = new Map<string, Promise<void>>();
 const asked: string[] = [];
+// The server each read was told the account lives on.
+const servers = new Map<string, string | undefined>();
 const fixture = {
   ...createFixtureAdapter({ baseUrl: "https://fixture.example.test" }),
   inspect: async (_context: unknown, input: InspectInput): Promise<ProviderResult> => {
     const account = input.providerAccountId ?? "";
     asked.push(account);
+    servers.set(account, input.instanceHost);
     await heldBack.get(account);
     const once = atFirst.get(account);
     atFirst.delete(account);
@@ -71,6 +74,16 @@ const providers = {
   fixture_oauth: { adapter: fixture, manifest: daily },
   // The same network, saying it is not looked at once a day.
   fixture_quiet: { adapter: fixture, manifest: { ...daily, id: "fixture_quiet", dailyCheck: false } },
+  // And one that names no hosts: each account says its own server.
+  fixture_hosted: {
+    adapter: fixture,
+    manifest: manifestSchema.parse({
+      ...fixtureOAuthManifest,
+      id: "fixture_hosted",
+      egressHosts: undefined,
+      egressHostSource: "open",
+    }),
+  },
   telegram: { adapter, manifest: telegram },
 };
 type ProviderName = keyof typeof providers;
@@ -226,6 +239,18 @@ describe("a stale access token", () => {
     expect([asksFor(made), await stateOf(made), await toldAtRisk(made), await reconnectEvents(made)]).toEqual(
       [2, { connection_state: "connected", health: "ok" }, 0, 0],
     );
+  });
+});
+
+describe("a network whose accounts live on servers a person names", () => {
+  it("is asked at the account's own server", async () => {
+    const made = await channel("fixture_hosted");
+    await rows("UPDATE app.channels SET instance_host = 'accounts.example.test' WHERE id = $1", [
+      made.channel,
+    ]);
+    await postDue(made);
+    await run();
+    expect(servers.get(made.account)).toBe("accounts.example.test");
   });
 });
 

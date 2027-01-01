@@ -616,13 +616,14 @@ export class CredentialService {
     limitMs?: number,
   ): Promise<ProviderResult> {
     const egress = await this.egressFor(workspaceId, channelId, provider);
-    const { providerAccountId } = await this.channelFactsOf(workspaceId, channelId);
+    // The account's own server goes with the read as with a send, also where the egress is not held to it.
+    const { providerAccountId, instanceHost } = await this.channelFactsOf(workspaceId, channelId);
     const answered = this.#asked(() =>
       provider.adapter.inspect(
         { fetch: egress.fetch, now: this.#deps.now, resolveTxt: egress.resolveTxt },
         {
           accessToken: token.accessToken,
-          ...(egress.instanceHost === undefined ? {} : { instanceHost: egress.instanceHost }),
+          ...(instanceHost === undefined ? {} : { instanceHost }),
           ...(providerAccountId === undefined ? {} : { providerAccountId }),
           ...(token.dpopKey === undefined ? {} : { dpopKey: token.dpopKey }),
         },
