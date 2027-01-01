@@ -789,6 +789,10 @@ msgid "connect.secret.word.held"
 msgstr "وصلت الكلمة إلى <0>{provider}</0>، لكن البوت لا يستطيع النشر في هذه المحادثة بعد. امنح البوت صلاحية نشر الرسائل، ثم أرسل الكلمة نفسها مرة أخرى."
 
 #. js-lingui-explicit-id
+msgid "posts.target.video_refused"
+msgstr "لا تقبل <0>{provider}</0> حاليًا أي فيديو من هذا الحساب. تحقق على <1>{provider}</1> من أن بريده الإلكتروني مؤكد وأن حد الفيديو اليومي لم يُستنفد. يعيد شاوتوري المحاولة من تلقاء نفسه."
+
+#. js-lingui-explicit-id
 msgid "invite.exp_1h"
 msgstr "ساعة"
 

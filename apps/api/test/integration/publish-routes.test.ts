@@ -2051,6 +2051,33 @@ describe("a post a person said went out, with no id from the network", () => {
   });
 });
 
+// The page says what the person can do about it, so it is told to every signed-in reader, not only with the attempts.
+describe("a video the network will not take from the account now", () => {
+  it.each([
+    ["the account may not upload", "video_quota", true],
+    ["any other wait", "rate_limited", undefined],
+  ])("is marked on the post page while it waits because %s", async (_name, code, marked) => {
+    const p = await plant("in_flight");
+    await fx.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query(
+        `UPDATE app.operations SET state = 'paused', effect = 'none', reason_code = 'provider_cooldown'
+           WHERE id = $1`,
+        [p.op],
+      );
+      await client.query(
+        `INSERT INTO app.operation_attempts (workspace_id, operation_id, attempt_no, step, fencing_token, effect,
+           provider_code) VALUES ($1, $2, 1, 'prepare', 1, 'none', $3)`,
+        [p.workspace, p.op, code],
+      );
+      await client.query("COMMIT");
+    });
+    const page = await dataOf(await send(user("viewer"), "GET", `${base(ws)}/${p.post}`));
+    expect((page.targets as { video_refused?: boolean }[])[0]?.video_refused).toBe(marked);
+  });
+});
+
 // Runs before the block below, which confirms posts of the same organization and so ends the wait of any later one.
 describe("the post detail's waiting state", () => {
   it.each([

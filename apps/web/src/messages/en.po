@@ -789,6 +789,10 @@ msgid "connect.secret.word.held"
 msgstr "<0>{provider}</0> received the word, but the bot cannot post in that chat yet. Give the bot the right to post messages, then send the same word again."
 
 #. js-lingui-explicit-id
+msgid "posts.target.video_refused"
+msgstr "<0>{provider}</0> will not take a video from this account now. Check on <1>{provider}</1> that the account's email address is confirmed and today's video limit is not used up. Shoutory tries again by itself."
+
+#. js-lingui-explicit-id
 msgid "invite.exp_1h"
 msgstr "1 hour"
 

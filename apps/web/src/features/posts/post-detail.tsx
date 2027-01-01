@@ -438,6 +438,7 @@ function TargetSummary({ target, named, unapprovable, readAt }: SummaryProps) {
         />
       </p>
       {word === "failed" ? <RefusalNext target={target} provider={named.provider} /> : null}
+      {target.video_refused ? <VideoRefusedNote provider={named.provider} /> : null}
       <HoldNote reason={target.hold_reason} channel={named.channel} />
       <ThreadParts parts={target.parts} />
       {target.copy_failed ? <CopyFailedNote channel={named.channel} /> : null}
@@ -546,6 +547,19 @@ function PartWords({ number, state }: { number: number; state: OperationState })
     case "waiting":
       return <Trans id="posts.detail.part_waiting">Part {shown}: still to go</Trans>;
   }
+}
+
+// The send is tried again by itself; these are what the person can set right on the network meanwhile.
+function VideoRefusedNote({ provider }: { provider: string }) {
+  return (
+    <p data-testid="target-video-refused" className="text-sm font-medium">
+      <Trans id="posts.target.video_refused">
+        <DirText>{provider}</DirText> will not take a video from this account now. Check on{" "}
+        <DirText>{provider}</DirText> that the account's email address is confirmed and today's video limit is
+        not used up. Shoutory tries again by itself.
+      </Trans>
+    </p>
+  );
 }
 
 function CopyFailedNote({ channel }: { channel: string }) {

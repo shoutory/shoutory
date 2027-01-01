@@ -453,6 +453,7 @@ const signedInPost = postOutput.extend({
       may_have_gone_out: z.boolean().optional(),
       no_remote_id: z.boolean().optional(),
       confirmed_by_person: z.boolean().optional(),
+      video_refused: z.boolean().optional(),
     }),
   ),
 });

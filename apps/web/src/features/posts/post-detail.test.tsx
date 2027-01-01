@@ -239,6 +239,26 @@ describe("a refused send", () => {
   });
 });
 
+describe("a video the network will not take from the account now", () => {
+  const paused = (change: Record<string, unknown>) =>
+    showing(target(1, { ...inState("paused", { reason_code: "provider_cooldown" }), ...change }));
+
+  it.each(["en", "ar"] as const)("says what the person can check (%s)", async (locale) => {
+    const { host } = await visit(paused({ video_refused: true }), locale);
+    const advice = text(host, "target-video-refused") ?? "";
+    expect(advice).toMatch(
+      locale === "en"
+        ? /email address.*confirmed.*today's video limit/
+        : /بريده الإلكتروني.*مؤكد.*حد الفيديو/,
+    );
+  });
+
+  it("says nothing of it for any other wait", async () => {
+    const { host } = await visit(paused({}));
+    expect(byId(host, "target-video-refused")).toBeNull();
+  });
+});
+
 describe("a thread with only its first part out", () => {
   it("says how many parts went and never reads Published", async () => {
     const parts = [

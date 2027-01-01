@@ -121,6 +121,8 @@ const targetSchema = z.object({
   no_remote_id: z.boolean().optional(),
   /** A person said it went out: its time is the time of that word. */
   confirmed_by_person: z.boolean().optional(),
+  /** It waits because the network will not take a video from the account now. */
+  video_refused: z.boolean().optional(),
 });
 export type Target = z.infer<typeof targetSchema>;
 

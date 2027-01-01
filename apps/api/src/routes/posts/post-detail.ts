@@ -43,6 +43,15 @@ const COPY_FAILED = `s.schedule_state = 'scheduled' AND EXISTS (SELECT 1 FROM ap
     WHERE pv.workspace_id = s.workspace_id AND pv.id = s.frozen_version_id
       AND lower(r.item ->> 'channel_id') = s.channel_id::text AND r.item ->> 'locale' IS NOT DISTINCT FROM s.locale)`;
 
+// The send waits because the network will not take a video from the account now: the newest attempt of the operation
+// that speaks for the target said so. The page tells the person what to check there.
+const VIDEO_REFUSED = `EXISTS (SELECT 1 FROM (SELECT o.id, o.state FROM app.operations AS o
+      WHERE o.workspace_id = s.workspace_id AND o.variant_id = s.id AND ${speaks("o")}
+      ORDER BY o.created_at DESC, o.id DESC LIMIT 1) AS latest
+    WHERE latest.state IN ('paused', 'retry_wait') AND (SELECT a.provider_code FROM app.operation_attempts AS a
+      WHERE a.workspace_id = s.workspace_id AND a.operation_id = latest.id
+      ORDER BY a.attempt_no DESC LIMIT 1) = 'video_quota')`;
+
 // A thread's parts with how each stands, the first text being part 0. A send of one text has no list. A part with no
 // send is still to come unless the target has ended; one that a client or a restore holds has not.
 const THREAD_PARTS = `SELECT jsonb_build_object('parts', jsonb_agg(jsonb_build_object('part_index', n.i, 'state',
@@ -78,6 +87,7 @@ export const TARGETS_COLUMN = `
             ORDER BY o.created_at DESC, o.id DESC LIMIT 1))
         || CASE WHEN ${MAY_HAVE_GONE_OUT} THEN jsonb_build_object('may_have_gone_out', true) ELSE '{}'::jsonb END
         || CASE WHEN ${COPY_FAILED} THEN jsonb_build_object('copy_failed', true) ELSE '{}'::jsonb END
+        || CASE WHEN ${VIDEO_REFUSED} THEN jsonb_build_object('video_refused', true) ELSE '{}'::jsonb END
         || CASE WHEN s.published_at IS NOT NULL AND s.external_id IS NULL
           THEN jsonb_build_object('no_remote_id', true) ELSE '{}'::jsonb END
         -- A person's word that it went out: the time kept is the time of that word, not of the post.
