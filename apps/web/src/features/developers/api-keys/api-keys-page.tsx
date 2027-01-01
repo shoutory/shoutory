@@ -229,6 +229,7 @@ function Keys({ workspace, others }: { workspace: Workspace; others: readonly Wo
         />
       ) : null}
       <ConfirmChange
+        danger
         title={
           <Trans id="api_keys.revoke_title">
             Revoke <DirText>{name}</DirText>?

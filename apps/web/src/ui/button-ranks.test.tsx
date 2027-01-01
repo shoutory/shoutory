@@ -72,6 +72,39 @@ function pressedWords() {
   });
 }
 
+const FINAL_ACT = /cannot be undone/i;
+const saidFinal = [...catalog.matchAll(/^msgid "([^"]+)"\r?\nmsgstr "([^"]*)"/gm)]
+  .filter(([, , words]) => FINAL_ACT.test(words ?? ""))
+  .map(([, id]) => id ?? "");
+
+// A dialog that calls its act final: the button that confirms it, in that dialog or in its file, is marked.
+function finalDialogs() {
+  return files.flatMap((file) => {
+    const text = readFileSync(join(source, file), "utf8");
+    return saidFinal.flatMap((id): [string, string, boolean][] => {
+      const at = text.indexOf(`"${id}"`);
+      if (at === -1) return [];
+      const before = text.slice(0, at);
+      const opened = before.lastIndexOf("<ConfirmChange");
+      const inside = opened !== -1 && !before.slice(opened).includes("</ConfirmChange>");
+      const judged = inside ? before.slice(opened) : text;
+      return [[file, id, /\srank="danger"|\srank=\{[^}]*"danger"|\sdanger(?:=\{|\s|$)/m.test(judged)]];
+    });
+  });
+}
+
+describe("the button that confirms an act its dialog calls final takes the danger rank", () => {
+  const found = finalDialogs();
+
+  it("finds the dialogs it judges", () => {
+    expect(found.length).toBeGreaterThan(10);
+  });
+
+  it.each(found)("%s: %s", (_file, _id, marked) => {
+    expect(marked).toBe(true);
+  });
+});
+
 describe("a destructive button takes the danger rank", () => {
   const found = pressedWords();
 
