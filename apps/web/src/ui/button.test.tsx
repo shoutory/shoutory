@@ -136,6 +136,47 @@ describe("the Button's ranks", () => {
   });
 });
 
+describe("the Button's states look different", () => {
+  const answers = (button: HTMLElement) =>
+    [...button.classList].filter((name) => name.startsWith("data-[hovered]") || name.includes("pressed]:"));
+
+  it("unavailable has its own fill and words, and is not merely faded", () => {
+    const button = render(
+      <Button rank="primary" aria-disabled reason="Pick a date first">
+        Save
+      </Button>,
+    );
+    expect(has(button, "bg-surface-2", "text-text-muted", "bg-primary")).toEqual([
+      "bg-surface-2",
+      "text-text-muted",
+    ]);
+    expect(button.className).not.toContain("opacity");
+    expect(answers(button)).toEqual([]);
+  });
+
+  it.each(["primary", "quiet", "danger"] as const)(
+    "%s answers the pointer and a press when ready",
+    (rank) => {
+      const button = render(<Button rank={rank}>Save</Button>);
+      expect(answers(button).some((name) => name.startsWith("data-[hovered]"))).toBe(true);
+      expect(answers(button)).toContain("data-[pressed]:translate-y-px");
+      expect(button.querySelector("[data-busy-mark]")).toBeNull();
+    },
+  );
+
+  it("busy keeps its rank, shows a mark and answers neither", () => {
+    const button = render(
+      <Button rank="primary" busy aria-disabled>
+        Save
+      </Button>,
+    );
+    expect(has(button, "bg-primary", "bg-surface-2")).toEqual(["bg-primary"]);
+    expect(button.querySelector('[data-busy-mark][aria-hidden="true"]')).not.toBeNull();
+    expect(answers(button)).toEqual([]);
+    expect(button.textContent).toBe("Save");
+  });
+});
+
 describe("the Button's classes", () => {
   it.each([
     ["a class string", "extra-class"],

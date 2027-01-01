@@ -20,11 +20,20 @@ const BASE =
   "inline-flex min-h-10 pointer-coarse:min-h-11 items-center justify-center gap-3 rounded-md border border-border-control " +
   "px-5 text-md font-medium outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus";
 
-const RANKS: Record<ButtonRank, string> = {
-  primary: "bg-primary text-on-primary",
-  quiet: "bg-surface text-text",
-  danger: "bg-danger text-on-danger",
+const RANKS: Record<ButtonRank, { look: string; hover: string }> = {
+  primary: {
+    look: "bg-primary text-on-primary",
+    hover: "data-[hovered]:shadow-[inset_0_0_0_1px_var(--color-on-primary)]",
+  },
+  quiet: { look: "bg-surface text-text", hover: "data-[hovered]:bg-surface-2" },
+  danger: {
+    look: "bg-danger text-on-danger",
+    hover: "data-[hovered]:shadow-[inset_0_0_0_1px_var(--color-on-danger)]",
+  },
 };
+
+const PRESS = "transition-[translate] duration-100 ease-out data-[pressed]:translate-y-px";
+const UNAVAILABLE = "bg-surface-2 text-text-muted cursor-not-allowed";
 
 const CALLER_HANDLER = /^on(?:Press|Click|Key)/;
 
@@ -32,12 +41,30 @@ function withoutHandlers<T extends object>(props: T): T {
   return Object.fromEntries(Object.entries(props).filter(([name]) => !CALLER_HANDLER.test(name))) as T;
 }
 
-const lookOf = (rank: ButtonRank) =>
-  `${BASE} ${RANKS[rank]} aria-disabled:opacity-60 aria-disabled:cursor-not-allowed`;
+// A busy button keeps its rank, so that it still reads as the thing that was pressed.
+function lookOf(rank: ButtonRank, unavailable: boolean, busy: boolean): string {
+  if (busy) return `${BASE} ${RANKS[rank].look}`;
+  if (unavailable) return `${BASE} ${UNAVAILABLE}`;
+  return `${BASE} ${RANKS[rank].look} ${RANKS[rank].hover} ${PRESS}`;
+}
 
 function withLook(className: ButtonProps["className"], look: string): NonNullable<ButtonProps["className"]> {
   if (typeof className === "function") return (state) => `${look} ${className(state)}`;
   return className ? `${look} ${className}` : look;
+}
+
+function withMark(children: ButtonProps["children"]): ButtonProps["children"] {
+  if (typeof children === "function") return children;
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        data-busy-mark
+        className="size-4 shrink-0 animate-spin rounded-full border-2 border-current border-e-transparent"
+      />
+      {children}
+    </>
+  );
 }
 
 /** Never uses the native `disabled` state: it would drop focus and hide the reason. */
@@ -70,12 +97,12 @@ export function Button({
       <AriaButton
         ref={setRef}
         {...(unavailable || busy ? withoutHandlers(rest) : rest)}
-        className={withLook(className, lookOf(shown))}
+        className={withLook(className, lookOf(shown, unavailable, busy))}
         {...(unavailable || busy ? { type: "button" as const } : {})}
         {...(unavailable ? { "aria-disabled": true as const } : {})}
         {...(explained ? { "aria-describedby": reasonId } : {})}
       >
-        {children}
+        {busy ? withMark(children) : children}
       </AriaButton>
       {explained ? (
         <span id={reasonId} className="text-sm text-text-muted">
