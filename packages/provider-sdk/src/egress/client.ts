@@ -70,6 +70,10 @@ function pinnedLookup(operator: OperatorPolicy): LookupFunction {
   };
 }
 
+// How long one address of a name gets before the next is tried. Node's own default (500 ms, and 250 ms where it is set)
+// gives up an IPv4 connect that is merely slow for an IPv6 address that may lead nowhere, until the connect limit.
+const ADDRESS_ATTEMPT_MS = 2_000;
+
 // One pool per operator policy and connect timeout, so keep-alive reuses a connection per host.
 const agents = new WeakMap<OperatorPolicy, Map<number, Agent>>();
 
@@ -79,7 +83,12 @@ function agentFor(operator: OperatorPolicy, connectTimeoutMs: number): Agent {
   let agent = byTimeout.get(connectTimeoutMs);
   if (agent === undefined) {
     agent = new Agent({
-      connect: { lookup: pinnedLookup(operator), timeout: connectTimeoutMs, autoSelectFamily: true },
+      connect: {
+        lookup: pinnedLookup(operator),
+        timeout: connectTimeoutMs,
+        autoSelectFamily: true,
+        autoSelectFamilyAttemptTimeout: ADDRESS_ATTEMPT_MS,
+      },
     });
     byTimeout.set(connectTimeoutMs, agent);
   }
